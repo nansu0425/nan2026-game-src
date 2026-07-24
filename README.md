@@ -36,21 +36,6 @@ git lfs pull
 
 Unity Hub에서 위 폴더를 열 때 Editor 버전을 **6000.3.20f1**로 맞춥니다.
 
-## 브랜치 / 협업 규칙 (권장)
+## 기여하기
 
-- `main`은 항상 빌드 가능한 상태를 유지합니다. 직접 push 대신 브랜치 + Pull Request로 병합합니다.
-- 작업 브랜치는 `feat/<기능>`, `fix/<버그>` 형태로 만듭니다.
-- **씬(`.unity`)·prefab(`.prefab`)은 여러 명이 동시에 편집하면 충돌이 잦습니다.** 같은 씬을 만질 땐 미리 공유하고, 가능하면 작업을 나누세요.
-
-## (선택) Unity Smart Merge — 씬/prefab 충돌 자동 병합
-
-씬·prefab 충돌 시 Unity의 `UnityYAMLMerge` 도구로 스마트하게 병합하려면, 각자 자기 머신에서 아래를 1회 설정하세요(설치 경로는 Unity 버전/OS에 맞게 조정):
-
-```bash
-git config --global merge.tool unityyamlmerge
-git config --global mergetool.unityyamlmerge.trustExitCode false
-git config --global mergetool.unityyamlmerge.cmd \
-  '"C:/Program Files/Unity/Hub/Editor/6000.3.20f1/Editor/Data/Tools/UnityYAMLMerge.exe" merge -p "$BASE" "$REMOTE" "$LOCAL" "$MERGED"'
-```
-
-설정하지 않아도 저장소는 정상 동작합니다(git 기본 merge로 처리됨).
+커밋·브랜치·PR 컨벤션, 씬/prefab 충돌 주의, Unity Smart Merge 설정은 **[CONTRIBUTING.md](CONTRIBUTING.md)** 를 참고하세요.
