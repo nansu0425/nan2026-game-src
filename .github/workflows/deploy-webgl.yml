@@ -1,0 +1,83 @@
+name: Deploy WebGL to GitHub Pages
+
+# main 에 push 하면 CI 가 WebGL 을 빌드해 GitHub Pages 로 자동 배포한다.
+# workflow_dispatch 로 수동 실행도 가능(라이선스 등록 후 즉시 검증용).
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+# GitHub Pages 로의 동시 배포는 하나만. 진행 중인 배포는 취소하지 않는다.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+# deploy-pages(OIDC) 에 필요한 최소 권한.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    name: Build WebGL
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (with LFS)
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      # Library 캐시로 이후 빌드 시간을 크게 단축한다.
+      - name: Cache Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-WebGL-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-WebGL-
+            Library-
+
+      # game-ci/unity-builder 가 ProjectSettings/ProjectVersion.txt 에서 Unity 버전을
+      # 자동 감지해 해당 WebGL 도커 이미지로 빌드한다. 압축(Gzip)·Decompression Fallback 등
+      # WebGL 설정은 커밋된 ProjectSettings 값을 사용한다.
+      - name: Build WebGL
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: WebGL
+
+      # unity-builder 산출물 경로(build/WebGL 또는 build/WebGL/WebGL)에 무관하게
+      # index.html 이 있는 디렉터리를 찾아 그 폴더만 Pages artifact 로 올린다.
+      - name: Locate WebGL output
+        id: webgl
+        run: |
+          index="$(find build -name index.html | head -n1)"
+          if [ -z "$index" ]; then
+            echo "::error::WebGL 빌드 산출물(index.html)을 찾지 못했습니다."
+            find build -maxdepth 3 -type d || true
+            exit 1
+          fi
+          dir="$(dirname "$index")"
+          echo "WebGL build directory: $dir"
+          echo "path=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ steps.webgl.outputs.path }}
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

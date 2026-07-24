@@ -6,13 +6,6 @@
 
 📄 대회 개요 → [Documentation/NAN_2026.md](Documentation/NAN_2026.md) · 사전 과제 제출 체크리스트 → [Documentation/ASSIGNMENT.md](Documentation/ASSIGNMENT.md)
 
-### 개발에 직접 영향을 주는 핵심 제약
-
-- **사전 과제 마감: 2026-08-10** (신청서 + 제출물). 참가 팀 발표 2026-08-22, 본선 2026-09-04~06.
-- **제출은 웹 빌드 또는 모바일 앱** — 보안상 **PC 실행 파일(`.exe`) 직접 제출 불가**. 심사자가 링크만으로 실행할 수 있어야 함(웹은 GitHub Pages 등). → Unity **WebGL** 빌드 또는 Android APK가 제출 타깃.
-- **유료 라이선스·유료 API 없이 실행 가능**해야 함 — 심사자가 API 키 없이 바로 플레이할 수 있는 구조로.
-- **public 저장소 + 커밋 기록 유지** 권장. 외부 에셋·AI 도구는 **출처·라이선스·활용 내역을 반드시 기록**(미기재 시 선발 취소 사유).
-
 > 참고: `nan2026-game`은 repository용 임시 이름입니다. 게임 이름이 확정되면 GitHub repo 이름 · 로컬 폴더 이름 · Unity Product Name(`Edit → Project Settings → Player`)을 바꾸면 됩니다.
 
 ## 환경
@@ -35,6 +28,14 @@ git lfs pull
 ```
 
 Unity Hub에서 위 폴더를 열 때 Editor 버전을 **6000.3.20f1**로 맞춥니다.
+
+## 웹 빌드 · 배포
+
+이 프로젝트는 **WebGL 빌드를 GitHub Pages 로 자동 배포**합니다. `main` 에 push 하면 GitHub Actions 가 WebGL 을 빌드해 배포하며, 심사자용 플레이 링크는 다음과 같습니다:
+
+**▶ https://nansu0425.github.io/nan2026-game/**
+
+빌드/배포 구조, 로컬 빌드 방법, CI 최초 1회 Unity 라이선스 세팅 절차는 **[Documentation/WEB_BUILD.md](Documentation/WEB_BUILD.md)** 를 참고하세요.
 
 ## 기여하기
 
