@@ -1,0 +1,65 @@
+# =============================================================
+# Unity .gitignore
+# Unity가 재생성하는 캐시·빌드·per-user 파일과 IDE 생성물 제외
+# =============================================================
+
+# Unity generated caches / build outputs / per-user
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]serSettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+
+# Asset meta 파일은 대응 에셋이 무시될 때만 함께 무시한다.
+# (Unity가 에셋-GUID 매핑에 사용하므로 절대 통째로 무시하면 안 됨)
+!/[Aa]ssets/**/*.meta
+
+# Visual Studio / Rider / IDE generated project files
+.vs/
+[Aa]ssets/Plugins/Editor/JetBrains*
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.slnx
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Unity3D generated meta files
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# Unity3D generated file on crash reports
+sysinfo.txt
+
+# OS / builds / packages
+.DS_Store
+*.apk
+*.aab
+*.unitypackage
+*.app
+
+# Crashlytics generated file
+crashlytics-build.properties
+
+# Packed Addressables
+/[Aa]ssets/[Aa]ddressable[Aa]ssets[Dd]ata/*/*.bin*
+
+# Temporary auto-generated Android Assets
+/[Aa]ssets/[Ss]treamingAssets/aa.meta
+/[Aa]ssets/[Ss]treamingAssets/aa/*

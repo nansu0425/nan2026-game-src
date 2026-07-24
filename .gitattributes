@@ -1,0 +1,125 @@
+# =============================================================
+# Unity .gitattributes
+#  - 텍스트 파일 line-ending 정규화
+#  - Unity YAML 에셋: 텍스트 + LF 고정 (+ 선택적 smart merge)
+#  - 대용량 바이너리 에셋: Git LFS 추적
+# =============================================================
+
+# 기본: 텍스트 자동 감지 + 작업본도 LF로 고정
+# eol=lf 를 박아 각 팀원의 core.autocrlf 설정과 무관하게 전원이 LF 작업본을
+# 갖게 한다(CRLF 변환 경고 제거).
+# 바이너리는 아래 LFS 규칙에서 -text 로 표시돼 이 정규화 대상에서 제외된다.
+* text=auto eol=lf
+
+# -------------------------------------------------------------
+# Unity YAML 에셋 (텍스트, LF 고정)
+# merge=unityyamlmerge 는 팀원이 UnityYAMLMerge(Smart Merge)를
+# git config에 등록하면 동작. 미등록 시 git 기본 merge로 fallback.
+# -------------------------------------------------------------
+*.unity           text eol=lf merge=unityyamlmerge
+*.prefab          text eol=lf merge=unityyamlmerge
+*.asset           text eol=lf merge=unityyamlmerge
+*.meta            text eol=lf merge=unityyamlmerge
+*.mat             text eol=lf merge=unityyamlmerge
+*.anim            text eol=lf merge=unityyamlmerge
+*.controller      text eol=lf merge=unityyamlmerge
+*.overrideController text eol=lf merge=unityyamlmerge
+*.physicMaterial  text eol=lf merge=unityyamlmerge
+*.physicsMaterial2D text eol=lf merge=unityyamlmerge
+*.playable        text eol=lf merge=unityyamlmerge
+*.mask            text eol=lf merge=unityyamlmerge
+*.brush           text eol=lf merge=unityyamlmerge
+*.flare           text eol=lf merge=unityyamlmerge
+*.fontsettings    text eol=lf merge=unityyamlmerge
+*.guiskin         text eol=lf merge=unityyamlmerge
+*.giparams        text eol=lf merge=unityyamlmerge
+*.renderTexture   text eol=lf merge=unityyamlmerge
+*.spriteatlas     text eol=lf merge=unityyamlmerge
+*.terrainlayer    text eol=lf merge=unityyamlmerge
+*.mixer           text eol=lf merge=unityyamlmerge
+*.shadervariants  text eol=lf merge=unityyamlmerge
+
+# 코드/설정 텍스트 파일
+*.cs              text diff=csharp
+*.shader          text
+*.cginc           text
+*.hlsl            text
+*.compute         text
+*.json            text
+*.xml             text
+*.txt             text
+*.md              text
+*.yml             text
+*.yaml            text
+
+# -------------------------------------------------------------
+# 대용량 바이너리 에셋 → Git LFS
+# -------------------------------------------------------------
+# 이미지
+*.png    filter=lfs diff=lfs merge=lfs -text
+*.jpg    filter=lfs diff=lfs merge=lfs -text
+*.jpeg   filter=lfs diff=lfs merge=lfs -text
+*.gif    filter=lfs diff=lfs merge=lfs -text
+*.bmp    filter=lfs diff=lfs merge=lfs -text
+*.tga    filter=lfs diff=lfs merge=lfs -text
+*.tif    filter=lfs diff=lfs merge=lfs -text
+*.tiff   filter=lfs diff=lfs merge=lfs -text
+*.psd    filter=lfs diff=lfs merge=lfs -text
+*.exr    filter=lfs diff=lfs merge=lfs -text
+*.hdr    filter=lfs diff=lfs merge=lfs -text
+*.dds    filter=lfs diff=lfs merge=lfs -text
+*.iff    filter=lfs diff=lfs merge=lfs -text
+*.pict   filter=lfs diff=lfs merge=lfs -text
+
+# 3D 모델
+*.fbx    filter=lfs diff=lfs merge=lfs -text
+*.obj    filter=lfs diff=lfs merge=lfs -text
+*.blend  filter=lfs diff=lfs merge=lfs -text
+*.dae    filter=lfs diff=lfs merge=lfs -text
+*.3ds    filter=lfs diff=lfs merge=lfs -text
+*.dxf    filter=lfs diff=lfs merge=lfs -text
+*.max    filter=lfs diff=lfs merge=lfs -text
+*.c4d    filter=lfs diff=lfs merge=lfs -text
+*.ma     filter=lfs diff=lfs merge=lfs -text
+*.mb     filter=lfs diff=lfs merge=lfs -text
+
+# 오디오
+*.wav    filter=lfs diff=lfs merge=lfs -text
+*.mp3    filter=lfs diff=lfs merge=lfs -text
+*.ogg    filter=lfs diff=lfs merge=lfs -text
+*.aif    filter=lfs diff=lfs merge=lfs -text
+*.aiff   filter=lfs diff=lfs merge=lfs -text
+*.flac   filter=lfs diff=lfs merge=lfs -text
+*.mod    filter=lfs diff=lfs merge=lfs -text
+*.it     filter=lfs diff=lfs merge=lfs -text
+*.s3m    filter=lfs diff=lfs merge=lfs -text
+*.xm     filter=lfs diff=lfs merge=lfs -text
+*.bank   filter=lfs diff=lfs merge=lfs -text
+
+# 비디오
+*.mp4    filter=lfs diff=lfs merge=lfs -text
+*.mov    filter=lfs diff=lfs merge=lfs -text
+*.webm   filter=lfs diff=lfs merge=lfs -text
+*.avi    filter=lfs diff=lfs merge=lfs -text
+*.wmv    filter=lfs diff=lfs merge=lfs -text
+*.asf    filter=lfs diff=lfs merge=lfs -text
+*.mpg    filter=lfs diff=lfs merge=lfs -text
+*.mpeg   filter=lfs diff=lfs merge=lfs -text
+*.m4v    filter=lfs diff=lfs merge=lfs -text
+
+# 폰트
+*.ttf    filter=lfs diff=lfs merge=lfs -text
+*.otf    filter=lfs diff=lfs merge=lfs -text
+
+# 기타 바이너리 / 네이티브 / 아카이브
+*.dll    filter=lfs diff=lfs merge=lfs -text
+*.so     filter=lfs diff=lfs merge=lfs -text
+*.dylib  filter=lfs diff=lfs merge=lfs -text
+*.a      filter=lfs diff=lfs merge=lfs -text
+*.pdf    filter=lfs diff=lfs merge=lfs -text
+*.zip    filter=lfs diff=lfs merge=lfs -text
+*.7z     filter=lfs diff=lfs merge=lfs -text
+*.gz     filter=lfs diff=lfs merge=lfs -text
+*.rar    filter=lfs diff=lfs merge=lfs -text
+*.bundle filter=lfs diff=lfs merge=lfs -text
+*.unity3d filter=lfs diff=lfs merge=lfs -text
