@@ -1,0 +1,99 @@
+# 웹 빌드 · 배포 (WebGL → GitHub Pages)
+
+이 프로젝트는 **Unity WebGL 빌드를 GitHub Pages 로 자동 배포**합니다. NAN 2026 제출물 #1(링크 클릭만으로 브라우저에서 바로 플레이)을 충족하기 위한 구성입니다.
+
+- **플레이 링크**: https://nansu0425.github.io/nan2026-game/
+- **워크플로**: [`.github/workflows/deploy-webgl.yml`](../.github/workflows/deploy-webgl.yml)
+- **로컬 빌드 스크립트**: [`Assets/Editor/WebGLBuilder.cs`](../Assets/Editor/WebGLBuilder.cs)
+
+---
+
+## 자동 배포 흐름
+
+1. `main` 에 push (또는 GitHub → Actions → "Deploy WebGL to GitHub Pages" 에서 **Run workflow** 수동 실행).
+2. CI 가 순서대로 실행: checkout(LFS) → `Library` 캐시 → `game-ci/unity-builder`(WebGL 빌드) → `index.html` 위치 탐지 → `upload-pages-artifact` → `deploy-pages`.
+3. 성공하면 위 플레이 링크가 **최신 빌드로 갱신**됩니다.
+
+> 첫 빌드는 캐시가 없어 수 분~십수 분 걸릴 수 있습니다(이후엔 `Library` 캐시로 단축). public 저장소라 Actions 사용 분은 무료입니다.
+
+---
+
+## 로컬 빌드 (검증 · 개발용)
+
+CI 없이 로컬에서 바로 빌드해 확인할 수 있습니다. 목적에 따라 두 가지 방법을 씁니다.
+
+### A. Pages 와 동일 조건으로 검증 (권장)
+
+CI/Pages 가 배포하는 것과 동일한 산출물을 만들어, `Content-Encoding` 헤더를 주지 않는 정적 서버(= GitHub Pages 와 같은 조건)에서 로드되는지 확인합니다.
+
+1. **빌드** — 둘 중 하나:
+   - Unity Editor 메뉴: `Build > WebGL Build` → `Builds/WebGL/` 에 생성(Gzip + Decompression Fallback 강제).
+   - 또는 CLI(batchmode, Editor 를 닫은 상태에서):
+     ```bash
+     "C:\Program Files\Unity\Hub\Editor\6000.3.20f1\Editor\Unity.exe" \
+       -batchmode -quit -projectPath . -executeMethod WebGLBuilder.Build -logFile -
+     ```
+2. **plain 정적 서버로 서빙해 브라우저로 확인**:
+   ```bash
+   cd Builds/WebGL
+   python -m http.server 8080
+   # 브라우저에서 http://localhost:8080/ 접속
+   ```
+   `python -m http.server` 는 `Content-Encoding` 헤더를 붙이지 않으므로 Pages 와 동일하게 **Decompression Fallback** 경로로 로드됩니다. 이게 Unity WebGL 을 Pages 에 올릴 때 가장 흔히 깨지는 지점이라, 여기서 정상 동작하면 Pages 에서도 로드됩니다.
+
+### B. 빠르게 실행만 확인 (Unity Build And Run)
+
+`File > Build Profiles`(Unity 6) → **WebGL** 선택 → **Build And Run**. Unity 가 빌드 후 로컬 서버를 띄우고 브라우저를 자동으로 엽니다. "게임이 도는지" 빠르게 볼 때 편리합니다.
+
+> **주의**: Build And Run 의 자체 서버는 헤더 처리·서빙 경로가 Pages 와 다를 수 있어 **Pages 조건을 충실히 재현하지 않습니다**(Decompression Fallback 이 깨져 있어도 로드될 수 있음). Pages 대응 검증은 위 **A** 로 하세요.
+
+`Builds/` 는 `.gitignore` 에 포함되어 커밋되지 않습니다(빌드 산출물은 CI 가 배포하므로 git 에 담지 않습니다).
+
+---
+
+## 압축 설정 (중요)
+
+WebGL 압축은 **Gzip + Decompression Fallback** 으로 설정합니다.
+
+- GitHub Pages·itch.io 같은 정적 호스팅은 응답에 `Content-Encoding` 헤더를 붙일 수 없습니다. 그래서 브라우저가 압축을 네이티브로 못 풀 때 **Unity 가 JS 로 복원(Decompression Fallback)** 하도록 켜야 합니다. 이 설정이 없으면 압축 빌드가 **로드에 실패**합니다.
+- 로컬 빌드는 `WebGLBuilder.cs` 가 이 값을 강제하고, CI 빌드는 커밋된 `ProjectSettings/ProjectSettings.asset` 값을 사용합니다.
+
+---
+
+## CI 최초 1회: Unity 라이선스 secret 등록 (필수)
+
+> **이 단계가 완료돼야 CI 빌드가 성공합니다.**
+>
+> **누가 하나 — repo admin 1명만, 1회면 됩니다.** secret 은 저장소(repository) 소속 값이라, 한 번 등록해두면 이후 **누가 `main` 에 push 하든 그 워크플로 실행이 같은 secret 을 자동으로 사용**합니다. 팀원이 각자 등록할 필요가 없고, 팀원 각자의 Unity 계정도 필요 없습니다(CI 는 등록된 그 하나의 계정으로 빌드). 단, secret 등록/수정은 repo **admin 권한**이 있어야 합니다.
+>
+> **로컬 빌드는 secret 과 무관합니다.** 팀원이 자기 PC 에서 빌드할 땐 각자 Unity Hub 로그인(자기 라이선스)을 쓰므로 아무 설정도 필요 없습니다 — secret 은 **CI 전용**입니다.
+>
+> 공식 가이드(항상 이걸 우선): **https://game.ci/docs/github/activation**
+
+Personal(무료) 라이선스 기준 요약:
+
+1. **`.ulf` 라이선스 파일 확보** — Unity Hub 에서 Personal 라이선스를 활성화하면 생성됩니다.
+   - Windows 경로: `C:\ProgramData\Unity\Unity_lic.ulf`
+   - 이 파일이 없으면 Unity Hub → **Preferences → Licenses** 에서 Personal 라이선스를 추가/활성화한 뒤 위 경로를 확인하세요.
+2. **GitHub repo → Settings → Secrets and variables → Actions → New repository secret** 에서 secret 3개를 등록:
+   - `UNITY_LICENSE` — 위 `.ulf` 파일의 **전체 내용**을 그대로 붙여넣기
+   - `UNITY_EMAIL` — Unity 계정 이메일
+   - `UNITY_PASSWORD` — Unity 계정 비밀번호
+   - (Pro/Plus 유료 라이선스라면 `.ulf` 대신 `UNITY_SERIAL` 방식 — 공식 가이드 참고.)
+3. 등록 후 `main` 에 push 하거나 Actions 에서 workflow 를 수동 실행하면 빌드·배포가 진행됩니다.
+
+**주의**: `.ulf` 내용·비밀번호는 절대 저장소에 커밋하지 마세요. GitHub Secrets 에만 저장합니다.
+
+---
+
+## GitHub Pages 설정
+
+- Pages source = **GitHub Actions** (repo → Settings → Pages). 이미 설정돼 있습니다.
+- 이 게임은 **project site** 라 개인 블로그(`https://nansu0425.github.io/`)와 독립입니다 — 서로 충돌하지 않습니다.
+- 게임은 `/nan2026-game/` 하위 경로에 서빙되며, Unity `APPLICATION:Default` 템플릿이 상대경로를 쓰므로 하위 경로에서도 정상 동작합니다.
+
+---
+
+## itch.io (후속 예정)
+
+대회 주최측의 itch.io 허용 여부 답장이 오면, 같은 WebGL 산출물에 `butler` 업로드 스텝을 추가할 예정입니다. 빌드 산출물은 두 플랫폼 공통이라 추가 작업은 작습니다.
