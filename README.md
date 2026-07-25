@@ -40,3 +40,7 @@ Unity Hub에서 위 폴더를 열 때 Editor 버전을 **6000.3.20f1**로 맞춥
 ## 기여하기
 
 커밋·브랜치·PR 컨벤션, 씬/prefab 충돌 주의, Unity Smart Merge 설정은 **[CONTRIBUTING.md](CONTRIBUTING.md)** 를 참고하세요.
+
+## 에셋 파이프라인
+
+에셋이 어떤 경로로 들어와 어떤 게이트를 통과하는지 — 라이선스 규칙, 폴더·네이밍 컨벤션, import 설정 강제, WebGL 에셋 예산은 **[Documentation/ASSET_PIPELINE.md](Documentation/ASSET_PIPELINE.md)** 를 참고하세요.
