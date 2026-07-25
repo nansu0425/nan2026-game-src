@@ -2,9 +2,19 @@ name: Deploy WebGL to GitHub Pages
 
 # main 에 push 하면 CI 가 WebGL 을 빌드해 GitHub Pages 로 자동 배포한다.
 # workflow_dispatch 로 수동 실행도 가능(라이선스 등록 후 즉시 검증용).
+#
+# paths-ignore: 문서만 바뀐 push 는 빌드 입력(Assets·Packages·ProjectSettings)이
+# 그대로라 산출물이 동일하므로 빌드·재배포를 건너뛴다. 변경 파일이 *전부* 아래
+# 패턴에 해당할 때만 스킵되므로, 문서와 코드가 섞인 push 는 정상적으로 빌드된다.
+# glob 의미론(`*` 가 `/` 를 넘는지)에 의존하지 않도록 경로를 명시했다 —
+# 루트에 새 .md 를 추가하면 이 목록에도 넣어야 한다.
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - 'Documentation/**'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
   workflow_dispatch:
 
 # GitHub Pages 로의 동시 배포는 하나만. 진행 중인 배포는 취소하지 않는다.
