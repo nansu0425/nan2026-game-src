@@ -10,13 +10,11 @@ using UnityEngine.SceneManagement;
 public sealed class MannyAssetPostprocessor : AssetPostprocessor
 {
     const string MannyRoot = "Assets/Characters/Manny/";
-    const string ImportMarker = "NAN2026_MANNY_IMPORT_V1";
+    const string AnimationRoot =
+        MannyRoot + "Animations/Default/";
+    const string ImportMarker = "NAN2026_MANNY_IMPORT_V2";
     const string ModelPath =
         MannyRoot + "Models/Default/SKM_Manny_Simple.fbx";
-    const string IdlePath =
-        MannyRoot + "Animations/Default/MM_Idle.fbx";
-    const string RunPath =
-        MannyRoot + "Animations/Default/MF_Unarmed_Jog_Fwd.fbx";
 
     void OnPreprocessModel()
     {
@@ -31,7 +29,9 @@ public sealed class MannyAssetPostprocessor : AssetPostprocessor
         importer.materialImportMode = ModelImporterMaterialImportMode.None;
         importer.userData = ImportMarker;
 
-        bool isAnimation = assetPath == IdlePath || assetPath == RunPath;
+        bool isAnimation =
+            assetPath.StartsWith(AnimationRoot, StringComparison.Ordinal) &&
+            assetPath.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase);
         importer.importAnimation = isAnimation;
 
         if (!isAnimation)
@@ -68,7 +68,13 @@ public sealed class MannyAssetPostprocessor : AssetPostprocessor
         string[] movedFromAssetPaths)
     {
         if (importedAssets.Any(path =>
-                path == ModelPath || path == IdlePath || path == RunPath))
+                path == ModelPath ||
+                (path.StartsWith(
+                     AnimationRoot,
+                     StringComparison.Ordinal) &&
+                 path.EndsWith(
+                     ".fbx",
+                     StringComparison.OrdinalIgnoreCase))))
         {
             MannyAnimationSetup.Schedule();
         }
@@ -77,14 +83,16 @@ public sealed class MannyAssetPostprocessor : AssetPostprocessor
 
 public static class MannyAnimationSetup
 {
-    const string ImportMarker = "NAN2026_MANNY_IMPORT_V1";
+    const string ImportMarker = "NAN2026_MANNY_IMPORT_V2";
     const string MannyRoot = "Assets/Characters/Manny";
     const string ModelPath =
         MannyRoot + "/Models/Default/SKM_Manny_Simple.fbx";
     const string IdlePath =
         MannyRoot + "/Animations/Default/MM_Idle.fbx";
-    const string RunPath =
-        MannyRoot + "/Animations/Default/MF_Unarmed_Jog_Fwd.fbx";
+    const string WalkFolder =
+        MannyRoot + "/Animations/Default/FMCBaseLocomotion/Walk";
+    const string JogFolder =
+        MannyRoot + "/Animations/Default/FMCBaseLocomotion/Jog";
     const string Texture01Path =
         MannyRoot + "/Textures/Default/T_Manny_01_D.png";
     const string Normal01Path =
@@ -96,9 +104,12 @@ public static class MannyAnimationSetup
     const string GeneratedIdlePath =
         MannyRoot +
         "/Animations/Default/Generated/Manny_Idle_AxisSafe.anim";
-    const string GeneratedRunPath =
+    const string GeneratedLocomotionFolder =
         MannyRoot +
-        "/Animations/Default/Generated/Manny_Run_InPlace.anim";
+        "/Animations/Default/Generated/FMCBaseLocomotion";
+    const string LocomotionSyncProfilePath =
+        GeneratedLocomotionFolder +
+        "/MannyLocomotionSyncProfile.asset";
     const string Material01Path =
         MannyRoot + "/Materials/Default/Manny_01.mat";
     const string Material02Path =
@@ -109,16 +120,401 @@ public static class MannyAnimationSetup
         MannyRoot + "/Prefabs/Default/MannyPlayerVisual.prefab";
     const string ScenePath = "Assets/Scenes/SampleSceneChanpago.unity";
     const string SetupRequestPath = "Library/MannyAnimationSetup.request";
+    static readonly string[] DirectionNames =
+    {
+        "Fwd",
+        "Fwd_Left",
+        "Left",
+        "Bwd_Left",
+        "Bwd",
+        "Bwd_Right",
+        "Right",
+        "Fwd_Right"
+    };
+    // BS_Idle_Walk_Run has a duplicated backward sample at both ends so
+    // interpolation stays continuous across the -180 / +180 seam.
+    static readonly float[] FmcDirectionAngles =
+    {
+        -180f,
+        -135f,
+        -90f,
+        -45f,
+        0f,
+        45f,
+        90f,
+        135f,
+        180f
+    };
+    static readonly int[] FmcDirectionClipIndexes =
+    {
+        4,
+        3,
+        2,
+        1,
+        0,
+        7,
+        6,
+        5,
+        4
+    };
+    // Production FMC BlendSpace:
+    // Direction -180..180 and Speed 0..600 cm/s.
+    // Unity's directional 2D tree represents the same polar samples with
+    // radius = Speed / 600.
+    const float FmcWalkSpeed = 300f;
+    const float FmcJogSpeed = 600f;
+    static readonly string[] WalkSourcePaths =
+        DirectionNames
+            .Select(direction =>
+                $"{WalkFolder}/MF_Unarmed_Walk_{direction}.fbx")
+            .ToArray();
+    static readonly string[] JogSourcePaths =
+        DirectionNames
+            .Select(direction =>
+                $"{JogFolder}/MF_Unarmed_Jog_{direction}.fbx")
+            .ToArray();
+    // Exact UE L/R Sync Markers exported from ABP_FMC_Base locomotion clips.
+    // Arrays intentionally follow DirectionNames order.
+    static readonly MannyFootSyncMarker[][] WalkSyncMarkers =
+    {
+        // MF_Unarmed_Walk_Fwd
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.23625189065933228f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.59254860877990723f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.98149406909942638f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.3590834140777588f)
+        },
+        // MF_Unarmed_Walk_Fwd_Left
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.23341286182403564f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.5897095799446106f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.975816011428833f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.349146842956543f)
+        },
+        // MF_Unarmed_Walk_Left
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.35178199410438538f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.72034955024719238f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.0990744829177856f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.4473273754119873f)
+        },
+        // MF_Unarmed_Walk_Bwd_Left
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.2290029972791672f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.5338510274887085f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.88916999101638794f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.2687150239944458f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.5998070240020752f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.9914660453796389f)
+        },
+        // MF_Unarmed_Walk_Bwd
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.22900326550006864f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.53385066986083984f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.88916957378387451f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.2687146663665771f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.5998072624206543f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.9914655685424805f)
+        },
+        // MF_Unarmed_Walk_Bwd_Right
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.2290029972791672f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.5338510274887085f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.88916999101638794f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.2687150239944458f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.5998070240020752f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.9914660453796389f)
+        },
+        // MF_Unarmed_Walk_Right
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.26616981625556946f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.65069901943206787f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.0178154706954956f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.4241105318069458f)
+        },
+        // MF_Unarmed_Walk_Fwd_Right
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.20786170661449432f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.58403158187866211f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.9772355556488036f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.3434687852859497f)
+        }
+    };
+    static readonly MannyFootSyncMarker[][] JogSyncMarkers =
+    {
+        // MF_Unarmed_Jog_Fwd
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.2782522439956665f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.56581318378448486f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.85170227289199829f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.1526381969451904f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.4134492874145508f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.7344475984573364f)
+        },
+        // MF_Unarmed_Jog_Fwd_Left
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.2782520055770874f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.56581300497055054f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.85170197486877441f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.1526379585266111f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.4134490489959717f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.7344479560852051f)
+        },
+        // MF_Unarmed_Jog_Left
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.19071504473686215f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.45770889520645142f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.71164321899414063f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.97138184309005737f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.2093546390533447f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.4502294063568115f)
+        },
+        // MF_Unarmed_Jog_Bwd_Left
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.16953499615192413f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.43498295545578f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.68055802583694458f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.94884502887725841f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.1859029531478882f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.4399950504302981f)
+        },
+        // MF_Unarmed_Jog_Bwd
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.16953496634960177f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.43498313426971441f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.68055814504623413f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.94884532690048218f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.1859033107757568f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.4399954080581665f)
+        },
+        // MF_Unarmed_Jog_Bwd_Right
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.16953499615192413f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.43498295545578f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.68055802583694458f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.94884502887725841f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.1859029531478882f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.4399950504302981f)
+        },
+        // MF_Unarmed_Jog_Right
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.22707319259643555f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.52889233827590942f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.819229245185852f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.0931628942489624f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.3851401805877686f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.6787576675415039f)
+        },
+        // MF_Unarmed_Jog_Fwd_Right
+        new[]
+        {
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.2782520055770874f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                0.56581300497055054f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                0.85170197486877441f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.1526379585266111f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                1.4134490489959717f),
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                1.7344479560852051f)
+        }
+    };
+    static readonly string[] DirectionalSourcePaths =
+        WalkSourcePaths.Concat(JogSourcePaths).ToArray();
     static readonly string[] ImportedSourcePaths =
+    new[]
     {
         ModelPath,
         IdlePath,
-        RunPath,
         Texture01Path,
         Normal01Path,
         Texture02Path,
         Normal02Path
-    };
+    }.Concat(DirectionalSourcePaths).ToArray();
 
     public static void Schedule()
     {
@@ -152,6 +548,15 @@ public static class MannyAnimationSetup
     [MenuItem("Tools/Nan2026/Setup Manny Animation Test")]
     public static void SetupFromMenu()
     {
+        AssetDatabase.Refresh(
+            ImportAssetOptions.ForceSynchronousImport |
+            ImportAssetOptions.ForceUpdate);
+        if (!ImportSettingsAreConfigured())
+            ReimportSourceAssets();
+        if (!AnimationClipsAreConfigured())
+            ConfigureAllAnimationClips();
+        if (SceneManager.GetActiveScene().path != ScenePath)
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
         Setup(showDialogOnFailure: true);
     }
 
@@ -183,14 +588,7 @@ public static class MannyAnimationSetup
 
         if (!AnimationClipsAreConfigured())
         {
-            ConfigureAnimationClip(
-                IdlePath,
-                "Idle",
-                lockRootRotation: true);
-            ConfigureAnimationClip(
-                RunPath,
-                "Run",
-                lockRootRotation: false);
+            ConfigureAllAnimationClips();
             Schedule();
             return;
         }
@@ -211,6 +609,7 @@ public static class MannyAnimationSetup
             EnsureFolder(MannyRoot + "/Controllers/Default");
             EnsureFolder(MannyRoot + "/Prefabs/Default");
             EnsureFolder(MannyRoot + "/Animations/Default/Generated");
+            EnsureFolder(GeneratedLocomotionFolder);
 
             Material material01 = CreateOrUpdateMaterial(
                 Material01Path,
@@ -220,9 +619,18 @@ public static class MannyAnimationSetup
                 Material02Path,
                 Texture02Path,
                 Normal02Path);
-            AnimatorController animatorController = CreateAnimatorController();
+            AnimatorController animatorController = CreateAnimatorController(
+                out AnimationClip idle,
+                out AnimationClip[] walks,
+                out AnimationClip[] jogs);
+            MannyLocomotionSyncProfile locomotionSyncProfile =
+                CreateOrUpdateLocomotionSyncProfile(
+                    idle,
+                    walks,
+                    jogs);
             GameObject visualPrefab = CreateVisualPrefab(
                 animatorController,
+                locomotionSyncProfile,
                 material01,
                 material02);
 
@@ -234,8 +642,10 @@ public static class MannyAnimationSetup
                 File.Delete(SetupRequestPath);
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             Debug.Log(
-                "NAN2026_MANNY_SETUP: PASS - Manny visual, Idle/Run " +
-                "Blend Tree, materials, scene, and build settings are configured.");
+                "NAN2026_MANNY_SETUP: PASS - ABP_FMC_Base " +
+                "marker-synchronized Direction x Speed locomotion, " +
+                "independent mouse facing, scene, and build settings " +
+                "are configured.");
         }
         catch (Exception exception)
         {
@@ -254,7 +664,8 @@ public static class MannyAnimationSetup
     {
         return AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath) != null &&
                LoadAnimationClip(IdlePath) != null &&
-               LoadAnimationClip(RunPath) != null;
+               DirectionalSourcePaths.All(path =>
+                   LoadAnimationClip(path) != null);
     }
 
     static bool ImportSettingsAreConfigured()
@@ -284,14 +695,19 @@ public static class MannyAnimationSetup
 
     static bool AnimationClipsAreConfigured()
     {
-        return AnimationClipIsConfigured(
-                   IdlePath,
-                   "Idle",
-                   lockRootRotation: true) &&
-               AnimationClipIsConfigured(
-                   RunPath,
-                   "Run",
-                   lockRootRotation: false);
+        if (!AnimationClipIsConfigured(
+                IdlePath,
+                "Idle",
+                lockRootRotation: true))
+        {
+            return false;
+        }
+
+        return DirectionalSourcePaths.All(path =>
+            AnimationClipIsConfigured(
+                path,
+                Path.GetFileNameWithoutExtension(path),
+                lockRootRotation: false));
     }
 
     static bool AnimationClipIsConfigured(
@@ -341,6 +757,37 @@ public static class MannyAnimationSetup
         importer.SaveAndReimport();
     }
 
+    static void ConfigureAllAnimationClips()
+    {
+        if (!AnimationClipIsConfigured(
+                IdlePath,
+                "Idle",
+                lockRootRotation: true))
+        {
+            ConfigureAnimationClip(
+                IdlePath,
+                "Idle",
+                lockRootRotation: true);
+        }
+
+        foreach (string path in DirectionalSourcePaths)
+        {
+            string clipName = Path.GetFileNameWithoutExtension(path);
+            if (AnimationClipIsConfigured(
+                    path,
+                    clipName,
+                    lockRootRotation: false))
+            {
+                continue;
+            }
+
+            ConfigureAnimationClip(
+                path,
+                clipName,
+                lockRootRotation: false);
+        }
+    }
+
     static Material CreateOrUpdateMaterial(
         string materialPath,
         string texturePath,
@@ -377,18 +824,28 @@ public static class MannyAnimationSetup
         return material;
     }
 
-    static AnimatorController CreateAnimatorController()
+    static AnimatorController CreateAnimatorController(
+        out AnimationClip idle,
+        out AnimationClip[] walks,
+        out AnimationClip[] jogs)
     {
-        AnimationClip idle = CreateOrUpdateAxisSafeClip(
+        idle = CreateOrUpdateAxisSafeClip(
             IdlePath,
             GeneratedIdlePath,
             "Manny Idle Axis Safe");
-        AnimationClip run = CreateOrUpdateAxisSafeClip(
-            RunPath,
-            GeneratedRunPath,
-            "Manny Run In Place");
-        if (idle == null || run == null)
-            throw new InvalidOperationException("Idle or Run clip was not imported.");
+        walks = CreateDirectionalClips(
+            WalkSourcePaths,
+            "Walk");
+        jogs = CreateDirectionalClips(
+            JogSourcePaths,
+            "Jog");
+        if (idle == null ||
+            walks.Any(clip => clip == null) ||
+            jogs.Any(clip => clip == null))
+        {
+            throw new InvalidOperationException(
+                "Idle or directional locomotion clip was not imported.");
+        }
 
         AnimatorController controller =
             AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
@@ -398,56 +855,313 @@ public static class MannyAnimationSetup
                 AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
         }
 
-        if (!controller.parameters.Any(parameter => parameter.name == "Speed"))
-            controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
+        EnsureFloatParameter(controller, "Direction");
+        EnsureFloatParameter(controller, "GroundSpeed");
+        EnsureBoolParameter(controller, "ShouldMove");
+        EnsureFloatParameter(controller, "AimYaw");
+        RemoveParameterIfPresent(controller, "MoveX");
+        RemoveParameterIfPresent(controller, "MoveY");
+        RemoveLayerIfPresent(controller, "Upper Body Aim");
+        RemoveParameterIfPresent(controller, "UpperBodyMove");
 
-        BlendTree locomotion = AssetDatabase.LoadAllAssetsAtPath(ControllerPath)
-            .OfType<BlendTree>()
-            .FirstOrDefault(tree => tree.name == "Idle Run Locomotion");
-        if (locomotion == null)
-        {
-            locomotion = new BlendTree
-            {
-                name = "Idle Run Locomotion"
-            };
-            AssetDatabase.AddObjectToAsset(locomotion, controller);
-        }
-
-        locomotion.blendType = BlendTreeType.Simple1D;
-        locomotion.blendParameter = "Speed";
+        BlendTree locomotion = GetOrCreateBlendTree(
+            controller,
+            "FMC Base Locomotion 2D",
+            "Directional Locomotion 2D");
+        locomotion.blendType = BlendTreeType.FreeformCartesian2D;
+        locomotion.blendParameter = "Direction";
+        locomotion.blendParameterY = "GroundSpeed";
         locomotion.useAutomaticThresholds = false;
-        locomotion.children = new[]
+        ChildMotion[] locomotionChildren =
+            new ChildMotion[FmcDirectionAngles.Length * 3];
+        for (int sampleIndex = 0;
+             sampleIndex < FmcDirectionAngles.Length;
+             sampleIndex++)
         {
-            new ChildMotion
-            {
-                motion = idle,
-                threshold = 0f,
-                timeScale = 1f
-            },
-            new ChildMotion
-            {
-                motion = run,
-                threshold = 1f,
-                timeScale = 1f
-            }
-        };
+            float direction = FmcDirectionAngles[sampleIndex];
+            int clipIndex = FmcDirectionClipIndexes[sampleIndex];
+            locomotionChildren[sampleIndex] =
+                new ChildMotion
+                {
+                    motion = idle,
+                    position = new Vector2(direction, 0f),
+                    timeScale = 1f,
+                    cycleOffset = 0f
+                };
+            locomotionChildren[
+                FmcDirectionAngles.Length + sampleIndex] =
+                new ChildMotion
+                {
+                    motion = walks[clipIndex],
+                    position = new Vector2(direction, FmcWalkSpeed),
+                    timeScale = 1f,
+                    cycleOffset = 0f
+                };
+            locomotionChildren[
+                FmcDirectionAngles.Length * 2 + sampleIndex] =
+                new ChildMotion
+                {
+                    motion = jogs[clipIndex],
+                    position = new Vector2(direction, FmcJogSpeed),
+                    timeScale = 1f,
+                    cycleOffset = 0f
+                };
+        }
+        locomotion.children = locomotionChildren;
 
-        AnimatorStateMachine stateMachine = controller.layers[0].stateMachine;
-        AnimatorState locomotionState = stateMachine.states
+        AnimatorStateMachine baseStateMachine =
+            controller.layers[0].stateMachine;
+        AnimatorState idleState = baseStateMachine.states
             .Select(child => child.state)
-            .FirstOrDefault(state => state.name == "Idle / Run");
+            .FirstOrDefault(state => state.name == "Idle");
+        if (idleState == null)
+        {
+            idleState = baseStateMachine.AddState(
+                "Idle",
+                new Vector3(100f, 100f));
+        }
+        idleState.motion = idle;
+
+        AnimatorState locomotionState = baseStateMachine.states
+            .Select(child => child.state)
+            .FirstOrDefault(state =>
+                state.name == "FMC Base Locomotion" ||
+                state.name == "Directional Locomotion" ||
+                state.name == "Idle / Run");
         if (locomotionState == null)
         {
             locomotionState =
-                stateMachine.AddState("Idle / Run", new Vector3(300f, 100f));
+                baseStateMachine.AddState(
+                    "FMC Base Locomotion",
+                    new Vector3(360f, 100f));
         }
 
+        locomotionState.name = "FMC Base Locomotion";
         locomotionState.motion = locomotion;
-        stateMachine.defaultState = locomotionState;
+        baseStateMachine.defaultState = idleState;
 
+        foreach (AnimatorStateTransition transition in
+                 idleState.transitions.ToArray())
+        {
+            idleState.RemoveTransition(transition);
+        }
+        foreach (AnimatorStateTransition transition in
+                 locomotionState.transitions.ToArray())
+        {
+            locomotionState.RemoveTransition(transition);
+        }
+
+        AnimatorStateTransition beginMoving =
+            idleState.AddTransition(locomotionState);
+        beginMoving.hasExitTime = false;
+        beginMoving.hasFixedDuration = true;
+        beginMoving.duration = 0.2f;
+        beginMoving.AddCondition(
+            AnimatorConditionMode.If,
+            0f,
+            "ShouldMove");
+
+        AnimatorStateTransition stopMoving =
+            locomotionState.AddTransition(idleState);
+        stopMoving.hasExitTime = false;
+        stopMoving.hasFixedDuration = true;
+        stopMoving.duration = 0.3f;
+        stopMoving.AddCondition(
+            AnimatorConditionMode.IfNot,
+            0f,
+            "ShouldMove");
+
+        EditorUtility.SetDirty(idleState);
+        EditorUtility.SetDirty(locomotionState);
+        EditorUtility.SetDirty(beginMoving);
+        EditorUtility.SetDirty(stopMoving);
         EditorUtility.SetDirty(controller);
         EditorUtility.SetDirty(locomotion);
         return controller;
+    }
+
+    static MannyLocomotionSyncProfile CreateOrUpdateLocomotionSyncProfile(
+        AnimationClip idle,
+        AnimationClip[] walks,
+        AnimationClip[] jogs)
+    {
+        if (idle == null ||
+            walks == null ||
+            jogs == null ||
+            walks.Length != DirectionNames.Length ||
+            jogs.Length != DirectionNames.Length ||
+            WalkSyncMarkers.Length != DirectionNames.Length ||
+            JogSyncMarkers.Length != DirectionNames.Length)
+        {
+            throw new InvalidOperationException(
+                "FMC locomotion clips and sync-marker tables must each " +
+                "contain all eight directions.");
+        }
+
+        MannyLocomotionSyncProfile profile =
+            AssetDatabase.LoadAssetAtPath<MannyLocomotionSyncProfile>(
+                LocomotionSyncProfilePath);
+        if (profile == null)
+        {
+            profile =
+                ScriptableObject.CreateInstance<MannyLocomotionSyncProfile>();
+            profile.name = "Manny Locomotion Sync Profile";
+            AssetDatabase.CreateAsset(profile, LocomotionSyncProfilePath);
+        }
+
+        profile.Configure(
+            idle,
+            CreateSyncProfileEntries(
+                WalkSourcePaths,
+                walks,
+                WalkSyncMarkers),
+            CreateSyncProfileEntries(
+                JogSourcePaths,
+                jogs,
+                JogSyncMarkers));
+        if (!profile.IsValid)
+        {
+            throw new InvalidOperationException(
+                "Generated Manny locomotion sync profile is invalid.");
+        }
+
+        EditorUtility.SetDirty(profile);
+        return profile;
+    }
+
+    static MannyLocomotionSyncClip[] CreateSyncProfileEntries(
+        string[] sourcePaths,
+        AnimationClip[] clips,
+        MannyFootSyncMarker[][] markerSets)
+    {
+        MannyLocomotionSyncClip[] entries =
+            new MannyLocomotionSyncClip[DirectionNames.Length];
+        for (int index = 0; index < entries.Length; index++)
+        {
+            AnimationClip clip = clips[index];
+            MannyFootSyncMarker[] markers = markerSets[index];
+            if (clip == null || markers == null)
+            {
+                throw new InvalidOperationException(
+                    $"Missing FMC sync-profile data at direction " +
+                    $"{DirectionNames[index]}.");
+            }
+
+            if (markers.Any(marker =>
+                    marker.Time < 0f ||
+                    marker.Time > clip.length + 0.001f))
+            {
+                throw new InvalidOperationException(
+                    $"Sync marker falls outside generated clip " +
+                    $"{clip.name} ({clip.length:F4}s).");
+            }
+
+            MannyLocomotionSyncClip entry =
+                new MannyLocomotionSyncClip();
+            entry.Configure(
+                Path.GetFileNameWithoutExtension(sourcePaths[index]),
+                clip,
+                markers.ToArray());
+            entries[index] = entry;
+        }
+
+        return entries;
+    }
+
+    static AnimationClip[] CreateDirectionalClips(
+        string[] sourcePaths,
+        string gaitName)
+    {
+        AnimationClip[] clips = new AnimationClip[sourcePaths.Length];
+        for (int index = 0; index < sourcePaths.Length; index++)
+        {
+            string sourcePath = sourcePaths[index];
+            string sourceName =
+                Path.GetFileNameWithoutExtension(sourcePath);
+            string generatedPath =
+                $"{GeneratedLocomotionFolder}/{sourceName}_InPlace.anim";
+            clips[index] = CreateOrUpdateAxisSafeClip(
+                sourcePath,
+                generatedPath,
+                $"FMC Base {gaitName} {DirectionNames[index]} In Place");
+        }
+
+        return clips;
+    }
+
+    static void EnsureFloatParameter(
+        AnimatorController controller,
+        string parameterName)
+    {
+        if (!controller.parameters.Any(parameter =>
+                parameter.name == parameterName))
+        {
+            controller.AddParameter(
+                parameterName,
+                AnimatorControllerParameterType.Float);
+        }
+    }
+
+    static void EnsureBoolParameter(
+        AnimatorController controller,
+        string parameterName)
+    {
+        if (!controller.parameters.Any(parameter =>
+                parameter.name == parameterName))
+        {
+            controller.AddParameter(
+                parameterName,
+                AnimatorControllerParameterType.Bool);
+        }
+    }
+
+    static void RemoveParameterIfPresent(
+        AnimatorController controller,
+        string parameterName)
+    {
+        AnimatorControllerParameter parameter =
+            controller.parameters.FirstOrDefault(candidate =>
+                candidate.name == parameterName);
+        if (parameter != null)
+            controller.RemoveParameter(parameter);
+    }
+
+    static void RemoveLayerIfPresent(
+        AnimatorController controller,
+        string layerName)
+    {
+        int layerIndex = Array.FindIndex(
+            controller.layers,
+            layer => layer.name == layerName);
+        if (layerIndex > 0)
+            controller.RemoveLayer(layerIndex);
+    }
+
+    static BlendTree GetOrCreateBlendTree(
+        AnimatorController controller,
+        string treeName,
+        string legacyName)
+    {
+        BlendTree[] trees = AssetDatabase
+            .LoadAllAssetsAtPath(ControllerPath)
+            .OfType<BlendTree>()
+            .ToArray();
+        BlendTree tree = trees.FirstOrDefault(candidate =>
+            candidate.name == treeName);
+        if (tree == null && !string.IsNullOrEmpty(legacyName))
+        {
+            tree = trees.FirstOrDefault(candidate =>
+                candidate.name == legacyName);
+        }
+
+        if (tree == null)
+        {
+            tree = new BlendTree();
+            AssetDatabase.AddObjectToAsset(tree, controller);
+        }
+
+        tree.name = treeName;
+        return tree;
     }
 
     static AnimationClip CreateOrUpdateAxisSafeClip(
@@ -485,10 +1199,18 @@ public static class MannyAnimationSetup
             if (IsRootTransformCurve(binding))
                 continue;
 
+            AnimationCurve sourceCurve =
+                AnimationUtility.GetEditorCurve(source, binding);
+            AnimationCurve copiedCurve =
+                new(sourceCurve.keys)
+                {
+                    preWrapMode = sourceCurve.preWrapMode,
+                    postWrapMode = sourceCurve.postWrapMode
+                };
             AnimationUtility.SetEditorCurve(
                 generated,
                 binding,
-                AnimationUtility.GetEditorCurve(source, binding));
+                copiedCurve);
         }
 
         foreach (EditorCurveBinding binding in
@@ -548,6 +1270,7 @@ public static class MannyAnimationSetup
 
     static GameObject CreateVisualPrefab(
         RuntimeAnimatorController animatorController,
+        MannyLocomotionSyncProfile locomotionSyncProfile,
         Material material01,
         Material material02)
     {
@@ -565,7 +1288,17 @@ public static class MannyAnimationSetup
         animator.runtimeAnimatorController = animatorController;
         animator.applyRootMotion = false;
         animator.updateMode = AnimatorUpdateMode.Normal;
-        animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+        MannyMarkerSyncedLocomotion markerSyncedLocomotion =
+            instance.GetComponent<MannyMarkerSyncedLocomotion>();
+        if (markerSyncedLocomotion == null)
+        {
+            markerSyncedLocomotion =
+                instance.AddComponent<MannyMarkerSyncedLocomotion>();
+        }
+        markerSyncedLocomotion.Configure(locomotionSyncProfile);
+        EditorUtility.SetDirty(markerSyncedLocomotion);
 
         foreach (SkinnedMeshRenderer renderer in
                  instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
