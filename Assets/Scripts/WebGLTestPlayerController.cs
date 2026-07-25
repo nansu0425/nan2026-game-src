@@ -11,22 +11,45 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     [SerializeField] float gravity = -22f;
     [SerializeField] float rotationSpeed = 12f;
 
-    [Header("Camera")]
+    [Header("Quarter View Camera")]
     [SerializeField] Transform followCamera;
-    [SerializeField] Vector3 cameraOffset = new(7f, 6f, -9f);
+    [SerializeField] Vector3 cameraOffset = new(9f, 12f, -9f);
+    [SerializeField] float cameraFieldOfView = 45f;
     [SerializeField] float cameraSmoothTime = 0.12f;
 
+    [Header("Animation")]
+    [SerializeField] Animator animator;
+    [SerializeField] float animationDampTime = 0.1f;
+
+    static readonly int SpeedParameter = Animator.StringToHash("Speed");
+
     CharacterController characterController;
+    Vector3 smoothedCameraFocusPoint;
     Vector3 cameraVelocity;
     float verticalVelocity;
     float smoothedDeltaTime;
     GUIStyle titleStyle;
     GUIStyle labelStyle;
+#if UNITY_EDITOR
+    Vector2? editorMovementOverride;
+#endif
 
     public void AssignCamera(Transform cameraTransform)
     {
         followCamera = cameraTransform;
     }
+
+    public void AssignAnimator(Animator targetAnimator)
+    {
+        animator = targetAnimator;
+    }
+
+#if UNITY_EDITOR
+    public void SetEditorMovementOverride(Vector2? movement)
+    {
+        editorMovementOverride = movement;
+    }
+#endif
 
     void Awake()
     {
@@ -34,6 +57,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         if (followCamera == null && Camera.main != null)
             followCamera = Camera.main.transform;
+
+        if (animator == null)
+            animator = GetComponentInChildren<Animator>();
 
         SnapCamera();
     }
@@ -66,7 +92,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         Vector3 velocity = moveDirection * speed + Vector3.up * verticalVelocity;
         characterController.Move(velocity * Time.deltaTime);
 
-        if (moveDirection.sqrMagnitude > 0.001f)
+        bool isMoving = moveDirection.sqrMagnitude > 0.001f;
+        UpdateAnimation(isMoving);
+
+        if (isMoving)
         {
             Quaternion targetRotation = Quaternion.LookRotation(moveDirection);
             transform.rotation = Quaternion.Slerp(
@@ -76,23 +105,40 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         }
     }
 
+    void UpdateAnimation(bool isMoving)
+    {
+        if (animator == null)
+            return;
+
+        animator.SetFloat(
+            SpeedParameter,
+            isMoving ? 1f : 0f,
+            animationDampTime,
+            Time.deltaTime);
+    }
+
     void LateUpdate()
     {
         if (followCamera == null)
             return;
 
-        Vector3 focusPoint = transform.position + Vector3.up * 0.8f;
-        Vector3 targetPosition = focusPoint + cameraOffset;
-        followCamera.position = Vector3.SmoothDamp(
-            followCamera.position,
-            targetPosition,
+        Vector3 targetFocusPoint = transform.position + Vector3.up * 0.8f;
+        smoothedCameraFocusPoint = Vector3.SmoothDamp(
+            smoothedCameraFocusPoint,
+            targetFocusPoint,
             ref cameraVelocity,
             cameraSmoothTime);
-        followCamera.rotation = Quaternion.LookRotation(focusPoint - followCamera.position);
+        followCamera.position = smoothedCameraFocusPoint + cameraOffset;
+        followCamera.rotation = GetFixedCameraRotation();
     }
 
     Vector2 ReadMovementInput()
     {
+#if UNITY_EDITOR
+        if (editorMovementOverride.HasValue)
+            return Vector2.ClampMagnitude(editorMovementOverride.Value, 1f);
+#endif
+
         Keyboard keyboard = Keyboard.current;
         if (keyboard == null)
             return Vector2.zero;
@@ -132,9 +178,26 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (followCamera == null)
             return;
 
+        Camera camera = followCamera.GetComponent<Camera>();
+        if (camera != null)
+            camera.fieldOfView = cameraFieldOfView;
+
         Vector3 focusPoint = transform.position + Vector3.up * 0.8f;
-        followCamera.position = focusPoint + cameraOffset;
-        followCamera.rotation = Quaternion.LookRotation(focusPoint - followCamera.position);
+        smoothedCameraFocusPoint = focusPoint;
+        cameraVelocity = Vector3.zero;
+        followCamera.position = smoothedCameraFocusPoint + cameraOffset;
+        followCamera.rotation = GetFixedCameraRotation();
+    }
+
+    Quaternion GetFixedCameraRotation()
+    {
+        Vector3 lookDirection = -cameraOffset;
+        if (lookDirection.sqrMagnitude <= 0.0001f)
+            return followCamera != null
+                ? followCamera.rotation
+                : Quaternion.identity;
+
+        return Quaternion.LookRotation(lookDirection, Vector3.up);
     }
 
     void OnGUI()
