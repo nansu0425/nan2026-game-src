@@ -33,8 +33,9 @@
 flowchart LR
     G["생성 · 조달<br/>AI 생성 / 무료 팩 / placeholder"] --> L{"라이선스 게이트<br/>ledger 등재 여부"}
     L -- 미등재 --> X["반려"]
-    L -- 등재 --> I["Unity intake<br/>폴더 규칙 + AssetPostprocessor"]
-    I --> Q{"기계 QA<br/>예산 · 네이밍 · import 설정"}
+    L -- 등재 --> R["UE 작업<br/>표준 skeleton으로 retarget<br/>+ 규약대로 FBX export"]
+    R --> I["Unity intake<br/>폴더 규칙 + AssetPostprocessor"]
+    I --> Q{"기계 QA<br/>예산 · 네이밍 · import 설정<br/>+ bone 계층 일치"}
     Q -- 불합격 --> G
     Q -- 합격 --> P["prefab 편입<br/>+ ai-log 확정"]
     P --> B["WebGL 빌드 → GitHub Pages"]
@@ -50,7 +51,7 @@ flowchart LR
 
 > **규칙 1.** 외부에서 조달했거나 AI로 생성한 에셋은 **license ledger에 등재되기 전에는 `main`에 들어올 수 없다.** 임시·placeholder도 예외가 아니다(→ 1-3).
 
-### 1-2. 현안 — Epic Manny (해결 전까지 P0 최상위)
+### 1-2. Epic Manny 라이선스 — 확인 완료
 
 **확인된 사실**: `Assets/Characters/Manny/` 의 모델·애니메이션 FBX는 **Unreal Engine에서 export된 Epic의 mannequin**입니다. `SKM_Manny_Simple.fbx`의 바이너리 헤더를 직접 읽어 확인했습니다 **(확인)**.
 
@@ -62,19 +63,50 @@ flowchart LR
 | ApplicationName | `Unreal Engine` |
 | ApplicationVersion | `5.8.0-55116800+++UE5+Release-5.8` |
 
-**미확인 사실**: 이 에셋을 **Unity 프로젝트에서 사용·배포해도 되는지는 확인하지 못했습니다** **(미확인)**. 1차 출처인 `unrealengine.com/eula/content`와 Fab 리스팅이 조사 도구에 HTTP 403을 반환했습니다. 2차 정보는 서로 어긋납니다 — Epic 개발자 포럼에서 `"UE-Only Content - Licensed for Use Only with Unreal Engine-based Products"` 라벨이 Epic 제작 콘텐츠에 실재함은 확인되지만, 한편으로 "Fab Standard License는 모든 엔진에서의 사용을 허용한다"는 정보도 있습니다.
+**적용 약관은 Fab EULA가 아니라 Unreal Engine EULA입니다 (확인).** 로컬 UE 5.8 설치본에서 이 에셋들과 같은 이름의 원본을 직접 찾았고, 전부 **`Templates/` 폴더 아래**에 있습니다.
 
-**확인 방법**: 브라우저로 Fab의 Mannequins 리스팅을 열어 라이선스 라벨이 *UE-Only Content*인지 *Standard License*인지 확인합니다. 5분이면 끝나며, 이 문서에서 유일하게 제출 실격과 직결되는 미확인 항목입니다.
+```
+UE_5.8/Templates/TemplateResources/High/Characters/Content/Mannequins/
+  Meshes/SKM_Manny_Simple.uasset
+  Anims/Unarmed/MM_Idle.uasset
+  Anims/Unarmed/Walk/MF_Unarmed_Walk_*.uasset
+  Anims/Unarmed/Jog/MF_Unarmed_Jog_*.uasset
+```
 
-**UE-only로 판명될 경우의 대체 경로**:
+현재 저장소의 FBX는 모델 1개 + 애니메이션 18개입니다 **(확인)**. FMC 로코모션용 Walk·Jog 8방향 세트도 같은 `Anims/Unarmed/` 아래에서 왔으므로 **아래 결론이 그대로 적용됩니다**.
 
-1. Mixamo의 기본 캐릭터 + Mixamo 모션 (Humanoid rig이라 §3의 규약과 정합)
-2. Unity Asset Store의 무료 캐릭터 팩 (Standard EULA)
-3. AI 생성 캐릭터 (§6) — 어차피 본 에셋은 이 경로로 갈 예정
+UE EULA의 정의가 여기에 직접 걸립니다 **(확인)**:
+
+> **"Examples"** means the code, artwork, or other content made available by us in the **Samples and Templates folders** in the install directory.
+
+그리고 같은 약관 §5(b)가 명시적으로 허용합니다 **(확인)**:
+
+> **b. Distributing Examples**
+> You may Distribute Examples (including as modified by you) in Source Code or object code **to any third party**.
+
+`to any third party`이며 협업자 한정이 아닙니다. `including as modified by you`이므로 FBX로 export한 변환본도 포함됩니다.
+
+**결론 — 세 가지 모두 허용 범위입니다 (확인).**
+
+| 하려는 것 | 근거 |
+| --- | --- |
+| Unity 프로젝트에서 사용 | §5(b)가 사용·배포처를 언리얼로 한정하지 않습니다. UE EULA 안에서 Examples를 언리얼 전용으로 묶는 조항은 찾지 못했습니다 |
+| **public 저장소에 원본 FBX 커밋** | §5(b) — 원본(Source Code) 형태로 제3자에게 배포 가능 |
+| 빌드된 게임 배포 | §4 — Product에 `only in object code and only as an inseparable part of the Product` 로 포함해 배포 가능. WebGL 빌드가 여기 해당합니다 |
+
+참고로 *UE-Only Content*라는 지정은 **또 다른 문서인 Epic Content License Agreement**(`unrealengine.com/eula/content`)의 용어이며, 거기서 실제로 그렇게 지정된 것은 **Megascans의 Unreal Engine 플랜과 MetaHuman Content**뿐입니다 **(확인)**. 즉 Epic은 언리얼 전용으로 묶을 의도가 있을 때 **명시적으로 지정**하며, 이 에셋은 그 목록에 없습니다.
+
+Fab에도 같은 계열의 **Mannequins Asset Pack (Epic Games, 무료)** 이 있고 그 라벨 역시 *UE-Only Content*가 아니라 **Standard License**입니다 **(확인)**. 다만 UE EULA §1이 *"assets you may download from an Epic-operated online marketplace (including, but not limited to, Fab) are not Licensed Technology"* 라고 명시하므로 **Fab 사본과 엔진 사본은 서로 다른 약관을 탑니다.** 이 저장소의 파일은 엔진 사본 쪽입니다.
+
+> **주의 — Fab 사본을 받아 쓰면 조건이 달라집니다.** Fab EULA §5(a)는 원본 에셋의 공유를 *"함께 Project를 개발하는 협업자"* 로 한정하며 예시로 **private** 저장소를 듭니다. 즉 **Fab에서 받은 사본은 public 저장소에 올릴 수 없습니다.** 같은 캐릭터라도 조달 경로에 따라 갈리므로, ledger의 조달 경로를 정확히 적는 것이 실질적인 의미를 갖습니다.
+
+**남은 (미확인)**: 저장소의 FBX가 위 `Templates/` 사본에서 export됐는지 자체는 확인하지 못했습니다. 같은 에셋이 `Engine/Plugins/Experimental/MoverExamples/`·`MoverTests/` 에도 있고 그쪽은 Templates 폴더가 아닙니다 **(확인)**. 파일명과 UE 버전이 일치하므로 Templates 사본으로 봅니다 **(추론)**. export한 팀원에게 한 번 확인해 ledger에 적습니다(§7).
 
 ### 1-3. placeholder 에셋도 ledger에 등재한다
 
-Manny는 팀 확인 결과 **교체 예정인 임시 에셋**입니다. "어차피 뺄 것"이 게이트를 면제하지 못하는 이유는 두 가지입니다.
+> **Manny는 이제 통째로 임시가 아닙니다.** §3의 규약 전환에 따라 둘로 갈립니다 — **skeleton은 프로젝트 표준(영구)** 이고, **mesh·텍스처만 교체 예정 placeholder**입니다. 교체본도 같은 skeleton에 얹으므로, 아래 규칙 2·3은 mesh·텍스처에 적용됩니다.
+
+mesh·텍스처는 **교체 예정인 임시 에셋**입니다. "어차피 뺄 것"이 게이트를 면제하지 못하는 이유는 두 가지입니다.
 
 - **git 이력에 남습니다.** [ASSIGNMENT.md](ASSIGNMENT.md)는 `"게임 전체 소스 코드를 동일 저장소에 포함하고, 커밋 기록을 유지"`를 요구하고 `"저장소는 공개(public) 제출을 권장"`합니다 **(확인)**. 에셋을 나중에 지워도 커밋 이력과 LFS object에는 남고, public 저장소에서 그것은 배포에 해당합니다. 라이선스가 배포를 막는 종류라면 "임시로 썼다"는 방어가 되지 않습니다 **(추론)**.
 - **비용이 비대칭입니다.** 지금 확인하는 비용은 라벨 한 번 보는 것입니다. 나중에 문제가 되면 history 재작성(BFG 등)이 필요한데, 그것은 위의 "커밋 기록 유지" 요구와 충돌하고 팀 전원의 재clone을 강제합니다.
@@ -141,7 +173,7 @@ Assets/Characters/<캐릭터명>/<유형>/<변형>/<파일>
 | --- | --- |
 | `Assets/Characters/*/Models/` 인가 | mesh import 설정 (blend shape·read/write·optimize) |
 | `Assets/Characters/*/Animations/` 인가 | animation import 설정 (compression·resample·in-place) |
-| 캐릭터가 **인간형**인가 | `animationType` = Humanoid / Generic (→ §3) |
+| 캐릭터가 **인간형**인가 | 표준 skeleton을 따라야 하는지 여부 (→ §3). `animationType`은 전부 `Generic`이라 이 축으로 갈리지 않습니다 |
 | 파일 접미사 `_BN` 인가 | `textureType` = NormalMap |
 | 텍스처 유형 (캐릭터/소품/UI) | `maxTextureSize` (→ §4-2) |
 
@@ -171,7 +203,7 @@ Assets/Characters/<캐릭터명>/<유형>/<변형>/<파일>
 
 ### 2-5. 생성 에셋 커밋 정책
 
-**현재 상태 (확인)**: `Animations/Default/Generated/`의 스크립트 생성 `.anim` 두 개가 각각 **8.1만 줄**, **14.4만 줄**로 커밋돼 있습니다.
+**현재 상태 (확인)**: `Animations/Default/Generated/`에 스크립트 생성 `.anim` **18개, 합계 약 246만 줄**이 커밋돼 있습니다. FMC 로코모션의 Walk·Jog 8방향 세트가 들어오면서 규모가 크게 늘었습니다.
 
 **판단**: 커밋을 유지합니다. 이유는 `.meta`의 GUID입니다 — prefab과 controller가 이 애셋들을 GUID로 참조하는데, 커밋하지 않으면 각자 머신에서 재생성될 때 GUID가 달라져 참조가 깨질 수 있습니다 **(추론 — 재생성 결정성은 스크립트 작성자 확인 필요, §7)**.
 
@@ -188,56 +220,90 @@ Assets/Characters/<캐릭터명>/<유형>/<변형>/<파일>
 
 > **이 절이 P0인 이유**: 팀원이 **임시** Manny 위에서 **상하체 분리 블렌딩**을 작업 중입니다. 두 조건이 겹치는 지금이 rig 결정의 비용이 가장 싼 시점이고, 미루면 교체 시점에 그 작업이 폐기됩니다.
 
-### 3-1. 상하체 분리는 rig 선택에 묶여 있다
+### 3-1. 상하체 분리는 skeleton이 고정돼 있느냐에 묶여 있다
 
 Unity에서 상하체를 따로 움직이는 것은 **Animator Layer + Avatar Mask**로 구현됩니다. 그런데 Avatar Mask는 rig 종류에 따라 **성질 자체가 다릅니다** — Unity 공식 문서 확인 **(확인)**:
 
 | rig | 마스크 정의 방식 | 모델 교체 시 |
 | --- | --- | --- |
 | **Humanoid** | `"simplified humanoid body diagram"`의 body region 단위 (머리·양팔·양손·양다리·루트) | **유지됨** — 다른 Humanoid avatar에 그대로 적용 |
-| **Generic** | `"portions of the Model's hierarchy"`에서 bone 단위 선택 | **폐기됨** — 그 skeleton의 transform 경로에 묶임 |
+| **Generic** | `"portions of the Model's hierarchy"`에서 bone 단위 선택 | **skeleton이 바뀌면 폐기됨** — 그 skeleton의 transform 경로에 묶임 |
 
-여기서 세 사실이 충돌합니다.
+**오른쪽 열의 "폐기됨"에는 전제가 있습니다 — 캐릭터마다 skeleton이 다를 때의 이야기입니다.** Generic 마스크가 묶이는 대상은 *모델*이 아니라 *transform 경로*이므로, **skeleton을 프로젝트 표준으로 고정하면 경로가 변하지 않고 마스크도 살아남습니다 (추론 — 위 표의 정의에서 따라 나오는 판단이며 실제 교체로 확인하지는 않았습니다)**. §3-2가 Humanoid 대신 표준 skeleton을 택하는 근거가 이것입니다.
 
-1. 현재 `MannyAssetPostprocessor`가 **모든** 캐릭터에 `animationType = Generic`을 강제합니다 **(확인)**
-2. Manny는 **교체 예정**인 placeholder입니다
-3. 팀원이 그 위에 **상하체 마스크**를 만들고 있습니다
+**아직 비용이 낮습니다 (확인)**: 커밋된 `MannyLocomotion.controller`는 layer가 `Base Layer` 하나뿐이고 `m_Mask: {fileID: 0}`(마스크 없음)입니다. blend tree는 `FMC Base Locomotion 2D`(파라미터 `Direction`·`GroundSpeed`·`AimYaw`·`Speed`·`ShouldMove`)로 커졌지만 **여전히 단일 레이어**이므로, 상하체 분리는 아직 커밋되지 않았습니다. 단, **작업자의 로컬 상태는 확인할 수 없으므로** 그 팀원과 먼저 공유해야 합니다(§7).
 
-⇒ 임시 skeleton 위에 Generic 마스크를 쌓는 중이며, 교체 시 마스크와 레이어 구성을 다시 만들어야 합니다 **(추론)**.
+### 3-2. 규약 — skeleton을 하나로 고정한다
 
-**아직 비용이 낮습니다 (확인)**: 커밋된 `MannyLocomotion.controller`는 layer가 `Base Layer` 하나뿐이고 `m_Mask: {fileID: 0}`(마스크 없음), blend tree도 `Speed` 기반 Idle/Run 1D 하나입니다. 상하체 분리는 아직 커밋되지 않았습니다. 단, **작업자의 로컬 상태는 확인할 수 없으므로** 그 팀원과 먼저 공유해야 합니다(§7).
+문제의 본질은 "Humanoid냐 Generic이냐"가 아니라 **"캐릭터마다 skeleton이 달라지느냐"** 입니다. Unity Humanoid는 그 차이를 런타임에 흡수해 주는 장치이고, 표준 skeleton은 애초에 차이가 생기지 않게 하는 장치입니다. 이 프로젝트는 후자를 택합니다.
 
-### 3-2. 규약 — 형태로 나눈다
+> **규칙 9.** 인간형 캐릭터는 **UE mannequin skeleton을 프로젝트 표준**으로 쓰고, Unity의 import rig type은 **`Generic`** 으로 둔다. 서로 다른 skeleton 사이의 retargeting은 **UE에서 끝내고**, Unity에는 이미 표준 skeleton에 맞춰진 결과만 들어온다. 비인간형(4족·비정형 보스·기계)도 `Generic`이며 표준 skeleton을 따르지 않는다.
 
-"Humanoid냐 Generic이냐"의 프로젝트 전체 이분법이 아니라, **에셋의 형태**로 나눕니다.
-
-> **규칙 9.** **인간형 캐릭터(2족·인간 비율)는 `Humanoid`**, **비인간형(4족·비정형 보스·기계)은 `Generic`.** postprocessor가 폴더로 판별한다.
-
-| | Humanoid | Generic |
+| | Unity Humanoid로 흡수 | **표준 skeleton + UE retarget (채택)** |
 | --- | --- | --- |
-| 대상 | 주인공, 인간형 적 | 4족·비정형 보스, 비인간형 |
-| Avatar Mask | body region 단위 — **모델 교체에 견딤** | bone 단위 — 그 skeleton 전용 |
-| 모션 공유 | 캐릭터 간 retarget 가능 | 불가 (모델마다 따로) |
-| 외부 모션 팩 | Mixamo 등 사용 가능 | 대체로 불가 |
-| 대가 | bone 매핑 과정에서 정밀도 손실 | 재사용 안 됨 |
+| 캐릭터 간 모션 공유 | 런타임 retarget | 이미 같은 skeleton이라 그대로 재생 |
+| Avatar Mask | body region 단위 | bone 단위지만 **경로가 고정이라 유지됨** |
+| 외부 모션 팩 | Unity가 직접 흡수 | UE에서 표준 skeleton으로 retarget 후 반입 |
+| 정밀도 | **muscle 공간을 거치며 손실** | 원본 bone 값 그대로 |
+| 대가 | 매핑 손실, 런타임 solve 비용 | **저장소 밖에 수작업 단계가 생김** |
+| 팀 역량 | — | 팀 전원이 UE에 익숙함 |
 
-이 규칙이 §1의 규칙 3("placeholder 위 산출물은 교체 시 폐기되지 않아야 한다")을 구체적으로 만족시킵니다. 인간형을 Humanoid로 두면 **Manny를 본 에셋으로 갈아끼워도 상하체 마스크와 Animator Layer가 그대로 살아남습니다.**
+이 규칙이 §1의 규칙 3("placeholder 위 산출물은 교체 시 폐기되지 않아야 한다")을 만족시킵니다. **skeleton이 고정이므로 mesh를 본 에셋으로 갈아끼워도 상하체 마스크와 Animator Layer가 그대로 살아남습니다.**
 
-전 캐릭터 `Generic` 하드코딩은 두 목적 중 어느 쪽도 만족하지 못하므로 유지하지 않습니다.
+`MannyAssetPostprocessor`가 이미 `animationType = Generic`을 적용하고 있으므로 **이 규칙에 맞추기 위한 코드 변경은 없습니다 (확인)**.
 
-### 3-3. 이동은 in-place, root motion은 쓰지 않는다
+### 3-3. Humanoid를 택하지 않은 이유 — 실측 기록
 
-애니메이션의 이동 성분은 Bake Into Pose로 죽이고 **이동은 코드가 제어**합니다.
+전환을 실제로 해 보고 되돌린 기록입니다. **같은 결론에 다시 도달하려고 같은 비용을 치르지 않게 하는 것이 이 절의 목적입니다.**
+
+**rig 전환 자체는 성공했습니다 (확인)**. 세 FBX의 `animationType`이 Humanoid로 바뀌고, avatar가 유효한 humanoid로 잡히고(`isValid`·`isHuman` 모두 참), 확인한 bone 10개가 전부 올바르게 매핑됐습니다(`Hips=pelvis`, `LeftUpperLeg=thigh_l` 등).
+
+**그런데 캐릭터가 누웠습니다 (확인)**. batchmode 검증에서 머리 높이 −0.26m, 발 높이 −0.45m로 **둘의 차이가 0.17m**였습니다(정상이면 약 1.7m). 몸이 Z축으로 1.6m 뻗어 있고 `root` 뼈만 제 높이에 남았습니다. 아래 네 가지를 시도했으나 증상이 동일했습니다 **(확인)**.
+
+1. 스크립트 생성 in-place clip 대신 import clip을 직접 사용
+2. avatar 복사(`CopyFromOther`)를 파일별 자체 생성(`CreateFromThisModel`)으로 변경
+3. Run clip의 Root Transform Rotation을 pose에 굽기
+4. 씬 안의 낡은 prefab 인스턴스 재생성
+
+**매핑 손실도 실재합니다 (확인)**. UE skeleton의 spine 5개 중 `spine_01`(Spine)·`spine_02`(Chest) **둘만** 쓰이고 `spine_03`~`spine_05`는 어디에도 들어가지 않았습니다. 여기에 UE 표준인 twist bone(`upperarm_twist_*`·`calf_twist_*` 등)은 Unity Humanoid에 대응 슬롯 자체가 없습니다 **(추론 — 이번에 직접 측정하지 않은 구조적 제약)**.
+
+> 이 기록은 "Unity Humanoid가 UE mannequin에 원리적으로 불가능하다"는 뜻이 **아닙니다**. Editor의 Rig → Configure에서 기준 자세를 직접 잡으면(UE 마네킹은 A-pose입니다) 풀릴 여지가 있습니다 **(미확인 — 시도하지 않음)**. 다만 그 비용을 치르고 얻는 것이 §3-2의 표에서 표준 skeleton 쪽보다 크지 않다고 판단했습니다.
+
+### 3-4. 이동은 in-place, root motion은 쓰지 않는다
+
+애니메이션의 이동 성분을 죽이고 **이동은 코드가 제어**합니다.
 
 근거는 층 ②에서 나옵니다 — 쿼터뷰 고정 카메라 핵앤슬래시는 대시·콤보 캔슬 타이밍이 조작감을 좌우하는데, root motion은 애니메이션이 이동을 소유하므로 그 타이밍을 코드가 못 잡습니다. 현재 저장소의 생성 애니메이션 이름이 `Manny_Run_InPlace`인 것으로 보아 팀도 이미 같은 방향입니다 **(확인)**.
 
-### 3-4. 담당 경계선
+**구현 주의**: Manny의 FBX **19개 전부** `motionNodeName`이 비어 있고 `animationType`도 전부 `Generic`입니다 **(확인)**. Generic rig에서 importer의 Bake Into Pose(`lockRootPositionXZ` 등)는 root motion node가 지정돼야 효과를 갖는데 지금은 지정돼 있지 않으며, `Animations/Default/Generated/` 의 스크립트 생성 in-place clip이 그 우회책으로 보입니다 **(추론)**. **UE에서 내보낼 때 in-place로 만들면 이 우회가 필요 없어집니다** — 규칙 17의 export 설정이 정해지면 생성 clip의 존치 여부를 다시 판단합니다(§7).
+
+### 3-5. UE → Unity export 규약
+
+규칙 9가 retargeting을 저장소 밖(UE)으로 옮기면서 **파이프라인의 한 구간이 Unity의 통제 밖으로 나갑니다.** `AssetPostprocessor`는 파일이 저장소에 들어온 **뒤**에만 개입하므로, 규칙 4의 "코드가 강제한다"가 export 구간에는 닿지 않습니다.
+
+> **규칙 17.** UE에서 Unity로 내보내는 FBX는 **팀이 공유하는 단일 export 설정**을 쓴다. 설정을 문서화하고, 가능하면 UE 쪽 export 스크립트로 고정한다. 각자 다른 설정으로 내보내지 않는다.
+
+이 규칙이 필요한 이유는 **틀려도 에러가 나지 않기 때문**입니다. UE는 Z-up·cm, Unity는 Y-up·m이라 축·단위 변환이 export 시점에 결정되는데, 잘못 나오면 캐릭터가 눕거나 스케일이 어긋난 채로 **정상 import됩니다.** 세 사람이 각자 내보내면 조용히 갈립니다.
+
+**고정해야 할 항목** — 값은 실제로 export해 보고 채웁니다(§7). **추측으로 적지 않습니다.**
+
+| 항목 | 왜 고정해야 하는가 | 값 |
+| --- | --- | --- |
+| 축·단위 변환 | 틀리면 캐릭터가 눕거나 스케일이 어긋남 | **미정** |
+| in-place / root motion 처리 | §3-4의 전제 | **미정** |
+| skeleton 포함 여부 (mesh용 / 애니메이션 전용) | 애니메이션 FBX가 skeleton을 달고 오는지에 따라 Unity의 import 결과가 달라짐 | **미정** |
+| 애니메이션 샘플링 레이트 | 파일 크기와 정밀도의 트레이드오프 | **미정** |
+
+Unity 쪽에서 이 규약을 사후 검증하는 장치가 §5-2의 **bone 계층 일치 검사**입니다. export가 틀렸다는 사실은 그 검사에서만 드러납니다.
+
+### 3-6. 담당 경계선
 
 에셋 파이프라인 담당이 애니메이션 작업 전체를 볼 필요는 없습니다. 경계는 **"교체·재사용 가능성에 영향을 주는가"** 입니다.
 
 | 파이프라인 담당 | 애니메이션 · 게임플레이 담당 |
 | --- | --- |
-| rig 종류 규약 (규칙 9) | 어떤 모션을 넣을지 |
+| 표준 skeleton 규약 (규칙 9) | 어떤 모션을 넣을지 |
+| UE export 설정 소유 (규칙 17) | UE에서 실제 retarget 작업 |
 | import 설정 강제 | layer weight·전이 튜닝 |
 | placeholder → 본 에셋 **교체 가능성 보장** | 콤보 캔슬 타이밍 |
 | `.controller` 편집 소유권 (규칙 5) | 마스크로 어느 부위를 자를지 |
@@ -365,8 +431,10 @@ Editor 메뉴에서 실행하는 검사 하나로 통합합니다. 항목은 **�
 | normal map 사용 시 예외 승인 여부 (규칙 11) | 경고 |
 | 폴리곤 수가 유형별 단가 이내 (§4-3) | pass/fail |
 | 폴더·네이밍 규칙 준수 (§2-1) | pass/fail |
-| rig 종류가 형태 규약과 일치 (규칙 9) | pass/fail |
+| **인간형 캐릭터의 bone 계층이 표준 skeleton과 일치** (규칙 9·17) | pass/fail |
 | **license ledger 등재 여부** (규칙 1) | **fail 시 무조건 반려** |
+
+> **bone 계층 검사가 이 표에서 가장 중요합니다.** Unity Humanoid는 skeleton이 조금 달라도 엔진이 흡수해 주지만, `Generic`은 **에러 없이 조용히 깨집니다** — 마스크의 transform 경로가 안 맞고 클립이 적용되지 않는데 로그에는 아무것도 안 남습니다 **(추론 — Generic 마스크가 경로에 묶인다는 §3-1의 사실에서 따라 나오며, 어긋난 skeleton으로 실제 재현하지는 않았습니다)**. 규칙 9로 그 안전망을 포기했으므로 기계 검사가 그 자리를 대신해야 합니다. 검사 대상은 §3-5의 export 규약을 벗어난 에셋입니다.
 
 ### 5-3. 사람 게이트
 
@@ -419,11 +487,16 @@ Editor 메뉴에서 실행하는 검사 하나로 통합합니다. 항목은 **�
 
 | # | 항목 | 상태 | 확인 방법 | 우선순위 |
 | --- | --- | --- | --- | --- |
-| 1 | **Epic Manny의 Unity 사용 허용 여부** | **미확인** — 1차 출처가 HTTP 403 | 브라우저로 Fab의 Mannequins 리스팅 라이선스 라벨 확인 (*UE-Only Content* vs *Standard License*) | **P0** |
-| 2 | rig 규약(규칙 9) 팀 합의 | 대기 | **상하체 블렌딩 작업 중인 팀원과 먼저** 공유 — 로컬에 이미 Generic 마스크가 있다면 폐기 범위는 본인만 안다 | **P0** |
+| 1 | **UE export 설정 확정 (규칙 17)** | 미정 | 실제로 한 번 export해 §3-5 표의 네 칸을 채운다. 이게 정해져야 팀이 같은 방식으로 에셋을 넣을 수 있다 | **P0** |
+| 2 | 표준 skeleton 규약(규칙 9) 팀 합의 | 대기 | **상하체 블렌딩 작업 중인 팀원과 먼저** 공유 — 표준 skeleton을 벗어난 캐릭터를 쓰면 그 위에 쌓은 마스크가 폐기되며, 폐기 범위는 본인만 안다 | **P0** |
 | 3 | 폴더 컨벤션 확정 | 대기 | 구조를 만든 팀원에게 확인 (§2-1은 그 구조를 그대로 채택) | P0 |
-| 4 | 생성 `.anim` 재생성 결정성 | 미확인 | 스크립트 작성자에게 "같은 입력 → 같은 GUID"인지 확인 (§2-5의 근거) | P1 |
-| 5 | 실제 빌드 크기 | 미측정 | §4-5의 명령으로 측정 후 예산표 갱신 | P1 |
-| 6 | 아트 방향 (flat/toon vs PBR) | 대기 | §6-2의 표로 파급 확인 후 팀 결정. **규칙 10·11·12의 전제**이므로 텍스처 예산 확정보다 먼저 | P1 |
-| 7 | `Assets/_Recovery/` 삭제 | 대기 | 만든 사람에게 복구 목적 여부 확인 | P2 |
-| 8 | itch.io 병행 배포 | 대기 | 주최측 답장 | P2 |
+| 4 | 생성 `.anim` 존치 여부 | 대기 | 규칙 17의 export가 in-place를 보장하면 §3-4의 우회책이 불필요해진다. export 확정 후 판단 | P1 |
+| 5 | 생성 `.anim` 재생성 결정성 | 미확인 | 스크립트 작성자에게 "같은 입력 → 같은 GUID"인지 확인 (§2-5의 근거) | P1 |
+| 6 | 실제 빌드 크기 | 미측정 | §4-5의 명령으로 측정 후 예산표 갱신 | P1 |
+| 7 | 아트 방향 (flat/toon vs PBR) | 대기 | §6-2의 표로 파급 확인 후 팀 결정. **규칙 10·11·12의 전제**이므로 텍스처 예산 확정보다 먼저 | P1 |
+| 8 | Manny FBX의 실제 export 출처 | 미확인 | export한 팀원에게 `Templates/` 사본인지 확인해 ledger에 기재 (§1-2). 차단 요인은 아니고 기록 정확도 문제 | P2 |
+| 9 | `Assets/_Recovery/` 삭제 | 대기 | 만든 사람에게 복구 목적 여부 확인 | P2 |
+| 10 | itch.io 병행 배포 | 대기 | 주최측 답장 | P2 |
+| 11 | §0·§4-3 의 "기획 없음" 전제 재검토 | 대기 | `GAME_DESIGN.md` 가 추가되면서 적·캐릭터 구성이 생겼다. §4-3 "개수" 빈칸을 채울 수 있는지 확인하고 단가 × 개수로 예산 소계를 낸다 | P1 |
+
+> **닫힌 항목**: *Epic Manny의 Unity 사용 허용 여부* (구 1번). UE EULA의 Examples 조항으로 확인 완료 — §1-2 참조.
