@@ -37,6 +37,8 @@ Unity Hub에서 위 폴더를 열 때 Editor 버전을 **6000.3.20f1**로 맞춥
 
 빌드/배포 구조, 로컬 빌드 방법, CI 최초 1회 Unity 라이선스 세팅 절차는 **[Documentation/WEB_BUILD.md](Documentation/WEB_BUILD.md)** 를 참고하세요.
 
+GitHub Pages 의 용량·대역폭 한도와 초과 방지 정책(예산선, 반입 규칙, 측정 절차)은 **[Documentation/PAGES_SIZE_BUDGET.md](Documentation/PAGES_SIZE_BUDGET.md)** 를 참고하세요.
+
 ## 기여하기
 
 커밋·브랜치·PR 컨벤션, 씬/prefab 충돌 주의, Unity Smart Merge 설정은 **[CONTRIBUTING.md](CONTRIBUTING.md)** 를 참고하세요.
