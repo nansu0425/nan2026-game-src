@@ -14,6 +14,10 @@ public static class DarkKnightPlayerSetup
         "Assets/Scenes/SampleSceneChanpago.unity";
     const string SourceModelPath =
         "Assets/Dark_Knight/Prefabs/Male/SKM_DKM_Full.prefab";
+    const string SwordModelPath =
+        "Assets/Dark_Knight/Meshes/SM_DKM_Sword.fbx";
+    const string SwordMaterialPath =
+        "Assets/Dark_Knight/Materials/M_DKM_Sword.mat";
     const string MannyVisualPrefabPath =
         "Assets/Characters/Manny/Prefabs/Default/MannyPlayerVisual.prefab";
     const string MannyControllerPath =
@@ -24,8 +28,14 @@ public static class DarkKnightPlayerSetup
         OutputFolder + "/DarkKnightMalePlayerVisual.prefab";
     const string PlayerName = "Basic Character";
     const string VisualName = "DarkKnightMalePlayerVisual";
+    const string SwordName = "DarkKnightSword";
+    const string SwordSocketName = "RightHandSwordSocket";
     const float WebGLClothSolverFrequency = 60f;
     const float Spine05ClothColliderRadius = 0.165f;
+    static readonly Vector3 SwordSocketLocalPosition =
+        new Vector3(0.055f, -0.025f, 0f);
+    static readonly Quaternion SwordSocketLocalRotation =
+        Quaternion.Euler(0f, 90f, 0f);
 
     static bool scheduled;
 
@@ -82,6 +92,10 @@ public static class DarkKnightPlayerSetup
         {
             GameObject sourceModel =
                 AssetDatabase.LoadAssetAtPath<GameObject>(SourceModelPath);
+            GameObject swordModel =
+                AssetDatabase.LoadAssetAtPath<GameObject>(SwordModelPath);
+            Material swordMaterial =
+                AssetDatabase.LoadAssetAtPath<Material>(SwordMaterialPath);
             GameObject mannyVisual =
                 AssetDatabase.LoadAssetAtPath<GameObject>(MannyVisualPrefabPath);
             RuntimeAnimatorController controller =
@@ -92,6 +106,14 @@ public static class DarkKnightPlayerSetup
                 throw new InvalidOperationException(
                     "The cloth-ready Dark Knight male prefab was not found at " +
                     SourceModelPath + ".");
+            if (swordModel == null)
+                throw new InvalidOperationException(
+                    "The Dark Knight sword model was not found at " +
+                    SwordModelPath + ".");
+            if (swordMaterial == null)
+                throw new InvalidOperationException(
+                    "The Dark Knight sword material was not found at " +
+                    SwordMaterialPath + ".");
             if (mannyVisual == null)
                 throw new InvalidOperationException(
                     "The current Manny player visual prefab was not found.");
@@ -107,12 +129,15 @@ public static class DarkKnightPlayerSetup
                     "component to copy.");
 
             EnsureFolder(OutputFolder);
+            ConfigureSwordMaterialForUrp(swordMaterial);
             GameObject darkKnightVisual = CreateVisualPrefab(
                 sourceModel,
+                swordModel,
+                swordMaterial,
                 sourceLocomotion,
                 controller);
 
-            ValidateClothReadyVisual(darkKnightVisual);
+            ValidateClothReadyVisual(darkKnightVisual, swordMaterial);
             ReplaceVisualInScene(darkKnightVisual, controller);
             AssetDatabase.SaveAssets();
 
@@ -123,7 +148,8 @@ public static class DarkKnightPlayerSetup
                 "NAN2026_DARK_KNIGHT_SETUP: PASS - Basic Character now uses " +
                 "the cloth-ready male Full prefab with two Cloth components, " +
                 "seven body colliders, a 0.165 spine_05 radius, and a " +
-                "roll-aware cloak profile.");
+                "roll-aware cloak profile. The Dark Knight sword is attached " +
+                "to hand_r through RightHandSwordSocket.");
             return true;
         }
         catch (Exception exception)
@@ -143,6 +169,8 @@ public static class DarkKnightPlayerSetup
 
     static GameObject CreateVisualPrefab(
         GameObject sourceModel,
+        GameObject swordModel,
+        Material swordMaterial,
         MannyMarkerSyncedLocomotion sourceLocomotion,
         RuntimeAnimatorController controller)
     {
@@ -184,6 +212,11 @@ public static class DarkKnightPlayerSetup
             if (cloak.GetComponent<DarkKnightRollClothController>() == null)
                 cloak.gameObject.AddComponent<DarkKnightRollClothController>();
 
+            AttachSword(
+                instance,
+                swordModel,
+                swordMaterial,
+                previewScene);
             ConfigureClothForWebGL(instance);
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(
@@ -199,6 +232,119 @@ public static class DarkKnightPlayerSetup
         finally
         {
             EditorSceneManager.ClosePreviewScene(previewScene);
+        }
+    }
+
+    static void ConfigureSwordMaterialForUrp(Material swordMaterial)
+    {
+        Texture baseMap = swordMaterial.HasProperty("_BaseMap")
+            ? swordMaterial.GetTexture("_BaseMap")
+            : null;
+        if (baseMap == null && swordMaterial.HasProperty("_MainTex"))
+            baseMap = swordMaterial.GetTexture("_MainTex");
+
+        Texture normalMap = swordMaterial.HasProperty("_BumpMap")
+            ? swordMaterial.GetTexture("_BumpMap")
+            : null;
+        Texture metallicSmoothnessMap =
+            swordMaterial.HasProperty("_MetallicGlossMap")
+                ? swordMaterial.GetTexture("_MetallicGlossMap")
+                : null;
+        Color baseColor = swordMaterial.HasProperty("_BaseColor")
+            ? swordMaterial.GetColor("_BaseColor")
+            : swordMaterial.HasProperty("_Color")
+                ? swordMaterial.GetColor("_Color")
+                : Color.white;
+
+        Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+        if (urpLit == null)
+        {
+            throw new InvalidOperationException(
+                "Universal Render Pipeline/Lit shader was not found.");
+        }
+
+        swordMaterial.shader = urpLit;
+        swordMaterial.SetTexture("_BaseMap", baseMap);
+        swordMaterial.SetColor("_BaseColor", baseColor);
+        swordMaterial.SetTexture("_BumpMap", normalMap);
+        swordMaterial.SetFloat("_BumpScale", 1f);
+        swordMaterial.SetTexture(
+            "_MetallicGlossMap",
+            metallicSmoothnessMap);
+        swordMaterial.SetFloat("_Smoothness", 1f);
+        swordMaterial.SetFloat("_Surface", 0f);
+        swordMaterial.SetFloat("_AlphaClip", 0f);
+        swordMaterial.SetFloat("_Cull", 2f);
+        swordMaterial.renderQueue = -1;
+        swordMaterial.DisableKeyword("_ALPHATEST_ON");
+
+        if (normalMap != null)
+            swordMaterial.EnableKeyword("_NORMALMAP");
+        else
+            swordMaterial.DisableKeyword("_NORMALMAP");
+
+        if (metallicSmoothnessMap != null)
+            swordMaterial.EnableKeyword("_METALLICSPECGLOSSMAP");
+        else
+            swordMaterial.DisableKeyword("_METALLICSPECGLOSSMAP");
+
+        EditorUtility.SetDirty(swordMaterial);
+    }
+
+    static void AttachSword(
+        GameObject visual,
+        GameObject swordModel,
+        Material swordMaterial,
+        Scene previewScene)
+    {
+        Transform rightHand = FindTransform(visual, "hand_r");
+        if (rightHand == null)
+        {
+            throw new InvalidOperationException(
+                "The hand_r bone was not found on the Dark Knight visual.");
+        }
+
+        GameObject socketObject = new GameObject(SwordSocketName);
+        SceneManager.MoveGameObjectToScene(socketObject, previewScene);
+        Transform socket = socketObject.transform;
+        socket.SetParent(rightHand, false);
+        socket.localPosition = SwordSocketLocalPosition;
+        socket.localRotation = SwordSocketLocalRotation;
+        socket.localScale = Vector3.one;
+
+        GameObject sword = (GameObject)PrefabUtility.InstantiatePrefab(
+            swordModel,
+            socket);
+        if (sword == null)
+        {
+            throw new InvalidOperationException(
+                "Failed to instantiate the Dark Knight sword.");
+        }
+
+        sword.name = SwordName;
+        sword.transform.localPosition = Vector3.zero;
+        sword.transform.localRotation = Quaternion.identity;
+        sword.transform.localScale = Vector3.one;
+
+        Renderer[] renderers =
+            sword.GetComponentsInChildren<Renderer>(true);
+        if (renderers.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "The Dark Knight sword has no Renderer.");
+        }
+
+        foreach (Renderer renderer in renderers)
+        {
+            Material[] materials = renderer.sharedMaterials;
+            if (materials.Length == 0)
+                materials = new Material[1];
+
+            for (int index = 0; index < materials.Length; index++)
+                materials[index] = swordMaterial;
+
+            renderer.sharedMaterials = materials;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
         }
     }
 
@@ -331,9 +477,12 @@ public static class DarkKnightPlayerSetup
         }
     }
 
-    static void ValidateClothReadyVisual(GameObject visual)
+    static void ValidateClothReadyVisual(
+        GameObject visual,
+        Material swordMaterial)
     {
         ValidateClothConfiguration(visual);
+        ValidateSwordConfiguration(visual, swordMaterial);
 
         Animator animator = visual.GetComponent<Animator>();
         if (animator == null || animator.runtimeAnimatorController == null)
@@ -361,6 +510,89 @@ public static class DarkKnightPlayerSetup
                 "The generated Dark Knight visual does not have exactly one " +
                 "roll-aware controller on SKM_DKM_Cloak.");
         }
+    }
+
+    static void ValidateSwordConfiguration(
+        GameObject visual,
+        Material swordMaterial)
+    {
+        Transform rightHand = FindTransform(visual, "hand_r");
+        Transform socket = FindTransform(visual, SwordSocketName);
+        if (rightHand == null ||
+            socket == null ||
+            socket.parent != rightHand)
+        {
+            throw new InvalidOperationException(
+                "RightHandSwordSocket is not parented directly to hand_r.");
+        }
+
+        if (socket.childCount != 1 ||
+            socket.GetChild(0).name != SwordName)
+        {
+            throw new InvalidOperationException(
+                "RightHandSwordSocket does not contain exactly one " +
+                SwordName + " instance.");
+        }
+
+        if ((socket.localPosition - SwordSocketLocalPosition).sqrMagnitude >
+                0.000001f ||
+            Quaternion.Angle(
+                socket.localRotation,
+                SwordSocketLocalRotation) > 0.01f ||
+            (socket.localScale - Vector3.one).sqrMagnitude > 0.000001f)
+        {
+            throw new InvalidOperationException(
+                "RightHandSwordSocket has an unexpected local transform.");
+        }
+
+        Renderer[] renderers =
+            socket.GetComponentsInChildren<Renderer>(true);
+        if (renderers.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "The attached Dark Knight sword has no Renderer.");
+        }
+
+        foreach (Renderer renderer in renderers)
+        {
+            Material[] materials = renderer.sharedMaterials;
+            if (materials.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    "The attached Dark Knight sword has no material.");
+            }
+
+            foreach (Material material in materials)
+            {
+                if (material != swordMaterial)
+                {
+                    throw new InvalidOperationException(
+                        "The attached Dark Knight sword does not use " +
+                        SwordMaterialPath + ".");
+                }
+            }
+        }
+
+        if (swordMaterial.shader == null ||
+            swordMaterial.shader.name !=
+                "Universal Render Pipeline/Lit")
+        {
+            throw new InvalidOperationException(
+                "The Dark Knight sword material is not using URP/Lit.");
+        }
+    }
+
+    static Transform FindTransform(GameObject root, string objectName)
+    {
+        Transform[] transforms =
+            root.GetComponentsInChildren<Transform>(true);
+        foreach (Transform transform in transforms)
+        {
+            if (transform.name == objectName)
+                return transform;
+        }
+
+        return null;
     }
 
     static Cloth FindCloth(GameObject visual, string objectName)

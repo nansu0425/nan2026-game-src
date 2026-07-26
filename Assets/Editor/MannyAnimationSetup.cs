@@ -15,6 +15,8 @@ public sealed class MannyAssetPostprocessor : AssetPostprocessor
     const string ImportMarker = "NAN2026_MANNY_IMPORT_V2";
     const string ModelPath =
         MannyRoot + "Models/Default/SKM_Manny_Simple.fbx";
+    const string UncompressedFmcLocomotionRoot =
+        AnimationRoot + "FMCBaseLocomotion/";
 
     void OnPreprocessModel()
     {
@@ -43,7 +45,12 @@ public sealed class MannyAssetPostprocessor : AssetPostprocessor
             return;
         }
 
-        importer.animationCompression = ModelImporterAnimationCompression.Optimal;
+        importer.animationCompression =
+            assetPath.StartsWith(
+                UncompressedFmcLocomotionRoot,
+                StringComparison.Ordinal)
+                ? ModelImporterAnimationCompression.Off
+                : ModelImporterAnimationCompression.Optimal;
         importer.resampleCurves = true;
     }
 

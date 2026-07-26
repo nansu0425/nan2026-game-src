@@ -42,6 +42,25 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         "spine_05"
     };
 
+    static readonly string[] SwordGripBoneNames =
+    {
+        "index_01_r",
+        "index_02_r",
+        "index_03_r",
+        "middle_01_r",
+        "middle_02_r",
+        "middle_03_r",
+        "ring_01_r",
+        "ring_02_r",
+        "ring_03_r",
+        "pinky_01_r",
+        "pinky_02_r",
+        "pinky_03_r",
+        "thumb_01_r",
+        "thumb_02_r",
+        "thumb_03_r"
+    };
+
     [Header("Marker-synchronised locomotion")]
     [SerializeField] MannyLocomotionSyncProfile syncProfile;
     [SerializeField] float targetWeightInterpolationSpeed = 5f;
@@ -67,6 +86,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     AnimationMixerPlayable rollActionMixer;
     AnimationScriptPlayable lowerBodyWarpPlayable;
     AnimationScriptPlayable upperBodyAimPlayable;
+    AnimationScriptPlayable swordGripPlayable;
     AnimationClipPlayable idlePlayable;
     RuntimeClip[] walkRuntimeClips = Array.Empty<RuntimeClip>();
     RuntimeClip[] jogRuntimeClips = Array.Empty<RuntimeClip>();
@@ -77,6 +97,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     Transform pelvis;
     Transform ikFootRoot;
     Transform[] spineBones = Array.Empty<Transform>();
+    Transform[] swordGripBones = Array.Empty<Transform>();
+    bool hasSwordSocket;
     int anchorDirectionIndex = -1;
     double locomotionCycle;
     float requestedDirection;
@@ -134,6 +156,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public bool IsPlayingFullBodyAction => rollPlaying;
     public bool IsRolling => rollPlaying;
     public int CurrentRollDirectionIndex => activeRollDirectionIndex;
+    public float CurrentRollDuration =>
+        rollPlaying ? activeRollDuration : 0f;
     public float FullBodyActionWeight => fullBodyActionWeight;
     public bool UsesAnimationJobsForBodySeparation =>
         graphReady &&
@@ -366,7 +390,10 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 playableGraph,
                 "Manny Locomotion + Full Body Action",
                 animator);
-        output.SetSourcePlayable(fullBodyMixer);
+        if (TryCreateSwordGripPipeline())
+            output.SetSourcePlayable(swordGripPlayable);
+        else
+            output.SetSourcePlayable(fullBodyMixer);
 
         currentMixerWeights = new float[MixerInputCount];
         targetMixerWeights = new float[MixerInputCount];
@@ -452,6 +479,62 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         return true;
     }
 
+    bool TryCreateSwordGripPipeline()
+    {
+        if (animator == null ||
+            !hasSwordSocket ||
+            swordGripBones.Length != SwordGripBoneNames.Length ||
+            swordGripBones.Any(bone => bone == null))
+        {
+            return false;
+        }
+
+        SwordGripJob gripJob = new()
+        {
+            Index01 = animator.BindStreamTransform(swordGripBones[0]),
+            Index02 = animator.BindStreamTransform(swordGripBones[1]),
+            Index03 = animator.BindStreamTransform(swordGripBones[2]),
+            Middle01 = animator.BindStreamTransform(swordGripBones[3]),
+            Middle02 = animator.BindStreamTransform(swordGripBones[4]),
+            Middle03 = animator.BindStreamTransform(swordGripBones[5]),
+            Ring01 = animator.BindStreamTransform(swordGripBones[6]),
+            Ring02 = animator.BindStreamTransform(swordGripBones[7]),
+            Ring03 = animator.BindStreamTransform(swordGripBones[8]),
+            Pinky01 = animator.BindStreamTransform(swordGripBones[9]),
+            Pinky02 = animator.BindStreamTransform(swordGripBones[10]),
+            Pinky03 = animator.BindStreamTransform(swordGripBones[11]),
+            Thumb01 = animator.BindStreamTransform(swordGripBones[12]),
+            Thumb02 = animator.BindStreamTransform(swordGripBones[13]),
+            Thumb03 = animator.BindStreamTransform(swordGripBones[14]),
+            FingerProximalOffset =
+                Quaternion.Euler(0f, 28f, 0f),
+            FingerMiddleOffset =
+                Quaternion.Euler(0f, 58f, 0f),
+            FingerDistalOffset =
+                Quaternion.Euler(0f, 55f, 0f),
+            ThumbProximalOffset =
+                Quaternion.Euler(0f, 18f, 0f),
+            ThumbMiddleOffset =
+                Quaternion.Euler(0f, 38f, 0f),
+            ThumbDistalOffset =
+                Quaternion.Euler(0f, 30f, 0f)
+        };
+        swordGripPlayable =
+            AnimationScriptPlayable.Create(
+                playableGraph,
+                gripJob,
+                1);
+        swordGripPlayable.SetProcessInputs(true);
+        playableGraph.Connect(
+            fullBodyMixer,
+            0,
+            swordGripPlayable,
+            0);
+        swordGripPlayable.SetInputWeight(0, 1f);
+        animator.ResolveAllStreamHandles();
+        return true;
+    }
+
     RuntimeClip[] CreateRuntimeClips(
         MannyLocomotionSyncClip[] entries,
         int inputOffset)
@@ -515,6 +598,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             playableGraph.Destroy();
         lowerBodyWarpPlayable = default;
         upperBodyAimPlayable = default;
+        swordGripPlayable = default;
 
         walkRuntimeClips = Array.Empty<RuntimeClip>();
         jogRuntimeClips = Array.Empty<RuntimeClip>();
@@ -941,6 +1025,13 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                     candidate.name == name))
             .Where(candidate => candidate != null)
             .ToArray();
+        swordGripBones = SwordGripBoneNames
+            .Select(name =>
+                transforms.FirstOrDefault(candidate =>
+                    candidate.name == name))
+            .ToArray();
+        hasSwordSocket = transforms.Any(candidate =>
+            candidate.name == "RightHandSwordSocket");
     }
 
     static float NormalizeAngle(float angle)
@@ -1048,6 +1139,112 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 stream,
                 Quaternion.AngleAxis(yaw, Vector3.up) *
                 bone.GetRotation(stream));
+        }
+    }
+
+    struct SwordGripJob : IAnimationJob
+    {
+        public TransformStreamHandle Index01;
+        public TransformStreamHandle Index02;
+        public TransformStreamHandle Index03;
+        public TransformStreamHandle Middle01;
+        public TransformStreamHandle Middle02;
+        public TransformStreamHandle Middle03;
+        public TransformStreamHandle Ring01;
+        public TransformStreamHandle Ring02;
+        public TransformStreamHandle Ring03;
+        public TransformStreamHandle Pinky01;
+        public TransformStreamHandle Pinky02;
+        public TransformStreamHandle Pinky03;
+        public TransformStreamHandle Thumb01;
+        public TransformStreamHandle Thumb02;
+        public TransformStreamHandle Thumb03;
+        public Quaternion FingerProximalOffset;
+        public Quaternion FingerMiddleOffset;
+        public Quaternion FingerDistalOffset;
+        public Quaternion ThumbProximalOffset;
+        public Quaternion ThumbMiddleOffset;
+        public Quaternion ThumbDistalOffset;
+
+        public void ProcessAnimation(AnimationStream stream)
+        {
+            ApplyOffset(
+                stream,
+                Index01,
+                FingerProximalOffset);
+            ApplyOffset(
+                stream,
+                Index02,
+                FingerMiddleOffset);
+            ApplyOffset(
+                stream,
+                Index03,
+                FingerDistalOffset);
+            ApplyOffset(
+                stream,
+                Middle01,
+                FingerProximalOffset);
+            ApplyOffset(
+                stream,
+                Middle02,
+                FingerMiddleOffset);
+            ApplyOffset(
+                stream,
+                Middle03,
+                FingerDistalOffset);
+            ApplyOffset(
+                stream,
+                Ring01,
+                FingerProximalOffset);
+            ApplyOffset(
+                stream,
+                Ring02,
+                FingerMiddleOffset);
+            ApplyOffset(
+                stream,
+                Ring03,
+                FingerDistalOffset);
+            ApplyOffset(
+                stream,
+                Pinky01,
+                FingerProximalOffset);
+            ApplyOffset(
+                stream,
+                Pinky02,
+                FingerMiddleOffset);
+            ApplyOffset(
+                stream,
+                Pinky03,
+                FingerDistalOffset);
+            ApplyOffset(
+                stream,
+                Thumb01,
+                ThumbProximalOffset);
+            ApplyOffset(
+                stream,
+                Thumb02,
+                ThumbMiddleOffset);
+            ApplyOffset(
+                stream,
+                Thumb03,
+                ThumbDistalOffset);
+        }
+
+        public void ProcessRootMotion(AnimationStream stream)
+        {
+        }
+
+        static void ApplyOffset(
+            AnimationStream stream,
+            TransformStreamHandle bone,
+            Quaternion offset)
+        {
+            if (!bone.IsValid(stream))
+                return;
+
+            bone.SetLocalRotation(
+                stream,
+                bone.GetLocalRotation(stream) * offset);
         }
     }
 

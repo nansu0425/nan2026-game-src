@@ -49,6 +49,18 @@ public static class MannyRollPlayModeValidator
         "FR"
     };
 
+    static readonly float[] ExpectedRollDurations =
+    {
+        1.1f,
+        0.9166667f,
+        0.9166667f,
+        1.1f,
+        1.1f,
+        1.1f,
+        0.9166667f,
+        0.9166667f
+    };
+
     enum ValidationStage
     {
         Initialize,
@@ -82,6 +94,7 @@ public static class MannyRollPlayModeValidator
     static float maximumActionWeight;
     static float maximumLockedDirectionError;
     static float maximumFacingError;
+    static float selectedRollDuration;
     static bool screenshotCaptured;
     static bool cooldownRejected;
     static bool mouseIndependenceValidated;
@@ -109,6 +122,17 @@ public static class MannyRollPlayModeValidator
             OnPlayModeStateChanged;
         EditorApplication.playModeStateChanged +=
             OnPlayModeStateChanged;
+        EditorApplication.delayCall += TryStart;
+    }
+
+    [InitializeOnLoadMethod]
+    static void ResumePendingValidation()
+    {
+        if (!File.Exists(RequestPath))
+            return;
+
+        TryStart();
+        EditorApplication.delayCall -= TryStart;
         EditorApplication.delayCall += TryStart;
     }
 
@@ -366,6 +390,8 @@ public static class MannyRollPlayModeValidator
 
         selectedDirectionIndex =
             animationGraph.CurrentRollDirectionIndex;
+        selectedRollDuration =
+            animationGraph.CurrentRollDuration;
         rollStartRotation = player.transform.rotation;
         maximumActionWeight = animationGraph.FullBodyActionWeight;
         maximumLockedDirectionError = Vector3.Angle(
@@ -443,6 +469,9 @@ public static class MannyRollPlayModeValidator
             maximumLockedDirectionError <= 0.1f &&
             maximumFacingError <= 0.5f &&
             maximumActionWeight >= 0.95f &&
+            Mathf.Abs(
+                selectedRollDuration -
+                ExpectedRollDurations[directionIndex]) <= 0.005f &&
             !animationGraph.IsPlayingFullBodyAction &&
             animationGraph.FullBodyActionWeight <= 0.001f;
         DirectionResults.Add(
@@ -455,6 +484,9 @@ public static class MannyRollPlayModeValidator
                 $"LockedDirectionError=" +
                 $"{Format(maximumLockedDirectionError)}",
                 $"FacingError={Format(maximumFacingError)}",
+                $"Duration={Format(selectedRollDuration)}",
+                $"ExpectedDuration=" +
+                $"{Format(ExpectedRollDurations[directionIndex])}",
                 $"MaxActionWeight={Format(maximumActionWeight)}",
                 $"Valid={valid}"));
         if (!valid)

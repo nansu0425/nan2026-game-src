@@ -18,7 +18,6 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     [Header("Roll")]
     [SerializeField] float rollDistance = 4.5f;
-    [SerializeField] float rollDuration = 1f;
     [SerializeField] float rollCooldown = 0.35f;
 
     [Header("Mouse Aim")]
@@ -99,7 +98,6 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 Mathf.Max(activeRollDuration, 0.01f))
             : 0f;
     public float RollDistance => Mathf.Max(0f, rollDistance);
-    public float RollDuration => Mathf.Max(rollDuration, 0.01f);
     public float RollCooldownRemaining => rollCooldownRemaining;
     public MannyMarkerSyncedLocomotion MarkerSyncedLocomotion =>
         markerSyncedLocomotion;
@@ -314,7 +312,6 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 Vector3.up);
         if (!markerSyncedLocomotion.TryPlayRoll(
                 localDirectionAngle,
-                Mathf.Max(rollDuration, 0.01f),
                 out float duration))
         {
             return false;
