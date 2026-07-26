@@ -9,6 +9,41 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
+/// <summary>
+/// 로코모션의 <b>자동 인수 테스트</b>. Play Mode 에 들어가 가짜 입력을 주입하고,
+/// 캐릭터가 실제로 의도대로 서고·걷고·바라보는지를 수십 개 조건으로 측정한다.
+///
+/// <para><b>왜 Play Mode 가 필요한가</b> — 검사 대상이 런타임에만 관측되기 때문이다.
+/// 애니메이터 블렌드 가중치, 실제 이동 거리, 마커 위상, 발 궤적의 주축(샘플을 모아
+/// PCA 로 계산) 같은 값은 에디터 정지 상태에서 읽을 수 없다.</para>
+///
+/// <para><b>언제 도는가</b> — <c>Tools/Nan2026/Validate Manny Animation Test</c> 메뉴가
+/// <see cref="RequestPath"/> 에 요청 파일을 만들 때만 돈다. 요청 파일이 없으면
+/// <see cref="TryStart"/> 가 즉시 빠져나가므로, 그냥 프로젝트를 여는 것만으로는
+/// 아무 일도 일어나지 않는다. 검증이 끝나면 요청 파일을 지운다.</para>
+///
+/// <para><b>주의</b> — 검증 도중 Unity 가 비정상 종료되면 요청 파일이 <c>Library/</c> 에
+/// 남는다. 그러면 다음부터 프로젝트를 열 때마다 Play Mode 가 자동 진입한다. 검증이
+/// 한 번 완주하면 스스로 풀리지만, 급하면 그 파일을 직접 지우면 된다.</para>
+///
+/// <para><b>왜 만들었나</b> — UE 마네킹을 Unity 로 가져올 때 축 차이로 <b>캐릭터가
+/// 눕는</b> 문제가 있었다(Documentation/ASSET_PIPELINE.md §3-3 에 실측 기록). 그 회귀를
+/// 사람 눈에 의존하지 않고 잡으려는 것이 출발점이며, <see cref="IsUpright"/> 검사가
+/// 그 흔적이다. 이후 마커 동기화·조준 분리까지 검사 범위가 넓어졌다.</para>
+///
+/// <para><b>batchmode</b> — <see cref="Application.isBatchMode"/> 이면 종료 코드로
+/// 결과를 낸다(0 = PASS, 2 = FAIL). CLI 헤드리스 실행을 전제로 한 설계다.
+/// <code>
+/// Unity.exe -batchmode -projectPath . \
+///   -executeMethod MannyAnimationPlayModeValidator.RequestValidation -logFile -
+/// </code>
+/// 결과는 <see cref="ReportPath"/> 와 스크린샷 4장으로도 남는다.</para>
+///
+/// <para><b>유지보수 주의</b> — <c>ValidateControllerStructure</c> 가 Manny 의 컨트롤러
+/// 구조(상태 이름 <c>FMC Base Locomotion</c>, 블렌드 트리 자식 27개, 파라미터 이름 등)를
+/// 하드코딩한다. 캐릭터나 컨트롤러 구성이 바뀌면 이 검증도 함께 갱신해야 하며,
+/// 그러지 않으면 실제 문제가 없어도 FAIL 이 난다.</para>
+/// </summary>
 [InitializeOnLoad]
 public static class MannyAnimationPlayModeValidator
 {
