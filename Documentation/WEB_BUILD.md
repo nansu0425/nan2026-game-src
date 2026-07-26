@@ -5,6 +5,7 @@
 - **플레이 링크**: https://nansu0425.github.io/nan2026-game/
 - **워크플로**: [`.github/workflows/deploy-webgl.yml`](../.github/workflows/deploy-webgl.yml)
 - **로컬 빌드 스크립트**: [`Assets/Editor/WebGLBuilder.cs`](../Assets/Editor/WebGLBuilder.cs)
+- **용량 한도·예산**: [PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) — Pages 의 크기·대역폭 한도, 반복 배포로 쌓이는 것, 초과 방지 전략
 
 ---
 
