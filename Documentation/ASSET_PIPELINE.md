@@ -63,14 +63,17 @@ flowchart LR
 | ApplicationName | `Unreal Engine` |
 | ApplicationVersion | `5.8.0-55116800+++UE5+Release-5.8` |
 
-**적용 약관은 Fab EULA가 아니라 Unreal Engine EULA입니다 (확인).** 로컬 UE 5.8 설치본에서 세 에셋과 같은 이름의 원본을 직접 찾았고, 전부 **`Templates/` 폴더 아래**에 있습니다.
+**적용 약관은 Fab EULA가 아니라 Unreal Engine EULA입니다 (확인).** 로컬 UE 5.8 설치본에서 이 에셋들과 같은 이름의 원본을 직접 찾았고, 전부 **`Templates/` 폴더 아래**에 있습니다.
 
 ```
 UE_5.8/Templates/TemplateResources/High/Characters/Content/Mannequins/
   Meshes/SKM_Manny_Simple.uasset
   Anims/Unarmed/MM_Idle.uasset
-  Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.uasset
+  Anims/Unarmed/Walk/MF_Unarmed_Walk_*.uasset
+  Anims/Unarmed/Jog/MF_Unarmed_Jog_*.uasset
 ```
+
+현재 저장소의 FBX는 모델 1개 + 애니메이션 18개입니다 **(확인)**. FMC 로코모션용 Walk·Jog 8방향 세트도 같은 `Anims/Unarmed/` 아래에서 왔으므로 **아래 결론이 그대로 적용됩니다**.
 
 UE EULA의 정의가 여기에 직접 걸립니다 **(확인)**:
 
@@ -200,7 +203,7 @@ Assets/Characters/<캐릭터명>/<유형>/<변형>/<파일>
 
 ### 2-5. 생성 에셋 커밋 정책
 
-**현재 상태 (확인)**: `Animations/Default/Generated/`의 스크립트 생성 `.anim` 두 개가 각각 **8.1만 줄**, **14.4만 줄**로 커밋돼 있습니다.
+**현재 상태 (확인)**: `Animations/Default/Generated/`에 스크립트 생성 `.anim` **18개, 합계 약 246만 줄**이 커밋돼 있습니다. FMC 로코모션의 Walk·Jog 8방향 세트가 들어오면서 규모가 크게 늘었습니다.
 
 **판단**: 커밋을 유지합니다. 이유는 `.meta`의 GUID입니다 — prefab과 controller가 이 애셋들을 GUID로 참조하는데, 커밋하지 않으면 각자 머신에서 재생성될 때 GUID가 달라져 참조가 깨질 수 있습니다 **(추론 — 재생성 결정성은 스크립트 작성자 확인 필요, §7)**.
 
@@ -228,7 +231,7 @@ Unity에서 상하체를 따로 움직이는 것은 **Animator Layer + Avatar Ma
 
 **오른쪽 열의 "폐기됨"에는 전제가 있습니다 — 캐릭터마다 skeleton이 다를 때의 이야기입니다.** Generic 마스크가 묶이는 대상은 *모델*이 아니라 *transform 경로*이므로, **skeleton을 프로젝트 표준으로 고정하면 경로가 변하지 않고 마스크도 살아남습니다 (추론 — 위 표의 정의에서 따라 나오는 판단이며 실제 교체로 확인하지는 않았습니다)**. §3-2가 Humanoid 대신 표준 skeleton을 택하는 근거가 이것입니다.
 
-**아직 비용이 낮습니다 (확인)**: 커밋된 `MannyLocomotion.controller`는 layer가 `Base Layer` 하나뿐이고 `m_Mask: {fileID: 0}`(마스크 없음), blend tree도 `Speed` 기반 Idle/Run 1D 하나입니다. 상하체 분리는 아직 커밋되지 않았습니다. 단, **작업자의 로컬 상태는 확인할 수 없으므로** 그 팀원과 먼저 공유해야 합니다(§7).
+**아직 비용이 낮습니다 (확인)**: 커밋된 `MannyLocomotion.controller`는 layer가 `Base Layer` 하나뿐이고 `m_Mask: {fileID: 0}`(마스크 없음)입니다. blend tree는 `FMC Base Locomotion 2D`(파라미터 `Direction`·`GroundSpeed`·`AimYaw`·`Speed`·`ShouldMove`)로 커졌지만 **여전히 단일 레이어**이므로, 상하체 분리는 아직 커밋되지 않았습니다. 단, **작업자의 로컬 상태는 확인할 수 없으므로** 그 팀원과 먼저 공유해야 합니다(§7).
 
 ### 3-2. 규약 — skeleton을 하나로 고정한다
 
@@ -272,7 +275,7 @@ Unity에서 상하체를 따로 움직이는 것은 **Animator Layer + Avatar Ma
 
 근거는 층 ②에서 나옵니다 — 쿼터뷰 고정 카메라 핵앤슬래시는 대시·콤보 캔슬 타이밍이 조작감을 좌우하는데, root motion은 애니메이션이 이동을 소유하므로 그 타이밍을 코드가 못 잡습니다. 현재 저장소의 생성 애니메이션 이름이 `Manny_Run_InPlace`인 것으로 보아 팀도 이미 같은 방향입니다 **(확인)**.
 
-**구현 주의**: 세 FBX 모두 `motionNodeName`이 비어 있습니다 **(확인)**. Generic rig에서 importer의 Bake Into Pose(`lockRootPositionXZ` 등)는 root motion node가 지정돼야 효과를 갖는데 지금은 지정돼 있지 않으며, `Animations/Default/Generated/` 의 스크립트 생성 in-place clip이 그 우회책으로 보입니다 **(추론)**. **UE에서 내보낼 때 in-place로 만들면 이 우회가 필요 없어집니다** — 규칙 17의 export 설정이 정해지면 생성 clip의 존치 여부를 다시 판단합니다(§7).
+**구현 주의**: Manny의 FBX **19개 전부** `motionNodeName`이 비어 있고 `animationType`도 전부 `Generic`입니다 **(확인)**. Generic rig에서 importer의 Bake Into Pose(`lockRootPositionXZ` 등)는 root motion node가 지정돼야 효과를 갖는데 지금은 지정돼 있지 않으며, `Animations/Default/Generated/` 의 스크립트 생성 in-place clip이 그 우회책으로 보입니다 **(추론)**. **UE에서 내보낼 때 in-place로 만들면 이 우회가 필요 없어집니다** — 규칙 17의 export 설정이 정해지면 생성 clip의 존치 여부를 다시 판단합니다(§7).
 
 ### 3-5. UE → Unity export 규약
 
@@ -494,5 +497,6 @@ Editor 메뉴에서 실행하는 검사 하나로 통합합니다. 항목은 **�
 | 8 | Manny FBX의 실제 export 출처 | 미확인 | export한 팀원에게 `Templates/` 사본인지 확인해 ledger에 기재 (§1-2). 차단 요인은 아니고 기록 정확도 문제 | P2 |
 | 9 | `Assets/_Recovery/` 삭제 | 대기 | 만든 사람에게 복구 목적 여부 확인 | P2 |
 | 10 | itch.io 병행 배포 | 대기 | 주최측 답장 | P2 |
+| 11 | §0·§4-3 의 "기획 없음" 전제 재검토 | 대기 | `GAME_DESIGN.md` 가 추가되면서 적·캐릭터 구성이 생겼다. §4-3 "개수" 빈칸을 채울 수 있는지 확인하고 단가 × 개수로 예산 소계를 낸다 | P1 |
 
 > **닫힌 항목**: *Epic Manny의 Unity 사용 허용 여부* (구 1번). UE EULA의 Examples 조항으로 확인 완료 — §1-2 참조.
