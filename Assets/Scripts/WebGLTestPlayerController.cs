@@ -1,15 +1,26 @@
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Serialization;
 
 [RequireComponent(typeof(CharacterController))]
 public sealed class WebGLTestPlayerController : MonoBehaviour
 {
     [Header("Movement")]
-    [SerializeField] float moveSpeed = 4.5f;
-    [SerializeField] float runSpeed = 7f;
+    [SerializeField] float moveSpeed = 3f;
+    [SerializeField] float runSpeed = 6f;
+    [SerializeField] float moveAcceleration = 24f;
+    [SerializeField] float moveDeceleration = 32f;
     [SerializeField] float jumpHeight = 1.4f;
     [SerializeField] float gravity = -22f;
-    [SerializeField] float rotationSpeed = 12f;
+    [FormerlySerializedAs("idleAimTurnSpeed")]
+    [SerializeField] float aimFacingTurnSpeed = 720f;
+    [SerializeField] float movingEnterSpeed = 0.15f;
+    [SerializeField] float movingExitSpeed = 0.08f;
+
+    [Header("Mouse Aim")]
+    [SerializeField] float maxUpperBodyAimYaw = 75f;
+    [SerializeField] float upperBodyAimBlendSpeed = 8f;
 
     [Header("Quarter View Camera")]
     [SerializeField] Transform followCamera;
@@ -19,20 +30,74 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     [Header("Animation")]
     [SerializeField] Animator animator;
-    [SerializeField] float animationDampTime = 0.1f;
+    [SerializeField] float aimDampTime = 0.1f;
 
-    static readonly int SpeedParameter = Animator.StringToHash("Speed");
+    static readonly int DirectionParameter =
+        Animator.StringToHash("Direction");
+    static readonly int GroundSpeedParameter =
+        Animator.StringToHash("GroundSpeed");
+    static readonly int ShouldMoveParameter =
+        Animator.StringToHash("ShouldMove");
+    static readonly int AimYawParameter = Animator.StringToHash("AimYaw");
+    static readonly string[] UpperBodyAimBoneNames =
+    {
+        "spine_01",
+        "spine_02",
+        "spine_03",
+        "spine_04",
+        "spine_05"
+    };
+    static readonly float[] UpperBodyAimWeights =
+    {
+        0.1f,
+        0.15f,
+        0.2f,
+        0.25f,
+        0.3f
+    };
 
     CharacterController characterController;
+    MannyMarkerSyncedLocomotion markerSyncedLocomotion;
+    Transform[] upperBodyAimBones;
     Vector3 smoothedCameraFocusPoint;
     Vector3 cameraVelocity;
+    Vector3 aimDirection;
+    Vector3 aimWorldPoint;
+    Vector3 planarVelocity;
+    Vector3 actualPlanarVelocity;
+    Vector3 lastMovementDirection;
+    Vector2 localMoveInput;
     float verticalVelocity;
     float smoothedDeltaTime;
+    float smoothedUpperBodyAimYaw;
+    float upperBodyAimYawVelocity;
+    float currentUpperBodyAimWeight;
+    float currentLocomotionDirectionAngle;
+    float currentGroundSpeed;
+    bool locomotionMoving;
     GUIStyle titleStyle;
     GUIStyle labelStyle;
+
 #if UNITY_EDITOR
     Vector2? editorMovementOverride;
+    Vector3? editorAimDirectionOverride;
+    bool? editorRunningOverride;
 #endif
+
+    public Vector3 CurrentAimDirection => aimDirection;
+    public Vector3 CurrentAimWorldPoint => aimWorldPoint;
+    public Vector3 CurrentLocomotionDirection => lastMovementDirection;
+    public Vector2 CurrentLocalMoveInput => localMoveInput;
+    public Vector3 CurrentPlanarVelocity => actualPlanarVelocity;
+    public float CurrentPlanarSpeed => actualPlanarVelocity.magnitude;
+    public float CurrentLocomotionDirectionAngle =>
+        currentLocomotionDirectionAngle;
+    public float CurrentGroundSpeed => currentGroundSpeed;
+    public float CurrentUpperBodyAimYaw => smoothedUpperBodyAimYaw;
+    public float CurrentUpperBodyAimWeight => currentUpperBodyAimWeight;
+    public bool IsLocomotionMoving => locomotionMoving;
+    public MannyMarkerSyncedLocomotion MarkerSyncedLocomotion =>
+        markerSyncedLocomotion;
 
     public void AssignCamera(Transform cameraTransform)
     {
@@ -42,12 +107,24 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public void AssignAnimator(Animator targetAnimator)
     {
         animator = targetAnimator;
+        CacheMarkerSyncedLocomotion();
+        CacheUpperBodyAimBones();
     }
 
 #if UNITY_EDITOR
     public void SetEditorMovementOverride(Vector2? movement)
     {
         editorMovementOverride = movement;
+    }
+
+    public void SetEditorAimDirectionOverride(Vector3? worldDirection)
+    {
+        editorAimDirectionOverride = worldDirection;
+    }
+
+    public void SetEditorRunningOverride(bool? isRunning)
+    {
+        editorRunningOverride = isRunning;
     }
 #endif
 
@@ -61,18 +138,40 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (animator == null)
             animator = GetComponentInChildren<Animator>();
 
+        aimDirection = transform.forward;
+        lastMovementDirection = transform.forward;
+        aimWorldPoint = transform.position + aimDirection * 10f;
+        CacheMarkerSyncedLocomotion();
+        CacheUpperBodyAimBones();
         SnapCamera();
     }
 
     void Update()
     {
         smoothedDeltaTime = Mathf.Lerp(
-            smoothedDeltaTime <= 0f ? Time.unscaledDeltaTime : smoothedDeltaTime,
+            smoothedDeltaTime <= 0f
+                ? Time.unscaledDeltaTime
+                : smoothedDeltaTime,
             Time.unscaledDeltaTime,
             0.08f);
 
+        UpdateAimDirection();
+
         Vector2 input = ReadMovementInput();
-        Vector3 moveDirection = GetCameraRelativeDirection(input);
+        Vector3 desiredMoveDirection =
+            GetCameraRelativeDirection(input);
+        bool hasMoveInput =
+            desiredMoveDirection.sqrMagnitude > 0.001f;
+        bool isRunning = ReadRunningInput();
+        float targetSpeed = isRunning ? runSpeed : moveSpeed;
+        Vector3 targetPlanarVelocity =
+            desiredMoveDirection * targetSpeed;
+        float velocityChangeRate =
+            hasMoveInput ? moveAcceleration : moveDeceleration;
+        planarVelocity = Vector3.MoveTowards(
+            planarVelocity,
+            targetPlanarVelocity,
+            Mathf.Max(0f, velocityChangeRate) * Time.deltaTime);
 
         if (characterController.isGrounded)
         {
@@ -80,63 +179,185 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 verticalVelocity = -2f;
 
             if (Keyboard.current?.spaceKey.wasPressedThisFrame == true)
-                verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            {
+                verticalVelocity =
+                    Mathf.Sqrt(jumpHeight * -2f * gravity);
+            }
         }
 
         verticalVelocity += gravity * Time.deltaTime;
 
-        bool isRunning =
-            Keyboard.current?.leftShiftKey.isPressed == true ||
-            Keyboard.current?.rightShiftKey.isPressed == true;
-        float speed = isRunning ? runSpeed : moveSpeed;
-        Vector3 velocity = moveDirection * speed + Vector3.up * verticalVelocity;
-        characterController.Move(velocity * Time.deltaTime);
+        Vector3 previousPosition = transform.position;
+        characterController.Move(
+            (planarVelocity + Vector3.up * verticalVelocity) *
+            Time.deltaTime);
 
-        bool isMoving = moveDirection.sqrMagnitude > 0.001f;
-        UpdateAnimation(isMoving);
+        float inverseDeltaTime =
+            Time.deltaTime > 0.00001f ? 1f / Time.deltaTime : 0f;
+        Vector3 displacement = transform.position - previousPosition;
+        actualPlanarVelocity =
+            new Vector3(displacement.x, 0f, displacement.z) *
+            inverseDeltaTime;
 
-        if (isMoving)
-        {
-            Quaternion targetRotation = Quaternion.LookRotation(moveDirection);
-            transform.rotation = Quaternion.Slerp(
-                transform.rotation,
-                targetRotation,
-                rotationSpeed * Time.deltaTime);
-        }
+        // Collisions can clip or redirect the requested velocity. Movement,
+        // lower-body heading, and animation all use the same result.
+        planarVelocity = actualPlanarVelocity;
+        UpdateLocomotionStateAndFacing(
+            actualPlanarVelocity,
+            desiredMoveDirection,
+            hasMoveInput);
+        UpdateAnimation(actualPlanarVelocity);
     }
 
-    void UpdateAnimation(bool isMoving)
+    void UpdateLocomotionStateAndFacing(
+        Vector3 worldPlanarVelocity,
+        Vector3 desiredMoveDirection,
+        bool hasMoveInput)
+    {
+        float speed = worldPlanarVelocity.magnitude;
+        if (locomotionMoving)
+        {
+            if (!hasMoveInput && speed <= movingExitSpeed)
+                locomotionMoving = false;
+        }
+        else if (hasMoveInput || speed >= movingEnterSpeed)
+        {
+            locomotionMoving = true;
+        }
+
+        Vector3 movementHeading =
+            speed > movingExitSpeed
+                ? worldPlanarVelocity / speed
+                : desiredMoveDirection;
+        movementHeading.y = 0f;
+        if (movementHeading.sqrMagnitude > 0.0001f)
+        {
+            lastMovementDirection = movementHeading.normalized;
+        }
+
+        // FMC's ABP_FMC_Base keeps world velocity and facing independent:
+        // facing follows aim, while the Direction x Speed BlendSpace receives
+        // velocity expressed in that facing space.
+        RotateRootToward(aimDirection, aimFacingTurnSpeed);
+    }
+
+    void RotateRootToward(
+        Vector3 worldDirection,
+        float degreesPerSecond)
+    {
+        worldDirection.y = 0f;
+        if (worldDirection.sqrMagnitude <= 0.0001f)
+            return;
+
+        Quaternion targetRotation = Quaternion.LookRotation(
+            worldDirection.normalized,
+            Vector3.up);
+        transform.rotation = Quaternion.RotateTowards(
+            transform.rotation,
+            targetRotation,
+            Mathf.Max(0f, degreesPerSecond) * Time.deltaTime);
+    }
+
+    void UpdateAnimation(Vector3 worldPlanarVelocity)
     {
         if (animator == null)
             return;
 
+        float currentSpeed = worldPlanarVelocity.magnitude;
+        float blendMagnitude =
+            Mathf.Clamp01(
+                currentSpeed / Mathf.Max(runSpeed, 0.001f));
+        Vector2 targetLocalMove = Vector2.zero;
+        float targetDirection = 0f;
+        if (currentSpeed > 0.001f)
+        {
+            Vector3 movementDirection =
+                worldPlanarVelocity / currentSpeed;
+            targetLocalMove = new Vector2(
+                Vector3.Dot(movementDirection, transform.right),
+                Vector3.Dot(movementDirection, transform.forward));
+            targetLocalMove =
+                Vector2.ClampMagnitude(
+                    targetLocalMove,
+                    1f) * blendMagnitude;
+            targetDirection = Vector3.SignedAngle(
+                transform.forward,
+                movementDirection,
+                Vector3.up);
+        }
+
+        localMoveInput = targetLocalMove;
+        currentLocomotionDirectionAngle = targetDirection;
+        currentGroundSpeed = Mathf.Clamp(
+            currentSpeed * 100f,
+            0f,
+            600f);
         animator.SetFloat(
-            SpeedParameter,
-            isMoving ? 1f : 0f,
-            animationDampTime,
+            DirectionParameter,
+            currentLocomotionDirectionAngle);
+        animator.SetFloat(
+            GroundSpeedParameter,
+            currentGroundSpeed);
+        animator.SetBool(
+            ShouldMoveParameter,
+            locomotionMoving);
+        if (markerSyncedLocomotion != null)
+        {
+            markerSyncedLocomotion.SetLocomotion(
+                currentLocomotionDirectionAngle,
+                currentGroundSpeed,
+                locomotionMoving,
+                Time.deltaTime);
+        }
+
+        float targetAimWeight = locomotionMoving ? 1f : 0f;
+        currentUpperBodyAimWeight = Mathf.MoveTowards(
+            currentUpperBodyAimWeight,
+            targetAimWeight,
+            Mathf.Max(0f, upperBodyAimBlendSpeed) * Time.deltaTime);
+        float targetAimYaw =
+            locomotionMoving ? GetAimYaw() : 0f;
+        smoothedUpperBodyAimYaw = Mathf.SmoothDampAngle(
+            smoothedUpperBodyAimYaw,
+            targetAimYaw,
+            ref upperBodyAimYawVelocity,
+            Mathf.Max(aimDampTime, 0.0001f),
+            Mathf.Infinity,
             Time.deltaTime);
+        animator.SetFloat(
+            AimYawParameter,
+            smoothedUpperBodyAimYaw);
     }
 
     void LateUpdate()
     {
-        if (followCamera == null)
-            return;
+        if (followCamera != null)
+        {
+            Vector3 targetFocusPoint =
+                transform.position + Vector3.up * 0.8f;
+            smoothedCameraFocusPoint = Vector3.SmoothDamp(
+                smoothedCameraFocusPoint,
+                targetFocusPoint,
+                ref cameraVelocity,
+                cameraSmoothTime);
+            followCamera.position =
+                smoothedCameraFocusPoint + cameraOffset;
+            followCamera.rotation = GetFixedCameraRotation();
+        }
 
-        Vector3 targetFocusPoint = transform.position + Vector3.up * 0.8f;
-        smoothedCameraFocusPoint = Vector3.SmoothDamp(
-            smoothedCameraFocusPoint,
-            targetFocusPoint,
-            ref cameraVelocity,
-            cameraSmoothTime);
-        followCamera.position = smoothedCameraFocusPoint + cameraOffset;
-        followCamera.rotation = GetFixedCameraRotation();
+        markerSyncedLocomotion?.ApplyOrientationWarp();
+        ApplyUpperBodyAim();
     }
 
     Vector2 ReadMovementInput()
     {
 #if UNITY_EDITOR
         if (editorMovementOverride.HasValue)
-            return Vector2.ClampMagnitude(editorMovementOverride.Value, 1f);
+        {
+            return Vector2.ClampMagnitude(
+                editorMovementOverride.Value,
+                1f);
+        }
 #endif
 
         Keyboard keyboard = Keyboard.current;
@@ -155,7 +376,21 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed)
             vertical += 1f;
 
-        return Vector2.ClampMagnitude(new Vector2(horizontal, vertical), 1f);
+        return Vector2.ClampMagnitude(
+            new Vector2(horizontal, vertical),
+            1f);
+    }
+
+    bool ReadRunningInput()
+    {
+#if UNITY_EDITOR
+        if (editorRunningOverride.HasValue)
+            return editorRunningOverride.Value;
+#endif
+
+        return
+            Keyboard.current?.leftShiftKey.isPressed == true ||
+            Keyboard.current?.rightShiftKey.isPressed == true;
     }
 
     Vector3 GetCameraRelativeDirection(Vector2 input)
@@ -163,14 +398,145 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (input.sqrMagnitude <= 0f)
             return Vector3.zero;
 
-        Vector3 forward = followCamera != null ? followCamera.forward : Vector3.forward;
-        Vector3 right = followCamera != null ? followCamera.right : Vector3.right;
+        Vector3 forward =
+            followCamera != null
+                ? followCamera.forward
+                : Vector3.forward;
+        Vector3 right =
+            followCamera != null
+                ? followCamera.right
+                : Vector3.right;
         forward.y = 0f;
         right.y = 0f;
         forward.Normalize();
         right.Normalize();
 
-        return (forward * input.y + right * input.x).normalized;
+        Vector3 direction =
+            forward * input.y + right * input.x;
+        return direction.sqrMagnitude > 0f
+            ? direction.normalized * Mathf.Clamp01(input.magnitude)
+            : Vector3.zero;
+    }
+
+    void UpdateAimDirection()
+    {
+#if UNITY_EDITOR
+        if (editorAimDirectionOverride.HasValue)
+        {
+            Vector3 overrideDirection =
+                editorAimDirectionOverride.Value;
+            overrideDirection.y = 0f;
+            if (overrideDirection.sqrMagnitude > 0.0001f)
+            {
+                aimDirection = overrideDirection.normalized;
+                aimWorldPoint =
+                    transform.position + aimDirection * 10f;
+            }
+            return;
+        }
+#endif
+
+        if (TryGetMouseAim(
+                out Vector3 direction,
+                out Vector3 worldPoint))
+        {
+            aimDirection = direction;
+            aimWorldPoint = worldPoint;
+        }
+    }
+
+    bool TryGetMouseAim(
+        out Vector3 direction,
+        out Vector3 worldPoint)
+    {
+        direction = Vector3.zero;
+        worldPoint = Vector3.zero;
+
+        if (followCamera == null || Mouse.current == null)
+            return false;
+
+        Camera camera = followCamera.GetComponent<Camera>();
+        if (camera == null)
+            return false;
+
+        Ray ray = camera.ScreenPointToRay(
+            Mouse.current.position.ReadValue());
+        Plane groundPlane =
+            new(Vector3.up, transform.position);
+        if (!groundPlane.Raycast(ray, out float distance))
+            return false;
+
+        worldPoint = ray.GetPoint(distance);
+        direction = worldPoint - transform.position;
+        direction.y = 0f;
+        if (direction.sqrMagnitude <= 0.0001f)
+            return false;
+
+        direction.Normalize();
+        return true;
+    }
+
+    float GetAimYaw()
+    {
+        if (aimDirection.sqrMagnitude <= 0.0001f)
+            return 0f;
+
+        return Mathf.Clamp(
+            Vector3.SignedAngle(
+                transform.forward,
+                aimDirection,
+                Vector3.up),
+            -maxUpperBodyAimYaw,
+            maxUpperBodyAimYaw);
+    }
+
+    void CacheUpperBodyAimBones()
+    {
+        if (animator == null)
+        {
+            upperBodyAimBones = null;
+            return;
+        }
+
+        Transform[] transforms =
+            animator.GetComponentsInChildren<Transform>(true);
+        upperBodyAimBones = UpperBodyAimBoneNames
+            .Select(name =>
+                transforms.FirstOrDefault(transform =>
+                    transform.name == name))
+            .Where(transform => transform != null)
+            .ToArray();
+    }
+
+    void CacheMarkerSyncedLocomotion()
+    {
+        markerSyncedLocomotion =
+            animator != null
+                ? animator.GetComponent<MannyMarkerSyncedLocomotion>()
+                : null;
+    }
+
+    void ApplyUpperBodyAim()
+    {
+        if (upperBodyAimBones == null ||
+            upperBodyAimBones.Length != UpperBodyAimWeights.Length)
+        {
+            return;
+        }
+
+        float appliedYaw =
+            smoothedUpperBodyAimYaw * currentUpperBodyAimWeight;
+        for (int index = 0;
+             index < upperBodyAimBones.Length;
+             index++)
+        {
+            Transform bone = upperBodyAimBones[index];
+            bone.rotation =
+                Quaternion.AngleAxis(
+                    appliedYaw * UpperBodyAimWeights[index],
+                    Vector3.up) *
+                bone.rotation;
+        }
     }
 
     void SnapCamera()
@@ -182,10 +548,12 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (camera != null)
             camera.fieldOfView = cameraFieldOfView;
 
-        Vector3 focusPoint = transform.position + Vector3.up * 0.8f;
+        Vector3 focusPoint =
+            transform.position + Vector3.up * 0.8f;
         smoothedCameraFocusPoint = focusPoint;
         cameraVelocity = Vector3.zero;
-        followCamera.position = smoothedCameraFocusPoint + cameraOffset;
+        followCamera.position =
+            smoothedCameraFocusPoint + cameraOffset;
         followCamera.rotation = GetFixedCameraRotation();
     }
 
@@ -193,11 +561,15 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     {
         Vector3 lookDirection = -cameraOffset;
         if (lookDirection.sqrMagnitude <= 0.0001f)
+        {
             return followCamera != null
                 ? followCamera.rotation
                 : Quaternion.identity;
+        }
 
-        return Quaternion.LookRotation(lookDirection, Vector3.up);
+        return Quaternion.LookRotation(
+            lookDirection,
+            Vector3.up);
     }
 
     void OnGUI()
@@ -205,21 +577,40 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         EnsureGuiStyles();
 
         const float panelWidth = 330f;
-        const float panelHeight = 112f;
+        const float panelHeight = 128f;
         Rect panel = new(16f, 16f, panelWidth, panelHeight);
 
         Color previousColor = GUI.color;
-        GUI.color = new Color(0.03f, 0.05f, 0.08f, 0.88f);
+        GUI.color =
+            new Color(0.03f, 0.05f, 0.08f, 0.88f);
         GUI.Box(panel, GUIContent.none);
         GUI.color = previousColor;
 
-        GUI.Label(new Rect(30f, 26f, 290f, 26f), "WEBGL QUALITY TEST", titleStyle);
-        GUI.Label(new Rect(30f, 55f, 290f, 24f), "Move: WASD / Arrow Keys   Jump: Space", labelStyle);
+        GUI.Label(
+            new Rect(30f, 26f, 290f, 26f),
+            "WEBGL QUALITY TEST",
+            titleStyle);
+        GUI.Label(
+            new Rect(30f, 55f, 290f, 24f),
+            "Move: WASD / Arrows   Aim: Mouse",
+            labelStyle);
+        GUI.Label(
+            new Rect(30f, 78f, 290f, 24f),
+            "Jump: Space   Run: Shift",
+            labelStyle);
 
-        float fps = smoothedDeltaTime > 0f ? 1f / smoothedDeltaTime : 0f;
+        float fps =
+            smoothedDeltaTime > 0f
+                ? 1f / smoothedDeltaTime
+                : 0f;
         string status =
-            $"{Screen.width} x {Screen.height}   {fps:0} FPS   Quality: {QualitySettings.names[QualitySettings.GetQualityLevel()]}";
-        GUI.Label(new Rect(30f, 82f, 290f, 24f), status, labelStyle);
+            $"{Screen.width} x {Screen.height}   " +
+            $"{fps:0} FPS   Quality: " +
+            $"{QualitySettings.names[QualitySettings.GetQualityLevel()]}";
+        GUI.Label(
+            new Rect(30f, 101f, 290f, 24f),
+            status,
+            labelStyle);
     }
 
     void EnsureGuiStyles()
@@ -232,7 +623,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             fontSize = 18,
             fontStyle = FontStyle.Bold
         };
-        titleStyle.normal.textColor = new Color(0.45f, 0.82f, 1f);
+        titleStyle.normal.textColor =
+            new Color(0.45f, 0.82f, 1f);
 
         labelStyle = new GUIStyle(GUI.skin.label)
         {

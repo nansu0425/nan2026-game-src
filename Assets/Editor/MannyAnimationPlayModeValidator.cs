@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -10,37 +12,153 @@ using UnityEngine.SceneManagement;
 [InitializeOnLoad]
 public static class MannyAnimationPlayModeValidator
 {
-    const string RequestPath = "Library/MannyAnimationValidation.request";
-    const string ReportPath = "Logs/MannyAnimationValidation.txt";
-    const string ScreenshotPath = "Logs/MannyAnimationValidation.png";
-    const string ScenePath = "Assets/Scenes/SampleSceneChanpago.unity";
-    const string ValidationMethod = "DeformedMeshBoundsAndFixedCameraV3";
-    const float InputDuration = 0.9f;
+    const string RequestPath =
+        "Library/MannyAnimationValidation.request";
+    const string ReportPath =
+        "Logs/MannyAnimationValidation.txt";
+    const string ScreenshotPath =
+        "Logs/MannyAnimationValidation.png";
+    const string FirstAimScreenshotPath =
+        "Logs/MannyFMCBaseAimRight.png";
+    const string SecondAimScreenshotPath =
+        "Logs/MannyFMCBaseAimLeft.png";
+    const string MarkerRegressionScreenshotPath =
+        "Logs/MannyMarkerSyncedDirection112_5.png";
+    const string ScenePath =
+        "Assets/Scenes/SampleSceneChanpago.unity";
+    const string ValidationMethod =
+        "FMCMarkerSyncedLocomotionV6";
+    const int InitializationFrames = 48;
+    const int IdleAimSettleFrames = 50;
+    const int MovingSettleFrames = 75;
+    const int AimSwapSettleFrames = 60;
+    const int StopSettleFrames = 60;
+    const int StableIdleFrames = 24;
+    const int MarkerPreseedFrames = 60;
+    const int MarkerExactSettleFrames = 150;
+    const int MarkerFootSampleStartFrame = 30;
+    const int BoundaryJitterFramesPerOffset = 6;
+    const int MarkerFinalStopFrames = 45;
+    const float MarkerPreseedDirection = 90f;
+    const float MarkerExactAimOffset = -22.5f;
+    const float MarkerExactDirection = 112.5f;
+    const float MarkerExpectedWarp = 22.5f;
+
+    static readonly Vector3 MovementDirection = Vector3.forward;
+    static readonly Vector3 FirstAimDirection = Vector3.right;
+    static readonly Vector3 SecondAimDirection = Vector3.left;
+    static readonly float[] BoundaryJitterAimOffsets =
+    {
+        -20f,
+        -25f,
+        -20f,
+        -25f,
+        -20f,
+        -25f
+    };
 
     static int stage;
-    static double stageStartedAt;
-    static Vector3 startPosition;
-    static Bounds idleBounds;
-    static float idleSpeed;
+    static int stageStartedFrame;
+    static int lastObservedFrame;
+    static Vector3 stageStartPosition;
+    static Quaternion headingBeforeAimSwap;
     static Quaternion startCameraRotation;
     static Animator animator;
     static GameObject player;
     static WebGLTestPlayerController playerController;
+    static MannyMarkerSyncedLocomotion markerSyncedLocomotion;
+    static Vector3 markerCameraForward;
+    static Vector3 markerCameraRight;
+    static Vector3 markerExactAimDirection;
+    static int boundaryJitterIndex;
+    static Transform markerPelvis;
+    static Transform markerLeftFoot;
+    static Transform markerRightFoot;
+    static readonly List<Vector2> MarkerLeftFootSamples = new();
+    static readonly List<Vector2> MarkerRightFootSamples = new();
+
+    static float idleDrift;
+    static float idleFacingError;
+    static float idleGroundSpeed;
+    static float firstMoveDistance;
+    static float firstMoveDirectionError;
+    static float firstFacingError;
+    static float firstDirectionParameterError;
+    static float firstGroundSpeedParameterError;
+    static float firstSpeedError;
+    static float firstAimYaw;
+    static float firstAimWeight;
+    static float secondMoveDistance;
+    static float secondMoveDirectionError;
+    static float secondFacingError;
+    static float facingRotationFromAimSwap;
+    static float secondDirectionParameterError;
+    static float secondGroundSpeedParameterError;
+    static float secondSpeedError;
+    static float secondAimYaw;
+    static float secondAimWeight;
+    static float stoppedFacingError;
+    static float stoppedAimYaw;
+    static float stoppedAimWeight;
+    static float stoppedSpeed;
+    static float stoppedGroundSpeed;
+    static float stableIdleDrift;
+    static bool markerComponentExists;
+    static bool markerProfileValid;
+    static bool markerGraphReady;
+    static float markerPreseedMoveDistance;
+    static float markerPreseedMoveDirectionError;
+    static float markerPreseedFacingError;
+    static float markerPreseedRawDirection;
+    static float markerPreseedDirectionError;
+    static float markerPreseedAnchorAngle;
+    static float markerPreseedAnchorError;
+    static float markerExactAimOffsetError;
+    static float markerExactScenarioDirectionError;
+    static float markerExactMoveDistance;
+    static float markerExactMoveDirectionError;
+    static float markerExactFacingError;
+    static float markerExactRawDirection;
+    static float markerExactDirectionError;
+    static float markerExactAnimatorDirectionError;
+    static float markerExactAnchorAngle;
+    static float markerExactAnchorError;
+    static float markerExactOrientationWarpAngle;
+    static float markerExactOrientationWarpError;
+    static float markerExactLowerBodyDirectionAngle;
+    static float markerExactLowerBodyDirectionError;
+    static int markerExactActiveDirectionalClipCount;
+    static float markerExactPhase;
+    static bool markerExactPhaseValid;
+    static bool markerFootTrajectoryValid;
+    static float markerLeftFootSwingAxisError;
+    static float markerRightFootSwingAxisError;
+    static float markerLeftFootSwingSpan;
+    static float markerRightFootSwingSpan;
+    static int boundarySectorSwitchCountBefore;
+    static int boundarySectorSwitchCountAfter;
+    static float boundaryFinalAnchorAngle;
+    static float boundaryFinalAnchorError;
+    static float boundaryFinalPhase;
+    static bool boundaryFinalPhaseValid;
 
     static MannyAnimationPlayModeValidator()
     {
-        EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
-        EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+        EditorApplication.playModeStateChanged -=
+            OnPlayModeStateChanged;
+        EditorApplication.playModeStateChanged +=
+            OnPlayModeStateChanged;
         EditorApplication.delayCall += TryStart;
     }
 
     [MenuItem("Tools/Nan2026/Validate Manny Animation Test")]
     public static void RequestValidation()
     {
-        if (Application.isBatchMode &&
-            SceneManager.GetActiveScene().path != ScenePath)
+        if (SceneManager.GetActiveScene().path != ScenePath)
         {
-            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            EditorSceneManager.OpenScene(
+                ScenePath,
+                OpenSceneMode.Single);
         }
 
         Directory.CreateDirectory("Library");
@@ -53,7 +171,8 @@ public static class MannyAnimationPlayModeValidator
         if (!File.Exists(RequestPath))
             return;
 
-        if (EditorApplication.isCompiling || EditorApplication.isUpdating)
+        if (EditorApplication.isCompiling ||
+            EditorApplication.isUpdating)
         {
             EditorApplication.delayCall += TryStart;
             return;
@@ -61,17 +180,26 @@ public static class MannyAnimationPlayModeValidator
 
         if (!EditorApplication.isPlaying)
         {
+            if (SceneManager.GetActiveScene().path != ScenePath)
+            {
+                EditorSceneManager.OpenScene(
+                    ScenePath,
+                    OpenSceneMode.Single);
+            }
             EditorApplication.isPlaying = true;
             return;
         }
 
         stage = 0;
-        stageStartedAt = EditorApplication.timeSinceStartup;
+        stageStartedFrame = Time.frameCount;
+        lastObservedFrame = Time.frameCount - 1;
+        EditorApplication.isPaused = true;
         EditorApplication.update -= Tick;
         EditorApplication.update += Tick;
     }
 
-    static void OnPlayModeStateChanged(PlayModeStateChange state)
+    static void OnPlayModeStateChanged(
+        PlayModeStateChange state)
     {
         if (state == PlayModeStateChange.EnteredPlayMode &&
             File.Exists(RequestPath))
@@ -93,52 +221,53 @@ public static class MannyAnimationPlayModeValidator
                 return;
             }
 
-            if (stage == 0)
+            if (Time.frameCount == lastObservedFrame)
             {
-                if (EditorApplication.timeSinceStartup - stageStartedAt < 0.8)
-                    return;
-
-                player = GameObject.Find("Basic Character");
-                if (player == null)
-                    throw new InvalidOperationException("Basic Character was not found.");
-
-                animator = player.GetComponentInChildren<Animator>();
-                if (animator == null)
-                    throw new InvalidOperationException("Manny Animator was not found.");
-
-                playerController =
-                    player.GetComponent<WebGLTestPlayerController>();
-                if (playerController == null)
-                    throw new InvalidOperationException(
-                        "WebGLTestPlayerController was not found.");
-
-                startPosition = player.transform.position;
-                idleSpeed = animator.GetFloat("Speed");
-                idleBounds = GetDeformedRendererBounds(
-                    player.GetComponentsInChildren<SkinnedMeshRenderer>(true));
-                if (Camera.main == null)
-                    throw new InvalidOperationException("Main Camera was not found.");
-                startCameraRotation = Camera.main.transform.rotation;
-                playerController.SetEditorMovementOverride(Vector2.up);
-                stage = 1;
-                stageStartedAt = EditorApplication.timeSinceStartup;
+                EditorApplication.Step();
                 return;
             }
 
-            if (stage == 1 &&
-                EditorApplication.timeSinceStartup - stageStartedAt >= InputDuration)
+            lastObservedFrame = Time.frameCount;
+            switch (stage)
             {
-                bool passed = WriteReportAndScreenshot();
-                playerController.SetEditorMovementOverride(null);
-                File.Delete(RequestPath);
-                EditorApplication.update -= Tick;
-                FinishValidation(passed ? 0 : 2);
+                case 0:
+                    InitializeValidation();
+                    break;
+                case 1:
+                    CaptureIdleAndBeginMoving();
+                    break;
+                case 2:
+                    CaptureFirstAimAndSwap();
+                    break;
+                case 3:
+                    CaptureSecondAimAndStop();
+                    break;
+                case 4:
+                    CaptureStoppedState();
+                    break;
+                case 5:
+                    CaptureStableIdleAndBeginMarkerPreseed();
+                    break;
+                case 6:
+                    CaptureMarkerPreseedAndApplyExactAim();
+                    break;
+                case 7:
+                    CaptureExactMarkerRegressionAndBeginJitter();
+                    break;
+                case 8:
+                    AdvanceBoundaryJitter();
+                    break;
+                case 9:
+                    FinishAfterMarkerRegressionStop();
+                    break;
             }
+
+            if (EditorApplication.isPlaying)
+                EditorApplication.Step();
         }
         catch (Exception exception)
         {
-            if (playerController != null)
-                playerController.SetEditorMovementOverride(null);
+            ClearOverrides();
             WriteFailureReport(exception);
             if (File.Exists(RequestPath))
                 File.Delete(RequestPath);
@@ -147,39 +276,480 @@ public static class MannyAnimationPlayModeValidator
         }
     }
 
-    static void FinishValidation(int exitCode)
+    static void InitializeValidation()
     {
-        if (Application.isBatchMode)
-        {
-            EditorApplication.Exit(exitCode);
+        if (GetStageElapsedFrames() < InitializationFrames)
             return;
+
+        player = GameObject.Find("Basic Character");
+        if (player == null)
+        {
+            throw new InvalidOperationException(
+                "Basic Character was not found.");
         }
 
-        EditorApplication.isPlaying = false;
+        animator = player.GetComponentInChildren<Animator>();
+        if (animator == null)
+        {
+            throw new InvalidOperationException(
+                "Manny Animator was not found.");
+        }
+
+        playerController =
+            player.GetComponent<WebGLTestPlayerController>();
+        if (playerController == null)
+        {
+            throw new InvalidOperationException(
+                "WebGLTestPlayerController was not found.");
+        }
+
+        if (Camera.main == null)
+        {
+            throw new InvalidOperationException(
+                "Main Camera was not found.");
+        }
+
+        markerSyncedLocomotion =
+            playerController.MarkerSyncedLocomotion ??
+            animator.GetComponent<MannyMarkerSyncedLocomotion>();
+        markerComponentExists = markerSyncedLocomotion != null;
+        if (!markerComponentExists)
+        {
+            throw new InvalidOperationException(
+                "MannyMarkerSyncedLocomotion was not found.");
+        }
+
+        Transform[] markerBones =
+            animator.GetComponentsInChildren<Transform>(true);
+        markerPelvis = markerBones.FirstOrDefault(
+            candidate => candidate.name == "pelvis");
+        markerLeftFoot = markerBones.FirstOrDefault(
+            candidate => candidate.name == "foot_l");
+        markerRightFoot = markerBones.FirstOrDefault(
+            candidate => candidate.name == "foot_r");
+        if (markerPelvis == null ||
+            markerLeftFoot == null ||
+            markerRightFoot == null)
+        {
+            throw new InvalidOperationException(
+                "Manny pelvis/foot bones were not found.");
+        }
+        MarkerLeftFootSamples.Clear();
+        MarkerRightFootSamples.Clear();
+
+        startCameraRotation = Camera.main.transform.rotation;
+        markerCameraForward = HorizontalDirection(
+            Camera.main.transform.forward);
+        markerCameraRight = HorizontalDirection(
+            Camera.main.transform.right);
+        markerExactAimDirection =
+            RotateHorizontalDirection(
+                markerCameraForward,
+                MarkerExactAimOffset);
+        playerController.SetEditorMovementOverride(Vector2.zero);
+        playerController.SetEditorRunningOverride(false);
+        playerController.SetEditorAimDirectionOverride(
+            FirstAimDirection);
+        stageStartPosition = player.transform.position;
+        SetStage(1);
+    }
+
+    static void CaptureIdleAndBeginMoving()
+    {
+        if (GetStageElapsedFrames() < IdleAimSettleFrames)
+            return;
+
+        idleDrift = HorizontalDistance(
+            stageStartPosition,
+            player.transform.position);
+        idleFacingError = HorizontalAngle(
+            player.transform.forward,
+            FirstAimDirection);
+        idleGroundSpeed =
+            animator.GetFloat("GroundSpeed");
+
+        playerController.SetEditorMovementOverride(
+            WorldDirectionToCameraInput(MovementDirection));
+        stageStartPosition = player.transform.position;
+        SetStage(2);
+    }
+
+    static void CaptureFirstAimAndSwap()
+    {
+        if (GetStageElapsedFrames() < MovingSettleFrames)
+            return;
+
+        Vector3 displacement =
+            player.transform.position - stageStartPosition;
+        firstMoveDistance = HorizontalMagnitude(displacement);
+        firstMoveDirectionError =
+            HorizontalAngle(displacement, MovementDirection);
+        firstFacingError = HorizontalAngle(
+            player.transform.forward,
+            FirstAimDirection);
+        firstDirectionParameterError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                animator.GetFloat("Direction"),
+                -90f));
+        firstGroundSpeedParameterError = Mathf.Abs(
+            animator.GetFloat("GroundSpeed") - 300f);
+        firstSpeedError = Mathf.Abs(
+            playerController.CurrentPlanarSpeed - 3f);
+        firstAimYaw =
+            playerController.CurrentUpperBodyAimYaw;
+        firstAimWeight =
+            playerController.CurrentUpperBodyAimWeight;
+        CaptureCamera(
+            FirstAimScreenshotPath,
+            fieldOfView: 18f);
+
+        headingBeforeAimSwap = player.transform.rotation;
+        playerController.SetEditorAimDirectionOverride(
+            SecondAimDirection);
+        stageStartPosition = player.transform.position;
+        SetStage(3);
+    }
+
+    static void CaptureSecondAimAndStop()
+    {
+        if (GetStageElapsedFrames() < AimSwapSettleFrames)
+            return;
+
+        Vector3 displacement =
+            player.transform.position - stageStartPosition;
+        secondMoveDistance = HorizontalMagnitude(displacement);
+        secondMoveDirectionError =
+            HorizontalAngle(displacement, MovementDirection);
+        secondFacingError = HorizontalAngle(
+            player.transform.forward,
+            SecondAimDirection);
+        facingRotationFromAimSwap = Quaternion.Angle(
+            headingBeforeAimSwap,
+            player.transform.rotation);
+        secondDirectionParameterError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                animator.GetFloat("Direction"),
+                90f));
+        secondGroundSpeedParameterError = Mathf.Abs(
+            animator.GetFloat("GroundSpeed") - 300f);
+        secondSpeedError = Mathf.Abs(
+            playerController.CurrentPlanarSpeed - 3f);
+        secondAimYaw =
+            playerController.CurrentUpperBodyAimYaw;
+        secondAimWeight =
+            playerController.CurrentUpperBodyAimWeight;
+        CaptureCamera(
+            SecondAimScreenshotPath,
+            fieldOfView: 18f);
+
+        playerController.SetEditorMovementOverride(Vector2.zero);
+        stageStartPosition = player.transform.position;
+        SetStage(4);
+    }
+
+    static void CaptureStoppedState()
+    {
+        if (GetStageElapsedFrames() < StopSettleFrames)
+            return;
+
+        stoppedFacingError = HorizontalAngle(
+            player.transform.forward,
+            SecondAimDirection);
+        stoppedAimYaw =
+            playerController.CurrentUpperBodyAimYaw;
+        stoppedAimWeight =
+            playerController.CurrentUpperBodyAimWeight;
+        stoppedSpeed = playerController.CurrentPlanarSpeed;
+        stoppedGroundSpeed =
+            animator.GetFloat("GroundSpeed");
+        stageStartPosition = player.transform.position;
+        SetStage(5);
+    }
+
+    static void CaptureStableIdleAndBeginMarkerPreseed()
+    {
+        if (GetStageElapsedFrames() < StableIdleFrames)
+            return;
+
+        stableIdleDrift = HorizontalDistance(
+            stageStartPosition,
+            player.transform.position);
+
+        playerController.SetEditorAimDirectionOverride(
+            markerCameraForward);
+        playerController.SetEditorMovementOverride(Vector2.right);
+        stageStartPosition = player.transform.position;
+        SetStage(6);
+    }
+
+    static void CaptureMarkerPreseedAndApplyExactAim()
+    {
+        if (GetStageElapsedFrames() < MarkerPreseedFrames)
+            return;
+
+        Vector3 displacement =
+            player.transform.position - stageStartPosition;
+        markerPreseedMoveDistance =
+            HorizontalMagnitude(displacement);
+        markerPreseedMoveDirectionError =
+            HorizontalAngle(displacement, markerCameraRight);
+        markerPreseedFacingError = HorizontalAngle(
+            player.transform.forward,
+            markerCameraForward);
+        markerPreseedRawDirection =
+            playerController.CurrentLocomotionDirectionAngle;
+        markerPreseedDirectionError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                markerPreseedRawDirection,
+                MarkerPreseedDirection));
+        markerPreseedAnchorAngle =
+            markerSyncedLocomotion.CurrentAnchorAngle;
+        markerPreseedAnchorError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                markerPreseedAnchorAngle,
+                MarkerPreseedDirection));
+
+        playerController.SetEditorAimDirectionOverride(
+            markerExactAimDirection);
+        stageStartPosition = player.transform.position;
+        SetStage(7);
+    }
+
+    static void CaptureExactMarkerRegressionAndBeginJitter()
+    {
+        int elapsedFrames = GetStageElapsedFrames();
+        if (elapsedFrames >= MarkerFootSampleStartFrame)
+            CaptureMarkerFootSample();
+        if (elapsedFrames < MarkerExactSettleFrames)
+            return;
+
+        Vector3 displacement =
+            player.transform.position - stageStartPosition;
+        markerProfileValid =
+            markerSyncedLocomotion.HasValidSyncProfile;
+        markerGraphReady =
+            markerSyncedLocomotion.IsGraphReady;
+        markerExactAimOffsetError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                Vector3.SignedAngle(
+                    markerCameraForward,
+                    markerExactAimDirection,
+                    Vector3.up),
+                MarkerExactAimOffset));
+        markerExactScenarioDirectionError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                Vector3.SignedAngle(
+                    markerExactAimDirection,
+                    markerCameraRight,
+                    Vector3.up),
+                MarkerExactDirection));
+        markerExactMoveDistance =
+            HorizontalMagnitude(displacement);
+        markerExactMoveDirectionError =
+            HorizontalAngle(displacement, markerCameraRight);
+        markerExactFacingError = HorizontalAngle(
+            player.transform.forward,
+            markerExactAimDirection);
+        markerExactRawDirection =
+            playerController.CurrentLocomotionDirectionAngle;
+        markerExactDirectionError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                markerExactRawDirection,
+                MarkerExactDirection));
+        markerExactAnimatorDirectionError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                animator.GetFloat("Direction"),
+                markerExactRawDirection));
+        markerExactAnchorAngle =
+            markerSyncedLocomotion.CurrentAnchorAngle;
+        markerExactAnchorError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                markerExactAnchorAngle,
+                MarkerPreseedDirection));
+        markerExactOrientationWarpAngle =
+            markerSyncedLocomotion.CurrentOrientationWarpAngle;
+        markerExactOrientationWarpError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                markerExactOrientationWarpAngle,
+                MarkerExpectedWarp));
+        markerExactLowerBodyDirectionAngle =
+            markerSyncedLocomotion.CurrentLowerBodyDirectionAngle;
+        markerExactLowerBodyDirectionError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                markerExactLowerBodyDirectionAngle,
+                markerExactRawDirection));
+        markerExactActiveDirectionalClipCount =
+            markerSyncedLocomotion
+                .CurrentActiveDirectionalClipCount;
+        markerExactPhase =
+            markerSyncedLocomotion.CurrentMarkerPhase;
+        markerExactPhaseValid =
+            IsValidMarkerPhase(markerExactPhase);
+        bool leftTrajectoryValid = TryMeasureFootSwing(
+            MarkerLeftFootSamples,
+            markerCameraRight,
+            out markerLeftFootSwingAxisError,
+            out markerLeftFootSwingSpan);
+        bool rightTrajectoryValid = TryMeasureFootSwing(
+            MarkerRightFootSamples,
+            markerCameraRight,
+            out markerRightFootSwingAxisError,
+            out markerRightFootSwingSpan);
+        markerFootTrajectoryValid =
+            leftTrajectoryValid &&
+            rightTrajectoryValid;
+        CaptureCamera(
+            MarkerRegressionScreenshotPath,
+            fieldOfView: 18f);
+
+        boundarySectorSwitchCountBefore =
+            markerSyncedLocomotion.DirectionSectorSwitchCount;
+        boundaryJitterIndex = 0;
+        ApplyBoundaryJitterAim(boundaryJitterIndex);
+        SetStage(8);
+    }
+
+    static void AdvanceBoundaryJitter()
+    {
+        int elapsedFrames = GetStageElapsedFrames();
+        int requestedIndex = Mathf.Min(
+            elapsedFrames / BoundaryJitterFramesPerOffset,
+            BoundaryJitterAimOffsets.Length - 1);
+        if (requestedIndex != boundaryJitterIndex)
+        {
+            boundaryJitterIndex = requestedIndex;
+            ApplyBoundaryJitterAim(boundaryJitterIndex);
+        }
+
+        int totalFrames =
+            BoundaryJitterFramesPerOffset *
+            BoundaryJitterAimOffsets.Length;
+        if (elapsedFrames < totalFrames)
+            return;
+
+        boundarySectorSwitchCountAfter =
+            markerSyncedLocomotion.DirectionSectorSwitchCount;
+        boundaryFinalAnchorAngle =
+            markerSyncedLocomotion.CurrentAnchorAngle;
+        boundaryFinalAnchorError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                boundaryFinalAnchorAngle,
+                MarkerPreseedDirection));
+        boundaryFinalPhase =
+            markerSyncedLocomotion.CurrentMarkerPhase;
+        boundaryFinalPhaseValid =
+            IsValidMarkerPhase(boundaryFinalPhase);
+
+        playerController.SetEditorMovementOverride(Vector2.zero);
+        SetStage(9);
+    }
+
+    static void FinishAfterMarkerRegressionStop()
+    {
+        if (GetStageElapsedFrames() < MarkerFinalStopFrames)
+            return;
+
+        bool passed = WriteReportAndScreenshot();
+        ClearOverrides();
+        if (File.Exists(RequestPath))
+            File.Delete(RequestPath);
+        EditorApplication.update -= Tick;
+        FinishValidation(passed ? 0 : 2);
+    }
+
+    static void ApplyBoundaryJitterAim(int index)
+    {
+        float offset = BoundaryJitterAimOffsets[index];
+        playerController.SetEditorAimDirectionOverride(
+            RotateHorizontalDirection(
+                markerCameraForward,
+                offset));
+    }
+
+    static void SetStage(int nextStage)
+    {
+        stage = nextStage;
+        stageStartedFrame = Time.frameCount;
+    }
+
+    static int GetStageElapsedFrames()
+    {
+        return Time.frameCount - stageStartedFrame;
     }
 
     static bool WriteReportAndScreenshot()
     {
         Directory.CreateDirectory("Logs");
-        float speed = animator.GetFloat("Speed");
-        float movementDistance =
-            Vector3.Distance(startPosition, player.transform.position);
         float cameraRotationDelta = Quaternion.Angle(
             startCameraRotation,
             Camera.main.transform.rotation);
-        Bounds bounds = GetDeformedRendererBounds(
-            player.GetComponentsInChildren<SkinnedMeshRenderer>(true));
-        bool idleUpright =
-            idleBounds.size.y > Mathf.Max(idleBounds.size.x, idleBounds.size.z);
-        bool upright = bounds.size.y > Mathf.Max(bounds.size.x, bounds.size.z);
+        Bounds finalBounds = GetDeformedRendererBounds(
+            player.GetComponentsInChildren<SkinnedMeshRenderer>(
+                true));
+        bool finalUpright = IsUpright(finalBounds);
+        bool controllerStructureValid =
+            ValidateControllerStructure(out string structureSummary);
+
         bool passed =
-            idleSpeed <= 0.1f &&
-            idleUpright &&
-            speed >= 0.8f &&
-            movementDistance >= 0.5f &&
+            idleDrift <= 0.02f &&
+            idleFacingError <= 2f &&
+            idleGroundSpeed <= 1f &&
+            firstMoveDistance >= 1f &&
+            firstMoveDirectionError <= 2f &&
+            firstFacingError <= 2f &&
+            firstDirectionParameterError <= 2f &&
+            firstGroundSpeedParameterError <= 5f &&
+            firstSpeedError <= 0.2f &&
+            Mathf.Abs(firstAimYaw) <= 2f &&
+            firstAimWeight >= 0.95f &&
+            secondMoveDistance >= 1f &&
+            secondMoveDirectionError <= 2f &&
+            secondFacingError <= 2f &&
+            Mathf.Abs(facingRotationFromAimSwap - 180f) <= 2f &&
+            secondDirectionParameterError <= 2f &&
+            secondGroundSpeedParameterError <= 5f &&
+            secondSpeedError <= 0.2f &&
+            Mathf.Abs(secondAimYaw) <= 2f &&
+            secondAimWeight >= 0.95f &&
+            stoppedFacingError <= 2f &&
+            Mathf.Abs(stoppedAimYaw) <= 2f &&
+            stoppedAimWeight <= 0.05f &&
+            stoppedSpeed <= 0.05f &&
+            stoppedGroundSpeed <= 1f &&
+            stableIdleDrift <= 0.01f &&
+            markerComponentExists &&
+            markerProfileValid &&
+            markerGraphReady &&
+            markerPreseedMoveDistance >= 1f &&
+            markerPreseedMoveDirectionError <= 2f &&
+            markerPreseedFacingError <= 2f &&
+            markerPreseedDirectionError <= 2f &&
+            markerPreseedAnchorError <= 1f &&
+            markerExactAimOffsetError <= 0.01f &&
+            markerExactScenarioDirectionError <= 0.01f &&
+            markerExactMoveDistance >= 1f &&
+            markerExactMoveDirectionError <= 2f &&
+            markerExactFacingError <= 2f &&
+            markerExactDirectionError <= 2f &&
+            markerExactAnimatorDirectionError <= 0.1f &&
+            markerExactAnchorError <= 1f &&
+            markerExactOrientationWarpError <= 2f &&
+            markerExactLowerBodyDirectionError <= 2f &&
+            markerExactActiveDirectionalClipCount == 1 &&
+            markerExactPhaseValid &&
+            markerFootTrajectoryValid &&
+            markerLeftFootSwingAxisError <= 35f &&
+            markerRightFootSwingAxisError <= 35f &&
+            markerLeftFootSwingSpan >= 0.2f &&
+            markerRightFootSwingSpan >= 0.2f &&
+            boundarySectorSwitchCountAfter ==
+                boundarySectorSwitchCountBefore &&
+            boundaryFinalAnchorError <= 1f &&
+            boundaryFinalPhaseValid &&
             cameraRotationDelta <= 0.01f &&
-            upright &&
-            !animator.applyRootMotion;
+            finalUpright &&
+            !animator.applyRootMotion &&
+            controllerStructureValid;
 
         CaptureCamera();
 
@@ -187,30 +757,476 @@ public static class MannyAnimationPlayModeValidator
             Environment.NewLine,
             $"Result={(passed ? "PASS" : "FAIL")}",
             $"ValidationMethod={ValidationMethod}",
-            $"IdleSpeed={idleSpeed.ToString("0.000", CultureInfo.InvariantCulture)}",
-            $"IdleBoundsSize={FormatVector(idleBounds.size)}",
-            $"IdleUpright={idleUpright}",
-            $"AnimatorSpeed={speed.ToString("0.000", CultureInfo.InvariantCulture)}",
-            $"MovementDistance={movementDistance.ToString("0.000", CultureInfo.InvariantCulture)}",
-            $"CameraRotationDelta={cameraRotationDelta.ToString("0.000", CultureInfo.InvariantCulture)}",
-            $"BoundsSize={FormatVector(bounds.size)}",
-            $"Upright={upright}",
+            $"IdleDrift={FormatFloat(idleDrift)}",
+            $"IdleFacingError={FormatFloat(idleFacingError)}",
+            $"IdleGroundSpeed={FormatFloat(idleGroundSpeed)}",
+            $"FirstMoveDistance={FormatFloat(firstMoveDistance)}",
+            $"FirstMoveDirectionError=" +
+            $"{FormatFloat(firstMoveDirectionError)}",
+            $"FirstFacingError=" +
+            $"{FormatFloat(firstFacingError)}",
+            $"FirstDirectionParameterError=" +
+            $"{FormatFloat(firstDirectionParameterError)}",
+            $"FirstGroundSpeedParameterError=" +
+            $"{FormatFloat(firstGroundSpeedParameterError)}",
+            $"FirstSpeedError={FormatFloat(firstSpeedError)}",
+            $"FirstAimYaw={FormatFloat(firstAimYaw)}",
+            $"FirstAimWeight={FormatFloat(firstAimWeight)}",
+            $"SecondMoveDistance={FormatFloat(secondMoveDistance)}",
+            $"SecondMoveDirectionError=" +
+            $"{FormatFloat(secondMoveDirectionError)}",
+            $"SecondFacingError=" +
+            $"{FormatFloat(secondFacingError)}",
+            $"FacingRotationFromAimSwap=" +
+            $"{FormatFloat(facingRotationFromAimSwap)}",
+            $"SecondDirectionParameterError=" +
+            $"{FormatFloat(secondDirectionParameterError)}",
+            $"SecondGroundSpeedParameterError=" +
+            $"{FormatFloat(secondGroundSpeedParameterError)}",
+            $"SecondSpeedError={FormatFloat(secondSpeedError)}",
+            $"SecondAimYaw={FormatFloat(secondAimYaw)}",
+            $"SecondAimWeight={FormatFloat(secondAimWeight)}",
+            $"StoppedFacingError=" +
+            $"{FormatFloat(stoppedFacingError)}",
+            $"StoppedAimYaw={FormatFloat(stoppedAimYaw)}",
+            $"StoppedAimWeight={FormatFloat(stoppedAimWeight)}",
+            $"StoppedSpeed={FormatFloat(stoppedSpeed)}",
+            $"StoppedGroundSpeed=" +
+            $"{FormatFloat(stoppedGroundSpeed)}",
+            $"StableIdleDrift={FormatFloat(stableIdleDrift)}",
+            $"MarkerComponentExists={markerComponentExists}",
+            $"MarkerProfileValid={markerProfileValid}",
+            $"MarkerGraphReady={markerGraphReady}",
+            $"MarkerCameraForward=" +
+            $"{FormatVector(markerCameraForward)}",
+            $"MarkerCameraRight=" +
+            $"{FormatVector(markerCameraRight)}",
+            $"MarkerPreseedMoveDistance=" +
+            $"{FormatFloat(markerPreseedMoveDistance)}",
+            $"MarkerPreseedMoveDirectionError=" +
+            $"{FormatFloat(markerPreseedMoveDirectionError)}",
+            $"MarkerPreseedFacingError=" +
+            $"{FormatFloat(markerPreseedFacingError)}",
+            $"MarkerPreseedRawDirection=" +
+            $"{FormatFloat(markerPreseedRawDirection)}",
+            $"MarkerPreseedDirectionError=" +
+            $"{FormatFloat(markerPreseedDirectionError)}",
+            $"MarkerPreseedAnchorAngle=" +
+            $"{FormatFloat(markerPreseedAnchorAngle)}",
+            $"MarkerPreseedAnchorError=" +
+            $"{FormatFloat(markerPreseedAnchorError)}",
+            $"MarkerExactAimDirection=" +
+            $"{FormatVector(markerExactAimDirection)}",
+            $"MarkerExactAimOffsetError=" +
+            $"{FormatFloat(markerExactAimOffsetError)}",
+            $"MarkerExactScenarioDirectionError=" +
+            $"{FormatFloat(markerExactScenarioDirectionError)}",
+            $"MarkerExactMoveDistance=" +
+            $"{FormatFloat(markerExactMoveDistance)}",
+            $"MarkerExactMoveDirectionError=" +
+            $"{FormatFloat(markerExactMoveDirectionError)}",
+            $"MarkerExactFacingError=" +
+            $"{FormatFloat(markerExactFacingError)}",
+            $"MarkerExactRawDirection=" +
+            $"{FormatFloat(markerExactRawDirection)}",
+            $"MarkerExactDirectionError=" +
+            $"{FormatFloat(markerExactDirectionError)}",
+            $"MarkerExactAnimatorDirectionError=" +
+            $"{FormatFloat(markerExactAnimatorDirectionError)}",
+            $"MarkerExactAnchorAngle=" +
+            $"{FormatFloat(markerExactAnchorAngle)}",
+            $"MarkerExactAnchorError=" +
+            $"{FormatFloat(markerExactAnchorError)}",
+            $"MarkerExactOrientationWarpAngle=" +
+            $"{FormatFloat(markerExactOrientationWarpAngle)}",
+            $"MarkerExactOrientationWarpError=" +
+            $"{FormatFloat(markerExactOrientationWarpError)}",
+            $"MarkerExactLowerBodyDirectionAngle=" +
+            $"{FormatFloat(markerExactLowerBodyDirectionAngle)}",
+            $"MarkerExactLowerBodyDirectionError=" +
+            $"{FormatFloat(markerExactLowerBodyDirectionError)}",
+            $"MarkerExactActiveDirectionalClipCount=" +
+            $"{markerExactActiveDirectionalClipCount}",
+            $"MarkerExactPhase={FormatFloat(markerExactPhase)}",
+            $"MarkerExactPhaseValid={markerExactPhaseValid}",
+            $"MarkerFootSampleCount={MarkerLeftFootSamples.Count}",
+            $"MarkerFootTrajectoryValid={markerFootTrajectoryValid}",
+            $"MarkerLeftFootSwingAxisError=" +
+            $"{FormatFloat(markerLeftFootSwingAxisError)}",
+            $"MarkerRightFootSwingAxisError=" +
+            $"{FormatFloat(markerRightFootSwingAxisError)}",
+            $"MarkerLeftFootSwingSpan=" +
+            $"{FormatFloat(markerLeftFootSwingSpan)}",
+            $"MarkerRightFootSwingSpan=" +
+            $"{FormatFloat(markerRightFootSwingSpan)}",
+            $"BoundaryJitterOffsets=" +
+            $"{string.Join(",", BoundaryJitterAimOffsets.Select(FormatFloat))}",
+            $"BoundarySectorSwitchCountBefore=" +
+            $"{boundarySectorSwitchCountBefore}",
+            $"BoundarySectorSwitchCountAfter=" +
+            $"{boundarySectorSwitchCountAfter}",
+            $"BoundaryFinalAnchorAngle=" +
+            $"{FormatFloat(boundaryFinalAnchorAngle)}",
+            $"BoundaryFinalAnchorError=" +
+            $"{FormatFloat(boundaryFinalAnchorError)}",
+            $"BoundaryFinalPhase=" +
+            $"{FormatFloat(boundaryFinalPhase)}",
+            $"BoundaryFinalPhaseValid={boundaryFinalPhaseValid}",
+            $"CameraRotationDelta=" +
+            $"{FormatFloat(cameraRotationDelta)}",
+            $"FinalBoundsSize={FormatVector(finalBounds.size)}",
+            $"FinalUpright={finalUpright}",
             $"ApplyRootMotion={animator.applyRootMotion}",
-            $"Controller={animator.runtimeAnimatorController?.name ?? "None"}",
-            $"Screenshot={Path.GetFullPath(ScreenshotPath)}");
+            $"ControllerStructure={structureSummary}",
+            $"Controller=" +
+            $"{animator.runtimeAnimatorController?.name ?? "None"}",
+            $"Screenshot={Path.GetFullPath(ScreenshotPath)}",
+            $"FirstAimScreenshot=" +
+            $"{Path.GetFullPath(FirstAimScreenshotPath)}",
+            $"SecondAimScreenshot=" +
+            $"{Path.GetFullPath(SecondAimScreenshotPath)}",
+            $"MarkerRegressionScreenshot=" +
+            $"{Path.GetFullPath(MarkerRegressionScreenshotPath)}");
         File.WriteAllText(ReportPath, report);
-        Debug.Log($"NAN2026_MANNY_VALIDATION: {report.Replace(Environment.NewLine, " | ")}");
+        Debug.Log(
+            "NAN2026_MANNY_VALIDATION: " +
+            report.Replace(Environment.NewLine, " | "));
         return passed;
     }
 
-    static Bounds GetDeformedRendererBounds(SkinnedMeshRenderer[] renderers)
+    static bool ValidateControllerStructure(out string summary)
+    {
+        AnimatorController controller =
+            animator.runtimeAnimatorController as AnimatorController;
+        if (controller == null ||
+            controller.layers.Length == 0 ||
+            controller.layers[0].stateMachine.defaultState == null)
+        {
+            summary = "InvalidRuntimeController";
+            return false;
+        }
+
+        AnimatorStateMachine stateMachine =
+            controller.layers[0].stateMachine;
+        AnimatorState idleState = stateMachine.defaultState;
+        AnimatorState locomotionState = stateMachine.states
+            .Select(child => child.state)
+            .FirstOrDefault(state =>
+                state.name == "FMC Base Locomotion");
+        BlendTree locomotion =
+            locomotionState?.motion as BlendTree;
+        bool fullLengthClipsValid =
+            locomotion != null &&
+            locomotion.children.All(child =>
+                child.motion is AnimationClip clip &&
+                clip.length >= 0.9f &&
+                Mathf.Abs(child.cycleOffset) <= 0.0001f &&
+                Mathf.Abs(child.timeScale - 1f) <= 0.0001f);
+        float[] expectedAngles =
+        {
+            -180f,
+            -135f,
+            -90f,
+            -45f,
+            0f,
+            45f,
+            90f,
+            135f,
+            180f
+        };
+        float[] expectedSpeeds = { 0f, 300f, 600f };
+        bool sampleGridValid =
+            locomotion != null &&
+            expectedSpeeds.All(speed =>
+            {
+                ChildMotion[] row = locomotion.children
+                    .Where(child =>
+                        Mathf.Abs(child.position.y - speed) <= 0.01f)
+                    .OrderBy(child => child.position.x)
+                    .ToArray();
+                return row.Length == expectedAngles.Length &&
+                       row.Select(child => child.position.x)
+                           .Zip(
+                               expectedAngles,
+                               (actual, expected) =>
+                                   Mathf.Abs(actual - expected) <= 0.01f)
+                           .All(matches => matches) &&
+                       row.All(child =>
+                           child.motion != null &&
+                           (speed <= 0f
+                               ? child.motion.name.Contains("Idle")
+                               : child.motion.name.Contains(
+                                   speed < 600f
+                                       ? "FMC Base Walk"
+                                       : "FMC Base Jog")));
+            });
+        string[] parameterNames =
+            controller.parameters
+                .Select(parameter => parameter.name)
+                .ToArray();
+        bool parametersValid =
+            parameterNames.Contains("Direction") &&
+            parameterNames.Contains("GroundSpeed") &&
+            parameterNames.Contains("ShouldMove") &&
+            parameterNames.Contains("AimYaw") &&
+            !parameterNames.Contains("MoveX") &&
+            !parameterNames.Contains("MoveY") &&
+            !parameterNames.Contains("UpperBodyMove");
+        bool stateMachineValid =
+            idleState != null &&
+            idleState.name == "Idle" &&
+            idleState.motion is AnimationClip &&
+            locomotionState != null &&
+            idleState.transitions.Any(transition =>
+                transition.destinationState == locomotionState &&
+                transition.conditions.Any(condition =>
+                    condition.parameter == "ShouldMove" &&
+                    condition.mode == AnimatorConditionMode.If)) &&
+            locomotionState.transitions.Any(transition =>
+                transition.destinationState == idleState &&
+                transition.conditions.Any(condition =>
+                    condition.parameter == "ShouldMove" &&
+                    condition.mode == AnimatorConditionMode.IfNot));
+        bool noLegacyUpperLayer =
+            controller.layers.All(layer =>
+                layer.name != "Upper Body Aim");
+        Component[] components =
+            animator.GetComponentsInChildren<Component>(true);
+        bool noFootRigComponents = components
+            .Where(component => component != null)
+            .All(component =>
+                component.GetType().Name != "MannyFootPlanting" &&
+                component.GetType().Name != "RigBuilder" &&
+                component.GetType().Name != "TwoBoneIKConstraint");
+        bool noFootRigHierarchy = animator
+            .GetComponentsInChildren<Transform>(true)
+            .All(transform =>
+                transform.name != "Manny Foot Rig");
+
+        bool valid =
+            locomotion != null &&
+            locomotion.blendType ==
+                BlendTreeType.FreeformCartesian2D &&
+            locomotion.blendParameter == "Direction" &&
+            locomotion.blendParameterY == "GroundSpeed" &&
+            locomotion.children.Length == 27 &&
+            controller.layers.Length == 1 &&
+            parametersValid &&
+            stateMachineValid &&
+            sampleGridValid &&
+            noLegacyUpperLayer &&
+            fullLengthClipsValid &&
+            noFootRigComponents &&
+            noFootRigHierarchy;
+
+        summary =
+            $"Valid={valid}," +
+            $"Layers={controller.layers.Length}," +
+            $"BaseChildren={locomotion?.children.Length ?? 0}," +
+            $"ParametersValid={parametersValid}," +
+            $"StateMachineValid={stateMachineValid}," +
+            $"SampleGridValid={sampleGridValid}," +
+            $"NoLegacyUpperLayer={noLegacyUpperLayer}," +
+            $"FullLengthClips={fullLengthClipsValid}," +
+            $"NoFootRigComponents={noFootRigComponents}," +
+            $"NoFootRigHierarchy={noFootRigHierarchy}";
+        return valid;
+    }
+
+    static Vector3 HorizontalDirection(Vector3 direction)
+    {
+        direction.y = 0f;
+        if (direction.sqrMagnitude <= 0.000001f)
+        {
+            throw new InvalidOperationException(
+                "A horizontal validation direction was degenerate.");
+        }
+
+        return direction.normalized;
+    }
+
+    static Vector3 RotateHorizontalDirection(
+        Vector3 direction,
+        float angle)
+    {
+        return HorizontalDirection(
+            Quaternion.AngleAxis(angle, Vector3.up) *
+            HorizontalDirection(direction));
+    }
+
+    static void CaptureMarkerFootSample()
+    {
+        Vector3 pelvisPosition = markerPelvis.position;
+        Vector3 leftOffset =
+            markerLeftFoot.position - pelvisPosition;
+        Vector3 rightOffset =
+            markerRightFoot.position - pelvisPosition;
+        MarkerLeftFootSamples.Add(
+            new Vector2(leftOffset.x, leftOffset.z));
+        MarkerRightFootSamples.Add(
+            new Vector2(rightOffset.x, rightOffset.z));
+    }
+
+    static bool TryMeasureFootSwing(
+        IReadOnlyList<Vector2> samples,
+        Vector3 expectedWorldDirection,
+        out float axisError,
+        out float swingSpan)
+    {
+        axisError = 180f;
+        swingSpan = 0f;
+        if (samples == null || samples.Count < 32)
+            return false;
+
+        Vector2 mean = Vector2.zero;
+        for (int index = 0; index < samples.Count; index++)
+            mean += samples[index];
+        mean /= samples.Count;
+
+        float covarianceXX = 0f;
+        float covarianceXZ = 0f;
+        float covarianceZZ = 0f;
+        for (int index = 0; index < samples.Count; index++)
+        {
+            Vector2 centered = samples[index] - mean;
+            covarianceXX += centered.x * centered.x;
+            covarianceXZ += centered.x * centered.y;
+            covarianceZZ += centered.y * centered.y;
+        }
+
+        float inverseCount = 1f / samples.Count;
+        covarianceXX *= inverseCount;
+        covarianceXZ *= inverseCount;
+        covarianceZZ *= inverseCount;
+        float halfDifference =
+            (covarianceXX - covarianceZZ) * 0.5f;
+        float largestEigenvalue =
+            (covarianceXX + covarianceZZ) * 0.5f +
+            Mathf.Sqrt(
+                halfDifference * halfDifference +
+                covarianceXZ * covarianceXZ);
+        Vector2 principalAxis;
+        if (Mathf.Abs(covarianceXZ) > 0.000001f)
+        {
+            principalAxis = new Vector2(
+                covarianceXZ,
+                largestEigenvalue - covarianceXX).normalized;
+        }
+        else
+        {
+            principalAxis =
+                covarianceXX >= covarianceZZ
+                    ? Vector2.right
+                    : Vector2.up;
+        }
+
+        Vector2 expectedAxis = new(
+            expectedWorldDirection.x,
+            expectedWorldDirection.z);
+        if (principalAxis.sqrMagnitude <= 0.000001f ||
+            expectedAxis.sqrMagnitude <= 0.000001f)
+        {
+            return false;
+        }
+
+        expectedAxis.Normalize();
+        float unsignedAngle =
+            Vector2.Angle(principalAxis, expectedAxis);
+        axisError = Mathf.Min(
+            unsignedAngle,
+            180f - unsignedAngle);
+
+        float minimumProjection = float.PositiveInfinity;
+        float maximumProjection = float.NegativeInfinity;
+        for (int index = 0; index < samples.Count; index++)
+        {
+            float projection = Vector2.Dot(
+                samples[index] - mean,
+                principalAxis);
+            minimumProjection =
+                Mathf.Min(minimumProjection, projection);
+            maximumProjection =
+                Mathf.Max(maximumProjection, projection);
+        }
+
+        swingSpan = maximumProjection - minimumProjection;
+        return
+            !float.IsNaN(axisError) &&
+            !float.IsNaN(swingSpan) &&
+            swingSpan > 0.01f;
+    }
+
+    static bool IsValidMarkerPhase(float phase)
+    {
+        return
+            !float.IsNaN(phase) &&
+            !float.IsInfinity(phase) &&
+            phase >= 0f &&
+            phase < 1f;
+    }
+
+    static Vector2 WorldDirectionToCameraInput(
+        Vector3 worldDirection)
+    {
+        Transform cameraTransform = Camera.main.transform;
+        Vector3 forward = cameraTransform.forward;
+        Vector3 right = cameraTransform.right;
+        forward.y = 0f;
+        right.y = 0f;
+        forward.Normalize();
+        right.Normalize();
+        worldDirection.y = 0f;
+        worldDirection.Normalize();
+        return Vector2.ClampMagnitude(
+            new Vector2(
+                Vector3.Dot(worldDirection, right),
+                Vector3.Dot(worldDirection, forward)),
+            1f);
+    }
+
+    static float HorizontalDistance(Vector3 from, Vector3 to)
+    {
+        Vector3 delta = to - from;
+        delta.y = 0f;
+        return delta.magnitude;
+    }
+
+    static float HorizontalMagnitude(Vector3 value)
+    {
+        value.y = 0f;
+        return value.magnitude;
+    }
+
+    static float HorizontalAngle(Vector3 from, Vector3 to)
+    {
+        from.y = 0f;
+        to.y = 0f;
+        if (from.sqrMagnitude <= 0.000001f ||
+            to.sqrMagnitude <= 0.000001f)
+        {
+            return 180f;
+        }
+
+        return Vector3.Angle(from, to);
+    }
+
+    static bool IsUpright(Bounds bounds)
+    {
+        return bounds.size.y >
+               Mathf.Max(bounds.size.x, bounds.size.z);
+    }
+
+    static Bounds GetDeformedRendererBounds(
+        SkinnedMeshRenderer[] renderers)
     {
         if (renderers.Length == 0)
-            throw new InvalidOperationException("Manny has no SkinnedMeshRenderer.");
+        {
+            throw new InvalidOperationException(
+                "Manny has no SkinnedMeshRenderer.");
+        }
 
         Bounds bounds = default;
         bool hasVertex = false;
-
         foreach (SkinnedMeshRenderer renderer in renderers)
         {
             Mesh bakedMesh = new()
@@ -227,7 +1243,9 @@ public static class MannyAnimationPlayModeValidator
                         renderer.transform.TransformPoint(vertex);
                     if (!hasVertex)
                     {
-                        bounds = new Bounds(worldVertex, Vector3.zero);
+                        bounds = new Bounds(
+                            worldVertex,
+                            Vector3.zero);
                         hasVertex = true;
                     }
                     else
@@ -243,16 +1261,31 @@ public static class MannyAnimationPlayModeValidator
         }
 
         if (!hasVertex)
-            throw new InvalidOperationException("Manny mesh has no vertices.");
+        {
+            throw new InvalidOperationException(
+                "Manny mesh has no vertices.");
+        }
 
         return bounds;
     }
 
     static void CaptureCamera()
     {
+        CaptureCamera(
+            ScreenshotPath,
+            fieldOfView: null);
+    }
+
+    static void CaptureCamera(
+        string screenshotPath,
+        float? fieldOfView)
+    {
         Camera camera = Camera.main;
         if (camera == null)
-            throw new InvalidOperationException("Main Camera was not found.");
+        {
+            throw new InvalidOperationException(
+                "Main Camera was not found.");
+        }
 
         const int width = 1280;
         const int height = 720;
@@ -260,24 +1293,56 @@ public static class MannyAnimationPlayModeValidator
             RenderTexture.GetTemporary(width, height, 24);
         RenderTexture previousActive = RenderTexture.active;
         RenderTexture previousTarget = camera.targetTexture;
-        Texture2D screenshot = new(width, height, TextureFormat.RGB24, false);
+        float previousFieldOfView = camera.fieldOfView;
+        Texture2D screenshot =
+            new(width, height, TextureFormat.RGB24, false);
 
         try
         {
+            if (fieldOfView.HasValue)
+                camera.fieldOfView = fieldOfView.Value;
             camera.targetTexture = renderTexture;
             camera.Render();
             RenderTexture.active = renderTexture;
-            screenshot.ReadPixels(new Rect(0f, 0f, width, height), 0, 0);
+            screenshot.ReadPixels(
+                new Rect(0f, 0f, width, height),
+                0,
+                0);
             screenshot.Apply();
-            File.WriteAllBytes(ScreenshotPath, screenshot.EncodeToPNG());
+            File.WriteAllBytes(
+                screenshotPath,
+                screenshot.EncodeToPNG());
         }
         finally
         {
             camera.targetTexture = previousTarget;
+            camera.fieldOfView = previousFieldOfView;
             RenderTexture.active = previousActive;
             RenderTexture.ReleaseTemporary(renderTexture);
             UnityEngine.Object.DestroyImmediate(screenshot);
         }
+    }
+
+    static void ClearOverrides()
+    {
+        if (playerController == null)
+            return;
+
+        playerController.SetEditorMovementOverride(null);
+        playerController.SetEditorRunningOverride(null);
+        playerController.SetEditorAimDirectionOverride(null);
+    }
+
+    static void FinishValidation(int exitCode)
+    {
+        EditorApplication.isPaused = false;
+        if (Application.isBatchMode)
+        {
+            EditorApplication.Exit(exitCode);
+            return;
+        }
+
+        EditorApplication.isPlaying = false;
     }
 
     static void WriteFailureReport(Exception exception)
@@ -285,17 +1350,25 @@ public static class MannyAnimationPlayModeValidator
         Directory.CreateDirectory("Logs");
         string report =
             $"Result=FAIL{Environment.NewLine}" +
-            $"Exception={exception.GetType().Name}: {exception.Message}";
+            $"Exception={exception.GetType().Name}: " +
+            $"{exception.Message}";
         File.WriteAllText(ReportPath, report);
         Debug.LogException(exception);
+    }
+
+    static string FormatFloat(float value)
+    {
+        return value.ToString(
+            "0.000",
+            CultureInfo.InvariantCulture);
     }
 
     static string FormatVector(Vector3 value)
     {
         return string.Join(
             ",",
-            value.x.ToString("0.000", CultureInfo.InvariantCulture),
-            value.y.ToString("0.000", CultureInfo.InvariantCulture),
-            value.z.ToString("0.000", CultureInfo.InvariantCulture));
+            FormatFloat(value.x),
+            FormatFloat(value.y),
+            FormatFloat(value.z));
     }
 }
