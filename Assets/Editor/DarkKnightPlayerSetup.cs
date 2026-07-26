@@ -13,7 +13,7 @@ public static class DarkKnightPlayerSetup
     const string ScenePath =
         "Assets/Scenes/SampleSceneChanpago.unity";
     const string SourceModelPath =
-        "Assets/Dark_Knight/Meshes/Male/SKM_DKM_Full.fbx";
+        "Assets/Dark_Knight/Prefabs/Male/SKM_DKM_Full.prefab";
     const string MannyVisualPrefabPath =
         "Assets/Characters/Manny/Prefabs/Default/MannyPlayerVisual.prefab";
     const string MannyControllerPath =
@@ -24,6 +24,8 @@ public static class DarkKnightPlayerSetup
         OutputFolder + "/DarkKnightMalePlayerVisual.prefab";
     const string PlayerName = "Basic Character";
     const string VisualName = "DarkKnightMalePlayerVisual";
+    const float WebGLClothSolverFrequency = 60f;
+    const float Spine05ClothColliderRadius = 0.165f;
 
     static bool scheduled;
 
@@ -33,10 +35,17 @@ public static class DarkKnightPlayerSetup
             Schedule();
     }
 
-    [MenuItem("Tools/NAN2026/Replace Player Visual With Dark Knight Male")]
+    [MenuItem(
+        "Tools/NAN2026/Replace Player Visual With Cloth-Ready Dark Knight Male")]
     public static void ReplacePlayerVisualFromMenu()
     {
         Run(showDialogOnFailure: true);
+    }
+
+    public static void ReplacePlayerVisualFromBatchMode()
+    {
+        if (!Run(showDialogOnFailure: false))
+            EditorApplication.Exit(1);
     }
 
     static void Schedule()
@@ -67,7 +76,7 @@ public static class DarkKnightPlayerSetup
         Run(showDialogOnFailure: false);
     }
 
-    static void Run(bool showDialogOnFailure)
+    static bool Run(bool showDialogOnFailure)
     {
         try
         {
@@ -81,7 +90,7 @@ public static class DarkKnightPlayerSetup
 
             if (sourceModel == null)
                 throw new InvalidOperationException(
-                    "Dark Knight male full mesh was not found at " +
+                    "The cloth-ready Dark Knight male prefab was not found at " +
                     SourceModelPath + ".");
             if (mannyVisual == null)
                 throw new InvalidOperationException(
@@ -103,6 +112,7 @@ public static class DarkKnightPlayerSetup
                 sourceLocomotion,
                 controller);
 
+            ValidateClothReadyVisual(darkKnightVisual);
             ReplaceVisualInScene(darkKnightVisual, controller);
             AssetDatabase.SaveAssets();
 
@@ -111,8 +121,10 @@ public static class DarkKnightPlayerSetup
 
             Debug.Log(
                 "NAN2026_DARK_KNIGHT_SETUP: PASS - Basic Character now uses " +
-                "Meshes/Male/SKM_DKM_Full with the existing locomotion and " +
-                "player setup.");
+                "the cloth-ready male Full prefab with two Cloth components, " +
+                "seven body colliders, a 0.165 spine_05 radius, and a " +
+                "roll-aware cloak profile.");
+            return true;
         }
         catch (Exception exception)
         {
@@ -124,6 +136,8 @@ public static class DarkKnightPlayerSetup
                     exception.Message,
                     "OK");
             }
+
+            return false;
         }
     }
 
@@ -140,7 +154,8 @@ public static class DarkKnightPlayerSetup
                 previewScene);
             if (instance == null)
                 throw new InvalidOperationException(
-                    "Failed to instantiate the Dark Knight male model.");
+                    "Failed to instantiate the cloth-ready Dark Knight male " +
+                    "prefab.");
 
             instance.name = VisualName;
             instance.transform.SetPositionAndRotation(
@@ -153,12 +168,23 @@ public static class DarkKnightPlayerSetup
                 animator = instance.AddComponent<Animator>();
             animator.runtimeAnimatorController = controller;
             animator.applyRootMotion = false;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(animator);
 
             MannyMarkerSyncedLocomotion locomotion =
                 instance.GetComponent<MannyMarkerSyncedLocomotion>();
             if (locomotion == null)
                 locomotion = instance.AddComponent<MannyMarkerSyncedLocomotion>();
             EditorUtility.CopySerialized(sourceLocomotion, locomotion);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(locomotion);
+
+            Cloth cloak = FindCloth(instance, "SKM_DKM_Cloak");
+            if (cloak == null)
+                throw new InvalidOperationException(
+                    "SKM_DKM_Cloak Cloth was not found.");
+            if (cloak.GetComponent<DarkKnightRollClothController>() == null)
+                cloak.gameObject.AddComponent<DarkKnightRollClothController>();
+
+            ConfigureClothForWebGL(instance);
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(
                 instance,
@@ -174,6 +200,195 @@ public static class DarkKnightPlayerSetup
         {
             EditorSceneManager.ClosePreviewScene(previewScene);
         }
+    }
+
+    static void ConfigureClothForWebGL(GameObject visual)
+    {
+        Cloth[] clothComponents =
+            visual.GetComponentsInChildren<Cloth>(true);
+
+        foreach (Cloth clothComponent in clothComponents)
+        {
+            clothComponent.enabled = true;
+            clothComponent.clothSolverFrequency =
+                WebGLClothSolverFrequency;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(
+                clothComponent);
+        }
+
+        CapsuleCollider spine05Collider =
+            FindCapsuleCollider(visual, "spine_05");
+        if (spine05Collider == null)
+        {
+            throw new InvalidOperationException(
+                "The spine_05 cloth collider was not found.");
+        }
+
+        spine05Collider.radius = Spine05ClothColliderRadius;
+        PrefabUtility.RecordPrefabInstancePropertyModifications(
+            spine05Collider);
+
+        ValidateClothConfiguration(visual);
+    }
+
+    static void ValidateClothConfiguration(GameObject visual)
+    {
+        Cloth[] clothComponents =
+            visual.GetComponentsInChildren<Cloth>(true);
+        CapsuleCollider[] capsuleColliders =
+            visual.GetComponentsInChildren<CapsuleCollider>(true);
+
+        if (clothComponents.Length != 2)
+        {
+            throw new InvalidOperationException(
+                "Expected two Cloth components on the Dark Knight visual, " +
+                "but found " + clothComponents.Length + ".");
+        }
+
+        if (capsuleColliders.Length != 7)
+        {
+            throw new InvalidOperationException(
+                "Expected seven cloth body colliders on the Dark Knight " +
+                "visual, but found " + capsuleColliders.Length + ".");
+        }
+
+        CapsuleCollider spine05Collider =
+            FindCapsuleCollider(visual, "spine_05");
+        if (spine05Collider == null ||
+            !Mathf.Approximately(
+                spine05Collider.radius,
+                Spine05ClothColliderRadius))
+        {
+            throw new InvalidOperationException(
+                "The spine_05 cloth collider does not have the expected " +
+                Spine05ClothColliderRadius + " radius.");
+        }
+
+        bool hasCloak = false;
+        bool hasCloth = false;
+
+        foreach (Cloth clothComponent in clothComponents)
+        {
+            string meshName = clothComponent.gameObject.name;
+            hasCloak |= meshName == "SKM_DKM_Cloak";
+            hasCloth |= meshName == "SKM_DKM_Cloth";
+
+            int expectedCoefficientCount =
+                meshName == "SKM_DKM_Cloak" ? 520 :
+                meshName == "SKM_DKM_Cloth" ? 1064 :
+                -1;
+            int expectedColliderCount =
+                meshName == "SKM_DKM_Cloak" ? 4 :
+                meshName == "SKM_DKM_Cloth" ? 3 :
+                -1;
+
+            ClothSkinningCoefficient[] coefficients =
+                clothComponent.coefficients;
+            if (expectedCoefficientCount < 0 ||
+                coefficients == null ||
+                coefficients.Length != expectedCoefficientCount)
+            {
+                throw new InvalidOperationException(
+                    meshName + " has an unexpected Cloth coefficient map.");
+            }
+
+            if (!clothComponent.enabled ||
+                !Mathf.Approximately(
+                    clothComponent.clothSolverFrequency,
+                    WebGLClothSolverFrequency))
+            {
+                throw new InvalidOperationException(
+                    clothComponent.gameObject.name +
+                    " does not have the expected enabled 60 Hz cloth setup.");
+            }
+
+            CapsuleCollider[] assignedColliders =
+                clothComponent.capsuleColliders;
+            if (assignedColliders == null ||
+                assignedColliders.Length != expectedColliderCount)
+            {
+                throw new InvalidOperationException(
+                    meshName +
+                    " has an unexpected cloth collision capsule set.");
+            }
+
+            foreach (CapsuleCollider collider in assignedColliders)
+            {
+                if (collider == null)
+                {
+                    throw new InvalidOperationException(
+                        clothComponent.gameObject.name +
+                        " has a missing cloth collision capsule.");
+                }
+            }
+        }
+
+        if (!hasCloak || !hasCloth)
+        {
+            throw new InvalidOperationException(
+                "The expected SKM_DKM_Cloak and SKM_DKM_Cloth simulation " +
+                "meshes were not both found.");
+        }
+    }
+
+    static void ValidateClothReadyVisual(GameObject visual)
+    {
+        ValidateClothConfiguration(visual);
+
+        Animator animator = visual.GetComponent<Animator>();
+        if (animator == null || animator.runtimeAnimatorController == null)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight visual has no locomotion " +
+                "Animator/controller.");
+        }
+
+        if (visual.GetComponent<MannyMarkerSyncedLocomotion>() == null)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight visual has no marker-synchronized " +
+                "locomotion component.");
+        }
+
+        DarkKnightRollClothController[] rollClothControllers =
+            visual.GetComponentsInChildren<DarkKnightRollClothController>(
+                true);
+        if (rollClothControllers.Length != 1 ||
+            rollClothControllers[0].gameObject.name != "SKM_DKM_Cloak" ||
+            rollClothControllers[0].GetComponent<Cloth>() == null)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight visual does not have exactly one " +
+                "roll-aware controller on SKM_DKM_Cloak.");
+        }
+    }
+
+    static Cloth FindCloth(GameObject visual, string objectName)
+    {
+        Cloth[] clothComponents =
+            visual.GetComponentsInChildren<Cloth>(true);
+        foreach (Cloth clothComponent in clothComponents)
+        {
+            if (clothComponent.gameObject.name == objectName)
+                return clothComponent;
+        }
+
+        return null;
+    }
+
+    static CapsuleCollider FindCapsuleCollider(
+        GameObject visual,
+        string objectName)
+    {
+        CapsuleCollider[] colliders =
+            visual.GetComponentsInChildren<CapsuleCollider>(true);
+        foreach (CapsuleCollider collider in colliders)
+        {
+            if (collider.gameObject.name == objectName)
+                return collider;
+        }
+
+        return null;
     }
 
     static void ReplaceVisualInScene(

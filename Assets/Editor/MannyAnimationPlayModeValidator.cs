@@ -59,10 +59,12 @@ public static class MannyAnimationPlayModeValidator
         "Logs/MannyFMCBaseAimLeft.png";
     const string MarkerRegressionScreenshotPath =
         "Logs/MannyMarkerSyncedDirection112_5.png";
+    const string BodyJobAimScreenshotPath =
+        "Logs/MannyUpperBodyAimJob.png";
     const string ScenePath =
         "Assets/Scenes/SampleSceneChanpago.unity";
     const string ValidationMethod =
-        "FMCMarkerSyncedLocomotionV6";
+        "FMCMarkerSyncedLocomotionAnimationJobsV7";
     const int InitializationFrames = 48;
     const int IdleAimSettleFrames = 50;
     const int MovingSettleFrames = 75;
@@ -141,6 +143,12 @@ public static class MannyAnimationPlayModeValidator
     static bool markerComponentExists;
     static bool markerProfileValid;
     static bool markerGraphReady;
+    static bool bodySeparationJobsActive;
+    static bool bodySeparationJobsStayedActive;
+    static bool bodyJobAimScreenshotCaptured;
+    static int bodySeparationJobSampleCount;
+    static float peakAppliedUpperBodyAimYaw;
+    static float maximumUpperBodyAimJobDataError;
     static float markerPreseedMoveDistance;
     static float markerPreseedMoveDirectionError;
     static float markerPreseedFacingError;
@@ -263,6 +271,7 @@ public static class MannyAnimationPlayModeValidator
             }
 
             lastObservedFrame = Time.frameCount;
+            CaptureProceduralBodyJobSample();
             switch (stage)
             {
                 case 0:
@@ -309,6 +318,45 @@ public static class MannyAnimationPlayModeValidator
             EditorApplication.update -= Tick;
             FinishValidation(2);
         }
+    }
+
+    static void CaptureProceduralBodyJobSample()
+    {
+        if (markerSyncedLocomotion == null ||
+            playerController == null)
+        {
+            return;
+        }
+
+        bool jobsActive =
+            markerSyncedLocomotion
+                .UsesAnimationJobsForBodySeparation;
+        bodySeparationJobsActive |= jobsActive;
+        bodySeparationJobsStayedActive &= jobsActive;
+        bodySeparationJobSampleCount++;
+        float expectedAppliedAim =
+            playerController.CurrentUpperBodyAimYaw *
+            playerController.CurrentUpperBodyAimWeight;
+        float actualAppliedAim =
+            markerSyncedLocomotion
+                .CurrentLocomotionBranchUpperBodyAimYaw;
+        peakAppliedUpperBodyAimYaw = Mathf.Max(
+            peakAppliedUpperBodyAimYaw,
+            Mathf.Abs(actualAppliedAim));
+        if (!bodyJobAimScreenshotCaptured &&
+            Mathf.Abs(actualAppliedAim) >= 50f)
+        {
+            CaptureCamera(
+                BodyJobAimScreenshotPath,
+                fieldOfView: 18f);
+            bodyJobAimScreenshotCaptured = true;
+        }
+        maximumUpperBodyAimJobDataError = Mathf.Max(
+            maximumUpperBodyAimJobDataError,
+            Mathf.Abs(
+                Mathf.DeltaAngle(
+                    expectedAppliedAim,
+                    actualAppliedAim)));
     }
 
     static void InitializeValidation()
@@ -371,6 +419,12 @@ public static class MannyAnimationPlayModeValidator
         }
         MarkerLeftFootSamples.Clear();
         MarkerRightFootSamples.Clear();
+        bodySeparationJobsActive = false;
+        bodySeparationJobsStayedActive = true;
+        bodyJobAimScreenshotCaptured = false;
+        bodySeparationJobSampleCount = 0;
+        peakAppliedUpperBodyAimYaw = 0f;
+        maximumUpperBodyAimJobDataError = 0f;
 
         startCameraRotation = Camera.main.transform.rotation;
         markerCameraForward = HorizontalDirection(
@@ -755,6 +809,12 @@ public static class MannyAnimationPlayModeValidator
             markerComponentExists &&
             markerProfileValid &&
             markerGraphReady &&
+            bodySeparationJobsActive &&
+            bodySeparationJobsStayedActive &&
+            bodySeparationJobSampleCount > 0 &&
+            bodyJobAimScreenshotCaptured &&
+            peakAppliedUpperBodyAimYaw >= 5f &&
+            maximumUpperBodyAimJobDataError <= 0.01f &&
             markerPreseedMoveDistance >= 1f &&
             markerPreseedMoveDirectionError <= 2f &&
             markerPreseedFacingError <= 2f &&
@@ -832,6 +892,17 @@ public static class MannyAnimationPlayModeValidator
             $"MarkerComponentExists={markerComponentExists}",
             $"MarkerProfileValid={markerProfileValid}",
             $"MarkerGraphReady={markerGraphReady}",
+            $"BodySeparationJobsActive={bodySeparationJobsActive}",
+            $"BodySeparationJobsStayedActive=" +
+            $"{bodySeparationJobsStayedActive}",
+            $"BodySeparationJobSampleCount=" +
+            $"{bodySeparationJobSampleCount}",
+            $"BodyJobAimScreenshotCaptured=" +
+            $"{bodyJobAimScreenshotCaptured}",
+            $"PeakAppliedUpperBodyAimYaw=" +
+            $"{FormatFloat(peakAppliedUpperBodyAimYaw)}",
+            $"MaximumUpperBodyAimJobDataError=" +
+            $"{FormatFloat(maximumUpperBodyAimJobDataError)}",
             $"MarkerCameraForward=" +
             $"{FormatVector(markerCameraForward)}",
             $"MarkerCameraRight=" +
@@ -920,6 +991,8 @@ public static class MannyAnimationPlayModeValidator
             $"{Path.GetFullPath(FirstAimScreenshotPath)}",
             $"SecondAimScreenshot=" +
             $"{Path.GetFullPath(SecondAimScreenshotPath)}",
+            $"BodyJobAimScreenshot=" +
+            $"{Path.GetFullPath(BodyJobAimScreenshotPath)}",
             $"MarkerRegressionScreenshot=" +
             $"{Path.GetFullPath(MarkerRegressionScreenshotPath)}");
         File.WriteAllText(ReportPath, report);

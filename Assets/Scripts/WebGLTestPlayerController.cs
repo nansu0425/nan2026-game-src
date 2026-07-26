@@ -1,4 +1,3 @@
-using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Serialization;
@@ -11,12 +10,16 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     [SerializeField] float runSpeed = 6f;
     [SerializeField] float moveAcceleration = 24f;
     [SerializeField] float moveDeceleration = 32f;
-    [SerializeField] float jumpHeight = 1.4f;
     [SerializeField] float gravity = -22f;
     [FormerlySerializedAs("idleAimTurnSpeed")]
     [SerializeField] float aimFacingTurnSpeed = 720f;
     [SerializeField] float movingEnterSpeed = 0.15f;
     [SerializeField] float movingExitSpeed = 0.08f;
+
+    [Header("Roll")]
+    [SerializeField] float rollDistance = 4.5f;
+    [SerializeField] float rollDuration = 1f;
+    [SerializeField] float rollCooldown = 0.35f;
 
     [Header("Mouse Aim")]
     [SerializeField] float maxUpperBodyAimYaw = 75f;
@@ -39,26 +42,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     static readonly int ShouldMoveParameter =
         Animator.StringToHash("ShouldMove");
     static readonly int AimYawParameter = Animator.StringToHash("AimYaw");
-    static readonly string[] UpperBodyAimBoneNames =
-    {
-        "spine_01",
-        "spine_02",
-        "spine_03",
-        "spine_04",
-        "spine_05"
-    };
-    static readonly float[] UpperBodyAimWeights =
-    {
-        0.1f,
-        0.15f,
-        0.2f,
-        0.25f,
-        0.3f
-    };
 
     CharacterController characterController;
     MannyMarkerSyncedLocomotion markerSyncedLocomotion;
-    Transform[] upperBodyAimBones;
     Vector3 smoothedCameraFocusPoint;
     Vector3 cameraVelocity;
     Vector3 aimDirection;
@@ -66,6 +52,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     Vector3 planarVelocity;
     Vector3 actualPlanarVelocity;
     Vector3 lastMovementDirection;
+    Vector3 lastWASDDirection;
+    Vector3 rollDirection;
     Vector2 localMoveInput;
     float verticalVelocity;
     float smoothedDeltaTime;
@@ -74,7 +62,11 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     float currentUpperBodyAimWeight;
     float currentLocomotionDirectionAngle;
     float currentGroundSpeed;
+    float rollElapsed;
+    float activeRollDuration;
+    float rollCooldownRemaining;
     bool locomotionMoving;
+    bool isRolling;
     GUIStyle titleStyle;
     GUIStyle labelStyle;
 
@@ -82,6 +74,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     Vector2? editorMovementOverride;
     Vector3? editorAimDirectionOverride;
     bool? editorRunningOverride;
+    bool editorRollRequested;
 #endif
 
     public Vector3 CurrentAimDirection => aimDirection;
@@ -96,6 +89,18 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public float CurrentUpperBodyAimYaw => smoothedUpperBodyAimYaw;
     public float CurrentUpperBodyAimWeight => currentUpperBodyAimWeight;
     public bool IsLocomotionMoving => locomotionMoving;
+    public bool IsRolling => isRolling;
+    public bool IsInvulnerable => isRolling;
+    public Vector3 CurrentRollDirection => rollDirection;
+    public float RollNormalizedTime =>
+        isRolling
+            ? Mathf.Clamp01(
+                rollElapsed /
+                Mathf.Max(activeRollDuration, 0.01f))
+            : 0f;
+    public float RollDistance => Mathf.Max(0f, rollDistance);
+    public float RollDuration => Mathf.Max(rollDuration, 0.01f);
+    public float RollCooldownRemaining => rollCooldownRemaining;
     public MannyMarkerSyncedLocomotion MarkerSyncedLocomotion =>
         markerSyncedLocomotion;
 
@@ -106,9 +111,11 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     public void AssignAnimator(Animator targetAnimator)
     {
+        markerSyncedLocomotion?.CancelFullBodyAction();
+        markerSyncedLocomotion?.ClearProceduralBodyInput();
         animator = targetAnimator;
         CacheMarkerSyncedLocomotion();
-        CacheUpperBodyAimBones();
+        markerSyncedLocomotion?.ClearProceduralBodyInput();
     }
 
 #if UNITY_EDITOR
@@ -126,6 +133,11 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     {
         editorRunningOverride = isRunning;
     }
+
+    public void RequestEditorRoll()
+    {
+        editorRollRequested = true;
+    }
 #endif
 
     void Awake()
@@ -142,8 +154,19 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         lastMovementDirection = transform.forward;
         aimWorldPoint = transform.position + aimDirection * 10f;
         CacheMarkerSyncedLocomotion();
-        CacheUpperBodyAimBones();
         SnapCamera();
+        lastWASDDirection = GetDefaultWASDDirection();
+    }
+
+    void OnDisable()
+    {
+        markerSyncedLocomotion?.CancelFullBodyAction();
+        markerSyncedLocomotion?.ClearProceduralBodyInput();
+        isRolling = false;
+        rollElapsed = 0f;
+        activeRollDuration = 0f;
+        planarVelocity = Vector3.zero;
+        actualPlanarVelocity = Vector3.zero;
     }
 
     void Update()
@@ -162,35 +185,75 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             GetCameraRelativeDirection(input);
         bool hasMoveInput =
             desiredMoveDirection.sqrMagnitude > 0.001f;
+        if (!isRolling && hasMoveInput)
+            lastWASDDirection = desiredMoveDirection.normalized;
+
         bool isRunning = ReadRunningInput();
         float targetSpeed = isRunning ? runSpeed : moveSpeed;
         Vector3 targetPlanarVelocity =
             desiredMoveDirection * targetSpeed;
-        float velocityChangeRate =
-            hasMoveInput ? moveAcceleration : moveDeceleration;
-        planarVelocity = Vector3.MoveTowards(
-            planarVelocity,
-            targetPlanarVelocity,
-            Mathf.Max(0f, velocityChangeRate) * Time.deltaTime);
+
+        if (isRolling &&
+            (markerSyncedLocomotion == null ||
+             !markerSyncedLocomotion.IsRolling))
+        {
+            FinishRoll(Vector3.zero);
+        }
+
+        rollCooldownRemaining = Mathf.Max(
+            0f,
+            rollCooldownRemaining - Time.deltaTime);
+        if (!isRolling && ReadRollPressed())
+            TryStartRoll(desiredMoveDirection);
+
+        float rollDistanceThisFrame = 0f;
+        if (isRolling)
+        {
+            float previousNormalizedTime = RollNormalizedTime;
+            rollElapsed = Mathf.Min(
+                rollElapsed + Time.deltaTime,
+                activeRollDuration);
+            float currentNormalizedTime = RollNormalizedTime;
+            rollDistanceThisFrame =
+                Mathf.Max(0f, rollDistance) *
+                (EvaluateRollTravel(currentNormalizedTime) -
+                 EvaluateRollTravel(previousNormalizedTime));
+            float rollInverseDeltaTime =
+                Time.deltaTime > 0.00001f
+                    ? 1f / Time.deltaTime
+                    : 0f;
+            planarVelocity =
+                rollDirection *
+                rollDistanceThisFrame *
+                rollInverseDeltaTime;
+            locomotionMoving = false;
+        }
+        else
+        {
+            float velocityChangeRate =
+                hasMoveInput ? moveAcceleration : moveDeceleration;
+            planarVelocity = Vector3.MoveTowards(
+                planarVelocity,
+                targetPlanarVelocity,
+                Mathf.Max(0f, velocityChangeRate) * Time.deltaTime);
+        }
 
         if (characterController.isGrounded)
         {
             if (verticalVelocity < 0f)
                 verticalVelocity = -2f;
-
-            if (Keyboard.current?.spaceKey.wasPressedThisFrame == true)
-            {
-                verticalVelocity =
-                    Mathf.Sqrt(jumpHeight * -2f * gravity);
-            }
         }
 
         verticalVelocity += gravity * Time.deltaTime;
 
         Vector3 previousPosition = transform.position;
+        Vector3 planarDisplacement =
+            isRolling
+                ? rollDirection * rollDistanceThisFrame
+                : planarVelocity * Time.deltaTime;
         characterController.Move(
-            (planarVelocity + Vector3.up * verticalVelocity) *
-            Time.deltaTime);
+            planarDisplacement +
+            Vector3.up * verticalVelocity * Time.deltaTime);
 
         float inverseDeltaTime =
             Time.deltaTime > 0.00001f ? 1f / Time.deltaTime : 0f;
@@ -202,11 +265,82 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         // Collisions can clip or redirect the requested velocity. Movement,
         // lower-body heading, and animation all use the same result.
         planarVelocity = actualPlanarVelocity;
-        UpdateLocomotionStateAndFacing(
-            actualPlanarVelocity,
-            desiredMoveDirection,
-            hasMoveInput);
-        UpdateAnimation(actualPlanarVelocity);
+        if (isRolling)
+        {
+            lastMovementDirection = rollDirection;
+        }
+        else
+        {
+            UpdateLocomotionStateAndFacing(
+                actualPlanarVelocity,
+                desiredMoveDirection,
+                hasMoveInput);
+        }
+
+        UpdateAnimation(
+            isRolling
+                ? targetPlanarVelocity
+                : actualPlanarVelocity,
+            isRolling
+                ? hasMoveInput
+                : locomotionMoving);
+
+        if (isRolling && rollElapsed >= activeRollDuration)
+            FinishRoll(targetPlanarVelocity);
+    }
+
+    bool TryStartRoll(Vector3 currentWASDDirection)
+    {
+        if (rollCooldownRemaining > 0f ||
+            !characterController.isGrounded ||
+            markerSyncedLocomotion == null)
+        {
+            return false;
+        }
+
+        Vector3 requestedDirection =
+            currentWASDDirection.sqrMagnitude > 0.001f
+                ? currentWASDDirection.normalized
+                : lastWASDDirection;
+        requestedDirection.y = 0f;
+        if (requestedDirection.sqrMagnitude <= 0.0001f)
+            return false;
+
+        requestedDirection.Normalize();
+        float localDirectionAngle =
+            Vector3.SignedAngle(
+                transform.forward,
+                requestedDirection,
+                Vector3.up);
+        if (!markerSyncedLocomotion.TryPlayRoll(
+                localDirectionAngle,
+                Mathf.Max(rollDuration, 0.01f),
+                out float duration))
+        {
+            return false;
+        }
+
+        rollDirection = requestedDirection;
+        lastWASDDirection = requestedDirection;
+        lastMovementDirection = requestedDirection;
+        rollElapsed = 0f;
+        activeRollDuration = Mathf.Max(duration, 0.01f);
+        isRolling = true;
+        locomotionMoving = false;
+        planarVelocity = Vector3.zero;
+        return true;
+    }
+
+    void FinishRoll(Vector3 exitPlanarVelocity)
+    {
+        markerSyncedLocomotion?.CancelFullBodyAction();
+        isRolling = false;
+        rollElapsed = 0f;
+        activeRollDuration = 0f;
+        rollCooldownRemaining = Mathf.Max(0f, rollCooldown);
+        exitPlanarVelocity.y = 0f;
+        planarVelocity = exitPlanarVelocity;
+        actualPlanarVelocity = Vector3.zero;
     }
 
     void UpdateLocomotionStateAndFacing(
@@ -258,7 +392,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             Mathf.Max(0f, degreesPerSecond) * Time.deltaTime);
     }
 
-    void UpdateAnimation(Vector3 worldPlanarVelocity)
+    void UpdateAnimation(
+        Vector3 worldPlanarVelocity,
+        bool animationShouldMove)
     {
         if (animator == null)
             return;
@@ -300,13 +436,15 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             currentGroundSpeed);
         animator.SetBool(
             ShouldMoveParameter,
-            locomotionMoving);
+            animationShouldMove);
         if (markerSyncedLocomotion != null)
         {
             markerSyncedLocomotion.SetLocomotion(
                 currentLocomotionDirectionAngle,
                 currentGroundSpeed,
-                locomotionMoving,
+                animationShouldMove,
+                Time.deltaTime);
+            markerSyncedLocomotion.UpdateFullBodyAction(
                 Time.deltaTime);
         }
 
@@ -327,6 +465,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         animator.SetFloat(
             AimYawParameter,
             smoothedUpperBodyAimYaw);
+        markerSyncedLocomotion?.SetUpperBodyAim(
+            smoothedUpperBodyAimYaw,
+            currentUpperBodyAimWeight);
     }
 
     void LateUpdate()
@@ -345,8 +486,6 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             followCamera.rotation = GetFixedCameraRotation();
         }
 
-        markerSyncedLocomotion?.ApplyOrientationWarp();
-        ApplyUpperBodyAim();
     }
 
     Vector2 ReadMovementInput()
@@ -393,6 +532,20 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             Keyboard.current?.rightShiftKey.isPressed == true;
     }
 
+    bool ReadRollPressed()
+    {
+#if UNITY_EDITOR
+        if (editorRollRequested)
+        {
+            editorRollRequested = false;
+            return true;
+        }
+#endif
+
+        return
+            Keyboard.current?.spaceKey.wasPressedThisFrame == true;
+    }
+
     Vector3 GetCameraRelativeDirection(Vector2 input)
     {
         if (input.sqrMagnitude <= 0f)
@@ -416,6 +569,24 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         return direction.sqrMagnitude > 0f
             ? direction.normalized * Mathf.Clamp01(input.magnitude)
             : Vector3.zero;
+    }
+
+    Vector3 GetDefaultWASDDirection()
+    {
+        Vector3 direction =
+            followCamera != null
+                ? followCamera.forward
+                : Vector3.forward;
+        direction.y = 0f;
+        return direction.sqrMagnitude > 0.0001f
+            ? direction.normalized
+            : Vector3.forward;
+    }
+
+    static float EvaluateRollTravel(float normalizedTime)
+    {
+        float time = Mathf.Clamp01(normalizedTime);
+        return time * time * (3f - 2f * time);
     }
 
     void UpdateAimDirection()
@@ -490,53 +661,12 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             maxUpperBodyAimYaw);
     }
 
-    void CacheUpperBodyAimBones()
-    {
-        if (animator == null)
-        {
-            upperBodyAimBones = null;
-            return;
-        }
-
-        Transform[] transforms =
-            animator.GetComponentsInChildren<Transform>(true);
-        upperBodyAimBones = UpperBodyAimBoneNames
-            .Select(name =>
-                transforms.FirstOrDefault(transform =>
-                    transform.name == name))
-            .Where(transform => transform != null)
-            .ToArray();
-    }
-
     void CacheMarkerSyncedLocomotion()
     {
         markerSyncedLocomotion =
             animator != null
                 ? animator.GetComponent<MannyMarkerSyncedLocomotion>()
                 : null;
-    }
-
-    void ApplyUpperBodyAim()
-    {
-        if (upperBodyAimBones == null ||
-            upperBodyAimBones.Length != UpperBodyAimWeights.Length)
-        {
-            return;
-        }
-
-        float appliedYaw =
-            smoothedUpperBodyAimYaw * currentUpperBodyAimWeight;
-        for (int index = 0;
-             index < upperBodyAimBones.Length;
-             index++)
-        {
-            Transform bone = upperBodyAimBones[index];
-            bone.rotation =
-                Quaternion.AngleAxis(
-                    appliedYaw * UpperBodyAimWeights[index],
-                    Vector3.up) *
-                bone.rotation;
-        }
     }
 
     void SnapCamera()
@@ -596,7 +726,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             labelStyle);
         GUI.Label(
             new Rect(30f, 78f, 290f, 24f),
-            "Jump: Space   Run: Shift",
+            "Roll: WASD + Space   Run: Shift",
             labelStyle);
 
         float fps =

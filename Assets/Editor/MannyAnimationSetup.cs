@@ -107,6 +107,9 @@ public static class MannyAnimationSetup
     const string GeneratedLocomotionFolder =
         MannyRoot +
         "/Animations/Default/Generated/FMCBaseLocomotion";
+    const string GeneratedRollFolder =
+        MannyRoot +
+        "/Animations/Default/Generated/RollCombat";
     const string LocomotionSyncProfilePath =
         GeneratedLocomotionFolder +
         "/MannyLocomotionSyncProfile.asset";
@@ -176,6 +179,19 @@ public static class MannyAnimationSetup
             .Select(direction =>
                 $"{JogFolder}/MF_Unarmed_Jog_{direction}.fbx")
             .ToArray();
+    static readonly string[] RollClipPaths =
+    {
+        GeneratedRollFolder + "/Roll_Combat_F_0_InPlace.anim",
+        GeneratedRollFolder +
+            "/Roll_Combat_to_Run_F_L_45_InPlace.anim",
+        GeneratedRollFolder + "/Roll_Combat_to_Run_L_InPlace.anim",
+        GeneratedRollFolder + "/Roll_Combat_B_L_45_InPlace.anim",
+        GeneratedRollFolder + "/Roll_Combat_B_180_InPlace.anim",
+        GeneratedRollFolder + "/Roll_Combat_B_R_45_InPlace.anim",
+        GeneratedRollFolder + "/Roll_Combat_to_Run_R_InPlace.anim",
+        GeneratedRollFolder +
+            "/Roll_Combat_to_Run_F_R_45_InPlace.anim"
+    };
     // Exact UE L/R Sync Markers exported from ABP_FMC_Base locomotion clips.
     // Arrays intentionally follow DirectionNames order.
     static readonly MannyFootSyncMarker[][] WalkSyncMarkers =
@@ -656,9 +672,19 @@ public static class MannyAnimationSetup
                     idle,
                     walks,
                     jogs);
+            AnimationClip[] rollClips =
+                RollClipPaths
+                    .Select(LoadAnimationClip)
+                    .ToArray();
+            if (rollClips.Any(clip => clip == null))
+            {
+                throw new InvalidOperationException(
+                    "All eight generated in-place roll clips are required.");
+            }
             GameObject visualPrefab = CreateVisualPrefab(
                 animatorController,
                 locomotionSyncProfile,
+                rollClips,
                 material01,
                 material02);
 
@@ -677,7 +703,7 @@ public static class MannyAnimationSetup
             Debug.Log(
                 "NAN2026_MANNY_SETUP: PASS - ABP_FMC_Base " +
                 "marker-synchronized Direction x Speed locomotion and " +
-                "independent mouse facing are configured" +
+                "a full-body roll action slot are configured" +
                 (applySceneChanges
                     ? ", including scene and build settings."
                     : ". (씬·빌드 설정은 건너뜀 — 메뉴에서 실행할 때만 반영됩니다.)"));
@@ -700,6 +726,8 @@ public static class MannyAnimationSetup
         return AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath) != null &&
                LoadAnimationClip(IdlePath) != null &&
                DirectionalSourcePaths.All(path =>
+                   LoadAnimationClip(path) != null) &&
+               RollClipPaths.All(path =>
                    LoadAnimationClip(path) != null);
     }
 
@@ -1345,6 +1373,7 @@ public static class MannyAnimationSetup
     static GameObject CreateVisualPrefab(
         RuntimeAnimatorController animatorController,
         MannyLocomotionSyncProfile locomotionSyncProfile,
+        AnimationClip[] rollClips,
         Material material01,
         Material material02)
     {
@@ -1371,7 +1400,9 @@ public static class MannyAnimationSetup
             markerSyncedLocomotion =
                 instance.AddComponent<MannyMarkerSyncedLocomotion>();
         }
-        markerSyncedLocomotion.Configure(locomotionSyncProfile);
+        markerSyncedLocomotion.Configure(
+            locomotionSyncProfile,
+            rollClips);
         EditorUtility.SetDirty(markerSyncedLocomotion);
 
         foreach (SkinnedMeshRenderer renderer in

@@ -14,6 +14,9 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     const int WalkInputOffset = 1;
     const int JogInputOffset = WalkInputOffset + DirectionCount;
     const int MixerInputCount = 1 + DirectionCount * 2;
+    const int LocomotionPoseInputIndex = 0;
+    const int FullBodyActionInputIndex = 1;
+    const int FullBodyMixerInputCount = 2;
     const float WalkGroundSpeed = 300f;
     const float JogGroundSpeed = 600f;
 
@@ -51,12 +54,24 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     [SerializeField] float orientationWarpSmoothTime = 0.08f;
     [SerializeField] float orientationWarpMaxSpeed = 720f;
 
+    [Header("Full-body action slot")]
+    [SerializeField] AnimationClip[] rollClips =
+        Array.Empty<AnimationClip>();
+    [SerializeField] float fullBodyActionBlendInDuration = 0.06f;
+    [SerializeField] float fullBodyActionBlendOutDuration = 0.1f;
+
     Animator animator;
     PlayableGraph playableGraph;
     AnimationMixerPlayable mixer;
+    AnimationMixerPlayable fullBodyMixer;
+    AnimationMixerPlayable rollActionMixer;
+    AnimationScriptPlayable lowerBodyWarpPlayable;
+    AnimationScriptPlayable upperBodyAimPlayable;
     AnimationClipPlayable idlePlayable;
     RuntimeClip[] walkRuntimeClips = Array.Empty<RuntimeClip>();
     RuntimeClip[] jogRuntimeClips = Array.Empty<RuntimeClip>();
+    AnimationClipPlayable[] rollPlayables =
+        Array.Empty<AnimationClipPlayable>();
     float[] currentMixerWeights = Array.Empty<float>();
     float[] targetMixerWeights = Array.Empty<float>();
     Transform pelvis;
@@ -71,7 +86,16 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     float orientationWarpVelocity;
     float currentLocomotionWeight;
     int directionSectorSwitchCount;
+    int activeRollDirectionIndex = -1;
+    float rollElapsed;
+    float activeRollDuration;
+    float fullBodyActionWeight;
+    float requestedUpperBodyAimYaw;
+    float requestedUpperBodyAimWeight;
+    float appliedOrientationWarpAngle;
+    float appliedUpperBodyAimYaw;
     bool requestedMoving;
+    bool rollPlaying;
     bool graphReady;
 
     public MannyLocomotionSyncProfile SyncProfile => syncProfile;
@@ -101,14 +125,104 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public int DirectionSectorSwitchCount => directionSectorSwitchCount;
     public int CurrentActiveDirectionalClipCount =>
         CountActiveDirectionalClips();
+    public bool HasValidRollClips =>
+        rollClips != null &&
+        rollClips.Length == DirectionCount &&
+        rollClips.All(clip => clip != null);
+    public bool CanPlayRoll =>
+        graphReady && HasValidRollClips && !rollPlaying;
+    public bool IsPlayingFullBodyAction => rollPlaying;
+    public bool IsRolling => rollPlaying;
+    public int CurrentRollDirectionIndex => activeRollDirectionIndex;
+    public float FullBodyActionWeight => fullBodyActionWeight;
+    public bool UsesAnimationJobsForBodySeparation =>
+        graphReady &&
+        lowerBodyWarpPlayable.IsValid() &&
+        upperBodyAimPlayable.IsValid();
+    public float CurrentLocomotionBranchOrientationWarpAngle =>
+        appliedOrientationWarpAngle;
+    public float CurrentLocomotionBranchUpperBodyAimYaw =>
+        appliedUpperBodyAimYaw;
+    public float RollNormalizedTime =>
+        rollPlaying
+            ? Mathf.Clamp01(
+                rollElapsed /
+                Mathf.Max(activeRollDuration, 0.01f))
+            : 0f;
 
     public void Configure(MannyLocomotionSyncProfile profile)
     {
+        Configure(profile, rollClips);
+    }
+
+    public void Configure(
+        MannyLocomotionSyncProfile profile,
+        AnimationClip[] directionalRollClips)
+    {
         syncProfile = profile;
+        rollClips =
+            directionalRollClips != null
+                ? directionalRollClips.ToArray()
+                : Array.Empty<AnimationClip>();
         CacheBones();
 
         if (Application.isPlaying && isActiveAndEnabled)
             RebuildGraph();
+    }
+
+    public bool TryPlayRoll(
+        float directionDegrees,
+        out float duration)
+    {
+        return TryPlayRoll(
+            directionDegrees,
+            requestedDuration: 0f,
+            out duration);
+    }
+
+    public bool TryPlayRoll(
+        float directionDegrees,
+        float requestedDuration,
+        out float duration)
+    {
+        duration = 0f;
+        if (!CanPlayRoll ||
+            rollPlayables.Length != DirectionCount ||
+            !rollActionMixer.IsValid() ||
+            !fullBodyMixer.IsValid())
+        {
+            return false;
+        }
+
+        activeRollDirectionIndex =
+            FindNearestDirectionIndex(
+                NormalizeAngle(directionDegrees));
+        for (int index = 0;
+             index < rollPlayables.Length;
+             index++)
+        {
+            rollPlayables[index].SetTime(0d);
+            rollActionMixer.SetInputWeight(
+                index,
+                index == activeRollDirectionIndex ? 1f : 0f);
+        }
+
+        activeRollDuration =
+            requestedDuration > 0f
+                ? requestedDuration
+                : rollClips[activeRollDirectionIndex].length;
+        activeRollDuration =
+            Mathf.Max(activeRollDuration, 0.01f);
+        rollElapsed = 0f;
+        rollPlaying = true;
+        SetFullBodyActionWeight(0f);
+        duration = activeRollDuration;
+        return true;
+    }
+
+    public void CancelFullBodyAction()
+    {
+        StopRoll();
     }
 
     void Awake()
@@ -160,46 +274,25 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         InterpolateMixerWeights(safeDeltaTime);
         AdvanceAndSampleLocomotion(safeDeltaTime);
         UpdateOrientationWarp(safeDeltaTime);
+        UpdateProceduralBodyJobData();
     }
 
-    // Called explicitly by WebGLTestPlayerController before upper-body aim.
-    public void ApplyOrientationWarp()
+    public void SetUpperBodyAim(float yawDegrees, float weight)
     {
-        if (!graphReady ||
-            currentLocomotionWeight <= 0.0001f ||
-            pelvis == null)
-        {
-            return;
-        }
+        requestedUpperBodyAimYaw =
+            NormalizeAngle(yawDegrees);
+        requestedUpperBodyAimWeight =
+            Mathf.Clamp01(weight);
+        UpdateProceduralBodyJobData();
+    }
 
-        float appliedAngle =
-            currentOrientationWarpAngle *
-            currentLocomotionWeight;
-        if (Mathf.Abs(appliedAngle) <= 0.001f)
-            return;
-
-        Quaternion preservedSpineRotation =
-            spineBones.Length > 0
-                ? spineBones[0].rotation
-                : Quaternion.identity;
-        Quaternion lowerBodyRotation =
-            Quaternion.AngleAxis(appliedAngle, Vector3.up);
-        pelvis.rotation = lowerBodyRotation * pelvis.rotation;
-
-        if (ikFootRoot != null)
-        {
-            ikFootRoot.rotation =
-                lowerBodyRotation * ikFootRoot.rotation;
-        }
-
-        // This is the Generic-rig equivalent of a mesh-space rotation
-        // blend: the pelvis/legs take the residual travel yaw while the
-        // entire upper-body subtree keeps the pose produced by the clip.
-        // WebGLTestPlayerController then applies aim on top of that pose.
-        if (spineBones.Length > 0)
-        {
-            spineBones[0].rotation = preservedSpineRotation;
-        }
+    public void ClearProceduralBodyInput()
+    {
+        requestedUpperBodyAimYaw = 0f;
+        requestedUpperBodyAimWeight = 0f;
+        currentOrientationWarpAngle = 0f;
+        orientationWarpVelocity = 0f;
+        UpdateProceduralBodyJobData();
     }
 
     void RebuildGraph()
@@ -219,6 +312,12 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         mixer = AnimationMixerPlayable.Create(
             playableGraph,
             MixerInputCount);
+        fullBodyMixer = AnimationMixerPlayable.Create(
+            playableGraph,
+            FullBodyMixerInputCount);
+        rollActionMixer = AnimationMixerPlayable.Create(
+            playableGraph,
+            DirectionCount);
 
         idlePlayable = AnimationClipPlayable.Create(
             playableGraph,
@@ -237,13 +336,37 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         jogRuntimeClips = CreateRuntimeClips(
             syncProfile.JogClips,
             JogInputOffset);
+        rollPlayables = CreateRollPlayables();
+
+        if (TryCreateProceduralBodyPipeline())
+        {
+            playableGraph.Connect(
+                upperBodyAimPlayable,
+                0,
+                fullBodyMixer,
+                LocomotionPoseInputIndex);
+        }
+        else
+        {
+            playableGraph.Connect(
+                mixer,
+                0,
+                fullBodyMixer,
+                LocomotionPoseInputIndex);
+        }
+        playableGraph.Connect(
+            rollActionMixer,
+            0,
+            fullBodyMixer,
+            FullBodyActionInputIndex);
+        SetFullBodyActionWeight(0f);
 
         AnimationPlayableOutput output =
             AnimationPlayableOutput.Create(
                 playableGraph,
-                "Marker Synced Manny Pose",
+                "Manny Locomotion + Full Body Action",
                 animator);
-        output.SetSourcePlayable(mixer);
+        output.SetSourcePlayable(fullBodyMixer);
 
         currentMixerWeights = new float[MixerInputCount];
         targetMixerWeights = new float[MixerInputCount];
@@ -258,8 +381,75 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         orientationWarpVelocity = 0f;
         currentLocomotionWeight = 0f;
         directionSectorSwitchCount = 0;
+        activeRollDirectionIndex = -1;
+        rollElapsed = 0f;
+        activeRollDuration = 0f;
+        rollPlaying = false;
+        requestedUpperBodyAimYaw = 0f;
+        requestedUpperBodyAimWeight = 0f;
+        appliedOrientationWarpAngle = 0f;
+        appliedUpperBodyAimYaw = 0f;
         graphReady = true;
+        UpdateProceduralBodyJobData();
         playableGraph.Play();
+    }
+
+    bool TryCreateProceduralBodyPipeline()
+    {
+        if (animator == null ||
+            pelvis == null ||
+            spineBones.Length != SpineBoneNames.Length)
+        {
+            return false;
+        }
+
+        LowerBodyOrientationWarpJob lowerBodyJob = new()
+        {
+            Pelvis = animator.BindStreamTransform(pelvis),
+            IkFootRoot =
+                ikFootRoot != null
+                    ? animator.BindStreamTransform(ikFootRoot)
+                    : default,
+            SpineRoot =
+                animator.BindStreamTransform(spineBones[0]),
+            AppliedAngle = 0f
+        };
+        lowerBodyWarpPlayable =
+            AnimationScriptPlayable.Create(
+                playableGraph,
+                lowerBodyJob,
+                1);
+        lowerBodyWarpPlayable.SetProcessInputs(true);
+        playableGraph.Connect(
+            mixer,
+            0,
+            lowerBodyWarpPlayable,
+            0);
+        lowerBodyWarpPlayable.SetInputWeight(0, 1f);
+
+        UpperBodyAimJob upperBodyJob = new()
+        {
+            Spine01 = animator.BindStreamTransform(spineBones[0]),
+            Spine02 = animator.BindStreamTransform(spineBones[1]),
+            Spine03 = animator.BindStreamTransform(spineBones[2]),
+            Spine04 = animator.BindStreamTransform(spineBones[3]),
+            Spine05 = animator.BindStreamTransform(spineBones[4]),
+            AppliedYaw = 0f
+        };
+        upperBodyAimPlayable =
+            AnimationScriptPlayable.Create(
+                playableGraph,
+                upperBodyJob,
+                1);
+        upperBodyAimPlayable.SetProcessInputs(true);
+        playableGraph.Connect(
+            lowerBodyWarpPlayable,
+            0,
+            upperBodyAimPlayable,
+            0);
+        upperBodyAimPlayable.SetInputWeight(0, 1f);
+        animator.ResolveAllStreamHandles();
+        return true;
     }
 
     RuntimeClip[] CreateRuntimeClips(
@@ -290,16 +480,56 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         return runtimeClips;
     }
 
+    AnimationClipPlayable[] CreateRollPlayables()
+    {
+        if (!HasValidRollClips)
+            return Array.Empty<AnimationClipPlayable>();
+
+        AnimationClipPlayable[] playables =
+            new AnimationClipPlayable[DirectionCount];
+        for (int index = 0; index < DirectionCount; index++)
+        {
+            AnimationClipPlayable playable =
+                AnimationClipPlayable.Create(
+                    playableGraph,
+                    rollClips[index]);
+            playable.SetApplyFootIK(false);
+            playable.SetApplyPlayableIK(false);
+            playable.SetSpeed(0d);
+            playableGraph.Connect(
+                playable,
+                0,
+                rollActionMixer,
+                index);
+            rollActionMixer.SetInputWeight(index, 0f);
+            playables[index] = playable;
+        }
+
+        return playables;
+    }
+
     void DestroyGraph()
     {
         graphReady = false;
         if (playableGraph.IsValid())
             playableGraph.Destroy();
+        lowerBodyWarpPlayable = default;
+        upperBodyAimPlayable = default;
 
         walkRuntimeClips = Array.Empty<RuntimeClip>();
         jogRuntimeClips = Array.Empty<RuntimeClip>();
+        rollPlayables = Array.Empty<AnimationClipPlayable>();
         currentMixerWeights = Array.Empty<float>();
         targetMixerWeights = Array.Empty<float>();
+        activeRollDirectionIndex = -1;
+        rollElapsed = 0f;
+        activeRollDuration = 0f;
+        fullBodyActionWeight = 0f;
+        requestedUpperBodyAimYaw = 0f;
+        requestedUpperBodyAimWeight = 0f;
+        appliedOrientationWarpAngle = 0f;
+        appliedUpperBodyAimYaw = 0f;
+        rollPlaying = false;
     }
 
     void UpdateDirectionAnchor()
@@ -441,6 +671,116 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             clip.Sample(locomotionCycle);
         foreach (RuntimeClip clip in jogRuntimeClips)
             clip.Sample(locomotionCycle);
+    }
+
+    public void UpdateFullBodyAction(float deltaTime)
+    {
+        if (!rollPlaying)
+        {
+            SetFullBodyActionWeight(0f);
+            return;
+        }
+
+        if (activeRollDirectionIndex < 0 ||
+            activeRollDirectionIndex >= rollPlayables.Length)
+        {
+            StopRoll();
+            return;
+        }
+
+        rollElapsed = Mathf.Min(
+            rollElapsed + deltaTime,
+            activeRollDuration);
+        float normalizedTime =
+            Mathf.Clamp01(
+                rollElapsed /
+                Mathf.Max(activeRollDuration, 0.01f));
+        rollPlayables[activeRollDirectionIndex].SetTime(
+            normalizedTime *
+            rollClips[activeRollDirectionIndex].length);
+
+        float blendIn = Mathf.Clamp01(
+            rollElapsed /
+            Mathf.Max(fullBodyActionBlendInDuration, 0.001f));
+        float blendOut = Mathf.Clamp01(
+            (activeRollDuration - rollElapsed) /
+            Mathf.Max(fullBodyActionBlendOutDuration, 0.001f));
+        SetFullBodyActionWeight(Mathf.Min(blendIn, blendOut));
+
+        if (rollElapsed >= activeRollDuration)
+            StopRoll();
+    }
+
+    void StopRoll()
+    {
+        if (rollActionMixer.IsValid() &&
+            activeRollDirectionIndex >= 0 &&
+            activeRollDirectionIndex <
+                rollActionMixer.GetInputCount())
+        {
+            rollActionMixer.SetInputWeight(
+                activeRollDirectionIndex,
+                0f);
+        }
+
+        activeRollDirectionIndex = -1;
+        rollElapsed = 0f;
+        activeRollDuration = 0f;
+        rollPlaying = false;
+        SetFullBodyActionWeight(0f);
+    }
+
+    void SetFullBodyActionWeight(float weight)
+    {
+        fullBodyActionWeight = Mathf.Clamp01(weight);
+        if (fullBodyMixer.IsValid())
+        {
+            fullBodyMixer.SetInputWeight(
+                LocomotionPoseInputIndex,
+                1f - fullBodyActionWeight);
+            fullBodyMixer.SetInputWeight(
+                FullBodyActionInputIndex,
+                fullBodyActionWeight);
+        }
+
+        UpdateProceduralBodyJobData();
+    }
+
+    void UpdateProceduralBodyJobData()
+    {
+        // These jobs belong only to the locomotion branch. The full-body
+        // mixer naturally fades that entire branch under an action, so the
+        // correction itself stays continuous throughout roll transitions.
+        bool correctionsEnabled = graphReady;
+
+        appliedOrientationWarpAngle =
+            correctionsEnabled
+                ? currentOrientationWarpAngle *
+                  currentLocomotionWeight
+                : 0f;
+        if (lowerBodyWarpPlayable.IsValid())
+        {
+            LowerBodyOrientationWarpJob job =
+                lowerBodyWarpPlayable
+                    .GetJobData<LowerBodyOrientationWarpJob>();
+            job.AppliedAngle =
+                appliedOrientationWarpAngle;
+            lowerBodyWarpPlayable.SetJobData(job);
+        }
+
+        appliedUpperBodyAimYaw =
+            correctionsEnabled
+                ? requestedUpperBodyAimYaw *
+                  requestedUpperBodyAimWeight
+                : 0f;
+        if (upperBodyAimPlayable.IsValid())
+        {
+            UpperBodyAimJob job =
+                upperBodyAimPlayable
+                    .GetJobData<UpperBodyAimJob>();
+            job.AppliedYaw = appliedUpperBodyAimYaw;
+            upperBodyAimPlayable.SetJobData(job);
+        }
     }
 
     float CalculateCurrentCadence()
@@ -606,6 +946,109 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     static float NormalizeAngle(float angle)
     {
         return Mathf.DeltaAngle(0f, angle);
+    }
+
+    struct LowerBodyOrientationWarpJob : IAnimationJob
+    {
+        public TransformStreamHandle Pelvis;
+        public TransformStreamHandle IkFootRoot;
+        public TransformStreamHandle SpineRoot;
+        public float AppliedAngle;
+
+        public void ProcessAnimation(AnimationStream stream)
+        {
+            if (Mathf.Abs(AppliedAngle) <= 0.001f ||
+                !Pelvis.IsValid(stream) ||
+                !SpineRoot.IsValid(stream))
+            {
+                return;
+            }
+
+            Quaternion preservedSpineRotation =
+                SpineRoot.GetRotation(stream);
+            Quaternion lowerBodyRotation =
+                Quaternion.AngleAxis(
+                    AppliedAngle,
+                    Vector3.up);
+            Pelvis.SetRotation(
+                stream,
+                lowerBodyRotation *
+                Pelvis.GetRotation(stream));
+
+            if (IkFootRoot.IsValid(stream))
+            {
+                IkFootRoot.SetRotation(
+                    stream,
+                    lowerBodyRotation *
+                    IkFootRoot.GetRotation(stream));
+            }
+
+            // The pelvis and legs take the travel correction. Restoring the
+            // spine root in world space keeps the clip's upper-body pose as
+            // the stable base for the next, upper-body-only job.
+            SpineRoot.SetRotation(
+                stream,
+                preservedSpineRotation);
+        }
+
+        public void ProcessRootMotion(AnimationStream stream)
+        {
+        }
+    }
+
+    struct UpperBodyAimJob : IAnimationJob
+    {
+        public TransformStreamHandle Spine01;
+        public TransformStreamHandle Spine02;
+        public TransformStreamHandle Spine03;
+        public TransformStreamHandle Spine04;
+        public TransformStreamHandle Spine05;
+        public float AppliedYaw;
+
+        public void ProcessAnimation(AnimationStream stream)
+        {
+            if (Mathf.Abs(AppliedYaw) <= 0.001f)
+                return;
+
+            ApplyWorldYaw(
+                stream,
+                Spine01,
+                AppliedYaw * 0.1f);
+            ApplyWorldYaw(
+                stream,
+                Spine02,
+                AppliedYaw * 0.15f);
+            ApplyWorldYaw(
+                stream,
+                Spine03,
+                AppliedYaw * 0.2f);
+            ApplyWorldYaw(
+                stream,
+                Spine04,
+                AppliedYaw * 0.25f);
+            ApplyWorldYaw(
+                stream,
+                Spine05,
+                AppliedYaw * 0.3f);
+        }
+
+        public void ProcessRootMotion(AnimationStream stream)
+        {
+        }
+
+        static void ApplyWorldYaw(
+            AnimationStream stream,
+            TransformStreamHandle bone,
+            float yaw)
+        {
+            if (!bone.IsValid(stream))
+                return;
+
+            bone.SetRotation(
+                stream,
+                Quaternion.AngleAxis(yaw, Vector3.up) *
+                bone.GetRotation(stream));
+        }
     }
 
     sealed class RuntimeClip
