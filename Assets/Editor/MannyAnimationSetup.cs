@@ -120,6 +120,9 @@ public static class MannyAnimationSetup
         MannyRoot + "/Prefabs/Default/MannyPlayerVisual.prefab";
     const string ScenePath = "Assets/Scenes/SampleSceneChanpago.unity";
     const string SetupRequestPath = "Library/MannyAnimationSetup.request";
+    // 이 값보다 작은 접지 보정은 무시한다. 재실행 시 부동소수점 오차가
+    // localPosition 에 누적돼 씬에 diff 가 남는 것을 막기 위한 임계값.
+    const float GroundOffsetEpsilon = 0.0001f;
     static readonly string[] DirectionNames =
     {
         "Fwd",
@@ -940,36 +943,21 @@ public static class MannyAnimationSetup
         locomotionState.motion = locomotion;
         baseStateMachine.defaultState = idleState;
 
-        foreach (AnimatorStateTransition transition in
-                 idleState.transitions.ToArray())
-        {
-            idleState.RemoveTransition(transition);
-        }
-        foreach (AnimatorStateTransition transition in
-                 locomotionState.transitions.ToArray())
-        {
-            locomotionState.RemoveTransition(transition);
-        }
-
-        AnimatorStateTransition beginMoving =
-            idleState.AddTransition(locomotionState);
-        beginMoving.hasExitTime = false;
-        beginMoving.hasFixedDuration = true;
-        beginMoving.duration = 0.2f;
-        beginMoving.AddCondition(
+        AnimatorStateTransition beginMoving = EnsureTransition(
+            idleState,
+            locomotionState,
+            0.2f,
             AnimatorConditionMode.If,
-            0f,
+            "ShouldMove");
+        AnimatorStateTransition stopMoving = EnsureTransition(
+            locomotionState,
+            idleState,
+            0.3f,
+            AnimatorConditionMode.IfNot,
             "ShouldMove");
 
-        AnimatorStateTransition stopMoving =
-            locomotionState.AddTransition(idleState);
-        stopMoving.hasExitTime = false;
-        stopMoving.hasFixedDuration = true;
-        stopMoving.duration = 0.3f;
-        stopMoving.AddCondition(
-            AnimatorConditionMode.IfNot,
-            0f,
-            "ShouldMove");
+        RemoveTransitionsExcept(idleState, beginMoving);
+        RemoveTransitionsExcept(locomotionState, stopMoving);
 
         EditorUtility.SetDirty(idleState);
         EditorUtility.SetDirty(locomotionState);
@@ -978,6 +966,60 @@ public static class MannyAnimationSetup
         EditorUtility.SetDirty(controller);
         EditorUtility.SetDirty(locomotion);
         return controller;
+    }
+
+    /// <summary>
+    /// from → to 전이를 <b>재사용</b>하고, 없을 때만 새로 만든다.
+    ///
+    /// 이 함수가 존재하는 이유는 멱등성이다. RemoveTransition 후 AddTransition 으로
+    /// 다시 만들면 내용이 똑같아도 <see cref="AnimatorStateTransition"/> 이 새 객체가
+    /// 되어 fileID 가 새로 발급되고, .controller 에 의미 없는 diff 가 남는다. 팀원마다
+    /// 다른 fileID 로 갈리므로 병합 충돌의 원인이 된다.
+    ///
+    /// 반대로 이미 있는 전이에 <b>같은 값을 다시 대입하는 것은 안전하다</b> — 직렬화
+    /// 결과가 동일해 diff 가 생기지 않는다. conditions 도 fileID 없는 struct 배열이라
+    /// 통째로 갈아끼워도 무방하다.
+    /// </summary>
+    static AnimatorStateTransition EnsureTransition(
+        AnimatorState from,
+        AnimatorState to,
+        float duration,
+        AnimatorConditionMode mode,
+        string parameter)
+    {
+        AnimatorStateTransition transition = from.transitions
+            .FirstOrDefault(candidate => candidate.destinationState == to);
+        if (transition == null)
+            transition = from.AddTransition(to);
+
+        transition.hasExitTime = false;
+        transition.hasFixedDuration = true;
+        transition.duration = duration;
+        transition.conditions = new[]
+        {
+            new AnimatorCondition
+            {
+                mode = mode,
+                parameter = parameter,
+                threshold = 0f
+            }
+        };
+        return transition;
+    }
+
+    /// <summary>
+    /// 의도한 전이 하나만 남기고 나머지를 제거한다. 원래의 "전부 지우고 다시 만들기"가
+    /// 보장하던 정리 효과를 유지하되, 살릴 전이의 fileID 는 건드리지 않는다.
+    /// </summary>
+    static void RemoveTransitionsExcept(
+        AnimatorState state,
+        AnimatorStateTransition keep)
+    {
+        foreach (AnimatorStateTransition transition in state.transitions.ToArray())
+        {
+            if (transition != keep)
+                state.RemoveTransition(transition);
+        }
     }
 
     static MannyLocomotionSyncProfile CreateOrUpdateLocomotionSyncProfile(
@@ -1337,29 +1379,55 @@ public static class MannyAnimationSetup
             throw new InvalidOperationException(
                 "Basic Character was not found in SampleSceneChanpago.");
 
-        Transform oldVisual = player.transform.Find("MannyVisual");
-        if (oldVisual != null)
-            UnityEngine.Object.DestroyImmediate(oldVisual.gameObject);
+        bool changed = false;
 
-        GameObject visual = (GameObject)PrefabUtility.InstantiatePrefab(
-            visualPrefab,
-            scene);
-        visual.name = "MannyVisual";
-        visual.transform.SetParent(player.transform, false);
+        // 이미 올바른 프리팹 인스턴스면 그대로 쓴다. 무조건 파괴 후 재생성하면
+        // 씬 안의 fileID 가 전부 새로 발급돼, 아무것도 안 바뀌었는데도 .unity 에
+        // diff 가 남는다(참조하는 쪽 — 예: playerController 의 animator 필드 —
+        // 까지 따라 바뀐다).
+        Transform oldVisual = player.transform.Find("MannyVisual");
+        bool oldVisualIsCurrent =
+            oldVisual != null &&
+            PrefabUtility.GetCorrespondingObjectFromSource(oldVisual.gameObject) ==
+                visualPrefab;
+
+        GameObject visual;
+        if (oldVisualIsCurrent)
+        {
+            visual = oldVisual.gameObject;
+        }
+        else
+        {
+            if (oldVisual != null)
+                UnityEngine.Object.DestroyImmediate(oldVisual.gameObject);
+
+            visual = (GameObject)PrefabUtility.InstantiatePrefab(
+                visualPrefab,
+                scene);
+            visual.name = "MannyVisual";
+            visual.transform.SetParent(player.transform, false);
+            changed = true;
+        }
 
         Animator animator = visual.GetComponent<Animator>();
         animator.runtimeAnimatorController = animatorController;
         animator.applyRootMotion = false;
 
-        GroundVisual(player, visual);
+        changed |= GroundVisual(player, visual);
 
         MeshRenderer primitiveRenderer = player.GetComponent<MeshRenderer>();
         if (primitiveRenderer != null)
+        {
             UnityEngine.Object.DestroyImmediate(primitiveRenderer);
+            changed = true;
+        }
 
         MeshFilter primitiveFilter = player.GetComponent<MeshFilter>();
         if (primitiveFilter != null)
+        {
             UnityEngine.Object.DestroyImmediate(primitiveFilter);
+            changed = true;
+        }
 
         WebGLTestPlayerController playerController =
             player.GetComponent<WebGLTestPlayerController>();
@@ -1369,11 +1437,23 @@ public static class MannyAnimationSetup
 
         playerController.AssignAnimator(animator);
         EditorUtility.SetDirty(playerController);
-        EditorSceneManager.MarkSceneDirty(scene);
-        EditorSceneManager.SaveScene(scene);
+
+        // 바뀐 게 없으면 저장하지 않는다. 무조건 저장하면 작업자가 편집 중이던
+        // 씬을 대신 저장해 버리고, Unity 의 재직렬화 잡음까지 파일에 얹힌다.
+        if (changed)
+        {
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+        }
     }
 
-    static void GroundVisual(GameObject player, GameObject visual)
+    /// <summary>
+    /// 발바닥을 CharacterController 바닥에 맞춘다. 이미 맞아 있으면 아무것도 하지
+    /// 않는다 — 보정량이 <see cref="GroundOffsetEpsilon"/> 미만이면 건너뛰어,
+    /// 재실행마다 부동소수점 오차가 localPosition 에 누적되는 것을 막는다.
+    /// </summary>
+    /// <returns>실제로 위치를 옮겼으면 true.</returns>
+    static bool GroundVisual(GameObject player, GameObject visual)
     {
         CharacterController characterController =
             player.GetComponent<CharacterController>();
@@ -1381,7 +1461,7 @@ public static class MannyAnimationSetup
             visual.GetComponentsInChildren<SkinnedMeshRenderer>(true);
 
         if (characterController == null || renderers.Length == 0)
-            return;
+            return false;
 
         Bounds bounds = renderers[0].bounds;
         for (int index = 1; index < renderers.Length; index++)
@@ -1391,8 +1471,13 @@ public static class MannyAnimationSetup
             characterController.center +
             Vector3.down * (characterController.height * 0.5f)).y;
         float scaleY = Mathf.Max(Mathf.Abs(player.transform.lossyScale.y), 0.0001f);
-        visual.transform.localPosition +=
-            Vector3.up * ((controllerBottom - bounds.min.y) / scaleY);
+        float offset = (controllerBottom - bounds.min.y) / scaleY;
+
+        if (Mathf.Abs(offset) < GroundOffsetEpsilon)
+            return false;
+
+        visual.transform.localPosition += Vector3.up * offset;
+        return true;
     }
 
     static void UpdateBuildSettings()
