@@ -120,6 +120,9 @@ public static class MannyAnimationSetup
         MannyRoot + "/Prefabs/Default/MannyPlayerVisual.prefab";
     const string ScenePath = "Assets/Scenes/SampleSceneChanpago.unity";
     const string SetupRequestPath = "Library/MannyAnimationSetup.request";
+    // 이 값보다 작은 접지 보정은 무시한다. 재실행 시 부동소수점 오차가
+    // localPosition 에 누적돼 씬에 diff 가 남는 것을 막기 위한 임계값.
+    const float GroundOffsetEpsilon = 0.0001f;
     static readonly string[] DirectionNames =
     {
         "Fwd",
@@ -522,6 +525,21 @@ public static class MannyAnimationSetup
         EditorApplication.delayCall += TryAutoSetup;
     }
 
+    /// <summary>
+    /// <see cref="SetupRequestPath"/> 요청 파일이 있을 때만 셋업을 예약한다.
+    ///
+    /// <para>요청 파일이 없으면 즉시 빠져나가므로, 프로젝트를 여는 것만으로
+    /// 이 경로가 도는 일은 없다. 에셋 import 시의 자동 실행은
+    /// <c>MannyAssetPostprocessor.OnPostprocessAllAssets</c> 가 따로 건다.</para>
+    ///
+    /// <para><b>Play Mode 를 끄는 이유</b> — 셋업은 에셋을 다시 생성하는데, Play Mode
+    /// 중에는 그 반영이 보장되지 않는다. 그래서 <see cref="TryAutoSetup"/> 이 재생 중이면
+    /// 재생을 멈추고 편집 모드로 돌아온 뒤에 처리한다. 요청 파일은 <c>Library/</c> 에
+    /// 있어 커밋되지 않으며, 셋업이 성공하면 지워진다.</para>
+    ///
+    /// <para>짝이 되는 장치로 <c>MannyAnimationPlayModeValidator</c> 가 있다. 그쪽은
+    /// 반대로 Play Mode 를 <b>켜서</b> 런타임 동작을 검증한다.</para>
+    /// </summary>
     [InitializeOnLoadMethod]
     static void ScheduleRequestedSetup()
     {
@@ -557,7 +575,7 @@ public static class MannyAnimationSetup
             ConfigureAllAnimationClips();
         if (SceneManager.GetActiveScene().path != ScenePath)
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-        Setup(showDialogOnFailure: true);
+        Setup(showDialogOnFailure: true, applySceneChanges: true);
     }
 
     static void TryAutoSetup()
@@ -593,10 +611,20 @@ public static class MannyAnimationSetup
             return;
         }
 
-        Setup(showDialogOnFailure: false);
+        Setup(showDialogOnFailure: false, applySceneChanges: false);
     }
 
-    static void Setup(bool showDialogOnFailure)
+    /// <param name="applySceneChanges">
+    /// 씬(<see cref="ScenePath"/>)과 Build Settings 를 갱신할지 여부.
+    ///
+    /// <b>자동 실행에서는 반드시 false 여야 한다.</b> 이 스크립트가 만드는 다른
+    /// 산출물(머티리얼·clip·controller·prefab)은 전부
+    /// <c>Assets/Characters/Manny/</c> 아래의 이 스크립트 소유물이지만, 씬과
+    /// Build Settings 는 팀이 함께 쓰는 파일이다. 프로젝트를 열기만 해도 공유
+    /// 파일이 바뀌면 전원의 작업 트리에 잡음이 쌓이고, 팀이 씬을 직접 구성한
+    /// 뒤에는 그 구성과 충돌한다.
+    /// </param>
+    static void Setup(bool showDialogOnFailure, bool applySceneChanges)
     {
         if (!RequiredAssetsExist())
             return;
@@ -634,8 +662,13 @@ public static class MannyAnimationSetup
                 material01,
                 material02);
 
-            AddMannyToScene(visualPrefab, animatorController);
-            UpdateBuildSettings();
+            // 씬과 빌드 설정은 팀 공유 파일이므로 자동 실행에서는 건드리지 않는다.
+            // 메뉴로 명시적으로 실행했을 때만 반영한다(→ Setup 의 주석).
+            if (applySceneChanges)
+            {
+                AddMannyToScene(visualPrefab, animatorController);
+                UpdateBuildSettings();
+            }
 
             AssetDatabase.SaveAssets();
             if (File.Exists(SetupRequestPath))
@@ -643,9 +676,11 @@ public static class MannyAnimationSetup
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             Debug.Log(
                 "NAN2026_MANNY_SETUP: PASS - ABP_FMC_Base " +
-                "marker-synchronized Direction x Speed locomotion, " +
-                "independent mouse facing, scene, and build settings " +
-                "are configured.");
+                "marker-synchronized Direction x Speed locomotion and " +
+                "independent mouse facing are configured" +
+                (applySceneChanges
+                    ? ", including scene and build settings."
+                    : ". (씬·빌드 설정은 건너뜀 — 메뉴에서 실행할 때만 반영됩니다.)"));
         }
         catch (Exception exception)
         {
@@ -940,36 +975,21 @@ public static class MannyAnimationSetup
         locomotionState.motion = locomotion;
         baseStateMachine.defaultState = idleState;
 
-        foreach (AnimatorStateTransition transition in
-                 idleState.transitions.ToArray())
-        {
-            idleState.RemoveTransition(transition);
-        }
-        foreach (AnimatorStateTransition transition in
-                 locomotionState.transitions.ToArray())
-        {
-            locomotionState.RemoveTransition(transition);
-        }
-
-        AnimatorStateTransition beginMoving =
-            idleState.AddTransition(locomotionState);
-        beginMoving.hasExitTime = false;
-        beginMoving.hasFixedDuration = true;
-        beginMoving.duration = 0.2f;
-        beginMoving.AddCondition(
+        AnimatorStateTransition beginMoving = EnsureTransition(
+            idleState,
+            locomotionState,
+            0.2f,
             AnimatorConditionMode.If,
-            0f,
+            "ShouldMove");
+        AnimatorStateTransition stopMoving = EnsureTransition(
+            locomotionState,
+            idleState,
+            0.3f,
+            AnimatorConditionMode.IfNot,
             "ShouldMove");
 
-        AnimatorStateTransition stopMoving =
-            locomotionState.AddTransition(idleState);
-        stopMoving.hasExitTime = false;
-        stopMoving.hasFixedDuration = true;
-        stopMoving.duration = 0.3f;
-        stopMoving.AddCondition(
-            AnimatorConditionMode.IfNot,
-            0f,
-            "ShouldMove");
+        RemoveTransitionsExcept(idleState, beginMoving);
+        RemoveTransitionsExcept(locomotionState, stopMoving);
 
         EditorUtility.SetDirty(idleState);
         EditorUtility.SetDirty(locomotionState);
@@ -978,6 +998,60 @@ public static class MannyAnimationSetup
         EditorUtility.SetDirty(controller);
         EditorUtility.SetDirty(locomotion);
         return controller;
+    }
+
+    /// <summary>
+    /// from → to 전이를 <b>재사용</b>하고, 없을 때만 새로 만든다.
+    ///
+    /// 이 함수가 존재하는 이유는 멱등성이다. RemoveTransition 후 AddTransition 으로
+    /// 다시 만들면 내용이 똑같아도 <see cref="AnimatorStateTransition"/> 이 새 객체가
+    /// 되어 fileID 가 새로 발급되고, .controller 에 의미 없는 diff 가 남는다. 팀원마다
+    /// 다른 fileID 로 갈리므로 병합 충돌의 원인이 된다.
+    ///
+    /// 반대로 이미 있는 전이에 <b>같은 값을 다시 대입하는 것은 안전하다</b> — 직렬화
+    /// 결과가 동일해 diff 가 생기지 않는다. conditions 도 fileID 없는 struct 배열이라
+    /// 통째로 갈아끼워도 무방하다.
+    /// </summary>
+    static AnimatorStateTransition EnsureTransition(
+        AnimatorState from,
+        AnimatorState to,
+        float duration,
+        AnimatorConditionMode mode,
+        string parameter)
+    {
+        AnimatorStateTransition transition = from.transitions
+            .FirstOrDefault(candidate => candidate.destinationState == to);
+        if (transition == null)
+            transition = from.AddTransition(to);
+
+        transition.hasExitTime = false;
+        transition.hasFixedDuration = true;
+        transition.duration = duration;
+        transition.conditions = new[]
+        {
+            new AnimatorCondition
+            {
+                mode = mode,
+                parameter = parameter,
+                threshold = 0f
+            }
+        };
+        return transition;
+    }
+
+    /// <summary>
+    /// 의도한 전이 하나만 남기고 나머지를 제거한다. 원래의 "전부 지우고 다시 만들기"가
+    /// 보장하던 정리 효과를 유지하되, 살릴 전이의 fileID 는 건드리지 않는다.
+    /// </summary>
+    static void RemoveTransitionsExcept(
+        AnimatorState state,
+        AnimatorStateTransition keep)
+    {
+        foreach (AnimatorStateTransition transition in state.transitions.ToArray())
+        {
+            if (transition != keep)
+                state.RemoveTransition(transition);
+        }
     }
 
     static MannyLocomotionSyncProfile CreateOrUpdateLocomotionSyncProfile(
@@ -1337,29 +1411,75 @@ public static class MannyAnimationSetup
             throw new InvalidOperationException(
                 "Basic Character was not found in SampleSceneChanpago.");
 
-        Transform oldVisual = player.transform.Find("MannyVisual");
-        if (oldVisual != null)
-            UnityEngine.Object.DestroyImmediate(oldVisual.gameObject);
+        bool changed = false;
 
-        GameObject visual = (GameObject)PrefabUtility.InstantiatePrefab(
-            visualPrefab,
-            scene);
-        visual.name = "MannyVisual";
-        visual.transform.SetParent(player.transform, false);
+        Transform oldVisual = player.transform.Find("MannyVisual");
+
+        // 팀이 다른 캐릭터로 씬을 구성했으면 개입하지 않는다.
+        //
+        // 이 스크립트의 씬 배치는 최초 부트스트랩용이다. 그런데 InstantiatePrefab
+        // 은 조건 없이 호출되므로, "MannyVisual" 이 없다는 이유만으로 Manny 를
+        // 새로 붙이면 이미 있는 다른 캐릭터 옆에 중복으로 쌓인다. 실제로 씬이
+        // DarkKnight 로 교체된 뒤 플레이어에 메시가 두 개 붙는 일이 있었다.
+        if (oldVisual == null)
+        {
+            Animator existingVisual = player.GetComponentInChildren<Animator>(true);
+            if (existingVisual != null)
+            {
+                Debug.Log(
+                    "NAN2026_MANNY_SETUP: 플레이어에 이미 다른 캐릭터 비주얼" +
+                    $"('{existingVisual.gameObject.name}')이 있어 씬 배치를 " +
+                    "건너뜁니다. Manny 로 되돌리려면 그 자식을 먼저 제거하세요.");
+                return;
+            }
+        }
+
+        // 이미 올바른 프리팹 인스턴스면 그대로 쓴다. 무조건 파괴 후 재생성하면
+        // 씬 안의 fileID 가 전부 새로 발급돼, 아무것도 안 바뀌었는데도 .unity 에
+        // diff 가 남는다(참조하는 쪽 — 예: playerController 의 animator 필드 —
+        // 까지 따라 바뀐다).
+        bool oldVisualIsCurrent =
+            oldVisual != null &&
+            PrefabUtility.GetCorrespondingObjectFromSource(oldVisual.gameObject) ==
+                visualPrefab;
+
+        GameObject visual;
+        if (oldVisualIsCurrent)
+        {
+            visual = oldVisual.gameObject;
+        }
+        else
+        {
+            if (oldVisual != null)
+                UnityEngine.Object.DestroyImmediate(oldVisual.gameObject);
+
+            visual = (GameObject)PrefabUtility.InstantiatePrefab(
+                visualPrefab,
+                scene);
+            visual.name = "MannyVisual";
+            visual.transform.SetParent(player.transform, false);
+            changed = true;
+        }
 
         Animator animator = visual.GetComponent<Animator>();
         animator.runtimeAnimatorController = animatorController;
         animator.applyRootMotion = false;
 
-        GroundVisual(player, visual);
+        changed |= GroundVisual(player, visual);
 
         MeshRenderer primitiveRenderer = player.GetComponent<MeshRenderer>();
         if (primitiveRenderer != null)
+        {
             UnityEngine.Object.DestroyImmediate(primitiveRenderer);
+            changed = true;
+        }
 
         MeshFilter primitiveFilter = player.GetComponent<MeshFilter>();
         if (primitiveFilter != null)
+        {
             UnityEngine.Object.DestroyImmediate(primitiveFilter);
+            changed = true;
+        }
 
         WebGLTestPlayerController playerController =
             player.GetComponent<WebGLTestPlayerController>();
@@ -1369,11 +1489,23 @@ public static class MannyAnimationSetup
 
         playerController.AssignAnimator(animator);
         EditorUtility.SetDirty(playerController);
-        EditorSceneManager.MarkSceneDirty(scene);
-        EditorSceneManager.SaveScene(scene);
+
+        // 바뀐 게 없으면 저장하지 않는다. 무조건 저장하면 작업자가 편집 중이던
+        // 씬을 대신 저장해 버리고, Unity 의 재직렬화 잡음까지 파일에 얹힌다.
+        if (changed)
+        {
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+        }
     }
 
-    static void GroundVisual(GameObject player, GameObject visual)
+    /// <summary>
+    /// 발바닥을 CharacterController 바닥에 맞춘다. 이미 맞아 있으면 아무것도 하지
+    /// 않는다 — 보정량이 <see cref="GroundOffsetEpsilon"/> 미만이면 건너뛰어,
+    /// 재실행마다 부동소수점 오차가 localPosition 에 누적되는 것을 막는다.
+    /// </summary>
+    /// <returns>실제로 위치를 옮겼으면 true.</returns>
+    static bool GroundVisual(GameObject player, GameObject visual)
     {
         CharacterController characterController =
             player.GetComponent<CharacterController>();
@@ -1381,7 +1513,7 @@ public static class MannyAnimationSetup
             visual.GetComponentsInChildren<SkinnedMeshRenderer>(true);
 
         if (characterController == null || renderers.Length == 0)
-            return;
+            return false;
 
         Bounds bounds = renderers[0].bounds;
         for (int index = 1; index < renderers.Length; index++)
@@ -1391,8 +1523,13 @@ public static class MannyAnimationSetup
             characterController.center +
             Vector3.down * (characterController.height * 0.5f)).y;
         float scaleY = Mathf.Max(Mathf.Abs(player.transform.lossyScale.y), 0.0001f);
-        visual.transform.localPosition +=
-            Vector3.up * ((controllerBottom - bounds.min.y) / scaleY);
+        float offset = (controllerBottom - bounds.min.y) / scaleY;
+
+        if (Mathf.Abs(offset) < GroundOffsetEpsilon)
+            return false;
+
+        visual.transform.localPosition += Vector3.up * offset;
+        return true;
     }
 
     static void UpdateBuildSettings()
