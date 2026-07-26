@@ -525,6 +525,21 @@ public static class MannyAnimationSetup
         EditorApplication.delayCall += TryAutoSetup;
     }
 
+    /// <summary>
+    /// <see cref="SetupRequestPath"/> 요청 파일이 있을 때만 셋업을 예약한다.
+    ///
+    /// <para>요청 파일이 없으면 즉시 빠져나가므로, 프로젝트를 여는 것만으로
+    /// 이 경로가 도는 일은 없다. 에셋 import 시의 자동 실행은
+    /// <c>MannyAssetPostprocessor.OnPostprocessAllAssets</c> 가 따로 건다.</para>
+    ///
+    /// <para><b>Play Mode 를 끄는 이유</b> — 셋업은 에셋을 다시 생성하는데, Play Mode
+    /// 중에는 그 반영이 보장되지 않는다. 그래서 <see cref="TryAutoSetup"/> 이 재생 중이면
+    /// 재생을 멈추고 편집 모드로 돌아온 뒤에 처리한다. 요청 파일은 <c>Library/</c> 에
+    /// 있어 커밋되지 않으며, 셋업이 성공하면 지워진다.</para>
+    ///
+    /// <para>짝이 되는 장치로 <c>MannyAnimationPlayModeValidator</c> 가 있다. 그쪽은
+    /// 반대로 Play Mode 를 <b>켜서</b> 런타임 동작을 검증한다.</para>
+    /// </summary>
     [InitializeOnLoadMethod]
     static void ScheduleRequestedSetup()
     {
@@ -560,7 +575,7 @@ public static class MannyAnimationSetup
             ConfigureAllAnimationClips();
         if (SceneManager.GetActiveScene().path != ScenePath)
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-        Setup(showDialogOnFailure: true);
+        Setup(showDialogOnFailure: true, applySceneChanges: true);
     }
 
     static void TryAutoSetup()
@@ -596,10 +611,20 @@ public static class MannyAnimationSetup
             return;
         }
 
-        Setup(showDialogOnFailure: false);
+        Setup(showDialogOnFailure: false, applySceneChanges: false);
     }
 
-    static void Setup(bool showDialogOnFailure)
+    /// <param name="applySceneChanges">
+    /// 씬(<see cref="ScenePath"/>)과 Build Settings 를 갱신할지 여부.
+    ///
+    /// <b>자동 실행에서는 반드시 false 여야 한다.</b> 이 스크립트가 만드는 다른
+    /// 산출물(머티리얼·clip·controller·prefab)은 전부
+    /// <c>Assets/Characters/Manny/</c> 아래의 이 스크립트 소유물이지만, 씬과
+    /// Build Settings 는 팀이 함께 쓰는 파일이다. 프로젝트를 열기만 해도 공유
+    /// 파일이 바뀌면 전원의 작업 트리에 잡음이 쌓이고, 팀이 씬을 직접 구성한
+    /// 뒤에는 그 구성과 충돌한다.
+    /// </param>
+    static void Setup(bool showDialogOnFailure, bool applySceneChanges)
     {
         if (!RequiredAssetsExist())
             return;
@@ -637,8 +662,13 @@ public static class MannyAnimationSetup
                 material01,
                 material02);
 
-            AddMannyToScene(visualPrefab, animatorController);
-            UpdateBuildSettings();
+            // 씬과 빌드 설정은 팀 공유 파일이므로 자동 실행에서는 건드리지 않는다.
+            // 메뉴로 명시적으로 실행했을 때만 반영한다(→ Setup 의 주석).
+            if (applySceneChanges)
+            {
+                AddMannyToScene(visualPrefab, animatorController);
+                UpdateBuildSettings();
+            }
 
             AssetDatabase.SaveAssets();
             if (File.Exists(SetupRequestPath))
@@ -646,9 +676,11 @@ public static class MannyAnimationSetup
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             Debug.Log(
                 "NAN2026_MANNY_SETUP: PASS - ABP_FMC_Base " +
-                "marker-synchronized Direction x Speed locomotion, " +
-                "independent mouse facing, scene, and build settings " +
-                "are configured.");
+                "marker-synchronized Direction x Speed locomotion and " +
+                "independent mouse facing are configured" +
+                (applySceneChanges
+                    ? ", including scene and build settings."
+                    : ". (씬·빌드 설정은 건너뜀 — 메뉴에서 실행할 때만 반영됩니다.)"));
         }
         catch (Exception exception)
         {
@@ -1381,11 +1413,31 @@ public static class MannyAnimationSetup
 
         bool changed = false;
 
+        Transform oldVisual = player.transform.Find("MannyVisual");
+
+        // 팀이 다른 캐릭터로 씬을 구성했으면 개입하지 않는다.
+        //
+        // 이 스크립트의 씬 배치는 최초 부트스트랩용이다. 그런데 InstantiatePrefab
+        // 은 조건 없이 호출되므로, "MannyVisual" 이 없다는 이유만으로 Manny 를
+        // 새로 붙이면 이미 있는 다른 캐릭터 옆에 중복으로 쌓인다. 실제로 씬이
+        // DarkKnight 로 교체된 뒤 플레이어에 메시가 두 개 붙는 일이 있었다.
+        if (oldVisual == null)
+        {
+            Animator existingVisual = player.GetComponentInChildren<Animator>(true);
+            if (existingVisual != null)
+            {
+                Debug.Log(
+                    "NAN2026_MANNY_SETUP: 플레이어에 이미 다른 캐릭터 비주얼" +
+                    $"('{existingVisual.gameObject.name}')이 있어 씬 배치를 " +
+                    "건너뜁니다. Manny 로 되돌리려면 그 자식을 먼저 제거하세요.");
+                return;
+            }
+        }
+
         // 이미 올바른 프리팹 인스턴스면 그대로 쓴다. 무조건 파괴 후 재생성하면
         // 씬 안의 fileID 가 전부 새로 발급돼, 아무것도 안 바뀌었는데도 .unity 에
         // diff 가 남는다(참조하는 쪽 — 예: playerController 의 animator 필드 —
         // 까지 따라 바뀐다).
-        Transform oldVisual = player.transform.Find("MannyVisual");
         bool oldVisualIsCurrent =
             oldVisual != null &&
             PrefabUtility.GetCorrespondingObjectFromSource(oldVisual.gameObject) ==
