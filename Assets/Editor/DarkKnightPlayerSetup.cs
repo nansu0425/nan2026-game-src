@@ -150,7 +150,8 @@ public static class DarkKnightPlayerSetup
                 "seven body colliders, a 0.165 spine_05 radius, and a " +
                 "roll-aware cloak profile. The Dark Knight sword is attached " +
                 "to hand_r through RightHandSwordSocket, with the sound-free " +
-                "Dark Sword and Dark SlashTrail VFX driver enabled.");
+                "Dark Sword, Dark SlashTrail, and forward ground scorch VFX " +
+                "drivers enabled.");
             return true;
         }
         catch (Exception exception)
@@ -220,6 +221,8 @@ public static class DarkKnightPlayerSetup
                 previewScene);
             if (instance.GetComponent<DarkKnightDarkSlashVfx>() == null)
                 instance.AddComponent<DarkKnightDarkSlashVfx>();
+            if (instance.GetComponent<DarkKnightGroundScorchVfx>() == null)
+                instance.AddComponent<DarkKnightGroundScorchVfx>();
             ConfigureClothForWebGL(instance);
             RestoreInvalidSkinnedMeshBounds(instance, sourceModel);
             ValidateFiniteSkinnedMeshBounds(instance);
@@ -512,6 +515,15 @@ public static class DarkKnightPlayerSetup
             throw new InvalidOperationException(
                 "The generated Dark Knight visual must have exactly one " +
                 "sound-free DarkKnightDarkSlashVfx component.");
+        }
+
+        DarkKnightGroundScorchVfx[] groundScorchVfx =
+            visual.GetComponents<DarkKnightGroundScorchVfx>();
+        if (groundScorchVfx.Length != 1)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight visual must have exactly one " +
+                "DarkKnightGroundScorchVfx component.");
         }
 
         DarkKnightRollClothController[] rollClothControllers =
