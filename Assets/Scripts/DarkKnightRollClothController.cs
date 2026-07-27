@@ -9,7 +9,7 @@ public sealed class DarkKnightRollClothController : MonoBehaviour
 
     [Header("Roll and attack constraint")]
     [SerializeField, Range(0.05f, 1f)]
-    float rollMaxDistanceScale = 0.25f;
+    float rollMaxDistanceScale = 0.4f;
     [SerializeField, Range(0f, 1f)]
     float rollDamping = 0.9f;
     [SerializeField, Range(0f, 1f)]

@@ -18,7 +18,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     [Header("Roll")]
     [SerializeField] float rollDistance = 4.5f;
-    [SerializeField] float rollCooldown = 0.35f;
+    [SerializeField] float rollCooldown = 0f;
 
     [Header("Attack")]
     [SerializeField] float attackInputBufferDuration = 0.2f;
