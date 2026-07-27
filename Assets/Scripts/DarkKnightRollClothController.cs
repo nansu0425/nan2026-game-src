@@ -7,7 +7,7 @@ public sealed class DarkKnightRollClothController : MonoBehaviour
 {
     const float UnlimitedDistanceThreshold = float.MaxValue * 0.5f;
 
-    [Header("Roll constraint")]
+    [Header("Roll and attack constraint")]
     [SerializeField, Range(0.05f, 1f)]
     float rollMaxDistanceScale = 0.25f;
     [SerializeField, Range(0f, 1f)]
@@ -32,13 +32,16 @@ public sealed class DarkKnightRollClothController : MonoBehaviour
     float recoveryElapsed;
     float currentMaxDistanceScale = 1f;
     bool baselineCaptured;
-    bool wasRolling;
+    bool wasRestrictedAction;
     bool recovering;
 
     public Cloth TargetCloth => targetCloth;
-    public bool IsRollConstraintActive => wasRolling || recovering;
+    public bool IsRollConstraintActive =>
+        wasRestrictedAction || recovering;
+    public bool IsActionConstraintActive =>
+        wasRestrictedAction || recovering;
     public bool IsAtRollProfile =>
-        wasRolling &&
+        wasRestrictedAction &&
         Mathf.Approximately(
             currentMaxDistanceScale,
             rollMaxDistanceScale);
@@ -67,10 +70,10 @@ public sealed class DarkKnightRollClothController : MonoBehaviour
         if (!EnsureReady())
             return;
 
-        bool rolling = IsRolling();
-        if (rolling)
+        bool restrictedAction = IsRestrictedAction();
+        if (restrictedAction)
         {
-            if (!wasRolling)
+            if (!wasRestrictedAction)
                 EnterRollProfile();
 
             if (clearTransformMotionDuringRoll)
@@ -78,14 +81,14 @@ public sealed class DarkKnightRollClothController : MonoBehaviour
         }
         else
         {
-            if (wasRolling)
+            if (wasRestrictedAction)
                 BeginRecovery();
 
             if (recovering)
                 UpdateRecovery(Time.deltaTime);
         }
 
-        wasRolling = rolling;
+        wasRestrictedAction = restrictedAction;
     }
 
     void OnDisable()
@@ -93,7 +96,7 @@ public sealed class DarkKnightRollClothController : MonoBehaviour
         if (baselineCaptured)
             RestoreBaseline();
 
-        wasRolling = false;
+        wasRestrictedAction = false;
         recovering = false;
         recoveryElapsed = 0f;
     }
@@ -114,42 +117,95 @@ public sealed class DarkKnightRollClothController : MonoBehaviour
             targetCloth = GetComponent<Cloth>();
         if (playerController == null && locomotion == null)
             ResolveRollSource();
-        if (!baselineCaptured)
+        if (!baselineCaptured ||
+            !HasValidCoefficientBuffers())
+        {
             CaptureBaseline();
+        }
 
         return targetCloth != null &&
                baselineCaptured &&
+               HasValidCoefficientBuffers() &&
                (playerController != null || locomotion != null);
     }
 
-    bool IsRolling()
+    bool IsRestrictedAction()
     {
         if (playerController != null)
-            return playerController.IsRolling;
+        {
+            return playerController.IsRolling ||
+                   playerController.IsAttacking;
+        }
 
-        return locomotion != null && locomotion.IsRolling;
+        return locomotion != null &&
+               (locomotion.IsRolling || locomotion.IsAttacking);
     }
 
     void CaptureBaseline()
     {
-        if (baselineCaptured || targetCloth == null)
+        if (targetCloth == null ||
+            (baselineCaptured && HasValidCoefficientBuffers()))
+        {
             return;
+        }
 
         ClothSkinningCoefficient[] coefficients =
             targetCloth.coefficients;
         if (coefficients == null || coefficients.Length == 0)
             return;
 
+        bool rebuildingLostBuffers = baselineCaptured;
+        float previouslyAppliedScale =
+            rebuildingLostBuffers
+                ? Mathf.Clamp(
+                    currentMaxDistanceScale,
+                    0.0001f,
+                    1f)
+                : 1f;
         baselineCoefficients =
             (ClothSkinningCoefficient[])coefficients.Clone();
+        if (rebuildingLostBuffers &&
+            previouslyAppliedScale < 0.9999f)
+        {
+            for (int index = 0;
+                 index < baselineCoefficients.Length;
+                 index++)
+            {
+                ClothSkinningCoefficient coefficient =
+                    baselineCoefficients[index];
+                if (coefficient.maxDistance > 0f &&
+                    coefficient.maxDistance <
+                        UnlimitedDistanceThreshold)
+                {
+                    coefficient.maxDistance /=
+                        previouslyAppliedScale;
+                    baselineCoefficients[index] = coefficient;
+                }
+            }
+        }
+
         workingCoefficients =
             new ClothSkinningCoefficient[baselineCoefficients.Length];
-        baselineDamping = targetCloth.damping;
-        baselineWorldVelocityScale = targetCloth.worldVelocityScale;
-        baselineWorldAccelerationScale =
-            targetCloth.worldAccelerationScale;
+        if (!rebuildingLostBuffers)
+        {
+            baselineDamping = targetCloth.damping;
+            baselineWorldVelocityScale =
+                targetCloth.worldVelocityScale;
+            baselineWorldAccelerationScale =
+                targetCloth.worldAccelerationScale;
+            currentMaxDistanceScale = 1f;
+        }
+
         baselineCaptured = true;
-        currentMaxDistanceScale = 1f;
+    }
+
+    bool HasValidCoefficientBuffers()
+    {
+        return baselineCoefficients != null &&
+               baselineCoefficients.Length > 0 &&
+               workingCoefficients != null &&
+               workingCoefficients.Length ==
+                   baselineCoefficients.Length;
     }
 
     void EnterRollProfile()
@@ -214,8 +270,12 @@ public sealed class DarkKnightRollClothController : MonoBehaviour
         float worldVelocityScale,
         float worldAccelerationScale)
     {
-        if (!baselineCaptured || targetCloth == null)
+        if (!baselineCaptured ||
+            targetCloth == null ||
+            !HasValidCoefficientBuffers())
+        {
             return;
+        }
 
         float safeScale = Mathf.Clamp01(maxDistanceScale);
         for (int index = 0;
@@ -245,8 +305,12 @@ public sealed class DarkKnightRollClothController : MonoBehaviour
 
     void RestoreBaseline()
     {
-        if (!baselineCaptured || targetCloth == null)
+        if (!baselineCaptured ||
+            targetCloth == null ||
+            !HasValidCoefficientBuffers())
+        {
             return;
+        }
 
         targetCloth.coefficients = baselineCoefficients;
         targetCloth.damping = baselineDamping;
