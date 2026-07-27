@@ -10,6 +10,8 @@ using UnityEngine.SceneManagement;
 public sealed class MannyAssetPostprocessor : AssetPostprocessor
 {
     const string MannyRoot = "Assets/Characters/Manny/";
+    const string RuntimeAnimationRoot =
+        "Assets/Animations/";
     const string AnimationRoot =
         MannyRoot + "Animations/Default/";
     const string ImportMarker = "NAN2026_MANNY_IMPORT_V2";
@@ -20,7 +22,14 @@ public sealed class MannyAssetPostprocessor : AssetPostprocessor
 
     void OnPreprocessModel()
     {
-        if (!assetPath.StartsWith(MannyRoot, StringComparison.Ordinal))
+        bool isMannyAsset =
+            assetPath.StartsWith(MannyRoot, StringComparison.Ordinal);
+        bool isRuntimeAnimation =
+            assetPath.StartsWith(
+                RuntimeAnimationRoot,
+                StringComparison.Ordinal) &&
+            assetPath.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase);
+        if (!isMannyAsset && !isRuntimeAnimation)
             return;
 
         ModelImporter importer = (ModelImporter)assetImporter;
@@ -31,9 +40,11 @@ public sealed class MannyAssetPostprocessor : AssetPostprocessor
         importer.materialImportMode = ModelImporterMaterialImportMode.None;
         importer.userData = ImportMarker;
 
-        bool isAnimation =
+        bool isMannyAnimation =
             assetPath.StartsWith(AnimationRoot, StringComparison.Ordinal) &&
             assetPath.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase);
+        bool isAnimation =
+            isMannyAnimation || isRuntimeAnimation;
         importer.importAnimation = isAnimation;
 
         if (!isAnimation)
@@ -46,6 +57,7 @@ public sealed class MannyAssetPostprocessor : AssetPostprocessor
         }
 
         importer.animationCompression =
+            isRuntimeAnimation ||
             assetPath.StartsWith(
                 UncompressedFmcLocomotionRoot,
                 StringComparison.Ordinal)
@@ -77,6 +89,12 @@ public sealed class MannyAssetPostprocessor : AssetPostprocessor
         if (importedAssets.Any(path =>
                 path == ModelPath ||
                 (path.StartsWith(
+                     RuntimeAnimationRoot,
+                     StringComparison.Ordinal) &&
+                 path.EndsWith(
+                     ".fbx",
+                     StringComparison.OrdinalIgnoreCase)) ||
+                (path.StartsWith(
                      AnimationRoot,
                      StringComparison.Ordinal) &&
                  path.EndsWith(
@@ -96,10 +114,11 @@ public static class MannyAnimationSetup
         MannyRoot + "/Models/Default/SKM_Manny_Simple.fbx";
     const string IdlePath =
         MannyRoot + "/Animations/Default/MM_Idle.fbx";
-    const string WalkFolder =
-        MannyRoot + "/Animations/Default/FMCBaseLocomotion/Walk";
-    const string JogFolder =
-        MannyRoot + "/Animations/Default/FMCBaseLocomotion/Jog";
+    const string AnimationLibraryRoot = "Assets/Animations";
+    const string WalkAnimationFolder =
+        AnimationLibraryRoot + "/Walk";
+    const string RunAnimationFolder =
+        AnimationLibraryRoot + "/Run";
     const string Texture01Path =
         MannyRoot + "/Textures/Default/T_Manny_01_D.png";
     const string Normal01Path =
@@ -109,14 +128,12 @@ public static class MannyAnimationSetup
     const string Normal02Path =
         MannyRoot + "/Textures/Default/T_Manny_02_BN.png";
     const string GeneratedIdlePath =
-        MannyRoot +
-        "/Animations/Default/Generated/Manny_Idle_AxisSafe.anim";
+        AnimationLibraryRoot + "/Idle/Manny_Idle_AxisSafe.anim";
     const string GeneratedLocomotionFolder =
         MannyRoot +
         "/Animations/Default/Generated/FMCBaseLocomotion";
     const string GeneratedRollFolder =
-        MannyRoot +
-        "/Animations/Default/Generated/RollCombat";
+        AnimationLibraryRoot + "/Roll";
     const string LocomotionSyncProfilePath =
         GeneratedLocomotionFolder +
         "/MannyLocomotionSyncProfile.asset";
@@ -142,6 +159,23 @@ public static class MannyAnimationSetup
         "Bwd",
         "Bwd_Right",
         "Right",
+        "Fwd_Right"
+    };
+    static readonly string[] DarkKnightDirectionSuffixes =
+    {
+        "Fwd",
+        "FwdLeft",
+        "Left",
+        "BwdLeft",
+        "Bwd",
+        "BwdRight",
+        "Right",
+        "FwdRight"
+    };
+    static readonly string[] RunDirectionNames =
+    {
+        "Fwd",
+        "Fwd_Left",
         "Fwd_Right"
     };
     // BS_Idle_Walk_Run has a duplicated backward sample at both ends so
@@ -170,6 +204,39 @@ public static class MannyAnimationSetup
         5,
         4
     };
+    static readonly float[] RunDirectionAngles =
+    {
+        -45f,
+        0f,
+        45f
+    };
+    static readonly int[] RunDirectionClipIndexes =
+    {
+        1,
+        0,
+        2
+    };
+    // Normalized planted-foot onset phases measured from the source FBX keys.
+    // The directional clips do not all begin on the same planted foot, so
+    // using these per-clip phases prevents foot-phase conflicts while
+    // blending between directions.
+    static readonly Vector2[] WalkContactPhases =
+    {
+        new(2f / 32f, 18f / 32f),  // F
+        new(2f / 32f, 18f / 32f),  // FL
+        new(17f / 32f, 30f / 32f), // L
+        new(6f / 32f, 22f / 32f),  // BL
+        new(4f / 32f, 22f / 32f),  // B
+        new(4f / 32f, 22f / 32f),  // BR
+        new(16f / 32f, 0f),        // R
+        new(2f / 32f, 18f / 32f)   // FR
+    };
+    static readonly Vector2[] RunContactPhases =
+    {
+        new(1f / 24f, 12f / 24f), // F
+        new(1f / 24f, 12f / 24f), // FL
+        new(1f / 24f, 12f / 24f)  // FR
+    };
     // Production FMC BlendSpace:
     // Direction -180..180 and Speed 0..600 cm/s.
     // Unity's directional 2D tree represents the same polar samples with
@@ -177,15 +244,17 @@ public static class MannyAnimationSetup
     const float FmcWalkSpeed = 300f;
     const float FmcJogSpeed = 600f;
     static readonly string[] WalkSourcePaths =
-        DirectionNames
+        DarkKnightDirectionSuffixes
             .Select(direction =>
-                $"{WalkFolder}/MF_Unarmed_Walk_{direction}.fbx")
+                $"{WalkAnimationFolder}/" +
+                $"Anim_DKM_Walk_{direction}.fbx")
             .ToArray();
     static readonly string[] JogSourcePaths =
-        DirectionNames
-            .Select(direction =>
-                $"{JogFolder}/MF_Unarmed_Jog_{direction}.fbx")
-            .ToArray();
+    {
+        RunAnimationFolder + "/Anim_DKM_Run_Alert_Fwd.fbx",
+        RunAnimationFolder + "/Anim_DKM_Run_Alert_FwdLeft.fbx",
+        RunAnimationFolder + "/Anim_DKM_Run_Alert_FwdRight.fbx"
+    };
     static readonly string[] RollClipPaths =
     {
         GeneratedRollFolder + "/Roll_Combat_F_0_InPlace.anim",
@@ -198,336 +267,6 @@ public static class MannyAnimationSetup
         GeneratedRollFolder + "/Roll_Combat_to_Run_R_InPlace.anim",
         GeneratedRollFolder +
             "/Roll_Combat_to_Run_F_R_45_InPlace.anim"
-    };
-    // Exact UE L/R Sync Markers exported from ABP_FMC_Base locomotion clips.
-    // Arrays intentionally follow DirectionNames order.
-    static readonly MannyFootSyncMarker[][] WalkSyncMarkers =
-    {
-        // MF_Unarmed_Walk_Fwd
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.23625189065933228f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.59254860877990723f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.98149406909942638f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.3590834140777588f)
-        },
-        // MF_Unarmed_Walk_Fwd_Left
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.23341286182403564f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.5897095799446106f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.975816011428833f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.349146842956543f)
-        },
-        // MF_Unarmed_Walk_Left
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.35178199410438538f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.72034955024719238f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.0990744829177856f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.4473273754119873f)
-        },
-        // MF_Unarmed_Walk_Bwd_Left
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.2290029972791672f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.5338510274887085f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.88916999101638794f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.2687150239944458f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.5998070240020752f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.9914660453796389f)
-        },
-        // MF_Unarmed_Walk_Bwd
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.22900326550006864f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.53385066986083984f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.88916957378387451f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.2687146663665771f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.5998072624206543f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.9914655685424805f)
-        },
-        // MF_Unarmed_Walk_Bwd_Right
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.2290029972791672f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.5338510274887085f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.88916999101638794f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.2687150239944458f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.5998070240020752f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.9914660453796389f)
-        },
-        // MF_Unarmed_Walk_Right
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.26616981625556946f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.65069901943206787f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.0178154706954956f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.4241105318069458f)
-        },
-        // MF_Unarmed_Walk_Fwd_Right
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.20786170661449432f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.58403158187866211f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.9772355556488036f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.3434687852859497f)
-        }
-    };
-    static readonly MannyFootSyncMarker[][] JogSyncMarkers =
-    {
-        // MF_Unarmed_Jog_Fwd
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.2782522439956665f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.56581318378448486f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.85170227289199829f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.1526381969451904f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.4134492874145508f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.7344475984573364f)
-        },
-        // MF_Unarmed_Jog_Fwd_Left
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.2782520055770874f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.56581300497055054f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.85170197486877441f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.1526379585266111f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.4134490489959717f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.7344479560852051f)
-        },
-        // MF_Unarmed_Jog_Left
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.19071504473686215f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.45770889520645142f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.71164321899414063f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.97138184309005737f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.2093546390533447f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.4502294063568115f)
-        },
-        // MF_Unarmed_Jog_Bwd_Left
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.16953499615192413f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.43498295545578f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.68055802583694458f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.94884502887725841f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.1859029531478882f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.4399950504302981f)
-        },
-        // MF_Unarmed_Jog_Bwd
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.16953496634960177f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.43498313426971441f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.68055814504623413f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.94884532690048218f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.1859033107757568f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.4399954080581665f)
-        },
-        // MF_Unarmed_Jog_Bwd_Right
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.16953499615192413f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.43498295545578f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.68055802583694458f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.94884502887725841f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.1859029531478882f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.4399950504302981f)
-        },
-        // MF_Unarmed_Jog_Right
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.22707319259643555f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.52889233827590942f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.819229245185852f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.0931628942489624f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.3851401805877686f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.6787576675415039f)
-        },
-        // MF_Unarmed_Jog_Fwd_Right
-        new[]
-        {
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.2782520055770874f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                0.56581300497055054f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                0.85170197486877441f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.1526379585266111f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Right,
-                1.4134490489959717f),
-            new MannyFootSyncMarker(
-                MannyFootSide.Left,
-                1.7344479560852051f)
-        }
     };
     static readonly string[] DirectionalSourcePaths =
         WalkSourcePaths.Concat(JogSourcePaths).ToArray();
@@ -601,6 +340,24 @@ public static class MannyAnimationSetup
         Setup(showDialogOnFailure: true, applySceneChanges: true);
     }
 
+    public static void SetupLocomotionFromBatchMode()
+    {
+        AssetDatabase.Refresh(
+            ImportAssetOptions.ForceSynchronousImport |
+            ImportAssetOptions.ForceUpdate);
+        if (!ImportSettingsAreConfigured())
+            ReimportSourceAssets();
+        if (!AnimationClipsAreConfigured())
+            ConfigureAllAnimationClips();
+        if (!Setup(
+                showDialogOnFailure: false,
+                applySceneChanges: false))
+        {
+            throw new InvalidOperationException(
+                "Dark Knight locomotion setup failed.");
+        }
+    }
+
     static void TryAutoSetup()
     {
         if (EditorApplication.isCompiling || EditorApplication.isUpdating)
@@ -647,10 +404,10 @@ public static class MannyAnimationSetup
     /// 파일이 바뀌면 전원의 작업 트리에 잡음이 쌓이고, 팀이 씬을 직접 구성한
     /// 뒤에는 그 구성과 충돌한다.
     /// </param>
-    static void Setup(bool showDialogOnFailure, bool applySceneChanges)
+    static bool Setup(bool showDialogOnFailure, bool applySceneChanges)
     {
         if (!RequiredAssetsExist())
-            return;
+            return false;
 
         try
         {
@@ -708,12 +465,13 @@ public static class MannyAnimationSetup
                 File.Delete(SetupRequestPath);
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             Debug.Log(
-                "NAN2026_MANNY_SETUP: PASS - ABP_FMC_Base " +
-                "marker-synchronized Direction x Speed locomotion and " +
-                "a full-body roll action slot are configured" +
+                "NAN2026_MANNY_SETUP: PASS - Dark Knight eight-direction " +
+                "walk plus F/FL/FR run locomotion and the unchanged " +
+                "full-body roll action slot are configured" +
                 (applySceneChanges
                     ? ", including scene and build settings."
                     : ". (씬·빌드 설정은 건너뜀 — 메뉴에서 실행할 때만 반영됩니다.)"));
+            return true;
         }
         catch (Exception exception)
         {
@@ -725,6 +483,8 @@ public static class MannyAnimationSetup
                     exception.Message,
                     "OK");
             }
+
+            return false;
         }
     }
 
@@ -740,11 +500,27 @@ public static class MannyAnimationSetup
 
     static bool ImportSettingsAreConfigured()
     {
-        return ImportedSourcePaths.All(path =>
-        {
-            AssetImporter importer = AssetImporter.GetAtPath(path);
-            return importer != null && importer.userData == ImportMarker;
-        });
+        bool markersConfigured =
+            ImportedSourcePaths.All(path =>
+            {
+                AssetImporter importer = AssetImporter.GetAtPath(path);
+                return importer != null &&
+                       importer.userData == ImportMarker;
+            });
+        bool locomotionConfigured =
+            DirectionalSourcePaths.All(path =>
+            {
+                ModelImporter importer =
+                    AssetImporter.GetAtPath(path) as ModelImporter;
+                return importer != null &&
+                       importer.importAnimation &&
+                       importer.animationType ==
+                           ModelImporterAnimationType.Generic &&
+                       importer.animationCompression ==
+                           ModelImporterAnimationCompression.Off &&
+                       importer.resampleCurves;
+            });
+        return markersConfigured && locomotionConfigured;
     }
 
     static void ReimportSourceAssets()
@@ -903,12 +679,8 @@ public static class MannyAnimationSetup
             IdlePath,
             GeneratedIdlePath,
             "Manny Idle Axis Safe");
-        walks = CreateDirectionalClips(
-            WalkSourcePaths,
-            "Walk");
-        jogs = CreateDirectionalClips(
-            JogSourcePaths,
-            "Jog");
+        walks = LoadDirectionalClips(WalkSourcePaths);
+        jogs = LoadDirectionalClips(JogSourcePaths);
         if (idle == null ||
             walks.Any(clip => clip == null) ||
             jogs.Any(clip => clip == null))
@@ -943,7 +715,9 @@ public static class MannyAnimationSetup
         locomotion.blendParameterY = "GroundSpeed";
         locomotion.useAutomaticThresholds = false;
         ChildMotion[] locomotionChildren =
-            new ChildMotion[FmcDirectionAngles.Length * 3];
+            new ChildMotion[
+                FmcDirectionAngles.Length * 2 +
+                RunDirectionAngles.Length];
         for (int sampleIndex = 0;
              sampleIndex < FmcDirectionAngles.Length;
              sampleIndex++)
@@ -967,12 +741,21 @@ public static class MannyAnimationSetup
                     timeScale = 1f,
                     cycleOffset = 0f
                 };
-            locomotionChildren[
-                FmcDirectionAngles.Length * 2 + sampleIndex] =
+        }
+
+        int runSampleOffset =
+            FmcDirectionAngles.Length * 2;
+        for (int sampleIndex = 0;
+             sampleIndex < RunDirectionAngles.Length;
+             sampleIndex++)
+        {
+            locomotionChildren[runSampleOffset + sampleIndex] =
                 new ChildMotion
                 {
-                    motion = jogs[clipIndex],
-                    position = new Vector2(direction, FmcJogSpeed),
+                    motion = jogs[RunDirectionClipIndexes[sampleIndex]],
+                    position = new Vector2(
+                        RunDirectionAngles[sampleIndex],
+                        FmcJogSpeed),
                     timeScale = 1f,
                     cycleOffset = 0f
                 };
@@ -1098,13 +881,11 @@ public static class MannyAnimationSetup
             walks == null ||
             jogs == null ||
             walks.Length != DirectionNames.Length ||
-            jogs.Length != DirectionNames.Length ||
-            WalkSyncMarkers.Length != DirectionNames.Length ||
-            JogSyncMarkers.Length != DirectionNames.Length)
+            jogs.Length != RunDirectionNames.Length)
         {
             throw new InvalidOperationException(
-                "FMC locomotion clips and sync-marker tables must each " +
-                "contain all eight directions.");
+                "Dark Knight locomotion requires eight walk clips and " +
+                "three forward run clips.");
         }
 
         MannyLocomotionSyncProfile profile =
@@ -1123,11 +904,11 @@ public static class MannyAnimationSetup
             CreateSyncProfileEntries(
                 WalkSourcePaths,
                 walks,
-                WalkSyncMarkers),
+                WalkContactPhases),
             CreateSyncProfileEntries(
                 JogSourcePaths,
                 jogs,
-                JogSyncMarkers));
+                RunContactPhases));
         if (!profile.IsValid)
         {
             throw new InvalidOperationException(
@@ -1141,29 +922,34 @@ public static class MannyAnimationSetup
     static MannyLocomotionSyncClip[] CreateSyncProfileEntries(
         string[] sourcePaths,
         AnimationClip[] clips,
-        MannyFootSyncMarker[][] markerSets)
+        Vector2[] contactPhases)
     {
+        if (sourcePaths == null ||
+            clips == null ||
+            contactPhases == null ||
+            sourcePaths.Length != clips.Length ||
+            sourcePaths.Length != contactPhases.Length)
+        {
+            throw new InvalidOperationException(
+                "Locomotion source paths and clips do not match.");
+        }
+
         MannyLocomotionSyncClip[] entries =
-            new MannyLocomotionSyncClip[DirectionNames.Length];
+            new MannyLocomotionSyncClip[sourcePaths.Length];
         for (int index = 0; index < entries.Length; index++)
         {
             AnimationClip clip = clips[index];
-            MannyFootSyncMarker[] markers = markerSets[index];
-            if (clip == null || markers == null)
+            if (clip == null)
             {
                 throw new InvalidOperationException(
-                    $"Missing FMC sync-profile data at direction " +
-                    $"{DirectionNames[index]}.");
+                    "Missing locomotion clip: " +
+                    sourcePaths[index]);
             }
 
-            if (markers.Any(marker =>
-                    marker.Time < 0f ||
-                    marker.Time > clip.length + 0.001f))
-            {
-                throw new InvalidOperationException(
-                    $"Sync marker falls outside generated clip " +
-                    $"{clip.name} ({clip.length:F4}s).");
-            }
+            MannyFootSyncMarker[] markers =
+                CreateSyncMarkers(
+                    clip,
+                    contactPhases[index]);
 
             MannyLocomotionSyncClip entry =
                 new MannyLocomotionSyncClip();
@@ -1177,25 +963,27 @@ public static class MannyAnimationSetup
         return entries;
     }
 
-    static AnimationClip[] CreateDirectionalClips(
-        string[] sourcePaths,
-        string gaitName)
+    static MannyFootSyncMarker[] CreateSyncMarkers(
+        AnimationClip clip,
+        Vector2 contactPhases)
     {
-        AnimationClip[] clips = new AnimationClip[sourcePaths.Length];
-        for (int index = 0; index < sourcePaths.Length; index++)
+        float duration = Mathf.Max(clip.length, 0.01f);
+        return new[]
         {
-            string sourcePath = sourcePaths[index];
-            string sourceName =
-                Path.GetFileNameWithoutExtension(sourcePath);
-            string generatedPath =
-                $"{GeneratedLocomotionFolder}/{sourceName}_InPlace.anim";
-            clips[index] = CreateOrUpdateAxisSafeClip(
-                sourcePath,
-                generatedPath,
-                $"FMC Base {gaitName} {DirectionNames[index]} In Place");
-        }
+            new MannyFootSyncMarker(
+                MannyFootSide.Left,
+                Mathf.Repeat(contactPhases.x, 1f) * duration),
+            new MannyFootSyncMarker(
+                MannyFootSide.Right,
+                Mathf.Repeat(contactPhases.y, 1f) * duration)
+        };
+    }
 
-        return clips;
+    static AnimationClip[] LoadDirectionalClips(string[] sourcePaths)
+    {
+        return sourcePaths
+            .Select(LoadAnimationClip)
+            .ToArray();
     }
 
     static void EnsureFloatParameter(

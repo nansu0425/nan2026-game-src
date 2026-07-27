@@ -66,6 +66,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     float rollCooldownRemaining;
     bool locomotionMoving;
     bool isRolling;
+    bool runDirectionAllowed;
+    bool running;
     GUIStyle titleStyle;
     GUIStyle labelStyle;
 
@@ -88,6 +90,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public float CurrentUpperBodyAimYaw => smoothedUpperBodyAimYaw;
     public float CurrentUpperBodyAimWeight => currentUpperBodyAimWeight;
     public bool IsLocomotionMoving => locomotionMoving;
+    public bool CanRunInCurrentDirection => runDirectionAllowed;
+    public bool IsRunning => running;
     public bool IsRolling => isRolling;
     public bool IsInvulnerable => isRolling;
     public Vector3 CurrentRollDirection => rollDirection;
@@ -186,8 +190,14 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (!isRolling && hasMoveInput)
             lastWASDDirection = desiredMoveDirection.normalized;
 
-        bool isRunning = ReadRunningInput();
-        float targetSpeed = isRunning ? runSpeed : moveSpeed;
+        bool runRequested = ReadRunningInput();
+        runDirectionAllowed =
+            IsRunDirectionAllowed(desiredMoveDirection);
+        running =
+            hasMoveInput &&
+            runRequested &&
+            runDirectionAllowed;
+        float targetSpeed = running ? runSpeed : moveSpeed;
         Vector3 targetPlanarVelocity =
             desiredMoveDirection * targetSpeed;
 
@@ -527,6 +537,26 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         return
             Keyboard.current?.leftShiftKey.isPressed == true ||
             Keyboard.current?.rightShiftKey.isPressed == true;
+    }
+
+    bool IsRunDirectionAllowed(Vector3 worldMoveDirection)
+    {
+        worldMoveDirection.y = 0f;
+        if (worldMoveDirection.sqrMagnitude <= 0.0001f)
+            return false;
+
+        float localDirectionAngle =
+            Vector3.SignedAngle(
+                transform.forward,
+                worldMoveDirection.normalized,
+                Vector3.up);
+        return IsRunDirectionAllowed(localDirectionAngle);
+    }
+
+    public static bool IsRunDirectionAllowed(float localDirectionAngle)
+    {
+        return MannyMarkerSyncedLocomotion.IsRunDirectionSupported(
+            localDirectionAngle);
     }
 
     bool ReadRollPressed()

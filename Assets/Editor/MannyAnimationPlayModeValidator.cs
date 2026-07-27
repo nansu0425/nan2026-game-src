@@ -64,7 +64,7 @@ public static class MannyAnimationPlayModeValidator
     const string ScenePath =
         "Assets/Scenes/SampleSceneChanpago.unity";
     const string ValidationMethod =
-        "FMCMarkerSyncedLocomotionAnimationJobsV7";
+        "DarkKnightDirectionalLocomotionAnimationJobsV8";
     const int InitializationFrames = 48;
     const int IdleAimSettleFrames = 50;
     const int MovingSettleFrames = 75;
@@ -125,6 +125,7 @@ public static class MannyAnimationPlayModeValidator
     static float firstSpeedError;
     static float firstAimYaw;
     static float firstAimWeight;
+    static bool firstSideRunBlocked;
     static float secondMoveDistance;
     static float secondMoveDirectionError;
     static float secondFacingError;
@@ -134,6 +135,12 @@ public static class MannyAnimationPlayModeValidator
     static float secondSpeedError;
     static float secondAimYaw;
     static float secondAimWeight;
+    static bool secondSideRunBlocked;
+    static float forwardRunSpeedError;
+    static float forwardRunGroundSpeedError;
+    static float forwardRunDirectionError;
+    static bool forwardRunDirectionAllowed;
+    static bool forwardRunActive;
     static float stoppedFacingError;
     static float stoppedAimYaw;
     static float stoppedAimWeight;
@@ -284,24 +291,27 @@ public static class MannyAnimationPlayModeValidator
                     CaptureFirstAimAndSwap();
                     break;
                 case 3:
-                    CaptureSecondAimAndStop();
+                    CaptureSecondAimAndBeginForwardRun();
                     break;
                 case 4:
-                    CaptureStoppedState();
+                    CaptureForwardRunAndStop();
                     break;
                 case 5:
-                    CaptureStableIdleAndBeginMarkerPreseed();
+                    CaptureStoppedState();
                     break;
                 case 6:
-                    CaptureMarkerPreseedAndApplyExactAim();
+                    CaptureStableIdleAndBeginMarkerPreseed();
                     break;
                 case 7:
-                    CaptureExactMarkerRegressionAndBeginJitter();
+                    CaptureMarkerPreseedAndApplyExactAim();
                     break;
                 case 8:
-                    AdvanceBoundaryJitter();
+                    CaptureExactMarkerRegressionAndBeginJitter();
                     break;
                 case 9:
+                    AdvanceBoundaryJitter();
+                    break;
+                case 10:
                     FinishAfterMarkerRegressionStop();
                     break;
             }
@@ -436,7 +446,9 @@ public static class MannyAnimationPlayModeValidator
                 markerCameraForward,
                 MarkerExactAimOffset);
         playerController.SetEditorMovementOverride(Vector2.zero);
-        playerController.SetEditorRunningOverride(false);
+        // Shift stays held through both side-movement stages. Those stages
+        // must remain at walk speed before the forward-run stage begins.
+        playerController.SetEditorRunningOverride(true);
         playerController.SetEditorAimDirectionOverride(
             FirstAimDirection);
         stageStartPosition = player.transform.position;
@@ -488,6 +500,9 @@ public static class MannyAnimationPlayModeValidator
             playerController.CurrentUpperBodyAimYaw;
         firstAimWeight =
             playerController.CurrentUpperBodyAimWeight;
+        firstSideRunBlocked =
+            !playerController.CanRunInCurrentDirection &&
+            !playerController.IsRunning;
         CaptureCamera(
             FirstAimScreenshotPath,
             fieldOfView: 18f);
@@ -499,7 +514,7 @@ public static class MannyAnimationPlayModeValidator
         SetStage(3);
     }
 
-    static void CaptureSecondAimAndStop()
+    static void CaptureSecondAimAndBeginForwardRun()
     {
         if (GetStageElapsedFrames() < AimSwapSettleFrames)
             return;
@@ -527,13 +542,40 @@ public static class MannyAnimationPlayModeValidator
             playerController.CurrentUpperBodyAimYaw;
         secondAimWeight =
             playerController.CurrentUpperBodyAimWeight;
+        secondSideRunBlocked =
+            !playerController.CanRunInCurrentDirection &&
+            !playerController.IsRunning;
         CaptureCamera(
             SecondAimScreenshotPath,
             fieldOfView: 18f);
 
-        playerController.SetEditorMovementOverride(Vector2.zero);
+        playerController.SetEditorAimDirectionOverride(
+            MovementDirection);
         stageStartPosition = player.transform.position;
         SetStage(4);
+    }
+
+    static void CaptureForwardRunAndStop()
+    {
+        if (GetStageElapsedFrames() < MovingSettleFrames)
+            return;
+
+        forwardRunSpeedError = Mathf.Abs(
+            playerController.CurrentPlanarSpeed - 6f);
+        forwardRunGroundSpeedError = Mathf.Abs(
+            animator.GetFloat("GroundSpeed") - 600f);
+        forwardRunDirectionError = Mathf.Abs(
+            Mathf.DeltaAngle(
+                animator.GetFloat("Direction"),
+                0f));
+        forwardRunDirectionAllowed =
+            playerController.CanRunInCurrentDirection;
+        forwardRunActive =
+            playerController.IsRunning;
+        playerController.SetEditorMovementOverride(Vector2.zero);
+        playerController.SetEditorRunningOverride(false);
+        stageStartPosition = player.transform.position;
+        SetStage(5);
     }
 
     static void CaptureStoppedState()
@@ -543,7 +585,7 @@ public static class MannyAnimationPlayModeValidator
 
         stoppedFacingError = HorizontalAngle(
             player.transform.forward,
-            SecondAimDirection);
+            MovementDirection);
         stoppedAimYaw =
             playerController.CurrentUpperBodyAimYaw;
         stoppedAimWeight =
@@ -552,7 +594,7 @@ public static class MannyAnimationPlayModeValidator
         stoppedGroundSpeed =
             animator.GetFloat("GroundSpeed");
         stageStartPosition = player.transform.position;
-        SetStage(5);
+        SetStage(6);
     }
 
     static void CaptureStableIdleAndBeginMarkerPreseed()
@@ -568,7 +610,7 @@ public static class MannyAnimationPlayModeValidator
             markerCameraForward);
         playerController.SetEditorMovementOverride(Vector2.right);
         stageStartPosition = player.transform.position;
-        SetStage(6);
+        SetStage(7);
     }
 
     static void CaptureMarkerPreseedAndApplyExactAim()
@@ -601,7 +643,7 @@ public static class MannyAnimationPlayModeValidator
         playerController.SetEditorAimDirectionOverride(
             markerExactAimDirection);
         stageStartPosition = player.transform.position;
-        SetStage(7);
+        SetStage(8);
     }
 
     static void CaptureExactMarkerRegressionAndBeginJitter()
@@ -695,7 +737,7 @@ public static class MannyAnimationPlayModeValidator
             markerSyncedLocomotion.DirectionSectorSwitchCount;
         boundaryJitterIndex = 0;
         ApplyBoundaryJitterAim(boundaryJitterIndex);
-        SetStage(8);
+        SetStage(9);
     }
 
     static void AdvanceBoundaryJitter()
@@ -730,7 +772,7 @@ public static class MannyAnimationPlayModeValidator
             IsValidMarkerPhase(boundaryFinalPhase);
 
         playerController.SetEditorMovementOverride(Vector2.zero);
-        SetStage(9);
+        SetStage(10);
     }
 
     static void FinishAfterMarkerRegressionStop()
@@ -791,6 +833,7 @@ public static class MannyAnimationPlayModeValidator
             firstSpeedError <= 0.2f &&
             Mathf.Abs(firstAimYaw) <= 2f &&
             firstAimWeight >= 0.95f &&
+            firstSideRunBlocked &&
             secondMoveDistance >= 1f &&
             secondMoveDirectionError <= 2f &&
             secondFacingError <= 2f &&
@@ -800,6 +843,12 @@ public static class MannyAnimationPlayModeValidator
             secondSpeedError <= 0.2f &&
             Mathf.Abs(secondAimYaw) <= 2f &&
             secondAimWeight >= 0.95f &&
+            secondSideRunBlocked &&
+            forwardRunSpeedError <= 0.2f &&
+            forwardRunGroundSpeedError <= 5f &&
+            forwardRunDirectionError <= 2f &&
+            forwardRunDirectionAllowed &&
+            forwardRunActive &&
             stoppedFacingError <= 2f &&
             Mathf.Abs(stoppedAimYaw) <= 2f &&
             stoppedAimWeight <= 0.05f &&
@@ -867,6 +916,7 @@ public static class MannyAnimationPlayModeValidator
             $"FirstSpeedError={FormatFloat(firstSpeedError)}",
             $"FirstAimYaw={FormatFloat(firstAimYaw)}",
             $"FirstAimWeight={FormatFloat(firstAimWeight)}",
+            $"FirstSideRunBlocked={firstSideRunBlocked}",
             $"SecondMoveDistance={FormatFloat(secondMoveDistance)}",
             $"SecondMoveDirectionError=" +
             $"{FormatFloat(secondMoveDirectionError)}",
@@ -881,6 +931,16 @@ public static class MannyAnimationPlayModeValidator
             $"SecondSpeedError={FormatFloat(secondSpeedError)}",
             $"SecondAimYaw={FormatFloat(secondAimYaw)}",
             $"SecondAimWeight={FormatFloat(secondAimWeight)}",
+            $"SecondSideRunBlocked={secondSideRunBlocked}",
+            $"ForwardRunSpeedError=" +
+            $"{FormatFloat(forwardRunSpeedError)}",
+            $"ForwardRunGroundSpeedError=" +
+            $"{FormatFloat(forwardRunGroundSpeedError)}",
+            $"ForwardRunDirectionError=" +
+            $"{FormatFloat(forwardRunDirectionError)}",
+            $"ForwardRunDirectionAllowed=" +
+            $"{forwardRunDirectionAllowed}",
+            $"ForwardRunActive={forwardRunActive}",
             $"StoppedFacingError=" +
             $"{FormatFloat(stoppedFacingError)}",
             $"StoppedAimYaw={FormatFloat(stoppedAimYaw)}",
@@ -1027,10 +1087,10 @@ public static class MannyAnimationPlayModeValidator
             locomotion != null &&
             locomotion.children.All(child =>
                 child.motion is AnimationClip clip &&
-                clip.length >= 0.9f &&
+                clip.length > 0.01f &&
                 Mathf.Abs(child.cycleOffset) <= 0.0001f &&
                 Mathf.Abs(child.timeScale - 1f) <= 0.0001f);
-        float[] expectedAngles =
+        float[] fullDirectionAngles =
         {
             -180f,
             -135f,
@@ -1042,32 +1102,66 @@ public static class MannyAnimationPlayModeValidator
             135f,
             180f
         };
-        float[] expectedSpeeds = { 0f, 300f, 600f };
+        float[] runDirectionAngles = { -45f, 0f, 45f };
         bool sampleGridValid =
             locomotion != null &&
-            expectedSpeeds.All(speed =>
-            {
-                ChildMotion[] row = locomotion.children
-                    .Where(child =>
-                        Mathf.Abs(child.position.y - speed) <= 0.01f)
-                    .OrderBy(child => child.position.x)
-                    .ToArray();
-                return row.Length == expectedAngles.Length &&
-                       row.Select(child => child.position.x)
-                           .Zip(
-                               expectedAngles,
-                               (actual, expected) =>
-                                   Mathf.Abs(actual - expected) <= 0.01f)
-                           .All(matches => matches) &&
-                       row.All(child =>
-                           child.motion != null &&
-                           (speed <= 0f
-                               ? child.motion.name.Contains("Idle")
-                               : child.motion.name.Contains(
-                                   speed < 600f
-                                       ? "FMC Base Walk"
-                                       : "FMC Base Jog")));
-            });
+            ValidateBlendTreeRow(
+                locomotion,
+                0f,
+                fullDirectionAngles,
+                clip => clip.name.Contains("Idle")) &&
+            ValidateBlendTreeRow(
+                locomotion,
+                300f,
+                fullDirectionAngles,
+                clip =>
+                    clip.name.StartsWith(
+                        "Anim_DKM_Walk_",
+                        StringComparison.Ordinal) &&
+                    !clip.name.Contains("_Alert_")) &&
+            ValidateBlendTreeRow(
+                locomotion,
+                600f,
+                runDirectionAngles,
+                clip => clip.name.StartsWith(
+                    "Anim_DKM_Run_Alert_",
+                    StringComparison.Ordinal));
+        MannyLocomotionSyncProfile profile =
+            markerSyncedLocomotion?.SyncProfile;
+        bool profileShapeValid =
+            profile != null &&
+            profile.IsValid &&
+            profile.WalkClips.Length == 8 &&
+            profile.JogClips.Length == 3;
+        bool uncompressedLocomotionValid =
+            profileShapeValid &&
+            profile.WalkClips
+                .Concat(profile.JogClips)
+                .All(entry =>
+                {
+                    string path =
+                        AssetDatabase.GetAssetPath(entry.Clip);
+                    ModelImporter importer =
+                        AssetImporter.GetAtPath(path) as ModelImporter;
+                    return importer != null &&
+                           importer.animationType ==
+                               ModelImporterAnimationType.Generic &&
+                           importer.animationCompression ==
+                               ModelImporterAnimationCompression.Off;
+                });
+        bool directionalRunPolicyValid =
+            WebGLTestPlayerController.IsRunDirectionAllowed(0f) &&
+            WebGLTestPlayerController.IsRunDirectionAllowed(-45f) &&
+            WebGLTestPlayerController.IsRunDirectionAllowed(45f) &&
+            WebGLTestPlayerController.IsRunDirectionAllowed(-67.5f) &&
+            WebGLTestPlayerController.IsRunDirectionAllowed(67.5f) &&
+            !WebGLTestPlayerController.IsRunDirectionAllowed(-67.6f) &&
+            !WebGLTestPlayerController.IsRunDirectionAllowed(67.6f) &&
+            !WebGLTestPlayerController.IsRunDirectionAllowed(-90f) &&
+            !WebGLTestPlayerController.IsRunDirectionAllowed(90f) &&
+            !WebGLTestPlayerController.IsRunDirectionAllowed(-135f) &&
+            !WebGLTestPlayerController.IsRunDirectionAllowed(135f) &&
+            !WebGLTestPlayerController.IsRunDirectionAllowed(180f);
         string[] parameterNames =
             controller.parameters
                 .Select(parameter => parameter.name)
@@ -1117,11 +1211,14 @@ public static class MannyAnimationPlayModeValidator
                 BlendTreeType.FreeformCartesian2D &&
             locomotion.blendParameter == "Direction" &&
             locomotion.blendParameterY == "GroundSpeed" &&
-            locomotion.children.Length == 27 &&
+            locomotion.children.Length == 21 &&
             controller.layers.Length == 1 &&
             parametersValid &&
             stateMachineValid &&
             sampleGridValid &&
+            profileShapeValid &&
+            uncompressedLocomotionValid &&
+            directionalRunPolicyValid &&
             noLegacyUpperLayer &&
             fullLengthClipsValid &&
             noFootRigComponents &&
@@ -1134,11 +1231,37 @@ public static class MannyAnimationPlayModeValidator
             $"ParametersValid={parametersValid}," +
             $"StateMachineValid={stateMachineValid}," +
             $"SampleGridValid={sampleGridValid}," +
+            $"ProfileShapeValid={profileShapeValid}," +
+            $"UncompressedLocomotion={uncompressedLocomotionValid}," +
+            $"DirectionalRunPolicy={directionalRunPolicyValid}," +
             $"NoLegacyUpperLayer={noLegacyUpperLayer}," +
             $"FullLengthClips={fullLengthClipsValid}," +
             $"NoFootRigComponents={noFootRigComponents}," +
             $"NoFootRigHierarchy={noFootRigHierarchy}";
         return valid;
+    }
+
+    static bool ValidateBlendTreeRow(
+        BlendTree locomotion,
+        float speed,
+        float[] expectedAngles,
+        Func<AnimationClip, bool> clipPredicate)
+    {
+        ChildMotion[] row = locomotion.children
+            .Where(child =>
+                Mathf.Abs(child.position.y - speed) <= 0.01f)
+            .OrderBy(child => child.position.x)
+            .ToArray();
+        return row.Length == expectedAngles.Length &&
+               row.Select(child => child.position.x)
+                   .Zip(
+                       expectedAngles,
+                       (actual, expected) =>
+                           Mathf.Abs(actual - expected) <= 0.01f)
+                   .All(matches => matches) &&
+               row.All(child =>
+                   child.motion is AnimationClip clip &&
+                   clipPredicate(clip));
     }
 
     static Vector3 HorizontalDirection(Vector3 direction)

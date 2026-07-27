@@ -9,16 +9,20 @@ using UnityEngine.Playables;
 [RequireComponent(typeof(Animator))]
 public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 {
-    const int DirectionCount = 8;
+    const int WalkDirectionCount = 8;
+    const int RunDirectionCount = 3;
+    const int RollDirectionCount = 8;
     const int IdleInputIndex = 0;
     const int WalkInputOffset = 1;
-    const int JogInputOffset = WalkInputOffset + DirectionCount;
-    const int MixerInputCount = 1 + DirectionCount * 2;
+    const int JogInputOffset = WalkInputOffset + WalkDirectionCount;
+    const int MixerInputCount =
+        1 + WalkDirectionCount + RunDirectionCount;
     const int LocomotionPoseInputIndex = 0;
     const int FullBodyActionInputIndex = 1;
     const int FullBodyMixerInputCount = 2;
     const float WalkGroundSpeed = 300f;
     const float JogGroundSpeed = 600f;
+    const float MaximumRunDirectionAngle = 67.5f;
 
     // Matches the source clip order in MannyAnimationSetup.
     static readonly float[] DirectionAngles =
@@ -32,6 +36,10 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         90f,
         45f
     };
+
+    // The run profile stores only F / FL / FR, in that order. Walking and
+    // rolling retain the full eight-direction layout.
+    static readonly int[] RunAnchorDirectionIndexes = { 0, 1, 7 };
 
     static readonly string[] SpineBoneNames =
     {
@@ -149,7 +157,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         CountActiveDirectionalClips();
     public bool HasValidRollClips =>
         rollClips != null &&
-        rollClips.Length == DirectionCount &&
+        rollClips.Length == RollDirectionCount &&
         rollClips.All(clip => clip != null);
     public bool CanPlayRoll =>
         graphReady && HasValidRollClips && !rollPlaying;
@@ -173,6 +181,15 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 rollElapsed /
                 Mathf.Max(activeRollDuration, 0.01f))
             : 0f;
+
+    public static bool IsRunDirectionSupported(float directionDegrees)
+    {
+        return Mathf.Abs(
+                   Mathf.DeltaAngle(
+                       0f,
+                       directionDegrees)) <=
+               MaximumRunDirectionAngle + 0.001f;
+    }
 
     public void Configure(MannyLocomotionSyncProfile profile)
     {
@@ -211,7 +228,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     {
         duration = 0f;
         if (!CanPlayRoll ||
-            rollPlayables.Length != DirectionCount ||
+            rollPlayables.Length != RollDirectionCount ||
             !rollActionMixer.IsValid() ||
             !fullBodyMixer.IsValid())
         {
@@ -341,7 +358,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             FullBodyMixerInputCount);
         rollActionMixer = AnimationMixerPlayable.Create(
             playableGraph,
-            DirectionCount);
+            RollDirectionCount);
 
         idlePlayable = AnimationClipPlayable.Create(
             playableGraph,
@@ -540,8 +557,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         int inputOffset)
     {
         RuntimeClip[] runtimeClips =
-            new RuntimeClip[DirectionCount];
-        for (int index = 0; index < DirectionCount; index++)
+            new RuntimeClip[entries.Length];
+        for (int index = 0; index < entries.Length; index++)
         {
             MannyLocomotionSyncClip entry = entries[index];
             AnimationClipPlayable playable =
@@ -569,8 +586,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             return Array.Empty<AnimationClipPlayable>();
 
         AnimationClipPlayable[] playables =
-            new AnimationClipPlayable[DirectionCount];
-        for (int index = 0; index < DirectionCount; index++)
+            new AnimationClipPlayable[RollDirectionCount];
+        for (int index = 0; index < RollDirectionCount; index++)
         {
             AnimationClipPlayable playable =
                 AnimationClipPlayable.Create(
@@ -669,6 +686,15 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         float idleWeight = 0f;
         float walkWeight;
         float jogWeight;
+        // Run eligibility follows the requested direction directly. The
+        // walking anchor intentionally has hysteresis, so using that anchor
+        // here could briefly pair run speed with a lateral walk clip at the
+        // F/FL/FR boundary.
+        int runClipIndex =
+            IsRunDirectionSupported(requestedDirection)
+                ? FindRunClipIndex(
+                    FindNearestDirectionIndex(requestedDirection))
+                : -1;
         if (requestedGroundSpeed <= WalkGroundSpeed)
         {
             walkWeight = Mathf.Clamp01(
@@ -676,19 +702,29 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             jogWeight = 0f;
             idleWeight = 1f - walkWeight;
         }
-        else
+        else if (runClipIndex >= 0)
         {
             jogWeight = Mathf.Clamp01(
                 (requestedGroundSpeed - WalkGroundSpeed) /
                 (JogGroundSpeed - WalkGroundSpeed));
             walkWeight = 1f - jogWeight;
         }
+        else
+        {
+            // A high requested speed must never select a forward run clip
+            // while the character is moving sideways or backward.
+            walkWeight = 1f;
+            jogWeight = 0f;
+        }
 
         targetMixerWeights[IdleInputIndex] = idleWeight;
         targetMixerWeights[
             WalkInputOffset + anchorDirectionIndex] = walkWeight;
-        targetMixerWeights[
-            JogInputOffset + anchorDirectionIndex] = jogWeight;
+        if (runClipIndex >= 0)
+        {
+            targetMixerWeights[
+                JogInputOffset + runClipIndex] = jogWeight;
+        }
     }
 
     void InterpolateMixerWeights(float deltaTime)
@@ -869,29 +905,34 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
     float CalculateCurrentCadence()
     {
-        if (walkRuntimeClips.Length != DirectionCount ||
-            jogRuntimeClips.Length != DirectionCount)
+        if (walkRuntimeClips.Length != WalkDirectionCount ||
+            jogRuntimeClips.Length != RunDirectionCount)
         {
             return 0f;
         }
 
         float weightedHalfCycleDuration = 0f;
         float locomotionWeight = 0f;
-        for (int index = 0; index < DirectionCount; index++)
+        for (int index = 0; index < WalkDirectionCount; index++)
         {
             float walkWeight =
                 currentMixerWeights[WalkInputOffset + index];
-            float jogWeight =
-                currentMixerWeights[JogInputOffset + index];
             weightedHalfCycleDuration +=
                 walkRuntimeClips[index].GetHalfCycleDuration(
                     locomotionCycle) *
                 walkWeight;
+            locomotionWeight += walkWeight;
+        }
+
+        for (int index = 0; index < RunDirectionCount; index++)
+        {
+            float jogWeight =
+                currentMixerWeights[JogInputOffset + index];
             weightedHalfCycleDuration +=
                 jogRuntimeClips[index].GetHalfCycleDuration(
                     locomotionCycle) *
                 jogWeight;
-            locomotionWeight += walkWeight + jogWeight;
+            locomotionWeight += jogWeight;
         }
 
         if (locomotionWeight <= 0.0001f)
@@ -939,16 +980,31 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         float vectorX = 0f;
         float vectorY = 0f;
         float directionalWeight = 0f;
-        for (int index = 0; index < DirectionCount; index++)
+        for (int index = 0; index < WalkDirectionCount; index++)
         {
             float weight =
-                currentMixerWeights[WalkInputOffset + index] +
-                currentMixerWeights[JogInputOffset + index];
+                currentMixerWeights[WalkInputOffset + index];
             if (weight <= 0f)
                 continue;
 
             float radians =
                 DirectionAngles[index] * Mathf.Deg2Rad;
+            vectorX += Mathf.Sin(radians) * weight;
+            vectorY += Mathf.Cos(radians) * weight;
+            directionalWeight += weight;
+        }
+
+        for (int index = 0; index < RunDirectionCount; index++)
+        {
+            float weight =
+                currentMixerWeights[JogInputOffset + index];
+            if (weight <= 0f)
+                continue;
+
+            int directionIndex =
+                RunAnchorDirectionIndexes[index];
+            float radians =
+                DirectionAngles[directionIndex] * Mathf.Deg2Rad;
             vectorX += Mathf.Sin(radians) * weight;
             vectorY += Mathf.Cos(radians) * weight;
             directionalWeight += weight;
@@ -992,6 +1048,19 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         }
 
         return bestIndex;
+    }
+
+    static int FindRunClipIndex(int anchorIndex)
+    {
+        for (int index = 0;
+             index < RunAnchorDirectionIndexes.Length;
+             index++)
+        {
+            if (RunAnchorDirectionIndexes[index] == anchorIndex)
+                return index;
+        }
+
+        return -1;
     }
 
     int CountActiveDirectionalClips()

@@ -35,7 +35,7 @@ public static class DarkKnightPlayerSetup
     static readonly Vector3 SwordSocketLocalPosition =
         new Vector3(0.055f, -0.025f, 0f);
     static readonly Quaternion SwordSocketLocalRotation =
-        Quaternion.Euler(0f, 90f, 0f);
+        Quaternion.Euler(0f, 0f, 90f);
 
     static bool scheduled;
 
@@ -218,6 +218,8 @@ public static class DarkKnightPlayerSetup
                 swordMaterial,
                 previewScene);
             ConfigureClothForWebGL(instance);
+            RestoreInvalidSkinnedMeshBounds(instance, sourceModel);
+            ValidateFiniteSkinnedMeshBounds(instance);
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(
                 instance,
@@ -481,6 +483,7 @@ public static class DarkKnightPlayerSetup
         GameObject visual,
         Material swordMaterial)
     {
+        ValidateFiniteSkinnedMeshBounds(visual);
         ValidateClothConfiguration(visual);
         ValidateSwordConfiguration(visual, swordMaterial);
 
@@ -510,6 +513,75 @@ public static class DarkKnightPlayerSetup
                 "The generated Dark Knight visual does not have exactly one " +
                 "roll-aware controller on SKM_DKM_Cloak.");
         }
+    }
+
+    static void RestoreInvalidSkinnedMeshBounds(
+        GameObject visual,
+        GameObject sourceModel)
+    {
+        foreach (SkinnedMeshRenderer renderer in
+                 visual.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (IsFinite(renderer.localBounds))
+                continue;
+
+            string relativePath =
+                AnimationUtility.CalculateTransformPath(
+                    renderer.transform,
+                    visual.transform);
+            Transform sourceTransform =
+                string.IsNullOrEmpty(relativePath)
+                    ? sourceModel.transform
+                    : sourceModel.transform.Find(relativePath);
+            SkinnedMeshRenderer sourceRenderer =
+                sourceTransform != null
+                    ? sourceTransform.GetComponent<SkinnedMeshRenderer>()
+                    : null;
+            if (sourceRenderer == null ||
+                !IsFinite(sourceRenderer.localBounds))
+            {
+                throw new InvalidOperationException(
+                    "Could not restore finite source bounds for " +
+                    renderer.gameObject.name + ".");
+            }
+
+            renderer.localBounds = sourceRenderer.localBounds;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(
+                renderer);
+        }
+    }
+
+    static void ValidateFiniteSkinnedMeshBounds(GameObject visual)
+    {
+        foreach (SkinnedMeshRenderer renderer in
+                 visual.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (!IsFinite(renderer.localBounds))
+            {
+                throw new InvalidOperationException(
+                    renderer.gameObject.name +
+                    " has non-finite SkinnedMeshRenderer bounds.");
+            }
+        }
+    }
+
+    static bool IsFinite(Bounds bounds)
+    {
+        return IsFinite(bounds.center) &&
+               IsFinite(bounds.extents);
+    }
+
+    static bool IsFinite(Vector3 value)
+    {
+        return IsFinite(value.x) &&
+               IsFinite(value.y) &&
+               IsFinite(value.z);
+    }
+
+    static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) &&
+               !float.IsInfinity(value);
     }
 
     static void ValidateSwordConfiguration(

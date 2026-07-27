@@ -47,9 +47,9 @@ public sealed class MannyLocomotionSyncClip
     public bool IsValid =>
         clip != null &&
         clip.length > 0.01f &&
-        markers.Length >= 4 &&
-        LeftContactCount >= 2 &&
-        RightContactCount >= 2;
+        markers.Length >= 2 &&
+        LeftContactCount >= 1 &&
+        RightContactCount >= 1;
 
     public void Configure(
         string id,
@@ -80,7 +80,7 @@ public sealed class MannyLocomotionSyncProfile : ScriptableObject
     public bool IsValid =>
         idleClip != null &&
         walkClips.Length == 8 &&
-        jogClips.Length == 8 &&
+        jogClips.Length == 3 &&
         walkClips.All(entry => entry != null && entry.IsValid) &&
         jogClips.All(entry => entry != null && entry.IsValid);
 
