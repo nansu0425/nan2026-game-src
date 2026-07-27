@@ -51,6 +51,16 @@ public sealed class EnemyAnimator : MonoBehaviour
             ? attackClipLength * attackImpactNormalizedTime / attackPlaybackRate
             : 0f;
 
+    /// <summary>
+    /// 휘두르기 전체가 끝나기까지의 실제 시간(초). <b>공격을 시작했으면 이 시간 동안은
+    /// 움직이지 않는다</b> — 대상이 빠져나가도 모션을 끊고 쫓아가면 휘두르다 마는
+    /// 것처럼 보이고, 플레이어 입장에서는 회피가 손해가 된다.
+    /// </summary>
+    public float AttackDuration =>
+        HasAnimator && attackClipLength > 0f
+            ? attackClipLength / attackPlaybackRate
+            : 0f;
+
     void Awake()
     {
         if (animator == null)

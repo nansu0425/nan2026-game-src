@@ -51,9 +51,6 @@ public sealed class EnemySeparation : MonoBehaviour
              "자리를 맞추면 곧장 오지 않고 빙 둘러 오는 것처럼 보여 압박감이 사라진다")]
     [SerializeField, Min(0f)] float engagementDistance = 6f;
 
-    [Tooltip("자리에 도착했다고 볼 각도 오차(도). 이 안에 들어와야 멈춰서 때린다. " +
-             "너무 작게 잡으면 자리를 맞추느라 계속 서성이며 공격을 못 한다")]
-    [SerializeField, Range(5f, 90f)] float slotArrivalTolerance = 25f;
 
     /// <summary>
     /// 살아 움직이는 인스턴스 전부. 물리 질의(<c>OverlapSphere</c>)를 쓰지 않는다 —
@@ -71,22 +68,7 @@ public sealed class EnemySeparation : MonoBehaviour
     IEnemyMover mover;
     float currentAngle;
     float assignedAngle;
-    float slotError;
     bool hasSlot;
-
-    /// <summary>
-    /// 배정된 자리에 (각도 기준으로) 도착했는가. <see cref="EnemyController"/> 가
-    /// <b>멈춰서 때려도 되는지</b>를 이걸로 판단한다.
-    ///
-    /// <para><b>이 판단이 없으면 자리 배정이 무의미해진다.</b> 사거리에 닿자마자 멈추면
-    /// 그 순간 경로 갱신이 끊기고(<see cref="IEnemyMover.StopMoving"/>), 자기 자리가
-    /// 반대편이어도 영원히 거기 굳는다. 먼저 온 적들이 한쪽에 뭉쳐 굳으면 뒤에 온
-    /// 적들도 그 뒤에 서게 된다.</para>
-    ///
-    /// <para>자리를 못 받았으면(교전 거리 밖) <c>true</c> — 배정 대상이 아닌 적까지
-    /// 붙잡아 둘 이유가 없다.</para>
-    /// </summary>
-    public bool IsAtSlot => !hasSlot || slotError <= slotArrivalTolerance;
 
     /// <summary>
     /// "Enter Play Mode Options" 로 도메인 리로드를 끄면 static 목록이 이전 플레이의
@@ -226,16 +208,8 @@ public sealed class EnemySeparation : MonoBehaviour
     /// </summary>
     void ApplyRingOffset()
     {
-        if (!hasSlot)
-        {
-            slotError = 0f;
-            mover.SetRingAngleOffset(0f);
-            return;
-        }
-
-        float offset = Mathf.DeltaAngle(currentAngle, assignedAngle);
-        slotError = Mathf.Abs(offset);
-        mover.SetRingAngleOffset(offset);
+        mover.SetRingAngleOffset(
+            hasSlot ? Mathf.DeltaAngle(currentAngle, assignedAngle) : 0f);
     }
 
     // ---- 유틸 --------------------------------------------------------------

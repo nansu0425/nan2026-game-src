@@ -295,11 +295,9 @@ public static class SkeletonKnightEnemySetup
         exit.exitTime = 0.85f;
         exit.duration = 0.12f;
 
-        // 표적이 사거리를 벗어나 다시 걷기 시작하면 공격이 끝나기를 기다리지 않는다.
-        AnimatorStateTransition interrupt = attack.AddTransition(locomotion);
-        interrupt.hasExitTime = false;
-        interrupt.duration = 0.15f;
-        interrupt.AddCondition(AnimatorConditionMode.Greater, 0.2f, "Speed");
+        // "이동을 시작하면 공격 중단" 전이는 두지 않는다 — EnemyController 가 공격
+        // 커밋(휘두르기가 끝날 때까지 이동 금지)을 보장하므로, 여기에 중단 전이가
+        // 있으면 회피가 만든 미세한 속도에도 모션이 잘려 두 규칙이 어긋난다.
     }
 
     /// <summary>

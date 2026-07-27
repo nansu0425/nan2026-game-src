@@ -41,6 +41,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
              "끝과 정확히 겹치면 뚝 끊겨 보인다")]
     [SerializeField, Min(0f)] float deathLingerSeconds = 0.3f;
 
+    [Tooltip("자리를 잡은 뒤 첫 타격까지의 대기 — 공격 주기에 대한 비율. 플레이어가 " +
+             "반응(회피)할 틈이되, 길면 적이 우물쭈물해 보인다")]
+    [SerializeField, Range(0f, 1f)] float firstAttackDelayRatio = 0.25f;
+
     /// <summary>
     /// 죽는 <b>순간</b> 1회 발행 — 전리품 드롭(§5-2 — <see cref="EnemyLootHolder.HasLoot"/>
     /// 확인)·웨이브 카운트·점수처럼 <b>즉시</b> 일어나야 하는 일이 여기 붙는다.
@@ -66,7 +70,6 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     public Transform Target => target;
 
     IEnemyMover mover;
-    EnemySeparation separation;
     EnemyAnimator enemyAnimator;
     Collider bodyCollider;
     Transform target;
@@ -76,6 +79,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     /// <summary>예약된 타격이 실제로 들어가는 시각. 없으면 <see cref="float.MaxValue"/>.</summary>
     float impactAt = float.MaxValue;
+
+    /// <summary>휘두르기가 끝나는 시각. 이 전에는 추격으로 복귀하지 않는다(공격 커밋).</summary>
+    float attackRecoverAt;
 
     /// <summary>사망 연출이 끝나 <see cref="Despawned"/> 를 발행할 시각.</summary>
     float despawnAt = float.MaxValue;
@@ -102,9 +108,6 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     {
         Health = GetComponent<EnemyHealth>();
         Health.Died += OnDied;
-
-        // 없어도 동작한다 — 붙이지 않으면 사거리에 닿는 즉시 멈춰서 때린다.
-        separation = GetComponent<EnemySeparation>();
 
         // 없어도 동작한다 — 캡슐 placeholder(대조군)는 애니메이션이 없다.
         enemyAnimator = GetComponent<EnemyAnimator>();
@@ -180,23 +183,20 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     }
 
     /// <summary>
-    /// 사거리에 닿아도 <b>자기 자리에 오기 전에는 멈추지 않는다</b>(§6-3 의 "다수가
-    /// 몰려온다"가 그림으로 성립하려면 필요하다).
+    /// 사거리에 들어오면 <b>즉시 멈추고 때린다.</b> 자리 잡기(빈 각도 찾기)는 접근
+    /// 중에만 한다 — <see cref="EnemySeparation"/> 의 슬롯 배정이 접근 방향을 이미
+    /// 흩뜨려 놓고, 멈춘 적 주위는 에이전트 회피(공격 10/추격 60 우선순위)가 뒷줄을
+    /// 돌려보낸다.
     ///
-    /// <para>여기서 바로 멈추면 <see cref="IEnemyMover.StopMoving"/> 가 경로 갱신을
-    /// 끊어, 먼저 도착한 적이 <b>슬롯과 무관하게 그 자리에 굳는다.</b> 그러면 뒤에 온
-    /// 적들도 그 뒤에 늘어서고, 옆이 비어 있어도 아무도 안 간다 —
-    /// <see cref="EnemySeparation"/> 의 자리 배정이 통째로 무의미해진다.</para>
-    ///
-    /// <para>대신 사거리 안에서 <b>고리를 따라 옆으로 돌아</b> 자리를 찾아간 뒤 멈춘다.
-    /// 도는 동안은 때리지 않는데, 그게 측면으로 파고드는 것처럼 읽혀 오히려 낫다.</para>
+    /// <para>처음에는 자기 슬롯 각도에 올 때까지 공격을 미루는 게이트가 있었다
+    /// (캡슐 시절 "앞줄이 굳어 뒤가 줄서는" 문제의 안전장치). 회피 전환 후에는
+    /// 중복 장치가 됐고, 대가가 더 컸다 — <b>사거리 안인데도 옆으로 도는 적은
+    /// 때리지 않으므로 위협이 없고, 포위만 빨라져 카이팅이 성립하지 않는다</b>
+    /// (2026-07-28 플레이 확인으로 제거).</para>
     /// </summary>
     void UpdateChase()
     {
         if (PlanarDistanceToTarget() > definition.attackRange)
-            return;
-
-        if (separation != null && !separation.IsAtSlot)
             return;
 
         mover?.StopMoving();
@@ -205,7 +205,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         // 도착하자마자 즉시 때리지 않는다 — 첫 타격 전에 짧은 틈을 줘서
         // 플레이어가 반응(회피)할 수 있게 한다.
-        nextAttackAt = Time.time + definition.attackInterval * 0.5f;
+        nextAttackAt = Time.time +
+            definition.attackInterval * firstAttackDelayRatio;
     }
 
     void UpdateAttack()
@@ -213,11 +214,15 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         FaceTarget();
         DeliverPendingImpact();
 
+        // 공격 커밋 — 휘두르기 시작했으면 끝날 때까지 움직이지 않는다. 대상이
+        // 빠져나가도 모션을 마저 마치고(빗나감은 타격 시점의 거리 검사가 처리),
+        // 그 다음에야 추격으로 복귀한다.
+        if (Time.time < attackRecoverAt)
+            return;
+
         if (PlanarDistanceToTarget() >
             definition.attackRange * AttackRangeExitMultiplier)
         {
-            // 휘두르던 중 대상이 빠져나갔으면 그 타격은 빗나간 것이다.
-            impactAt = float.MaxValue;
             mover?.ResumeMoving();
             mover?.SetAvoidancePriority(ChasingAvoidancePriority);
             state = State.Chase;
@@ -229,6 +234,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         nextAttackAt = Time.time + definition.attackInterval;
         enemyAnimator?.PlayAttack();
+        attackRecoverAt = Time.time +
+            (enemyAnimator != null ? enemyAnimator.AttackDuration : 0f);
 
         // 트리거 즉시 피를 깎으면 칼이 움직이기 전에 맞는 것처럼 보인다. 클립의
         // 접촉 프레임만큼 늦춘다. Animator 가 없으면 지연 0 — 즉시 타격(캡슐 시절
@@ -249,8 +256,20 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         ApplyDamage();
     }
 
+    /// <summary>
+    /// 타격 시점에 거리를 다시 잰다 — 공격 커밋 동안은 추격 복귀가 없으므로, 휘두르는
+    /// 사이 대상이 빠져나간 경우의 <b>빗나감</b>은 여기서 판정한다. 회피(대시)가
+    /// 실제로 타격을 피할 수 있어야 §6-1 의 대시가 의미를 갖는다.
+    /// </summary>
     void ApplyDamage()
     {
+        if (target == null ||
+            PlanarDistanceToTarget() >
+            definition.attackRange * AttackRangeExitMultiplier)
+        {
+            return;
+        }
+
         targetDamageable?.TakeDamage(
             definition.attackDamage,
             new DamageInfo(gameObject, transform.position));
@@ -301,6 +320,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         despawnAt = float.MaxValue;
         impactAt = float.MaxValue;
+        attackRecoverAt = 0f;
 
         // Rebind 로 시체 포즈·Dead 파라미터를 지운다. 이게 없으면 부활한 적이 한
         // 프레임 죽은 자세로 서 있다.
