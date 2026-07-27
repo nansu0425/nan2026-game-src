@@ -1,0 +1,222 @@
+using UnityEngine;
+using UnityEngine.AI;
+
+/// <summary>
+/// <see cref="IEnemyMover"/> 의 NavMesh 구현. 수십 마리의 <c>NavMeshAgent</c> 는
+/// WebGL 에서 비싸므로, GAME_DESIGN.md §6-5 의 비용 통제 규칙을 이 클래스가 전부
+/// 떠안는다 — 컨트롤러·스포너는 이 규칙의 존재를 몰라도 된다.
+///
+/// <list type="bullet">
+/// <item><b>경로 갱신 분산</b>: 매 프레임 <c>SetDestination</c> 금지. 기본 0.3초 간격,
+/// 인스턴스마다 시작 시점을 어긋나게 해 재계산이 한 프레임에 몰리지 않게 한다.</item>
+/// <item><b>거리별 갱신 티어</b>: 대상과 먼 적은 갱신 주기를 늘린다 — 멀리 있는 적의
+/// 경로 정밀도는 체감되지 않는다.</item>
+/// <item><b>회피 품질 하향</b>: 기본 None. 적끼리 겹침은 나중에 가벼운 밀어내기
+/// (separation)로 별도 처리한다 — NavMesh 회피 연산이 에이전트 비용의 큰 부분이다.</item>
+/// </list>
+///
+/// <para>맵은 에디터에서 사전 베이크한다(§6-5 — 런타임 베이크 없음). 베이크가 없는
+/// 씬에서는 에이전트가 NavMesh 에 올라가지 못하므로 경고를 남기고 가만히 있는다.</para>
+/// </summary>
+[RequireComponent(typeof(NavMeshAgent))]
+public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
+{
+    [Header("갱신 분산 (§6-5)")]
+    [SerializeField, Min(0.05f)] float repathInterval = 0.3f;
+
+    [Tooltip("대상과 이 거리보다 멀면 갱신 주기를 배수만큼 늘린다")]
+    [SerializeField, Min(1f)] float farDistance = 15f;
+    [SerializeField, Min(1f)] float farIntervalMultiplier = 2.5f;
+
+    [Header("회피 (§6-5 — 기본 None, 겹침은 밀어내기로 별도 처리 예정)")]
+    [SerializeField] ObstacleAvoidanceType obstacleAvoidance =
+        ObstacleAvoidanceType.NoObstacleAvoidance;
+
+    static int nextInstanceIndex;
+
+    NavMeshAgent agent;
+    Transform target;
+    int instanceIndex;
+    float nextRepathAt;
+    float desiredDistance;
+    float ringAngleOffset;
+    bool warnedOffNavMesh;
+
+    /// <summary>이만큼(도) 넘게 각도가 바뀌어야 즉시 재탐색한다.</summary>
+    const float RepathAngleThreshold = 12f;
+
+    /// <summary>
+    /// <b>우리가 의도한</b> 이동 여부. <see cref="NavMeshAgent.isStopped"/> 를 직접 믿지
+    /// 않는 이유는 그 플래그가 에이전트 쪽 사정으로 되돌아가기 때문이다 — 경로가 새로
+    /// 설정되거나 초기화되면 정지가 풀린다. 그러면 <see cref="EnemyController"/> 는 공격
+    /// 상태인데 에이전트만 계속 걸어와 <b>플레이어에게 달라붙는다.</b>
+    ///
+    /// <para>그래서 이 값을 진실로 두고 <see cref="Update"/> 에서 매 프레임 다시
+    /// 강제한다.</para>
+    /// </summary>
+    bool moving;
+
+    void Awake()
+    {
+        agent = GetComponent<NavMeshAgent>();
+        agent.obstacleAvoidanceType = obstacleAvoidance;
+
+        // 같은 프레임에 스폰된 무리가 같은 프레임에 재계산하지 않도록 시작 시점을
+        // 인스턴스마다 어긋나게 한다.
+        instanceIndex = nextInstanceIndex++;
+        nextRepathAt = Time.time +
+            repathInterval * (instanceIndex % 7) / 7f;
+    }
+
+    void Update()
+    {
+        if (target == null)
+            return;
+
+        if (!agent.isOnNavMesh)
+        {
+            WarnOffNavMeshOnce();
+            return;
+        }
+
+        // 플래그가 되돌아갔을 수 있으므로 의도를 매 프레임 다시 밀어 넣는다.
+        agent.isStopped = !moving;
+
+        if (!moving)
+            return;
+
+        if (Time.time < nextRepathAt)
+            return;
+
+        float distance = Vector3.Distance(
+            transform.position, target.position);
+        float interval = distance > farDistance
+            ? repathInterval * farIntervalMultiplier
+            : repathInterval;
+        nextRepathAt = Time.time + interval;
+
+        agent.SetDestination(GetRingDestination());
+    }
+
+    /// <summary>
+    /// 대상 주위 <see cref="desiredDistance"/> 반경 고리 위에서, <b>지금 자기가 서 있는
+    /// 방향</b>에 해당하는 지점을 돌려준다.
+    ///
+    /// <para>목적지를 대상의 한 점으로 두면 모두가 같은 줄에 선다. 고리로 바꾸면 각자
+    /// <b>접근해 온 방향</b>의 지점을 노리므로 자연히 흩어지고, 밀어내기
+    /// (<see cref="EnemySeparation"/>)가 옆으로 밀 때마다 방향이 갱신돼 <b>고리를 따라
+    /// 미끄러지며 빈 자리를 채운다.</b></para>
+    ///
+    /// <para>대상과 거의 겹쳤을 때는 방향을 정할 수 없으므로 대상 위치를 그대로 쓴다 —
+    /// 그 거리면 이미 공격 사거리 안이라 목적지가 무의미하다.</para>
+    /// </summary>
+    Vector3 GetRingDestination()
+    {
+        if (desiredDistance <= 0f)
+            return target.position;
+
+        Vector3 fromTarget = transform.position - target.position;
+        fromTarget.y = 0f;
+
+        if (fromTarget.sqrMagnitude <= 0.0001f)
+            return target.position;
+
+        Vector3 direction = Quaternion.AngleAxis(
+            ringAngleOffset, Vector3.up) * fromTarget.normalized;
+
+        return target.position + direction * desiredDistance;
+    }
+
+    public void StartChasing(Transform chaseTarget)
+    {
+        target = chaseTarget;
+        ResumeMoving();
+    }
+
+    /// <summary>
+    /// 제자리에 세운다. <b><see cref="NavMeshAgent.ResetPath"/> 를 부르지 않는다</b> —
+    /// 정지 플래그를 되돌리는 원인이었고, 경로를 버리면 다시 움직일 때 재계산이 끝날
+    /// 때까지 한 박자 멈칫한다. 경로는 그대로 두고 진행만 막는다.
+    ///
+    /// <para>속도를 직접 0으로 만드는 이유는 <b>감속 코스팅</b> 때문이다. 가속도가
+    /// 유한하므로 플래그만 세우면 미끄러지며 사거리 안쪽으로 더 파고든다.</para>
+    /// </summary>
+    public void StopMoving()
+    {
+        moving = false;
+
+        if (!agent.isOnNavMesh)
+            return;
+
+        agent.isStopped = true;
+        agent.velocity = Vector3.zero;
+    }
+
+    public void ResumeMoving()
+    {
+        moving = true;
+
+        if (agent.isOnNavMesh)
+            agent.isStopped = false;
+    }
+
+    public void SetMoveSpeed(float speed)
+    {
+        agent.speed = speed;
+    }
+
+    public void SetDesiredDistance(float distance)
+    {
+        desiredDistance = Mathf.Max(0f, distance);
+    }
+
+    /// <summary>
+    /// 각도가 크게 바뀌면 <b>다음 갱신 주기를 기다리지 않고 바로 다시 길을 찾는다</b> —
+    /// 빈 자리가 생겼는데 0.3초를 서 있으면 "안 찾아간다"로 보인다. 작은 변화는 무시해
+    /// §6-5 의 갱신 분산이 무너지지 않게 한다.
+    /// </summary>
+    public void SetRingAngleOffset(float degrees)
+    {
+        if (Mathf.Abs(degrees - ringAngleOffset) >= RepathAngleThreshold)
+            nextRepathAt = 0f;
+
+        ringAngleOffset = degrees;
+    }
+
+    /// <summary>
+    /// <see cref="NavMeshAgent.Move"/> 로 민다. <b>transform 을 직접 옮기지 않는 이유</b>는
+    /// 그러면 에이전트의 내부 위치와 어긋나 다음 경로 갱신에서 튀기 때문이다.
+    /// <c>Move</c> 는 결과를 NavMesh 위로 눌러 주므로 밀어내기가 적을 지형 밖으로
+    /// 내보내지 않는다.
+    /// </summary>
+    public void Nudge(Vector3 worldOffset)
+    {
+        if (!agent.isOnNavMesh)
+            return;
+
+        agent.Move(worldOffset);
+    }
+
+    public void Warp(Vector3 position)
+    {
+        if (!agent.Warp(position))
+            WarnOffNavMeshOnce();
+
+        // 풀 재사용 직후 이전 판의 경로·타이밍이 남지 않게 한다.
+        nextRepathAt = Time.time +
+            repathInterval * (instanceIndex % 7) / 7f;
+        warnedOffNavMesh = false;
+    }
+
+    void WarnOffNavMeshOnce()
+    {
+        if (warnedOffNavMesh)
+            return;
+
+        warnedOffNavMesh = true;
+        Debug.LogWarning(
+            "[Enemy] NavMesh 위에 있지 않습니다. 씬에 NavMeshSurface 베이크가 " +
+            "있는지, 스폰 위치가 NavMesh 위인지 확인하세요.",
+            this);
+    }
+}

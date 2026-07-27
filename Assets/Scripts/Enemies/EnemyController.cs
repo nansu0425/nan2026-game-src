@@ -1,0 +1,225 @@
+using System;
+using UnityEngine;
+
+/// <summary>
+/// 적 한 마리의 행동. 가벼운 enum 상태 머신(추격 → 공격 → 사망)으로,
+/// <see cref="EnemyDefinition"/> 의 수치를 읽어 움직인다 — 적 종류(§6-3)는 클래스가
+/// 아니라 데이터로 갈린다는 것이 이 구조의 전제다.
+///
+/// <para><b>지금은 추격형(Chaser)만 구현돼 있다.</b> 사격형·돌진형이 붙을 자리는
+/// <see cref="UpdateChase"/>/<see cref="UpdateAttack"/> 의 archetype 분기이고, 추적·피격·
+/// 사망·풀 반환 같은 공통 골격은 그대로 재사용한다.</para>
+///
+/// <para><b>이동은 <see cref="IEnemyMover"/> 만 본다.</b> NavMesh 를 쓰는지(§6-5·§14-2)는
+/// 이 클래스가 알지 않는다 — 같은 GameObject 에 붙은 Mover 구현체를 Awake 에서 찾는다.</para>
+/// </summary>
+[RequireComponent(typeof(EnemyHealth))]
+public sealed class EnemyController : MonoBehaviour, IPoolable
+{
+    enum State
+    {
+        /// <summary>대상을 향해 이동 중.</summary>
+        Chase,
+
+        /// <summary>사거리 안 — 멈춰서 주기적으로 때린다.</summary>
+        Attack,
+
+        /// <summary>죽었다. 풀로 돌아가기를 기다린다.</summary>
+        Dead,
+    }
+
+    [SerializeField] EnemyDefinition definition;
+
+    [Tooltip("공격 중 대상을 바라보는 회전 속도(도/초)")]
+    [SerializeField, Min(0f)] float attackFacingTurnSpeed = 540f;
+
+    [Tooltip("멈춰 설 거리를 공격 사거리의 몇 배로 잡는가. 1보다 작아야 도착과 동시에 " +
+             "사거리 안에 들어온다 — 1이면 경계에 서서 조금만 밀려도 사거리를 벗어난다")]
+    [SerializeField, Range(0.5f, 1f)] float approachDistanceRatio = 0.85f;
+
+    /// <summary>
+    /// 죽는 순간 1회 발행. 스포너(나중엔 웨이브 매니저)가 구독해 풀 반환·웨이브
+    /// 카운트·전리품 드롭(§5-2 — <see cref="EnemyLootHolder.HasLoot"/> 확인)을 처리한다.
+    /// </summary>
+    public event Action<EnemyController> Died;
+
+    public EnemyDefinition Definition => definition;
+    public EnemyHealth Health { get; private set; }
+
+    /// <summary>
+    /// 지금 쫓고 있는 대상. 살아 있지 않으면 <c>null</c>. <see cref="EnemySeparation"/> 이
+    /// 플레이어와의 겹침을 풀 때 읽는다.
+    /// </summary>
+    public Transform Target => target;
+
+    IEnemyMover mover;
+    EnemySeparation separation;
+    Transform target;
+    IDamageable targetDamageable;
+    State state = State.Dead;
+    float nextAttackAt;
+
+    /// <summary>
+    /// 사거리 판정에 쓰는 여유 배수. 사거리 경계에서 추격↔공격이 매 프레임 튀지 않게
+    /// 나갈 때는 이 배수를 곱한 거리를 쓴다(히스테리시스).
+    /// </summary>
+    const float AttackRangeExitMultiplier = 1.35f;
+
+    void Awake()
+    {
+        Health = GetComponent<EnemyHealth>();
+        Health.Died += OnDied;
+
+        // 없어도 동작한다 — 붙이지 않으면 사거리에 닿는 즉시 멈춰서 때린다.
+        separation = GetComponent<EnemySeparation>();
+
+        mover = GetComponent<IEnemyMover>();
+        if (mover == null)
+        {
+            Debug.LogError(
+                "[Enemy] IEnemyMover 구현체가 없습니다. " +
+                "NavMeshEnemyMover 를 함께 붙이세요.",
+                this);
+        }
+    }
+
+    /// <summary>
+    /// 스폰 직후 스포너가 호출한다. 대상은 씬 검색이 아니라 주입으로 받는다 —
+    /// 스포너만 대상을 알면 되고, 적이 씬 구조를 뒤지지 않는다.
+    /// </summary>
+    public void Initialize(Transform chaseTarget)
+    {
+        if (definition == null)
+        {
+            Debug.LogError("[Enemy] EnemyDefinition 이 비어 있습니다.", this);
+            return;
+        }
+
+        target = chaseTarget;
+        targetDamageable = chaseTarget != null
+            ? chaseTarget.GetComponentInParent<IDamageable>()
+            : null;
+
+        Health.ResetHealth(definition.maxHealth);
+        mover?.SetMoveSpeed(definition.moveSpeed);
+        mover?.SetDesiredDistance(
+            definition.attackRange * approachDistanceRatio);
+        mover?.Warp(transform.position);
+        mover?.StartChasing(target);
+        state = State.Chase;
+    }
+
+    void Update()
+    {
+        if (target == null)
+            return;
+
+        switch (state)
+        {
+            case State.Chase:
+                UpdateChase();
+                break;
+            case State.Attack:
+                UpdateAttack();
+                break;
+            case State.Dead:
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 사거리에 닿아도 <b>자기 자리에 오기 전에는 멈추지 않는다</b>(§6-3 의 "다수가
+    /// 몰려온다"가 그림으로 성립하려면 필요하다).
+    ///
+    /// <para>여기서 바로 멈추면 <see cref="IEnemyMover.StopMoving"/> 가 경로 갱신을
+    /// 끊어, 먼저 도착한 적이 <b>슬롯과 무관하게 그 자리에 굳는다.</b> 그러면 뒤에 온
+    /// 적들도 그 뒤에 늘어서고, 옆이 비어 있어도 아무도 안 간다 —
+    /// <see cref="EnemySeparation"/> 의 자리 배정이 통째로 무의미해진다.</para>
+    ///
+    /// <para>대신 사거리 안에서 <b>고리를 따라 옆으로 돌아</b> 자리를 찾아간 뒤 멈춘다.
+    /// 도는 동안은 때리지 않는데, 그게 측면으로 파고드는 것처럼 읽혀 오히려 낫다.</para>
+    /// </summary>
+    void UpdateChase()
+    {
+        if (PlanarDistanceToTarget() > definition.attackRange)
+            return;
+
+        if (separation != null && !separation.IsAtSlot)
+            return;
+
+        mover?.StopMoving();
+        state = State.Attack;
+
+        // 도착하자마자 즉시 때리지 않는다 — 첫 타격 전에 짧은 틈을 줘서
+        // 플레이어가 반응(회피)할 수 있게 한다.
+        nextAttackAt = Time.time + definition.attackInterval * 0.5f;
+    }
+
+    void UpdateAttack()
+    {
+        FaceTarget();
+
+        if (PlanarDistanceToTarget() >
+            definition.attackRange * AttackRangeExitMultiplier)
+        {
+            mover?.ResumeMoving();
+            state = State.Chase;
+            return;
+        }
+
+        if (Time.time < nextAttackAt)
+            return;
+
+        nextAttackAt = Time.time + definition.attackInterval;
+        targetDamageable?.TakeDamage(
+            definition.attackDamage,
+            new DamageInfo(gameObject, transform.position));
+    }
+
+    void OnDied(EnemyHealth _, DamageInfo info)
+    {
+        state = State.Dead;
+        mover?.StopMoving();
+
+        // 사망 연출(애니메이션·이펙트)이 붙기 전까지는 구독자가 즉시 풀로 돌려보낸다.
+        Died?.Invoke(this);
+    }
+
+    // ---- IPoolable ---------------------------------------------------------
+
+    public void OnTakenFromPool()
+    {
+        // 실제 초기화는 Initialize 가 한다 — 풀은 대상을 모른다.
+    }
+
+    public void OnReturnedToPool()
+    {
+        target = null;
+        targetDamageable = null;
+        state = State.Dead;
+    }
+
+    // ---- 유틸 --------------------------------------------------------------
+
+    float PlanarDistanceToTarget()
+    {
+        Vector3 delta = target.position - transform.position;
+        delta.y = 0f;
+        return delta.magnitude;
+    }
+
+    void FaceTarget()
+    {
+        Vector3 direction = target.position - transform.position;
+        direction.y = 0f;
+        if (direction.sqrMagnitude <= 0.0001f)
+            return;
+
+        Quaternion look = Quaternion.LookRotation(
+            direction.normalized, Vector3.up);
+        transform.rotation = Quaternion.RotateTowards(
+            transform.rotation,
+            look,
+            attackFacingTurnSpeed * Time.deltaTime);
+    }
+}
