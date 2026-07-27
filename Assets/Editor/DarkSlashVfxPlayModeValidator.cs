@@ -455,6 +455,10 @@ public static class DarkSlashVfxPlayModeValidator
             ribbonMaterial.GetTexture("_MainTex");
         Texture secondaryRibbonTexture =
             ribbonMaterial.GetTexture("_SecondaryTex");
+        Texture colorCurveLut =
+            ribbonMaterial.GetTexture("_ColorCurveLut");
+        Texture2D colorCurveTexture =
+            colorCurveLut as Texture2D;
         if (ribbonMaterial.shader == null ||
             ribbonMaterial.shader.name !=
                 "NAN2026/VFX/Dark Slash Trail" ||
@@ -462,16 +466,34 @@ public static class DarkSlashVfxPlayModeValidator
             ribbonMaterial.GetFloat("_MeshRibbon") < 0.5f ||
             mainRibbonTexture == null ||
             secondaryRibbonTexture == null ||
+            colorCurveTexture == null ||
             mainRibbonTexture.wrapModeU != TextureWrapMode.Clamp ||
             mainRibbonTexture.wrapModeV != TextureWrapMode.Clamp ||
             secondaryRibbonTexture.wrapModeU !=
                 TextureWrapMode.Clamp ||
             secondaryRibbonTexture.wrapModeV !=
-                TextureWrapMode.Clamp)
+                TextureWrapMode.Clamp ||
+            colorCurveLut.width != 256 ||
+            colorCurveLut.height != 1 ||
+            colorCurveLut.mipmapCount != 1 ||
+            colorCurveTexture.format != TextureFormat.RGBAHalf ||
+            colorCurveLut.wrapModeU != TextureWrapMode.Clamp ||
+            colorCurveLut.wrapModeV != TextureWrapMode.Clamp ||
+            colorCurveLut.filterMode != FilterMode.Bilinear ||
+            (SystemInfo.SupportsTextureFormat(
+                 TextureFormat.RGBAHalf) &&
+             ribbonMaterial.GetFloat("_UseColorCurveLut") < 0.5f) ||
+            Mathf.RoundToInt(
+                ribbonMaterial.GetFloat("_SrcBlend")) !=
+                (int)UnityEngine.Rendering.BlendMode.SrcAlpha ||
+            Mathf.RoundToInt(
+                ribbonMaterial.GetFloat("_DstBlend")) !=
+                (int)UnityEngine.Rendering.BlendMode
+                    .OneMinusSrcAlpha)
         {
             throw new InvalidOperationException(
-                "The mesh ribbon material does not use clamped " +
-                "lifetime textures.");
+                "The mesh ribbon material does not use the original " +
+                "HDR color curve and translucent blend.");
         }
         ribbonMaterialInstanceId =
             ribbonMaterial.GetInstanceID();
@@ -1586,8 +1608,22 @@ public static class DarkSlashVfxPlayModeValidator
 
         const int width = 1280;
         const int height = 720;
+        // Preserve HDR emissive values until URP applies bloom and ACES.
         RenderTexture renderTexture =
-            RenderTexture.GetTemporary(width, height, 24);
+            RenderTexture.GetTemporary(
+                width,
+                height,
+                24,
+                RenderTextureFormat.ARGBHalf,
+                RenderTextureReadWrite.Linear);
+        // Encode the display-referred linear result before writing a PNG.
+        RenderTexture readbackTexture =
+            RenderTexture.GetTemporary(
+                width,
+                height,
+                0,
+                RenderTextureFormat.ARGB32,
+                RenderTextureReadWrite.sRGB);
         RenderTexture previousActive = RenderTexture.active;
         RenderTexture previousTarget = camera.targetTexture;
         Vector3 previousPosition = camera.transform.position;
@@ -1604,7 +1640,8 @@ public static class DarkSlashVfxPlayModeValidator
         {
             camera.targetTexture = renderTexture;
             camera.Render();
-            RenderTexture.active = renderTexture;
+            Graphics.Blit(renderTexture, readbackTexture);
+            RenderTexture.active = readbackTexture;
             screenshot.ReadPixels(
                 new Rect(0f, 0f, width, height),
                 0,
@@ -1646,6 +1683,8 @@ public static class DarkSlashVfxPlayModeValidator
                     Vector3.up);
             camera.fieldOfView = 35f;
             camera.Render();
+            Graphics.Blit(renderTexture, readbackTexture);
+            RenderTexture.active = readbackTexture;
             screenshot.ReadPixels(
                 new Rect(0f, 0f, width, height),
                 0,
@@ -1657,6 +1696,8 @@ public static class DarkSlashVfxPlayModeValidator
 
             ribbonMeshRenderer.enabled = false;
             camera.Render();
+            Graphics.Blit(renderTexture, readbackTexture);
+            RenderTexture.active = readbackTexture;
             noRibbonScreenshot.ReadPixels(
                 new Rect(0f, 0f, width, height),
                 0,
@@ -1698,6 +1739,7 @@ public static class DarkSlashVfxPlayModeValidator
                 previousRotation);
             camera.fieldOfView = previousFieldOfView;
             RenderTexture.active = previousActive;
+            RenderTexture.ReleaseTemporary(readbackTexture);
             RenderTexture.ReleaseTemporary(renderTexture);
             UnityEngine.Object.DestroyImmediate(screenshot);
             UnityEngine.Object.DestroyImmediate(

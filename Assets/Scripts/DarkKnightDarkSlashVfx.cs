@@ -448,6 +448,8 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             LoadTexture("T_slash_Ribbon_01");
         Texture2D noiseTexture =
             LoadTexture("T_tiled_subsD");
+        Texture2D colorCurveLut =
+            LoadTexture("CC_DarkSlash_LUT");
         Texture2D emberTexture =
             LoadTexture("T_CloudBlur_M");
         Texture2D emberDetailTexture =
@@ -462,16 +464,23 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         ribbonMaterial = CreateMaterial(
             shader,
             "MI_SlashTrail_Dark_Runtime",
-            new Color(1f, 0.01f, 0.04f, 0.88f),
-            3.2f,
-            BlendMode.One,
-            BlendMode.Zero,
+            Color.white,
+            1f,
+            BlendMode.SrcAlpha,
+            BlendMode.OneMinusSrcAlpha,
             ribbonTexture,
             ribbonDetailTexture,
             noiseTexture,
+            colorCurveLut,
             0f);
         ribbonMaterial.SetFloat("_MeshRibbon", 1f);
-        ribbonMaterial.SetFloat("_RefractionPixels", 8f);
+        ribbonMaterial.SetFloat(
+            "_UseColorCurveLut",
+            colorCurveLut != null &&
+            SystemInfo.SupportsTextureFormat(
+                TextureFormat.RGBAHalf)
+                ? 1f
+                : 0f);
         ribbonMaterial.renderQueue = 2950;
         ribbonMaterial.SetFloat("_SecondaryStrength", 0.62f);
         ribbonMaterial.SetFloat("_NoiseStrength", 0.18f);
@@ -1910,6 +1919,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         Texture mainTexture,
         Texture secondaryTexture,
         Texture noiseTexture,
+        Texture colorCurveLut,
         float radialMask)
     {
         Material material = new(shader)
@@ -1949,6 +1959,11 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             noiseTexture != null
                 ? noiseTexture
                 : Texture2D.grayTexture);
+        material.SetTexture(
+            "_ColorCurveLut",
+            colorCurveLut != null
+                ? colorCurveLut
+                : Texture2D.blackTexture);
         return material;
     }
 
