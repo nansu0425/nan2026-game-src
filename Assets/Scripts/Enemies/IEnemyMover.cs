@@ -25,6 +25,13 @@ public interface IEnemyMover
     void SetMoveSpeed(float speed);
 
     /// <summary>
+    /// 지금 실제로 움직이는 평면 속도(m/s). <see cref="EnemyAnimator"/> 가 로코모션
+    /// 블렌드에 쓴다 — 목표 속도가 아니라 <b>실제 속도</b>여야 벽에 막혔을 때 제자리
+    /// 걸음을 하지 않는다.
+    /// </summary>
+    float CurrentPlanarSpeed { get; }
+
+    /// <summary>
     /// 대상으로부터 <b>얼마나 떨어진 곳까지 갈 것인가</b>. 대상의 발밑이 아니라 이
     /// 거리만큼 떨어진 지점을 목적지로 삼게 한다.
     ///

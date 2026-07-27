@@ -180,6 +180,19 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         agent.speed = speed;
     }
 
+    public float CurrentPlanarSpeed
+    {
+        get
+        {
+            if (!agent.isOnNavMesh)
+                return 0f;
+
+            Vector3 velocity = agent.velocity;
+            velocity.y = 0f;
+            return velocity.magnitude;
+        }
+    }
+
     public void SetDesiredDistance(float distance)
     {
         desiredDistance = Mathf.Max(0f, distance);

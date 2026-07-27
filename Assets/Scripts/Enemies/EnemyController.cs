@@ -37,11 +37,24 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
              "사거리 안에 들어온다 — 1이면 경계에 서서 조금만 밀려도 사거리를 벗어난다")]
     [SerializeField, Range(0.5f, 1f)] float approachDistanceRatio = 0.85f;
 
+    [Tooltip("사망 클립이 끝난 뒤 시체가 추가로 남는 시간(초). 사라지는 순간이 클립 " +
+             "끝과 정확히 겹치면 뚝 끊겨 보인다")]
+    [SerializeField, Min(0f)] float deathLingerSeconds = 0.3f;
+
     /// <summary>
-    /// 죽는 순간 1회 발행. 스포너(나중엔 웨이브 매니저)가 구독해 풀 반환·웨이브
-    /// 카운트·전리품 드롭(§5-2 — <see cref="EnemyLootHolder.HasLoot"/> 확인)을 처리한다.
+    /// 죽는 <b>순간</b> 1회 발행 — 전리품 드롭(§5-2 — <see cref="EnemyLootHolder.HasLoot"/>
+    /// 확인)·웨이브 카운트·점수처럼 <b>즉시</b> 일어나야 하는 일이 여기 붙는다.
+    ///
+    /// <para><see cref="Despawned"/> 와 나눈 이유 — 사망 연출이 붙으면서 "죽었다"와
+    /// "회수해도 된다" 사이에 클립 길이만큼 시간이 생겼다. 하나의 이벤트로 겸하면
+    /// 전리품과 웨이브 카운트까지 1초 늦거나, 반대로 시체가 연출 중에 회수된다.</para>
     /// </summary>
     public event Action<EnemyController> Died;
+
+    /// <summary>
+    /// 사망 연출이 끝나 <b>풀로 돌려보내도 되는</b> 시점에 1회 발행. 풀 반환 전용이다.
+    /// </summary>
+    public event Action<EnemyController> Despawned;
 
     public EnemyDefinition Definition => definition;
     public EnemyHealth Health { get; private set; }
@@ -54,10 +67,18 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     IEnemyMover mover;
     EnemySeparation separation;
+    EnemyAnimator enemyAnimator;
+    Collider bodyCollider;
     Transform target;
     IDamageable targetDamageable;
     State state = State.Dead;
     float nextAttackAt;
+
+    /// <summary>예약된 타격이 실제로 들어가는 시각. 없으면 <see cref="float.MaxValue"/>.</summary>
+    float impactAt = float.MaxValue;
+
+    /// <summary>사망 연출이 끝나 <see cref="Despawned"/> 를 발행할 시각.</summary>
+    float despawnAt = float.MaxValue;
 
     /// <summary>
     /// 사거리 판정에 쓰는 여유 배수. 사거리 경계에서 추격↔공격이 매 프레임 튀지 않게
@@ -74,6 +95,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// <summary>추격 중일 때. 공격 중인 적보다 잘 비켜서 빈 자리로 돌아간다.</summary>
     const int ChasingAvoidancePriority = 60;
 
+    /// <summary>시체. 산 적에게 자리를 전부 내준다.</summary>
+    const int DeadAvoidancePriority = 99;
+
     void Awake()
     {
         Health = GetComponent<EnemyHealth>();
@@ -81,6 +105,11 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         // 없어도 동작한다 — 붙이지 않으면 사거리에 닿는 즉시 멈춰서 때린다.
         separation = GetComponent<EnemySeparation>();
+
+        // 없어도 동작한다 — 캡슐 placeholder(대조군)는 애니메이션이 없다.
+        enemyAnimator = GetComponent<EnemyAnimator>();
+
+        bodyCollider = GetComponent<Collider>();
 
         mover = GetComponent<IEnemyMover>();
         if (mover == null)
@@ -116,13 +145,28 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         mover?.SetAvoidancePriority(ChasingAvoidancePriority);
         mover?.Warp(transform.position);
         mover?.StartChasing(target);
+        enemyAnimator?.SetAttackInterval(definition.attackInterval);
         state = State.Chase;
     }
 
     void Update()
     {
+        // Dead 를 target 검사보다 먼저 본다. 사망 시 target 을 비우므로(시체가
+        // EnemySeparation 의 포위 슬롯을 점유하지 않게 — CollectEngaged 가
+        // Target != null 만 본다), 순서가 반대면 사망 타이머가 영영 돌지 않아
+        // 적이 풀로 돌아오지 못한다.
+        if (state == State.Dead)
+        {
+            UpdateDead();
+            return;
+        }
+
         if (target == null)
             return;
+
+        // 실제 이동 속도를 로코모션 블렌드에 공급한다. 공격 중에도 계속 넣는다 —
+        // 0 으로 내려가는 감쇠가 있어야 걷다 멈추는 전환이 부드럽다.
+        enemyAnimator?.SetLocomotionSpeed(mover?.CurrentPlanarSpeed ?? 0f);
 
         switch (state)
         {
@@ -131,8 +175,6 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
                 break;
             case State.Attack:
                 UpdateAttack();
-                break;
-            case State.Dead:
                 break;
         }
     }
@@ -169,10 +211,13 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     void UpdateAttack()
     {
         FaceTarget();
+        DeliverPendingImpact();
 
         if (PlanarDistanceToTarget() >
             definition.attackRange * AttackRangeExitMultiplier)
         {
+            // 휘두르던 중 대상이 빠져나갔으면 그 타격은 빗나간 것이다.
+            impactAt = float.MaxValue;
             mover?.ResumeMoving();
             mover?.SetAvoidancePriority(ChasingAvoidancePriority);
             state = State.Chase;
@@ -183,6 +228,29 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             return;
 
         nextAttackAt = Time.time + definition.attackInterval;
+        enemyAnimator?.PlayAttack();
+
+        // 트리거 즉시 피를 깎으면 칼이 움직이기 전에 맞는 것처럼 보인다. 클립의
+        // 접촉 프레임만큼 늦춘다. Animator 가 없으면 지연 0 — 즉시 타격(캡슐 시절
+        // 동작 그대로).
+        float delay = enemyAnimator != null ? enemyAnimator.AttackImpactDelay : 0f;
+        if (delay <= 0f)
+            ApplyDamage();
+        else
+            impactAt = Time.time + delay;
+    }
+
+    void DeliverPendingImpact()
+    {
+        if (Time.time < impactAt)
+            return;
+
+        impactAt = float.MaxValue;
+        ApplyDamage();
+    }
+
+    void ApplyDamage()
+    {
         targetDamageable?.TakeDamage(
             definition.attackDamage,
             new DamageInfo(gameObject, transform.position));
@@ -191,17 +259,52 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     void OnDied(EnemyHealth _, DamageInfo info)
     {
         state = State.Dead;
-        mover?.StopMoving();
 
-        // 사망 연출(애니메이션·이펙트)이 붙기 전까지는 구독자가 즉시 풀로 돌려보낸다.
+        // 시체는 포위 슬롯을 점유하지 않고(EnemySeparation 은 Target 유무를 본다),
+        // 예약된 타격도 무효다.
+        target = null;
+        targetDamageable = null;
+        impactAt = float.MaxValue;
+
+        mover?.StopMoving();
+        mover?.SetAvoidancePriority(DeadAvoidancePriority);
+
+        // 시체는 때릴 수도 없고 플레이어를 막지도 않는다.
+        if (bodyCollider != null)
+            bodyCollider.enabled = false;
+
+        // ① 즉시 — 전리품·웨이브 카운트가 여기 붙는다.
         Died?.Invoke(this);
+
+        // ② 연출 후 — UpdateDead 가 시간이 되면 Despawned 를 발행한다.
+        float clipLength = enemyAnimator != null ? enemyAnimator.PlayDeath() : 0f;
+        despawnAt = Time.time + clipLength + deathLingerSeconds;
+    }
+
+    void UpdateDead()
+    {
+        if (Time.time < despawnAt)
+            return;
+
+        despawnAt = float.MaxValue; // 중복 발행 방지
+        Despawned?.Invoke(this);
     }
 
     // ---- IPoolable ---------------------------------------------------------
 
     public void OnTakenFromPool()
     {
-        // 실제 초기화는 Initialize 가 한다 — 풀은 대상을 모른다.
+        // 실제 초기화는 Initialize 가 한다 — 풀은 대상을 모른다. 여기서는 죽으면서
+        // 꺼 둔 것들만 되살린다.
+        if (bodyCollider != null)
+            bodyCollider.enabled = true;
+
+        despawnAt = float.MaxValue;
+        impactAt = float.MaxValue;
+
+        // Rebind 로 시체 포즈·Dead 파라미터를 지운다. 이게 없으면 부활한 적이 한
+        // 프레임 죽은 자세로 서 있다.
+        enemyAnimator?.ResetForPool();
     }
 
     public void OnReturnedToPool()
@@ -209,6 +312,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         target = null;
         targetDamageable = null;
         state = State.Dead;
+        despawnAt = float.MaxValue;
     }
 
     // ---- 유틸 --------------------------------------------------------------

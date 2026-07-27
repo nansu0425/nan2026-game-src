@@ -36,8 +36,10 @@ public sealed class PlayerEnemyBlocker : MonoBehaviour
     [SerializeField] LayerMask blockerLayers;
 
     [Tooltip("적과 확보하려는 중심 간 거리(m). 플레이어 반경 + 적 반경이 기준이다 " +
-             "(캡슐 0.5 + 0.5 → 1.0)")]
-    [SerializeField, Min(0.1f)] float separationDistance = 1.0f;
+             "(플레이어 0.5 + 스켈레톤 기사 에이전트 0.3 → 0.8). 적 회피가 유지하는 " +
+             "거리보다 작아야 한다 — 같으면 회피가 넘나들 때마다 플레이어가 밀려 " +
+             "\"적이 민다\"로 읽힌다")]
+    [SerializeField, Min(0.1f)] float separationDistance = 0.8f;
 
     [Tooltip("플레이어를 밀어내는 속도 상한(m/s). <b>이 값이 게임 감각을 정한다</b> — " +
              "이동 속도보다 크면 아예 못 들어가고, 작으면 그 차이만큼 느리게 비집는다. " +

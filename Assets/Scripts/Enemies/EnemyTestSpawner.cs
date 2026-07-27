@@ -80,6 +80,7 @@ public sealed class EnemyTestSpawner : MonoBehaviour
 
         EnemyController enemy = pool.Get(position, Quaternion.identity);
         enemy.Died += OnEnemyDied;
+        enemy.Despawned += OnEnemyDespawned;
         enemy.Initialize(target);
         alive.Add(enemy);
     }
@@ -120,10 +121,20 @@ public sealed class EnemyTestSpawner : MonoBehaviour
         return false;
     }
 
+    /// <summary>
+    /// 죽는 순간 — 생존 수에서 빼서 <b>사망 연출 중에도 다음 스폰이 진행</b>되게 한다.
+    /// 웨이브 매니저(D3)가 생기면 전리품 드롭(§5-2)·처치 카운트도 이 시점에 붙는다.
+    /// </summary>
     void OnEnemyDied(EnemyController enemy)
     {
         enemy.Died -= OnEnemyDied;
         alive.Remove(enemy);
+    }
+
+    /// <summary>사망 연출이 끝난 뒤 — 풀 반환은 여기서만 한다.</summary>
+    void OnEnemyDespawned(EnemyController enemy)
+    {
+        enemy.Despawned -= OnEnemyDespawned;
         pool.Release(enemy);
     }
 }
