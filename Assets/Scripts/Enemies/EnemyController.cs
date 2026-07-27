@@ -65,6 +65,15 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     const float AttackRangeExitMultiplier = 1.35f;
 
+    /// <summary>
+    /// 공격 중일 때의 회피 우선순위. 낮을수록 남들이 비켜 준다 — <b>자리를 잡고 때리는
+    /// 적은 그 자리의 주인이다.</b>
+    /// </summary>
+    const int AttackingAvoidancePriority = 10;
+
+    /// <summary>추격 중일 때. 공격 중인 적보다 잘 비켜서 빈 자리로 돌아간다.</summary>
+    const int ChasingAvoidancePriority = 60;
+
     void Awake()
     {
         Health = GetComponent<EnemyHealth>();
@@ -104,6 +113,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         mover?.SetMoveSpeed(definition.moveSpeed);
         mover?.SetDesiredDistance(
             definition.attackRange * approachDistanceRatio);
+        mover?.SetAvoidancePriority(ChasingAvoidancePriority);
         mover?.Warp(transform.position);
         mover?.StartChasing(target);
         state = State.Chase;
@@ -148,6 +158,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             return;
 
         mover?.StopMoving();
+        mover?.SetAvoidancePriority(AttackingAvoidancePriority);
         state = State.Attack;
 
         // 도착하자마자 즉시 때리지 않는다 — 첫 타격 전에 짧은 틈을 줘서
@@ -163,6 +174,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             definition.attackRange * AttackRangeExitMultiplier)
         {
             mover?.ResumeMoving();
+            mover?.SetAvoidancePriority(ChasingAvoidancePriority);
             state = State.Chase;
             return;
         }

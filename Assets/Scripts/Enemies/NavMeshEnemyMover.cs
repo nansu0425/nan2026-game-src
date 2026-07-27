@@ -28,9 +28,19 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     [SerializeField, Min(1f)] float farDistance = 15f;
     [SerializeField, Min(1f)] float farIntervalMultiplier = 2.5f;
 
-    [Header("회피 (§6-5 — 기본 None, 겹침은 밀어내기로 별도 처리 예정)")]
+    [Tooltip("한 번에 고리를 따라 도는 각도 상한(도). 목적지를 반대편에 바로 찍으면 " +
+             "최단 경로가 대상을 관통해 지나간다 — NavMesh 는 플레이어의 존재를 모른다. " +
+             "끊어 돌면 경로가 고리에 붙어 비껴간다. 60도면 경로가 중심에서 " +
+             "반지름×cos30° = 0.87배 만큼 떨어지므로, 고리 1.36m 기준 1.18m 로 " +
+             "플레이어 반경 합(1.0m)을 넘긴다")]
+    [SerializeField, Range(15f, 180f)] float maxRingStepAngle = 60f;
+
+    [Header("회피 (§6-5)")]
+    [Tooltip("겹침을 손으로 밀어내는 대신 에이전트 회피에 맡긴다. Low 는 에이전트당 " +
+             "이웃 4마리만 고려하며 네이티브로 돈다 — 같은 일을 C# 전수 비교로 하면 " +
+             "40마리에 프레임당 1600회다. 비용은 D6 WebGL 실측으로 확정한다(§14-5)")]
     [SerializeField] ObstacleAvoidanceType obstacleAvoidance =
-        ObstacleAvoidanceType.NoObstacleAvoidance;
+        ObstacleAvoidanceType.LowQualityObstacleAvoidance;
 
     static int nextInstanceIndex;
 
@@ -121,8 +131,13 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         if (fromTarget.sqrMagnitude <= 0.0001f)
             return target.position;
 
+        // 목적지를 한 번에 반대편까지 찍지 않는다. 남은 각도가 크면 이번 구간만큼만
+        // 돌고, 다음 갱신에서 이어 돈다 — 그래야 경로가 고리를 따라 흐른다.
+        float step = Mathf.Clamp(
+            ringAngleOffset, -maxRingStepAngle, maxRingStepAngle);
+
         Vector3 direction = Quaternion.AngleAxis(
-            ringAngleOffset, Vector3.up) * fromTarget.normalized;
+            step, Vector3.up) * fromTarget.normalized;
 
         return target.position + direction * desiredDistance;
     }
@@ -183,18 +198,9 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         ringAngleOffset = degrees;
     }
 
-    /// <summary>
-    /// <see cref="NavMeshAgent.Move"/> 로 민다. <b>transform 을 직접 옮기지 않는 이유</b>는
-    /// 그러면 에이전트의 내부 위치와 어긋나 다음 경로 갱신에서 튀기 때문이다.
-    /// <c>Move</c> 는 결과를 NavMesh 위로 눌러 주므로 밀어내기가 적을 지형 밖으로
-    /// 내보내지 않는다.
-    /// </summary>
-    public void Nudge(Vector3 worldOffset)
+    public void SetAvoidancePriority(int priority)
     {
-        if (!agent.isOnNavMesh)
-            return;
-
-        agent.Move(worldOffset);
+        agent.avoidancePriority = Mathf.Clamp(priority, 0, 99);
     }
 
     public void Warp(Vector3 position)
