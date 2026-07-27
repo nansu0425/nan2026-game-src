@@ -33,11 +33,40 @@ public sealed class FlowPlaceholderUI : MonoBehaviour
     const float HeaderHeight = 120f;
     const float PanelPadding = 24f;
 
+    /// <summary>
+    /// 전투 중에도 패널을 띄울지. <b>기본값은 켬</b>이라 지형도 전리품도 없는 흐름 전용
+    /// 씬에서는 지금까지처럼 버튼으로 진행할 수 있다.
+    ///
+    /// <para>지형과 캐릭터가 있는 씬에서는 꺼야 한다 — 화면 한가운데 패널이 전투를 계속
+    /// 가리고, 무엇보다 그 씬에서는 <b>필드의 전리품을 밟는 것이 곧 증강 선택</b>이라
+    /// 버튼이 그 역할을 대신할 필요가 없다(GAME_DESIGN.md §5-1). 전투가 아닌 상태
+    /// (타이틀·증강 선택·엔딩·게임 오버)는 원래 화면 중앙 모달이 맞으므로 이 값과 무관하게
+    /// 그대로 뜬다.</para>
+    /// </summary>
+    [SerializeField] bool showBattleButtons = true;
+
     GameFlowController flow;
     GUIStyle titleStyle;
     GUIStyle captionStyle;
     GUIStyle buttonStyle;
     Rect buttonCursor;
+
+    /// <summary>
+    /// 지금 이 프레임에 패널을 그리는가. 자동 검증이 "전투 중에 화면을 가리는가"를
+    /// 실제로 그려 보지 않고 확인할 수 있게 열어 둔다.
+    /// </summary>
+    public bool ShowsPanel
+    {
+        get
+        {
+            GameFlowController current = flow != null
+                ? flow
+                : GetComponent<GameFlowController>();
+            return showBattleButtons ||
+                   current == null ||
+                   current.State != GameState.Battle;
+        }
+    }
 
     void Awake()
     {
@@ -46,6 +75,9 @@ public sealed class FlowPlaceholderUI : MonoBehaviour
 
     void OnGUI()
     {
+        if (!ShowsPanel)
+            return;
+
         EnsureStyles();
 
         float panelHeight =
