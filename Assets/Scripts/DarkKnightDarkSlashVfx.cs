@@ -7,13 +7,8 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 {
     const string ShaderResourcePath =
         "VFX/SlashTrail/Dark/DarkSlashTrail";
-    const string GlowShaderResourcePath =
-        "VFX/SlashTrail/Dark/DarkGlowParticle";
-    const string SparkShaderResourcePath =
-        "VFX/SlashTrail/Dark/DarkSparkParticle";
     const string TextureResourceRoot =
         "VFX/SlashTrail/Dark/Textures/";
-    const float SourceSwordEffectDuration = 1.4666667f;
     const float DependencyRetryInterval = 1f;
     const float DefaultAttackAnimationFrameRate = 30f;
     const int RibbonTessellation = 16;
@@ -34,16 +29,8 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     [SerializeField, Min(0)] int secondSlashStartFrame = 30;
     [SerializeField, Min(1)] int secondSlashEndFrame = 34;
 
-    [Header("Effect systems")]
-    [SerializeField] bool enableSwordDark;
-    [SerializeField] bool enableSlashEmber;
-
     [Header("Dark Knight sword")]
     [SerializeField] string swordObjectName = "DarkKnightSword";
-    [SerializeField] Vector3 bladeBaseLocalPosition =
-        new(0f, 0f, 0.4f);
-    [SerializeField] Vector3 bladeTipLocalPosition =
-        new(0f, 0f, 1.14f);
     [SerializeField] Vector3 ribbonBaseLocalPosition =
         new(0f, 0f, 0.2f);
     [SerializeField] Vector3 ribbonTipLocalPosition =
@@ -62,17 +49,10 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     MannyMarkerSyncedLocomotion attackSource;
     Transform sword;
     Transform runtimeRoot;
-    ParticleSystem swordEmber;
-    ParticleSystem swordSpark;
-    ParticleSystem slashEmber;
     Mesh ribbonMesh;
     MeshFilter ribbonMeshFilter;
     MeshRenderer ribbonMeshRenderer;
     Material ribbonMaterial;
-    Material emberMaterial;
-    Material sparkMaterial;
-    Vector3 bladeBaseWorldPosition;
-    Vector3 bladeTipWorldPosition;
     Vector3 ribbonBaseWorldPosition;
     Vector3 ribbonTipWorldPosition;
     RibbonPose currentRibbonPose;
@@ -106,7 +86,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     int activeRibbonSegmentId = -1;
     int previousAttackIndex = -1;
     bool wasAttacking;
-    bool swordAuraEmitting;
     bool slashTrailEmitting;
     bool runtimeReady;
 
@@ -131,15 +110,12 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     }
 
     public bool IsRuntimeReady => runtimeReady;
-    public bool IsSwordDarkEnabled => enableSwordDark;
-    public bool IsSlashEmberEnabled => enableSlashEmber;
     public bool EmitsSlashTrailForFullPrimaryAttack => false;
     public bool IsEffectActive =>
         attackSource != null &&
         attackSource.IsAttacking &&
         attackSource.CurrentAttackIndex ==
         primaryAttackIndex;
-    public bool IsSwordAuraEmitting => swordAuraEmitting;
     public bool IsSlashTrailEmitting => slashTrailEmitting;
     public int CurrentAttackIndex =>
         attackSource != null
@@ -171,8 +147,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         FrameToAttackTime(secondSlashStartFrame);
     public float SecondSlashEndTime =>
         FrameToAttackTime(secondSlashEndFrame);
-    public float SwordEffectDuration =>
-        SourceSwordEffectDuration;
     public int PrimaryAttackIndex => primaryAttackIndex;
     public int ActiveRibbonSampleCount => ribbonSampleCount;
     public int ActiveRibbonParticleCount => ribbonSampleCount;
@@ -199,8 +173,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     public Mesh RibbonMesh => ribbonMesh;
     public MeshRenderer RibbonMeshRenderer => ribbonMeshRenderer;
     public Transform SwordTransform => sword;
-    public Vector3 BladeBaseWorldPosition => bladeBaseWorldPosition;
-    public Vector3 BladeTipWorldPosition => bladeTipWorldPosition;
 
     void Awake()
     {
@@ -277,9 +249,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 
         if (supportedAttack)
         {
-            SetSwordAuraEmitting(
-                attackElapsedTime <=
-                SourceSwordEffectDuration + 0.0001f);
             float frameStartTime =
                 Mathf.Min(
                     previousAttackElapsedTime,
@@ -306,7 +275,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         }
         else
         {
-            SetSwordAuraEmitting(false);
             SetSlashTrailEmitting(false);
             activeSlashWindowIndex = -1;
             activeRibbonSegmentId = -1;
@@ -330,7 +298,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         previousAttackElapsedTime = 0f;
         activeSlashWindowIndex = -1;
         activeRibbonSegmentId = -1;
-        swordAuraEmitting = false;
         slashTrailEmitting = false;
         DestroyRuntimeObjects();
     }
@@ -428,20 +395,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 this);
             return;
         }
-        Shader glowShader =
-            Resources.Load<Shader>(GlowShaderResourcePath);
-        Shader sparkShader =
-            Resources.Load<Shader>(SparkShaderResourcePath);
-        if (glowShader == null ||
-            sparkShader == null)
-        {
-            Debug.LogError(
-                "Dark slash particle shaders were not found under " +
-                "Resources/VFX/SlashTrail/Dark.",
-                this);
-            return;
-        }
-
         Texture2D ribbonTexture =
             LoadTexture("T_slash_Ribbon");
         Texture2D ribbonDetailTexture =
@@ -450,16 +403,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             LoadTexture("T_tiled_subsD");
         Texture2D colorCurveLut =
             LoadTexture("CC_DarkSlash_LUT");
-        Texture2D emberTexture =
-            LoadTexture("T_CloudBlur_M");
-        Texture2D emberDetailTexture =
-            LoadTexture("T_Cloud_Blur_M");
-        Texture2D smokeTexture =
-            LoadTexture("T_SmokeCircle_00_512pix");
-        Texture2D sparkTexture =
-            LoadTexture("T_Spark_M");
-        Texture2D particleNoiseTexture =
-            LoadTexture("T_CloudTiled_03_M");
 
         ribbonMaterial = CreateMaterial(
             shader,
@@ -489,17 +432,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             "_NoiseScroll",
             new Vector4(0.08f, -0.03f, 0f, 0f));
         ribbonMaterial.SetFloat("_EdgePower", 0.75f);
-        emberMaterial = CreateGlowMaterial(
-            glowShader,
-            emberTexture,
-            smokeTexture,
-            emberDetailTexture,
-            "M_Glow_Dark_Runtime");
-        sparkMaterial = CreateSparkMaterial(
-            sparkShader,
-            sparkTexture,
-            emberDetailTexture,
-            particleNoiseTexture);
 
         GameObject rootObject =
             new("DarkSwordVFX");
@@ -507,23 +439,13 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         runtimeRoot = rootObject.transform;
         runtimeRoot.SetParent(transform, false);
 
-        swordEmber = CreateSwordEmberSystem(
-            "SwordEmber",
-            emberMaterial);
-        swordSpark = CreateSwordSparkSystem(
-            "SwordSpark",
-            sparkMaterial);
         CreateRibbonMesh();
-        slashEmber = CreateSlashEmberSystem(
-            "SlashEmber",
-            emberMaterial);
 
         runtimeReady = true;
         UpdateBladePose();
         previousRibbonPose = currentRibbonPose;
         previousFrameRibbonPose = currentRibbonPose;
         previousOwnerPosition = transform.position;
-        SetSwordAuraEmitting(false);
         SetSlashTrailEmitting(false);
         UpdateRibbonMesh(Time.time);
     }
@@ -544,10 +466,8 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         previousRibbonPose = currentRibbonPose;
         previousOwnerPosition = transform.position;
 
-        swordAuraEmitting = false;
         slashTrailEmitting = false;
         ClearRibbonSamples();
-        SetSwordAuraEmitting(true);
         SetSlashTrailEmitting(false);
     }
 
@@ -692,10 +612,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 
     void UpdateBladePose()
     {
-        bladeBaseWorldPosition =
-            sword.TransformPoint(bladeBaseLocalPosition);
-        bladeTipWorldPosition =
-            sword.TransformPoint(bladeTipLocalPosition);
         ribbonBaseWorldPosition =
             sword.TransformPoint(ribbonBaseLocalPosition);
         ribbonTipWorldPosition =
@@ -709,20 +625,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 Base = ribbonBaseWorldPosition,
                 Tip = ribbonTipWorldPosition
             };
-        UpdateParticleSystemPose(
-            swordEmber,
-            sword.position,
-            sword.rotation);
-        UpdateParticleSystemPose(
-            swordSpark,
-            sword.position,
-            sword.rotation);
-        UpdateParticleSystemPose(
-            slashEmber,
-            sword.TransformPoint(
-                new Vector3(0f, 0f, 1.3f)),
-            sword.rotation);
-
     }
 
     RibbonPose InterpolateRibbonPose(
@@ -778,24 +680,8 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 localPoint);
     }
 
-    void SetSwordAuraEmitting(bool shouldEmit)
-    {
-        shouldEmit &= enableSwordDark;
-
-        if (swordAuraEmitting == shouldEmit)
-            return;
-
-        swordAuraEmitting = shouldEmit;
-        SetSystemEmission(swordEmber, shouldEmit);
-        SetSystemEmission(swordSpark, shouldEmit);
-    }
-
     void SetSlashTrailEmitting(bool shouldEmit)
     {
-        SetSystemEmission(
-            slashEmber,
-            shouldEmit && enableSlashEmber);
-
         if (slashTrailEmitting == shouldEmit)
             return;
 
@@ -915,145 +801,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 
         previousRibbonPose = bladePose;
         return segmentId;
-    }
-
-    ParticleSystem CreateSwordEmberSystem(
-        string objectName,
-        Material material)
-    {
-        ParticleSystem system =
-            CreateParticleSystem(objectName);
-        ParticleSystem.MainModule main = system.main;
-        main.loop = true;
-        main.maxParticles = 384;
-        main.startLifetime =
-            new ParticleSystem.MinMaxCurve(0.6f, 1f);
-        main.startSpeed =
-            new ParticleSystem.MinMaxCurve(
-                4.615593f,
-                9.035906f);
-        ConfigureNonUniformStartSize(
-            main,
-            0.024f,
-            0.04f);
-        main.startRotation =
-            new ParticleSystem.MinMaxCurve(
-                0f,
-                Mathf.PI * 2f);
-        main.startColor = Color.white;
-
-        ParticleSystem.EmissionModule emission =
-            system.emission;
-        emission.enabled = true;
-        emission.rateOverTime = 208f;
-
-        ConfigureSwordCylinder(system);
-        ConfigureNiagaraNoiseAndDrag(
-            system,
-            12.213666f / 25f,
-            14f,
-            25f,
-            25f);
-        ConfigureNormalizedAgeColor(system);
-        ConfigureParticleRenderer(
-            system,
-            material,
-            20,
-            false);
-        return system;
-    }
-
-    ParticleSystem CreateSwordSparkSystem(
-        string objectName,
-        Material material)
-    {
-        ParticleSystem system =
-            CreateParticleSystem(objectName);
-        ParticleSystem.MainModule main = system.main;
-        main.loop = true;
-        main.maxParticles = 96;
-        main.startLifetime =
-            new ParticleSystem.MinMaxCurve(
-                0.242674f,
-                0.485348f);
-        main.startSpeed =
-            new ParticleSystem.MinMaxCurve(
-                4.615593f,
-                6.923389f);
-        ConfigureUniformStartSize(
-            main,
-            0.0055f,
-            0.01f);
-        main.startColor = Color.white;
-        main.gravityModifier = 1f;
-
-        ParticleSystem.EmissionModule emission =
-            system.emission;
-        emission.enabled = true;
-        emission.rateOverTime = 87f;
-
-        ConfigureSwordCylinder(system);
-        ConfigureNiagaraNoiseAndDrag(
-            system,
-            25.55f / 8.5f,
-            22f,
-            8f,
-            9f);
-        ConfigureSparkSize(system);
-        ConfigureNormalizedAgeColor(system);
-        ConfigureParticleRenderer(
-            system,
-            material,
-            23,
-            true);
-        return system;
-    }
-
-    ParticleSystem CreateSlashEmberSystem(
-        string objectName,
-        Material material)
-    {
-        ParticleSystem system =
-            CreateParticleSystem(objectName);
-        ParticleSystem.MainModule main = system.main;
-        main.loop = true;
-        main.maxParticles = 384;
-        main.startLifetime =
-            new ParticleSystem.MinMaxCurve(1.2f, 2f);
-        main.startSpeed =
-            new ParticleSystem.MinMaxCurve(
-                4.615593f,
-                9.035906f);
-        ConfigureNonUniformStartSize(
-            main,
-            0.03f,
-            0.05f);
-        main.startRotation =
-            new ParticleSystem.MinMaxCurve(
-                0f,
-                Mathf.PI * 2f);
-        main.startColor = Color.white;
-
-        ParticleSystem.EmissionModule emission =
-            system.emission;
-        emission.enabled = true;
-        emission.rateOverTime = 217f;
-        emission.rateOverDistance = 9.238888f;
-
-        ConfigurePointShape(system);
-        ConfigureNiagaraNoiseAndDrag(
-            system,
-            40.491428f / 25f,
-            14f,
-            25f,
-            25f);
-        ConfigureNormalizedAgeColor(system);
-        ConfigureParticleRenderer(
-            system,
-            material,
-            19,
-            false);
-        return system;
     }
 
     void CreateRibbonMesh()
@@ -1731,184 +1478,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                !float.IsInfinity(value);
     }
 
-    ParticleSystem CreateParticleSystem(string objectName)
-    {
-        GameObject systemObject = new(objectName);
-        systemObject.hideFlags = HideFlags.DontSave;
-        systemObject.transform.SetParent(runtimeRoot, false);
-        ParticleSystem system =
-            systemObject.AddComponent<ParticleSystem>();
-        ParticleSystem.MainModule main = system.main;
-        main.playOnAwake = false;
-        main.simulationSpace =
-            ParticleSystemSimulationSpace.World;
-        main.scalingMode =
-            ParticleSystemScalingMode.Hierarchy;
-        main.stopAction =
-            ParticleSystemStopAction.None;
-        main.cullingMode =
-            ParticleSystemCullingMode.AlwaysSimulate;
-        system.Stop(
-            true,
-            ParticleSystemStopBehavior.StopEmittingAndClear);
-        return system;
-    }
-
-    static void ConfigureUniformStartSize(
-        ParticleSystem.MainModule main,
-        float minimum,
-        float maximum)
-    {
-        main.startSize3D = false;
-        main.startSize =
-            new ParticleSystem.MinMaxCurve(
-                minimum,
-                maximum);
-    }
-
-    static void ConfigureNonUniformStartSize(
-        ParticleSystem.MainModule main,
-        float minimum,
-        float maximum)
-    {
-        ParticleSystem.MinMaxCurve size =
-            new(minimum, maximum);
-        main.startSize3D = true;
-        main.startSizeX = size;
-        main.startSizeY = size;
-        main.startSizeZ = size;
-    }
-
-    static void ConfigureSwordCylinder(
-        ParticleSystem system)
-    {
-        ParticleSystem.ShapeModule shape = system.shape;
-        shape.enabled = true;
-        shape.shapeType =
-            ParticleSystemShapeType.ConeVolume;
-        shape.angle = 0f;
-        shape.radius = 0.03f;
-        shape.radiusThickness = 1f;
-        shape.length = 1.2f;
-        shape.randomDirectionAmount = 0f;
-        shape.sphericalDirectionAmount = 1f;
-    }
-
-    static void ConfigurePointShape(
-        ParticleSystem system)
-    {
-        ParticleSystem.ShapeModule shape = system.shape;
-        shape.enabled = true;
-        shape.shapeType = ParticleSystemShapeType.Sphere;
-        shape.radius = 0.001f;
-        shape.radiusThickness = 1f;
-        shape.randomDirectionAmount = 0f;
-        shape.sphericalDirectionAmount = 1f;
-    }
-
-    static void ConfigureNiagaraNoiseAndDrag(
-        ParticleSystem system,
-        float noiseStrength,
-        float noiseFrequency,
-        float minimumDrag,
-        float maximumDrag)
-    {
-        ParticleSystem.NoiseModule noise = system.noise;
-        noise.enabled = true;
-        noise.quality = ParticleSystemNoiseQuality.Medium;
-        noise.strength = noiseStrength;
-        noise.frequency = noiseFrequency;
-        noise.scrollSpeed = 1f;
-        noise.damping = false;
-
-        ParticleSystem.LimitVelocityOverLifetimeModule limit =
-            system.limitVelocityOverLifetime;
-        limit.enabled = true;
-        limit.separateAxes = false;
-        limit.limit = 1000f;
-        limit.dampen = 0f;
-        limit.drag =
-            new ParticleSystem.MinMaxCurve(
-                minimumDrag,
-                maximumDrag);
-        limit.multiplyDragByParticleSize = false;
-        limit.multiplyDragByParticleVelocity = false;
-    }
-
-    static void ConfigureNormalizedAgeColor(
-        ParticleSystem system)
-    {
-        Gradient gradient = new();
-        gradient.SetKeys(
-            new[]
-            {
-                new GradientColorKey(
-                    Color.white,
-                    0f),
-                new GradientColorKey(
-                    Color.white,
-                    1f)
-            },
-            new[]
-            {
-                new GradientAlphaKey(0f, 0f),
-                new GradientAlphaKey(1f, 1f)
-            });
-        ParticleSystem.ColorOverLifetimeModule color =
-            system.colorOverLifetime;
-        color.enabled = true;
-        color.color =
-            new ParticleSystem.MinMaxGradient(gradient);
-    }
-
-    static void ConfigureSparkSize(
-        ParticleSystem system)
-    {
-        ParticleSystem.SizeOverLifetimeModule size =
-            system.sizeOverLifetime;
-        size.enabled = true;
-        size.separateAxes = true;
-        size.x =
-            new ParticleSystem.MinMaxCurve(
-                1f,
-                AnimationCurve.Linear(
-                    0f,
-                    1f,
-                    1f,
-                    0.5f));
-        size.y =
-            new ParticleSystem.MinMaxCurve(
-                1f,
-                new AnimationCurve(
-                    new Keyframe(0f, 11f),
-                    new Keyframe(0.2684449f, 3f),
-                    new Keyframe(1f, 0f)));
-        size.z =
-            new ParticleSystem.MinMaxCurve(1f);
-    }
-
-    static void ConfigureParticleRenderer(
-        ParticleSystem system,
-        Material material,
-        int sortingOrder,
-        bool velocityAligned)
-    {
-        ParticleSystemRenderer renderer =
-            system.GetComponent<ParticleSystemRenderer>();
-        renderer.renderMode =
-            ParticleSystemRenderMode.Billboard;
-        renderer.alignment =
-            velocityAligned
-                ? ParticleSystemRenderSpace.Velocity
-                : ParticleSystemRenderSpace.View;
-        renderer.sharedMaterial = material;
-        renderer.sortingOrder = sortingOrder;
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.motionVectorGenerationMode =
-            MotionVectorGenerationMode.ForceNoMotion;
-    }
-
     static Material CreateMaterial(
         Shader shader,
         string materialName,
@@ -1967,132 +1536,16 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         return material;
     }
 
-    static Material CreateGlowMaterial(
-        Shader shader,
-        Texture distortionTexture,
-        Texture smokeTexture,
-        Texture detailTexture,
-        string materialName)
-    {
-        Material material = new(shader)
-        {
-            name = materialName,
-            hideFlags = HideFlags.DontSave,
-            renderQueue = (int)RenderQueue.AlphaTest,
-            enableInstancing = true
-        };
-        material.SetTexture(
-            "_DistortionTex",
-            distortionTexture != null
-                ? distortionTexture
-                : Texture2D.grayTexture);
-        material.SetTexture(
-            "_SmokeTex",
-            smokeTexture != null
-                ? smokeTexture
-                : Texture2D.whiteTexture);
-        material.SetTexture(
-            "_DetailTex",
-            detailTexture != null
-                ? detailTexture
-                : Texture2D.whiteTexture);
-        return material;
-    }
-
-    static Material CreateSparkMaterial(
-        Shader shader,
-        Texture sparkTexture,
-        Texture noiseTexture,
-        Texture detailTexture)
-    {
-        Material material = new(shader)
-        {
-            name = "MI_spark_Runtime",
-            hideFlags = HideFlags.DontSave,
-            renderQueue = (int)RenderQueue.AlphaTest,
-            enableInstancing = true
-        };
-        material.SetTexture(
-            "_MainTex",
-            sparkTexture != null
-                ? sparkTexture
-                : Texture2D.whiteTexture);
-        material.SetTexture(
-            "_NoiseTex",
-            noiseTexture != null
-                ? noiseTexture
-                : Texture2D.grayTexture);
-        material.SetTexture(
-            "_DetailTex",
-            detailTexture != null
-                ? detailTexture
-                : Texture2D.whiteTexture);
-        material.SetColor(
-            "_SparkColor",
-            new Color(
-                30331.626f,
-                0f,
-                202.21084f,
-                1f));
-        return material;
-    }
-
     static Texture2D LoadTexture(string textureName)
     {
         return Resources.Load<Texture2D>(
             TextureResourceRoot + textureName);
     }
 
-    static void UpdateParticleSystemPose(
-        ParticleSystem system,
-        Vector3 worldPosition,
-        Quaternion worldRotation)
-    {
-        if (system == null)
-            return;
-
-        system.transform.SetPositionAndRotation(
-            worldPosition,
-            worldRotation);
-        system.transform.localScale = Vector3.one;
-    }
-
-    static void SetSystemEmission(
-        ParticleSystem system,
-        bool shouldEmit)
-    {
-        if (system == null)
-            return;
-
-        if (shouldEmit)
-            PlaySystem(system);
-        else
-            StopEmitting(system);
-    }
-
-    static void PlaySystem(ParticleSystem system)
-    {
-        if (system == null || system.isEmitting)
-            return;
-
-        system.Play(true);
-    }
-
-    static void StopEmitting(ParticleSystem system)
-    {
-        if (system == null || system.isStopped)
-            return;
-
-        system.Stop(
-            true,
-            ParticleSystemStopBehavior.StopEmitting);
-    }
-
     void DestroyRuntimeObjects()
     {
         runtimeReady = false;
         wasAttacking = false;
-        swordAuraEmitting = false;
         slashTrailEmitting = false;
         activeSlashWindowIndex = -1;
         activeRibbonSegmentId = -1;
@@ -2104,9 +1557,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         ribbonContinuityBreakCount = 0;
         ribbonAdaptiveSubdivisionCount = 0;
         ribbonArcInterpolatedSubdivisionCount = 0;
-        swordEmber = null;
-        swordSpark = null;
-        slashEmber = null;
         Mesh meshToDestroy = ribbonMesh;
         ribbonMesh = null;
         ribbonMeshFilter = null;
@@ -2130,11 +1580,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 
         DestroyRuntimeObject(meshToDestroy);
         DestroyRuntimeObject(ribbonMaterial);
-        DestroyRuntimeObject(emberMaterial);
-        DestroyRuntimeObject(sparkMaterial);
         ribbonMaterial = null;
-        emberMaterial = null;
-        sparkMaterial = null;
     }
 
     static void DestroyRuntimeObject(Object target)
