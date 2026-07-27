@@ -262,9 +262,9 @@ public static class MannyAnimationSetup
     };
     static readonly string[] AttackSourcePaths =
     {
-        AttackAnimationFolder + "/AS_HK_Combo3.FBX",
-        AttackAnimationFolder + "/AS_HK_Combo5.FBX",
-        AttackAnimationFolder + "/AS_HK_JumpAttack2.FBX"
+        AttackAnimationFolder + "/AS_HK_Combo3.fbx",
+        AttackAnimationFolder + "/AS_HK_Combo5.fbx",
+        AttackAnimationFolder + "/AS_HK_JumpAttack2.fbx"
     };
     static readonly string[] RollClipPaths =
     {
