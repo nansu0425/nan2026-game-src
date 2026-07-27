@@ -149,7 +149,8 @@ public static class DarkKnightPlayerSetup
                 "the cloth-ready male Full prefab with two Cloth components, " +
                 "seven body colliders, a 0.165 spine_05 radius, and a " +
                 "roll-aware cloak profile. The Dark Knight sword is attached " +
-                "to hand_r through RightHandSwordSocket.");
+                "to hand_r through RightHandSwordSocket, with the sound-free " +
+                "Dark Sword and Dark SlashTrail VFX driver enabled.");
             return true;
         }
         catch (Exception exception)
@@ -217,6 +218,8 @@ public static class DarkKnightPlayerSetup
                 swordModel,
                 swordMaterial,
                 previewScene);
+            if (instance.GetComponent<DarkKnightDarkSlashVfx>() == null)
+                instance.AddComponent<DarkKnightDarkSlashVfx>();
             ConfigureClothForWebGL(instance);
             RestoreInvalidSkinnedMeshBounds(instance, sourceModel);
             ValidateFiniteSkinnedMeshBounds(instance);
@@ -500,6 +503,15 @@ public static class DarkKnightPlayerSetup
             throw new InvalidOperationException(
                 "The generated Dark Knight visual has no marker-synchronized " +
                 "locomotion component.");
+        }
+
+        DarkKnightDarkSlashVfx[] darkSlashVfx =
+            visual.GetComponents<DarkKnightDarkSlashVfx>();
+        if (darkSlashVfx.Length != 1)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight visual must have exactly one " +
+                "sound-free DarkKnightDarkSlashVfx component.");
         }
 
         DarkKnightRollClothController[] rollClothControllers =
