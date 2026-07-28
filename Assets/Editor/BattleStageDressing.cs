@@ -387,10 +387,15 @@ public static class BattleStageDressing
     {
         Material stone = EnsureTexturedMaterial(
             "M_Dressing_Stone", new Vector2(6f, 6f), new Color(0.72f, 0.70f, 0.66f, 1f));
+        Material cuttableStone = EnsureTexturedMaterial(
+            "M_Dressing_Stone_Cuttable",
+            new Vector2(6f, 6f),
+            new Color(0.72f, 0.70f, 0.66f, 1f),
+            "NAN2026/Lit Crevasse Stencil");
         Material ramp = EnsureTexturedMaterial(
             "M_Dressing_Ramp", new Vector2(3f, 3f), new Color(1f, 0.93f, 0.80f, 1f));
 
-        SetMaterial(stageRoot.Find("Platforms"), stone);
+        SetMaterial(stageRoot.Find("Platforms"), cuttableStone);
         SetMaterial(stageRoot.Find("Boundary"), stone);
         SetMaterial(stageRoot.Find("Ramps"), ramp);
     }
@@ -416,17 +421,29 @@ public static class BattleStageDressing
     /// (gamma 변환이 끼어 미세하게 어긋난다) 매번 덮어쓰면 두 값이 서로를 밀어내며 실행할
     /// 때마다 diff 가 난다(규칙 18 ①). 값을 바꾸려면 에셋을 지우고 다시 실행한다.
     /// </summary>
-    static Material EnsureTexturedMaterial(string name, Vector2 tiling, Color tint)
+    static Material EnsureTexturedMaterial(
+        string name,
+        Vector2 tiling,
+        Color tint,
+        string shaderName = "Universal Render Pipeline/Lit")
     {
         string path = MaterialFolder + "/" + name + ".mat";
 
+        Shader shader = Shader.Find(shaderName);
+        if (shader == null)
+            throw new InvalidOperationException(shaderName + " 셰이더를 찾지 못했습니다.");
+
         Material existing = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (existing != null)
-            return existing;
+        {
+            if (existing.shader != shader)
+            {
+                existing.shader = shader;
+                EditorUtility.SetDirty(existing);
+            }
 
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-        if (shader == null)
-            throw new InvalidOperationException("Universal Render Pipeline/Lit 셰이더를 찾지 못했습니다.");
+            return existing;
+        }
 
         Texture2D albedo = AssetDatabase.LoadAssetAtPath<Texture2D>(CobblestoneAlbedoPath);
         Texture2D normal = AssetDatabase.LoadAssetAtPath<Texture2D>(CobblestoneNormalPath);

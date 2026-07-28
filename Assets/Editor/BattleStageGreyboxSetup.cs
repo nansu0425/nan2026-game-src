@@ -60,6 +60,9 @@ public static class BattleStageGreyboxSetup
     const string PlacedEnemiesName = "PlacedEnemies";
     const string InteractionsName = "Interactions";
     const string StagePortalName = "StagePortal";
+    const int GroundLayer = 6;
+    const string CrevasseCuttableLitShaderName =
+        "NAN2026/Lit Crevasse Stencil";
 
     const string EnemyPrefabPath = "Assets/Prefabs/Enemy_Chaser.prefab";
     const string LootDropPrefabPath = "Assets/Prefabs/LootDrop_Temp.prefab";
@@ -404,6 +407,7 @@ public static class BattleStageGreyboxSetup
             expected.Add(platform.Name);
             GameObject box = EnsureBox(
                 platformRoot.transform, platform.Name, materials.Highground);
+            box.layer = GroundLayer;
             box.transform.localPosition = new Vector3(
                 platform.Center.x, platform.Height * 0.5f, platform.Center.y);
             box.transform.localRotation = Quaternion.identity;
@@ -1806,7 +1810,10 @@ public static class BattleStageGreyboxSetup
     {
         return new GreyboxMaterials(
             EnsureMaterial("M_Greybox_Wall", new Color(0.24f, 0.25f, 0.29f)),
-            EnsureMaterial("M_Greybox_Highground", new Color(0.52f, 0.50f, 0.45f)),
+            EnsureMaterial(
+                "M_Greybox_Highground",
+                new Color(0.52f, 0.50f, 0.45f),
+                shaderName: CrevasseCuttableLitShaderName),
             // 경사로만 눈에 띄는 색을 준다 — 올라갈 수 있는 곳을 한눈에 읽게 한다.
             EnsureMaterial("M_Greybox_Ramp", new Color(0.70f, 0.56f, 0.26f)),
             EnsureMaterial("M_Greybox_Obstacle", new Color(0.31f, 0.35f, 0.42f)),
@@ -1842,19 +1849,29 @@ public static class BattleStageGreyboxSetup
         return AssetDatabase.LoadAssetAtPath<Material>(path);
     }
 
-    static Material EnsureMaterial(string name, Color color, bool emissive = false)
+    static Material EnsureMaterial(
+        string name,
+        Color color,
+        bool emissive = false,
+        string shaderName = "Universal Render Pipeline/Lit")
     {
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+        Shader shader = Shader.Find(shaderName);
         if (shader == null)
         {
             throw new InvalidOperationException(
-                "Universal Render Pipeline/Lit 셰이더를 찾지 못했습니다.");
+                shaderName + " 셰이더를 찾지 못했습니다.");
         }
 
         string path = MaterialFolder + "/" + name + ".mat";
         Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (material != null)
         {
+            if (material.shader != shader)
+            {
+                material.shader = shader;
+                EditorUtility.SetDirty(material);
+            }
+
             // 이미 있으면 값을 다시 쓰지 않는다. URP 는 import 때마다 legacy 별칭 _Color 를
             // _BaseColor 에서 다시 계산하는데(gamma 변환이 끼어 미세하게 어긋난다), 우리가
             // 매번 덮어쓰면 두 값이 서로를 밀어내며 실행할 때마다 diff 가 난다(규칙 18 ①).
