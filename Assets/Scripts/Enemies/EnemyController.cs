@@ -355,16 +355,28 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         DeliverAttack();
     }
 
+    /// <summary>
+    /// 근접 부채꼴 판정(<see cref="IsTargetInsideAttackArc"/>)으로 때리는 유형인가.
+    /// 사격형은 투사체로 때리므로 부채꼴 자체가 없다.
+    ///
+    /// <para><b>타격 전달과 디버그 표시가 같은 값을 본다.</b> 둘이 갈라지면 화면에는
+    /// 부채꼴이 그려지는데 실제 판정은 다른 경로로 도는 상태가 되어, 히트박스 디버그가
+    /// 거짓말을 하게 된다.</para>
+    /// </summary>
+    bool UsesMeleeArc =>
+        definition != null &&
+        definition.archetype != EnemyDefinition.Archetype.Shooter;
+
     /// <summary>타격의 전달 — 유형이 갈리는 유일한 지점.</summary>
     void DeliverAttack()
     {
-        if (definition.archetype == EnemyDefinition.Archetype.Shooter)
+        if (UsesMeleeArc)
         {
-            FireProjectile();
+            ApplyDamage();
             return;
         }
 
-        ApplyDamage();
+        FireProjectile();
     }
 
     /// <summary>
@@ -504,9 +516,11 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     void ShowAttackHitboxDebug()
     {
 #if UNITY_EDITOR
+        // UsesMeleeArc 가 definition null 도 함께 걸러 준다. 사격형에서 꺼지는 것이
+        // 핵심이다 — 부채꼴을 그려 봐야 그 유형은 그 판정으로 때리지 않는다.
         if (!showAttackHitbox ||
-            !CombatHitboxDebugSettings.ShowAllCombatHitboxes ||
-            definition == null)
+            !UsesMeleeArc ||
+            !CombatHitboxDebugSettings.ShowAllCombatHitboxes)
         {
             HideAttackHitboxDebug();
             return;
