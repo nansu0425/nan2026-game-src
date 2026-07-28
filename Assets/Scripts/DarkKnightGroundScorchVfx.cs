@@ -16,7 +16,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         "VFX/GroundImpact/Dark/DarkImpactFrame";
     const string TextureResourceRoot =
         "VFX/GroundImpact/Dark/Textures/";
-    const string MaskTextureName = "T_GroundImpact_Mask";
+    const string MaskTextureName = "T_GroundImpact_BlockMask";
+    const string NormalTextureName = "T_GroundImpact_BlockNormal";
     const string NoiseTextureName = "T_GroundImpact_Noise";
     const float DependencyRetryInterval = 1f;
     const int MaximumRaycastHits = 12;
@@ -47,14 +48,38 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField, Min(1f)] float skillFrameRate = 30f;
     [SerializeField, Min(0)] int impactFrame = 26;
 
-    [Header("Forward ground footprint")]
+    [Header("Legacy forward footprint (combat range reference)")]
     [SerializeField, Min(0.1f)] float forwardLength = 15f;
     [SerializeField, Min(0.05f)] float nearWidth = 0.35f;
     [SerializeField, Min(0.1f)] float farWidth = 8f;
     [SerializeField, Min(0f)] float startOffset = 0.15f;
     [SerializeField, Range(0.2f, 3f)] float widthExponent = 0.85f;
-    [SerializeField, Range(3, 17)] int gridColumns = 9;
-    [SerializeField, Range(3, 33)] int gridRows = 21;
+    [Header("Circular ground fracture")]
+    [SerializeField] bool enableGroundScorchRendering = true;
+    [SerializeField, Min(0.5f)] float circularCrackRadius = 2f;
+    [SerializeField, Range(9, 33)] int gridColumns = 25;
+    [SerializeField, Range(9, 33)] int gridRows = 25;
+
+    [Header("Shallow crater mesh")]
+    [SerializeField, Range(0f, 0.2f)] float craterRimHeight = 0.16f;
+    [SerializeField, Range(0.35f, 0.9f)]
+    float craterRimRadiusRatio = 0.7f;
+    [SerializeField, Range(0.05f, 0.3f)]
+    float craterRimHalfWidthRatio = 0.12f;
+    [SerializeField, Range(0f, 0.02f)]
+    float craterCenterInset = 0.01f;
+    [SerializeField, Range(0f, 1f)] float craterInteriorAo = 0.45f;
+
+    [Header("Impact rock debris")]
+    [SerializeField] bool enableImpactDebris;
+    [SerializeField, Range(4, 32)] int debrisCount = 18;
+    [SerializeField, Min(0.01f)] float debrisMinimumSize = 0.1f;
+    [SerializeField, Min(0.01f)] float debrisMaximumSize = 0.32f;
+    [SerializeField, Min(0f)] float debrisMinimumSpeed = 2.4f;
+    [SerializeField, Min(0f)] float debrisMaximumSpeed = 5.2f;
+    [SerializeField, Min(0f)] float debrisGravity = 2f;
+    [SerializeField] Color debrisColor =
+        new(0.09f, 0.065f, 0.055f, 1f);
 
     [Header("Ground projection")]
     [SerializeField] LayerMask groundLayers = 1 << GroundLayer;
@@ -86,8 +111,16 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField] Color scorchColor =
         new(0.004f, 0.001f, 0.0005f, 1f);
     [SerializeField, Min(0f)] float emissionIntensity = 2.5f;
-    [SerializeField, Range(0f, 1f)] float scorchOpacity = 0.5f;
+    [SerializeField, Range(0f, 1f)] float scorchOpacity = 0.65f;
     [SerializeField, Range(0f, 1f)] float crackOpacity = 0.9f;
+    [Header("Scorch depth illusion")]
+    [SerializeField, Range(0f, 2f)] float cavityDepth = 0.9f;
+    [SerializeField, Range(0f, 1f)] float cavityDarkness = 0.72f;
+    [SerializeField, Range(0f, 3f)] float rimLightStrength = 0.85f;
+    [SerializeField, Range(0.5f, 6f)] float depthSampleRadius = 2.25f;
+    [SerializeField, Range(0f, 3f)] float normalStrength = 1.25f;
+    [SerializeField] Vector2 depthLightDirection =
+        new(-0.65f, 0.76f);
     [SerializeField, Range(0.001f, 0.2f)]
     float revealSoftness = 0.045f;
     [SerializeField, Range(0f, 0.4f)] float revealJitter = 0.1f;
@@ -96,6 +129,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField, Min(0.1f)] float noiseTiling = 2.2f;
 
     [Header("Vefects radial lightning")]
+    [SerializeField] bool enableShockwaveDomeRendering;
+    [SerializeField] bool enableRadialGroundBoltRendering = true;
     [SerializeField] Mesh vefectsShockwaveMesh;
     [SerializeField] Texture2D vefectsZapTexture;
     [SerializeField] Texture2D vefectsImpactNoiseTexture;
@@ -130,7 +165,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     // the source particle's polar UV/core scale for the follow camera; it
     // does not control screen coverage.
     [SerializeField, Min(1f)]
-    float impactFrameBillboardWorldSize = 150f;
+    float impactFrameBillboardWorldSize = 100f;
 
     [Header("Vefects shockwave distortion")]
     [SerializeField] bool enableImpactDistortion = true;
@@ -181,6 +216,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     Material runtimeShockwaveMaterial;
     Material runtimeRadialBoltMaterial;
     Material runtimeImpactFrameMaterial;
+    Material runtimeDebrisMaterial;
+    Mesh runtimeDebrisMesh;
     ScorchInstance[] scorchInstances;
     readonly RaycastHit[] raycastHits =
         new RaycastHit[MaximumRaycastHits];
@@ -275,6 +312,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         public int[] RadialBoltIndices;
         public float RadialSeed;
         public bool ShockwaveActive;
+        public ParticleSystem DebrisParticles;
     }
 
     public bool IsRuntimeReady => runtimeReady;
@@ -504,8 +542,28 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         farWidth = Mathf.Max(nearWidth, farWidth);
         startOffset = Mathf.Clamp(startOffset, 0f, forwardLength);
         widthExponent = Mathf.Clamp(widthExponent, 0.2f, 3f);
-        gridColumns = Mathf.Clamp(gridColumns, 3, 17);
-        gridRows = Mathf.Clamp(gridRows, 3, 33);
+        circularCrackRadius = Mathf.Max(0.5f, circularCrackRadius);
+        gridColumns = Mathf.Clamp(gridColumns, 9, 33);
+        gridRows = Mathf.Clamp(gridRows, 9, 33);
+        craterRimHeight = Mathf.Clamp(craterRimHeight, 0f, 0.2f);
+        craterRimRadiusRatio = Mathf.Clamp(
+            craterRimRadiusRatio,
+            0.35f,
+            0.9f);
+        craterRimHalfWidthRatio = Mathf.Clamp(
+            craterRimHalfWidthRatio,
+            0.05f,
+            Mathf.Min(0.3f, 1f - craterRimRadiusRatio));
+        debrisCount = Mathf.Clamp(debrisCount, 4, 32);
+        debrisMinimumSize = Mathf.Max(0.01f, debrisMinimumSize);
+        debrisMaximumSize = Mathf.Max(
+            debrisMinimumSize,
+            debrisMaximumSize);
+        debrisMinimumSpeed = Mathf.Max(0f, debrisMinimumSpeed);
+        debrisMaximumSpeed = Mathf.Max(
+            debrisMinimumSpeed,
+            debrisMaximumSpeed);
+        debrisGravity = Mathf.Max(0f, debrisGravity);
         raycastHeight = Mathf.Max(0.5f, raycastHeight);
         raycastDistance = Mathf.Max(
             raycastHeight + 0.5f,
@@ -515,6 +573,11 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         maximumTriangleHeightDelta =
             Mathf.Max(0.05f, maximumTriangleHeightDelta);
         surfaceOffset = Mathf.Clamp(surfaceOffset, 0.001f, 0.03f);
+        craterCenterInset = Mathf.Clamp(
+            craterCenterInset,
+            0f,
+            Mathf.Max(0f, surfaceOffset - 0.002f));
+        craterInteriorAo = Mathf.Clamp01(craterInteriorAo);
         fallbackForwardOffset = Mathf.Max(0f, fallbackForwardOffset);
         growthDuration = Mathf.Max(0.05f, growthDuration);
         hotHoldDuration = Mathf.Max(0f, hotHoldDuration);
@@ -525,6 +588,18 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         emissionIntensity = Mathf.Max(0f, emissionIntensity);
         scorchOpacity = Mathf.Clamp01(scorchOpacity);
         crackOpacity = Mathf.Clamp01(crackOpacity);
+        cavityDepth = Mathf.Clamp(cavityDepth, 0f, 2f);
+        cavityDarkness = Mathf.Clamp01(cavityDarkness);
+        rimLightStrength = Mathf.Clamp(rimLightStrength, 0f, 3f);
+        depthSampleRadius = Mathf.Clamp(
+            depthSampleRadius,
+            0.5f,
+            6f);
+        normalStrength = Mathf.Clamp(normalStrength, 0f, 3f);
+        if (depthLightDirection.sqrMagnitude < 0.0001f)
+            depthLightDirection = new Vector2(-0.65f, 0.76f);
+        else
+            depthLightDirection.Normalize();
         revealSoftness = Mathf.Clamp(
             revealSoftness,
             0.001f,
@@ -677,6 +752,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         }
         Texture2D packedMask = Resources.Load<Texture2D>(
             TextureResourceRoot + MaskTextureName);
+        Texture2D normalTexture = Resources.Load<Texture2D>(
+            TextureResourceRoot + NormalTextureName);
         Texture2D noiseTexture = Resources.Load<Texture2D>(
             TextureResourceRoot + NoiseTextureName);
         bool hasDistortionResources =
@@ -686,6 +763,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             radialShader == null ||
             impactFrameShader == null ||
             packedMask == null ||
+            normalTexture == null ||
             noiseTexture == null ||
             vefectsShockwaveMesh == null ||
             vefectsZapTexture == null ||
@@ -697,7 +775,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             {
                 Debug.LogError(
                     "Dark ground impact resources are incomplete. The " +
-                    "Resources shaders/textures and the serialized Vefects " +
+                    "Resources mask/normal shaders and textures plus the " +
+                    "serialized Vefects " +
                     "Depth_02 mesh, zap texture, blue-noise texture, and " +
                     "radial-core LUT plus shockwave-distortion textures are " +
                     "required.",
@@ -714,7 +793,9 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             renderQueue = 2900
         };
         runtimeMaterial.SetTexture("_PackedMask", packedMask);
+        runtimeMaterial.SetTexture("_NormalMap", normalTexture);
         runtimeMaterial.SetTexture("_NoiseTex", noiseTexture);
+        runtimeMaterial.SetFloat("_NormalStrength", normalStrength);
         runtimeMaterial.SetColor("_HotColor", hotColor);
         runtimeMaterial.SetColor("_ScorchColor", scorchColor);
         runtimeMaterial.SetFloat(
@@ -722,6 +803,30 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             emissionIntensity);
         runtimeMaterial.SetFloat("_ScorchOpacity", scorchOpacity);
         runtimeMaterial.SetFloat("_CrackOpacity", crackOpacity);
+        runtimeMaterial.SetFloat(
+            "_CraterRimRadiusRatio",
+            craterRimRadiusRatio);
+        runtimeMaterial.SetFloat(
+            "_CraterRimHalfWidthRatio",
+            craterRimHalfWidthRatio);
+        runtimeMaterial.SetFloat(
+            "_CraterInteriorAO",
+            craterInteriorAo);
+        runtimeMaterial.SetFloat("_CavityDepth", cavityDepth);
+        runtimeMaterial.SetFloat("_CavityDarkness", cavityDarkness);
+        runtimeMaterial.SetFloat(
+            "_RimLightStrength",
+            rimLightStrength);
+        runtimeMaterial.SetFloat(
+            "_DepthSampleRadius",
+            depthSampleRadius);
+        runtimeMaterial.SetVector(
+            "_DepthLightDirection",
+            new Vector4(
+                depthLightDirection.x,
+                depthLightDirection.y,
+                0f,
+                0f));
         runtimeMaterial.SetFloat("_RevealSoftness", revealSoftness);
         runtimeMaterial.SetFloat("_RevealJitter", revealJitter);
         runtimeMaterial.SetFloat("_HotFrontWidth", hotFrontWidth);
@@ -795,6 +900,32 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         runtimeImpactFrameMaterial.SetFloat(
             ImpactFieldScaleProperty,
             currentImpactFrameFieldScale);
+
+        if (enableImpactDebris)
+        {
+            Shader debrisShader = Shader.Find(
+                "Universal Render Pipeline/Lit");
+            if (debrisShader == null)
+            {
+                debrisShader = Shader.Find(
+                    "Universal Render Pipeline/Simple Lit");
+            }
+            if (debrisShader != null)
+            {
+                runtimeDebrisMaterial = new Material(debrisShader)
+                {
+                    name = "MI_DarkImpactDebris_Runtime",
+                    hideFlags = HideFlags.DontSave
+                };
+                runtimeDebrisMaterial.SetColor(
+                    "_BaseColor",
+                    debrisColor);
+                runtimeDebrisMaterial.SetFloat(
+                    "_Smoothness",
+                    0.08f);
+            }
+            runtimeDebrisMesh = CreateDebrisMesh();
+        }
 
         GameObject rootObject = new("DarkGroundScorchVFX");
         rootObject.hideFlags = HideFlags.DontSave;
@@ -1046,6 +1177,22 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         ConfigureEffectRenderer(radialBoltRenderer, 7);
         radialBoltRenderer.enabled = false;
 
+        ParticleSystem debrisParticles = null;
+        if (enableImpactDebris)
+        {
+            GameObject debrisObject = new("ImpactRockDebris");
+            debrisObject.hideFlags = HideFlags.DontSave;
+            debrisObject.layer = gameObject.layer;
+            debrisObject.transform.SetParent(
+                scorchObject.transform,
+                false);
+            debrisObject.transform.localPosition =
+                Vector3.up * 0.04f;
+            debrisParticles =
+                debrisObject.AddComponent<ParticleSystem>();
+            ConfigureDebrisParticles(debrisParticles);
+        }
+
         int vertexCount = gridColumns * gridRows;
         int maximumIndexCount =
             (gridColumns - 1) * (gridRows - 1) * 6;
@@ -1079,7 +1226,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             RadialBoltRevealUvs =
                 new Vector2[radialBoltCount * 4],
             RadialBoltIndices =
-                new int[radialBoltCount * 6]
+                new int[radialBoltCount * 6],
+            DebrisParticles = debrisParticles
         };
         scorchObject.SetActive(false);
         return instance;
@@ -1097,6 +1245,101 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         renderer.motionVectorGenerationMode =
             MotionVectorGenerationMode.ForceNoMotion;
         renderer.allowOcclusionWhenDynamic = false;
+    }
+
+    void ConfigureDebrisParticles(ParticleSystem particles)
+    {
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = false;
+        main.playOnAwake = false;
+        main.duration = 1f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 32;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 1.05f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(
+            debrisMinimumSpeed,
+            debrisMaximumSpeed);
+        main.startSize = new ParticleSystem.MinMaxCurve(
+            debrisMinimumSize,
+            debrisMaximumSize);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.gravityModifier = debrisGravity;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.enabled = false;
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Hemisphere;
+        shape.radius = 0.42f;
+        shape.randomDirectionAmount = 0.18f;
+
+        ParticleSystem.RotationOverLifetimeModule rotation =
+            particles.rotationOverLifetime;
+        rotation.enabled = true;
+        rotation.separateAxes = true;
+        rotation.x = new ParticleSystem.MinMaxCurve(-5f, 5f);
+        rotation.y = new ParticleSystem.MinMaxCurve(-7f, 7f);
+        rotation.z = new ParticleSystem.MinMaxCurve(-6f, 6f);
+
+        ParticleSystemRenderer renderer =
+            particles.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Mesh;
+        renderer.mesh = runtimeDebrisMesh;
+        renderer.sharedMaterial = runtimeDebrisMaterial;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+    }
+
+    static Mesh CreateDebrisMesh()
+    {
+        Mesh mesh = new()
+        {
+            name = "DarkImpactDebris_RuntimeMesh",
+            hideFlags = HideFlags.DontSave
+        };
+        mesh.vertices = new[]
+        {
+            new Vector3(-0.62f, -0.34f, -0.48f),
+            new Vector3(0.53f, -0.29f, -0.57f),
+            new Vector3(0.68f, -0.22f, 0.41f),
+            new Vector3(-0.49f, -0.31f, 0.59f),
+            new Vector3(-0.38f, 0.43f, -0.32f),
+            new Vector3(0.41f, 0.51f, -0.35f),
+            new Vector3(0.47f, 0.38f, 0.34f),
+            new Vector3(-0.31f, 0.47f, 0.39f)
+        };
+        mesh.triangles = new[]
+        {
+            0, 2, 1, 0, 3, 2,
+            4, 5, 6, 4, 6, 7,
+            0, 1, 5, 0, 5, 4,
+            1, 2, 6, 1, 6, 5,
+            2, 3, 7, 2, 7, 6,
+            3, 0, 4, 3, 4, 7
+        };
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    void EmitImpactDebris(ScorchInstance instance)
+    {
+        if (!enableImpactDebris ||
+            instance?.DebrisParticles == null ||
+            runtimeDebrisMesh == null ||
+            runtimeDebrisMaterial == null)
+        {
+            return;
+        }
+
+        instance.DebrisParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        instance.DebrisParticles.Emit(debrisCount);
+        instance.DebrisParticles.Play();
     }
 
     void UpdateSkillImpactTrigger()
@@ -1244,11 +1487,14 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         instance.Active = true;
         instance.ShockwaveActive = true;
         instance.GameObject.SetActive(true);
-        instance.Renderer.enabled = true;
+        instance.Renderer.enabled = enableGroundScorchRendering;
         instance.ShockwaveObject.SetActive(true);
-        instance.ShockwaveRenderer.enabled = true;
+        instance.ShockwaveRenderer.enabled =
+            enableShockwaveDomeRendering;
         instance.RadialBoltObject.SetActive(true);
-        instance.RadialBoltRenderer.enabled = true;
+        instance.RadialBoltRenderer.enabled =
+            enableRadialGroundBoltRendering;
+        EmitImpactDebris(instance);
         ApplyInstanceProperties(instance, 0f);
         ApplyShockwaveProperties(instance, 0f);
 
@@ -1890,17 +2136,13 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         instance.Transform.localScale = Vector3.one;
 
         Vector3 right = instance.Transform.right;
+        float diameter = circularCrackRadius * 2f;
         int vertexIndex = 0;
         for (int row = 0; row < gridRows; row++)
         {
             float rowT = row / (float)(gridRows - 1);
-            float distance = Mathf.Lerp(
-                Mathf.Min(startOffset, forwardLength),
-                forwardLength,
-                rowT);
-            float widthT = Mathf.Pow(rowT, widthExponent);
-            float halfWidth =
-                Mathf.Lerp(nearWidth, farWidth, widthT) * 0.5f;
+            float forwardDistance =
+                (rowT - 0.5f) * diameter;
 
             for (int column = 0;
                  column < gridColumns;
@@ -1909,10 +2151,19 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 float columnT =
                     column / (float)(gridColumns - 1);
                 float lateral =
-                    Mathf.Lerp(-halfWidth, halfWidth, columnT);
+                    (columnT - 0.5f) * diameter;
+                float normalizedLateral =
+                    (columnT - 0.5f) * 2f;
+                float normalizedForward =
+                    (rowT - 0.5f) * 2f;
+                float normalizedRadius = Mathf.Sqrt(
+                    normalizedLateral * normalizedLateral +
+                    normalizedForward * normalizedForward);
+                float craterHeight =
+                    EvaluateCraterHeight(normalizedRadius);
                 Vector3 probe =
                     anchor.point +
-                    forward * distance +
+                    forward * forwardDistance +
                     right * lateral;
                 if (TryFindGroundHit(
                         probe,
@@ -1921,7 +2172,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 {
                     Vector3 worldPosition =
                         groundHit.point +
-                        groundHit.normal * surfaceOffset;
+                        groundHit.normal *
+                        (surfaceOffset + craterHeight);
                     instance.Vertices[vertexIndex] =
                         instance.Transform.InverseTransformPoint(
                             worldPosition);
@@ -1935,7 +2187,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 else
                 {
                     instance.Vertices[vertexIndex] =
-                        new Vector3(lateral, 0f, distance);
+                        new Vector3(lateral, 0f, forwardDistance);
                     instance.Normals[vertexIndex] = Vector3.up;
                     instance.WorldHeights[vertexIndex] =
                         float.PositiveInfinity;
@@ -1943,7 +2195,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 }
 
                 instance.Uvs[vertexIndex] =
-                    new Vector2(columnT, 0.5f + rowT * 0.5f);
+                    new Vector2(columnT, rowT);
                 vertexIndex++;
             }
         }
@@ -1988,9 +2240,44 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             MeshTopology.Triangles,
             0,
             true);
+        instance.Mesh.RecalculateNormals();
         instance.Mesh.RecalculateBounds();
         triangleCount = indexCount / 3;
         return true;
+    }
+
+    float EvaluateCraterHeight(float normalizedRadius)
+    {
+        float innerRimRadius = Mathf.Max(
+            0f,
+            craterRimRadiusRatio - craterRimHalfWidthRatio);
+        float outerRimRadius = Mathf.Min(
+            1f,
+            craterRimRadiusRatio + craterRimHalfWidthRatio);
+        float innerRise = Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.InverseLerp(
+                innerRimRadius,
+                craterRimRadiusRatio,
+                normalizedRadius));
+        float outerFall = 1f - Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.InverseLerp(
+                craterRimRadiusRatio,
+                outerRimRadius,
+                normalizedRadius));
+        float rim = innerRise * outerFall;
+        float center = 1f - Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.InverseLerp(
+                0f,
+                Mathf.Max(innerRimRadius, 0.001f),
+                normalizedRadius));
+        return rim * craterRimHeight -
+               center * craterCenterInset;
     }
 
     void TryAddTriangle(
@@ -2247,18 +2534,6 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     {
         float progress = Mathf.Clamp01(
             age / Mathf.Max(growthDuration, 0.001f));
-        float hotFadeStart = growthDuration * 0.55f;
-        float hotFadeEnd =
-            Mathf.Max(
-                hotFadeStart + 0.001f,
-                growthDuration + hotHoldDuration);
-        float hotFade = 1f - Mathf.SmoothStep(
-            0f,
-            1f,
-            Mathf.InverseLerp(
-                hotFadeStart,
-                hotFadeEnd,
-                age));
         float fadeStart = growthDuration + scorchHoldDuration;
         float opacity = 1f - Mathf.SmoothStep(
             0f,
@@ -2270,7 +2545,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
 
         instance.Properties.Clear();
         instance.Properties.SetFloat(ProgressProperty, progress);
-        instance.Properties.SetFloat(HotFadeProperty, hotFade);
+        instance.Properties.SetFloat(HotFadeProperty, 1f);
         instance.Properties.SetFloat(OpacityProperty, opacity);
         instance.Properties.SetVector(
             NoiseOffsetProperty,
@@ -2288,6 +2563,12 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             return;
 
         DeactivateShockwave(instance);
+        if (instance.DebrisParticles != null)
+        {
+            instance.DebrisParticles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
         instance.Active = false;
         if (instance.Renderer != null)
             instance.Renderer.enabled = false;
@@ -2370,6 +2651,10 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         runtimeRadialBoltMaterial = null;
         DestroyRuntimeObject(runtimeImpactFrameMaterial);
         runtimeImpactFrameMaterial = null;
+        DestroyRuntimeObject(runtimeDebrisMaterial);
+        runtimeDebrisMaterial = null;
+        DestroyRuntimeObject(runtimeDebrisMesh);
+        runtimeDebrisMesh = null;
         lastSpawnTransform = null;
         lastSpawnMesh = null;
         lastShockwaveTransform = null;

@@ -14,9 +14,9 @@ using UnityEngine.UI;
 [InitializeOnLoad]
 public static class GroundScorchVfxPlayModeValidator
 {
-    // V9 also verifies that the impact-frame silhouette threshold uses the
-    // same polar noise as its scene-color warp instead of leaving a fixed
-    // black/white classification boundary.
+    // V10 verifies the WebGL impact frame against the source Vefects order:
+    // polar noise moves the scene sample, then a fixed erosion classifies it.
+    // It also requires pixel-aspect correction and viewport-edge protection.
     const string RequestPath =
         "Library/GroundScorchVfxValidation.request";
     const string ReportPath =
@@ -37,8 +37,6 @@ public static class GroundScorchVfxPlayModeValidator
         "Logs/GroundScorchImpactFrame.png";
     const string ImpactFrameEarlyScreenshotPath =
         "Logs/GroundScorchImpactFrameEarly.png";
-    const string ImpactFrameNoSilhouetteJitterScreenshotPath =
-        "Logs/GroundScorchImpactFrameNoSilhouetteJitter.png";
     const string ImpactFrameLateScreenshotPath =
         "Logs/GroundScorchImpactFrameLate.png";
     const string NoImpactFrameScreenshotPath =
@@ -193,8 +191,6 @@ public static class GroundScorchVfxPlayModeValidator
     static float impactFrameDifferenceRange;
     static float impactFrameDifferenceStandardDeviation;
     static float impactFrameNeighbourDifference;
-    static int impactFrameSilhouetteJitterChangedPixelCount;
-    static long impactFrameSilhouetteJitterDifferenceEnergy;
     static int impactDistortionRenderedFrameCountAtSpawn;
     static int impactDistortionChangedPixelCount;
     static long impactDistortionDifferenceEnergy;
@@ -400,8 +396,6 @@ public static class GroundScorchVfxPlayModeValidator
         impactFrameDifferenceRange = 0f;
         impactFrameDifferenceStandardDeviation = 0f;
         impactFrameNeighbourDifference = 0f;
-        impactFrameSilhouetteJitterChangedPixelCount = 0;
-        impactFrameSilhouetteJitterDifferenceEnergy = 0;
         impactDistortionRenderedFrameCountAtSpawn = 0;
         impactDistortionChangedPixelCount = 0;
         impactDistortionDifferenceEnergy = 0;
@@ -532,7 +526,11 @@ public static class GroundScorchVfxPlayModeValidator
         Shader shader = Resources.Load<Shader>(
             "VFX/GroundImpact/Dark/DarkGroundScorch");
         Texture2D mask = Resources.Load<Texture2D>(
-            "VFX/GroundImpact/Dark/Textures/T_GroundImpact_Mask");
+            "VFX/GroundImpact/Dark/Textures/" +
+            "T_GroundImpact_BlockMask");
+        Texture2D normal = Resources.Load<Texture2D>(
+            "VFX/GroundImpact/Dark/Textures/" +
+            "T_GroundImpact_BlockNormal");
         Texture2D noise = Resources.Load<Texture2D>(
             "VFX/GroundImpact/Dark/Textures/T_GroundImpact_Noise");
         Shader impactFrameShader = Resources.Load<Shader>(
@@ -541,6 +539,7 @@ public static class GroundScorchVfxPlayModeValidator
             ImpactDistortionShaderResourcePath);
         if (shader == null ||
             mask == null ||
+            normal == null ||
             noise == null ||
             shader.name != "NAN2026/VFX/Dark Ground Scorch" ||
             impactFrameShader == null ||
@@ -1573,72 +1572,41 @@ public static class GroundScorchVfxPlayModeValidator
             source.IndexOf(
                 "smearVector",
                 StringComparison.OrdinalIgnoreCase) < 0;
-        bool declaresSilhouetteThresholdJitter = Regex.IsMatch(
-            source,
-            @"\b(?:half|float)\s+_SilhouetteThresholdJitter\b",
-            RegexOptions.IgnoreCase);
-        int distortionNoiseIndex = source.IndexOf(
-            "float2 distortionNoise",
-            StringComparison.OrdinalIgnoreCase);
-        int silhouetteNoiseIndex = source.IndexOf(
-            "float sharedSilhouetteNoise",
-            StringComparison.OrdinalIgnoreCase);
-        int monochromeIndex = source.IndexOf(
-            "float monochrome",
-            StringComparison.OrdinalIgnoreCase);
-        int coreCoordinateIndex = source.IndexOf(
-            "float coreCoordinate",
-            StringComparison.OrdinalIgnoreCase);
-        int circleMaskIndex = source.IndexOf(
-            "float circleMask",
-            StringComparison.OrdinalIgnoreCase);
-        bool usesSharedSilhouetteThresholdNoise =
-            declaresSilhouetteThresholdJitter &&
-            distortionNoiseIndex >= 0 &&
-            silhouetteNoiseIndex > distortionNoiseIndex &&
-            monochromeIndex > silhouetteNoiseIndex &&
-            coreCoordinateIndex > monochromeIndex &&
-            circleMaskIndex > coreCoordinateIndex &&
+        bool usesOriginalFixedErosion =
             source.IndexOf(
-                "silhouetteThresholdOffset",
-                StringComparison.OrdinalIgnoreCase) >= 0 &&
+                "_SilhouetteThresholdJitter",
+                StringComparison.OrdinalIgnoreCase) < 0 &&
             source.IndexOf(
-                "silhouetteThresholdMinimum",
-                StringComparison.OrdinalIgnoreCase) >= 0 &&
-            source.IndexOf(
-                "silhouetteThresholdMaximum",
-                StringComparison.OrdinalIgnoreCase) >= 0 &&
-            Regex.IsMatch(
-                source,
-                @"float\s+sharedSilhouetteNoise\s*=\s*" +
-                @"clamp\s*\([^;]*signedDistortionNoise[^;]*\)",
-                RegexOptions.IgnoreCase |
-                RegexOptions.Singleline) &&
-            Regex.IsMatch(
-                source,
-                @"float\s+silhouetteThresholdOffset\s*=\s*" +
-                @"[^;]*sharedSilhouetteNoise" +
-                @"[^;]*_SilhouetteThresholdJitter" +
-                @"[^;]*silhouetteJitterPhase[^;]*;",
-                RegexOptions.IgnoreCase |
-                RegexOptions.Singleline) &&
+                "silhouetteThreshold",
+                StringComparison.OrdinalIgnoreCase) < 0 &&
             Regex.IsMatch(
                 source,
                 @"float\s+monochrome\s*=\s*smoothstep\s*\(" +
-                @"[^;]*silhouetteThresholdMinimum" +
-                @"[^;]*silhouetteThresholdMaximum[^;]*\)",
+                @"\s*0(?:\.0+)?\s*,\s*0\.1(?:0*)?\s*," +
+                @"\s*processedColor\s*\.\s*r\s*\)",
                 RegexOptions.IgnoreCase |
-                RegexOptions.Singleline) &&
+                RegexOptions.Singleline);
+        bool usesPixelAspectCorrectedDistortion =
+            source.IndexOf(
+                "pixelAspectCorrection",
+                StringComparison.OrdinalIgnoreCase) >= 0 &&
             Regex.IsMatch(
                 source,
-                @"float\s+circleMask\s*=\s*" +
-                @"smoothstep\s*\([^;]*baseCenterFalloff[^;]*\)",
-                RegexOptions.IgnoreCase |
-                RegexOptions.Singleline) &&
-            Regex.IsMatch(
-                source,
-                @"float2\s+organicDistortion\s*=\s*" +
+                @"float2\s+pixelAspectCorrection\s*=\s*" +
+                @"[^;]*impactAspect[^;]*;" +
+                @"[\s\S]*?float2\s+organicDistortion\s*=\s*" +
+                @"[^;]*pixelAspectCorrection" +
                 @"[^;]*baseCenterFalloff[^;]*;",
+                RegexOptions.IgnoreCase);
+        bool fadesDistortionAtViewportEdge =
+            source.IndexOf(
+                "edgeAxisFade",
+                StringComparison.OrdinalIgnoreCase) >= 0 &&
+            Regex.IsMatch(
+                source,
+                @"organicDistortion\s*\*=\s*" +
+                @"min\s*\(\s*edgeAxisFade\s*\.\s*x\s*," +
+                @"\s*edgeAxisFade\s*\.\s*y\s*\)",
                 RegexOptions.IgnoreCase |
                 RegexOptions.Singleline);
         int gradientSampleCount = Regex.Matches(
@@ -1756,7 +1724,9 @@ public static class GroundScorchVfxPlayModeValidator
             !declaresImpactCenter ||
             !declaresImpactAspect ||
             !declaresImpactFieldScale ||
-            !usesSharedSilhouetteThresholdNoise ||
+            !usesOriginalFixedErosion ||
+            !usesPixelAspectCorrectedDistortion ||
+            !fadesDistortionAtViewportEdge ||
             sceneColorSampleCount != 1 ||
             !usesOriginalSingleSampleWarp ||
             gradientSampleCount < 3 ||
@@ -1769,8 +1739,9 @@ public static class GroundScorchVfxPlayModeValidator
             throw new InvalidOperationException(
                 "The impact-frame shader source is not within the " +
                 "URP WebGL2/GLES3 contract, does not use the " +
-                "single-sample polar warp/shared noisy mask/core blend, or " +
-                "uses a fixed or clamped center.");
+                "single-sample polar warp/fixed erosion/core blend, pixel " +
+                "aspect correction, edge protection, or uses a fixed or " +
+                "clamped center.");
         }
 
         ShaderMessage[] messages =
@@ -1939,8 +1910,6 @@ public static class GroundScorchVfxPlayModeValidator
             impactFrameDifferenceRange < 12f ||
             impactFrameDifferenceStandardDeviation < 2f ||
             impactFrameNeighbourDifference < 0.5f ||
-            impactFrameSilhouetteJitterChangedPixelCount < 20 ||
-            impactFrameSilhouetteJitterDifferenceEnergy <= 0 ||
             !sawImpactDistortionDelay ||
             !sawImpactDistortionActive ||
             !sawImpactDistortionProgress ||
@@ -2641,24 +2610,6 @@ public static class GroundScorchVfxPlayModeValidator
                 "The active impact frame was unavailable for " +
                 "the isolated render probe.");
         }
-        if (!impactFrameMaterial.HasProperty(
-                "_SilhouetteThresholdJitter"))
-        {
-            throw new InvalidOperationException(
-                "The impact frame has no shared silhouette " +
-                "threshold-jitter property.");
-        }
-        float previousSilhouetteThresholdJitter =
-            impactFrameMaterial.GetFloat(
-                "_SilhouetteThresholdJitter");
-        if (previousSilhouetteThresholdJitter < 0.02f ||
-            previousSilhouetteThresholdJitter > 0.03f)
-        {
-            throw new InvalidOperationException(
-                "The impact-frame silhouette jitter is outside " +
-                "the bounded WebGL-safe tuning range.");
-        }
-
         const int width = 640;
         const int height = 360;
         RenderTexture renderTexture =
@@ -2677,8 +2628,6 @@ public static class GroundScorchVfxPlayModeValidator
         float previousMaterialOpacity =
             impactFrameMaterial.GetFloat("_Opacity");
         Texture2D withImpactFrame =
-            new(width, height, TextureFormat.RGBA32, false);
-        Texture2D withoutSilhouetteJitter =
             new(width, height, TextureFormat.RGBA32, false);
         Texture2D earlyImpactFrame =
             new(width, height, TextureFormat.RGBA32, false);
@@ -2700,20 +2649,6 @@ public static class GroundScorchVfxPlayModeValidator
                 0,
                 0);
             withImpactFrame.Apply();
-
-            impactFrameMaterial.SetFloat(
-                "_SilhouetteThresholdJitter",
-                0f);
-            camera.Render();
-            RenderTexture.active = renderTexture;
-            withoutSilhouetteJitter.ReadPixels(
-                new Rect(0f, 0f, width, height),
-                0,
-                0);
-            withoutSilhouetteJitter.Apply();
-            impactFrameMaterial.SetFloat(
-                "_SilhouetteThresholdJitter",
-                previousSilhouetteThresholdJitter);
 
             impactFrameRenderer.enabled = false;
             camera.Render();
@@ -2749,9 +2684,6 @@ public static class GroundScorchVfxPlayModeValidator
             File.WriteAllBytes(
                 ImpactFrameScreenshotPath,
                 withImpactFrame.EncodeToPNG());
-            File.WriteAllBytes(
-                ImpactFrameNoSilhouetteJitterScreenshotPath,
-                withoutSilhouetteJitter.EncodeToPNG());
             File.WriteAllBytes(
                 ImpactFrameEarlyScreenshotPath,
                 earlyImpactFrame.EncodeToPNG());
@@ -2845,29 +2777,6 @@ public static class GroundScorchVfxPlayModeValidator
                         neighbourPairCount)
                     : 0f;
 
-            Color32[] jitteredSilhouettePixels =
-                withImpactFrame.GetPixels32();
-            Color32[] cleanSilhouettePixels =
-                withoutSilhouetteJitter.GetPixels32();
-            for (int index = 0;
-                 index < jitteredSilhouettePixels.Length;
-                 index++)
-            {
-                Color32 jittered =
-                    jitteredSilhouettePixels[index];
-                Color32 clean =
-                    cleanSilhouettePixels[index];
-                int difference =
-                    Mathf.Abs(jittered.r - clean.r) +
-                    Mathf.Abs(jittered.g - clean.g) +
-                    Mathf.Abs(jittered.b - clean.b);
-                if (difference < 4)
-                    continue;
-
-                impactFrameSilhouetteJitterChangedPixelCount++;
-                impactFrameSilhouetteJitterDifferenceEnergy +=
-                    difference;
-            }
         }
         finally
         {
@@ -2877,9 +2786,6 @@ public static class GroundScorchVfxPlayModeValidator
             impactFrameMaterial.SetFloat(
                 "_Opacity",
                 previousMaterialOpacity);
-            impactFrameMaterial.SetFloat(
-                "_SilhouetteThresholdJitter",
-                previousSilhouetteThresholdJitter);
             impactFrameRenderer.enabled =
                 previousRendererEnabled;
             camera.targetTexture = previousTarget;
@@ -2887,8 +2793,6 @@ public static class GroundScorchVfxPlayModeValidator
             RenderTexture.ReleaseTemporary(renderTexture);
             UnityEngine.Object.DestroyImmediate(
                 withImpactFrame);
-            UnityEngine.Object.DestroyImmediate(
-                withoutSilhouetteJitter);
             UnityEngine.Object.DestroyImmediate(
                 earlyImpactFrame);
             UnityEngine.Object.DestroyImmediate(
@@ -3372,10 +3276,6 @@ public static class GroundScorchVfxPlayModeValidator
             Format(impactFrameDifferenceStandardDeviation),
             "ImpactFrameNeighbourDifference=" +
             Format(impactFrameNeighbourDifference),
-            "ImpactFrameSilhouetteJitterChangedPixels=" +
-            impactFrameSilhouetteJitterChangedPixelCount,
-            "ImpactFrameSilhouetteJitterDifferenceEnergy=" +
-            impactFrameSilhouetteJitterDifferenceEnergy,
             "ImpactFrameViewportCenter=" +
             Format(impactFrameViewportCenter),
             "ExpectedImpactFrameViewportCenter=" +
@@ -3398,7 +3298,9 @@ public static class GroundScorchVfxPlayModeValidator
             "ImpactFrameSwordContact=PASS",
             "ImpactFrameShaderDynamicCenter=PASS",
             "ImpactFrameShaderAspectCorrected=PASS",
-            "ImpactFrameSharedSilhouetteNoise=PASS",
+            "ImpactFrameOriginalFixedErosion=PASS",
+            "ImpactFramePixelAspectCorrected=PASS",
+            "ImpactFrameViewportEdgeProtection=PASS",
             "ImpactFrameShaderWebGLSafe=PASS",
             "ImpactFrameReturnedToPool=PASS",
             "ImpactDistortionPulseCount=1",
@@ -3433,8 +3335,6 @@ public static class GroundScorchVfxPlayModeValidator
             NoShockwaveFadeScreenshotPath,
             "ImpactFrameScreenshot=" +
             ImpactFrameScreenshotPath,
-            "ImpactFrameNoSilhouetteJitterScreenshot=" +
-            ImpactFrameNoSilhouetteJitterScreenshotPath,
             "ImpactFrameEarlyScreenshot=" +
             ImpactFrameEarlyScreenshotPath,
             "ImpactFrameLateScreenshot=" +
@@ -3566,10 +3466,6 @@ public static class GroundScorchVfxPlayModeValidator
                     impactFrameDifferenceStandardDeviation),
                 "ImpactFrameNeighbourDifference=" +
                 Format(impactFrameNeighbourDifference),
-                "ImpactFrameSilhouetteJitterChangedPixels=" +
-                impactFrameSilhouetteJitterChangedPixelCount,
-                "ImpactFrameSilhouetteJitterDifferenceEnergy=" +
-                impactFrameSilhouetteJitterDifferenceEnergy,
                 "ImpactFrameViewportCenter=" +
                 Format(impactFrameViewportCenter),
                 "ExpectedImpactFrameViewportCenter=" +

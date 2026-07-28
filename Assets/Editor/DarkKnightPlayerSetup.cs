@@ -334,6 +334,8 @@ public static class DarkKnightPlayerSetup
                 groundImpactVfx =
                     instance.AddComponent<DarkKnightGroundScorchVfx>();
             }
+            if (instance.GetComponent<DarkKnightEGroundSlashVfx>() == null)
+                instance.AddComponent<DarkKnightEGroundSlashVfx>();
             ConfigureGroundImpactVefectsAssets(
                 groundImpactVfx,
                 vefectsShockwaveMesh,
@@ -724,6 +726,15 @@ public static class DarkKnightPlayerSetup
                 "The generated Dark Knight ground impact driver does not " +
                 "reference the Vefects Depth_02 mesh and optimized zap " +
                 "texture.");
+        }
+
+        DarkKnightEGroundSlashVfx[] groundSlashVfx =
+            visual.GetComponents<DarkKnightEGroundSlashVfx>();
+        if (groundSlashVfx.Length != 1)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight visual must have exactly one " +
+                "DarkKnightEGroundSlashVfx component.");
         }
         if (!groundScorchVfx[0].HasVefectsImpactFrameAssets)
         {
