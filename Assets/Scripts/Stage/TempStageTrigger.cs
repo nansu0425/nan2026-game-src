@@ -39,11 +39,29 @@ public sealed class TempStageTrigger : MonoBehaviour
     [Tooltip("먹으면 사라지는 겉모습. 전리품에만 쓴다.")]
     [SerializeField] GameObject visual;
 
+    /// <summary>
+    /// 잠긴 채로 시작할 것인가. <see cref="TriggerKind.StageClear"/> 출구에 쓴다 —
+    /// GAME_DESIGN.md §4-3 이 <b>"배치된 적 전멸 = 클리어"</b> 로 정하므로, 출구는
+    /// 전멸 전에는 발동하면 안 된다. 잠금을 푸는 것은
+    /// <see cref="PlacedEnemyManager"/> 의 전멸 판정이다.
+    /// </summary>
+    [Tooltip("잠긴 채로 시작한다. 적 전멸이 Unlock() 을 부를 때까지 발동하지 않는다")]
+    [SerializeField] bool startsLocked;
+
+    [Tooltip("잠금이 풀렸을 때만 켜지는 겉모습. 출구가 열렸다는 표시다")]
+    [SerializeField] GameObject unlockedVisual;
+
     /// <summary>한 번 발동하면 잠근다. 새 판·새 스테이지가 시작될 때 풀린다.</summary>
     bool consumed;
 
+    /// <summary>아직 열리지 않았는가. <see cref="startsLocked"/> 가 아니면 늘 false.</summary>
+    bool locked;
+
     public TriggerKind Kind => kind;
     public bool Consumed => consumed;
+
+    /// <summary>지금 잠겨 있는가. 자동 검증이 게이트 상태를 확인할 수 있게 열어 둔다.</summary>
+    public bool Locked => locked;
 
     void OnEnable()
     {
@@ -72,6 +90,24 @@ public sealed class TempStageTrigger : MonoBehaviour
         consumed = false;
         if (visual != null)
             visual.SetActive(true);
+
+        locked = startsLocked;
+        if (unlockedVisual != null)
+            unlockedVisual.SetActive(!locked);
+    }
+
+    /// <summary>
+    /// 잠금을 푼다 — 적 전멸이 부른다. 이미 열려 있으면 아무 일도 하지 않으므로
+    /// 중복 호출이 안전하다.
+    /// </summary>
+    public void Unlock()
+    {
+        if (!locked)
+            return;
+
+        locked = false;
+        if (unlockedVisual != null)
+            unlockedVisual.SetActive(true);
     }
 
     void OnTriggerEnter(Collider other) => TryFire(other);
@@ -81,7 +117,7 @@ public sealed class TempStageTrigger : MonoBehaviour
 
     void TryFire(Collider other)
     {
-        if (consumed || flow == null)
+        if (consumed || locked || flow == null)
             return;
 
         // 전투 중일 때만 반응한다. 증강 선택 중이거나 결과 화면에서 밟히는 것을
@@ -127,11 +163,15 @@ public sealed class TempStageTrigger : MonoBehaviour
     public void EditorAssign(
         TriggerKind triggerKind,
         GameFlowController flowController,
-        GameObject visualObject)
+        GameObject visualObject,
+        bool locksUntilCleared = false,
+        GameObject unlockedVisualObject = null)
     {
         kind = triggerKind;
         flow = flowController;
         visual = visualObject;
+        startsLocked = locksUntilCleared;
+        unlockedVisual = unlockedVisualObject;
     }
 #endif
 }

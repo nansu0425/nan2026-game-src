@@ -65,6 +65,11 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
              "반응(회피)할 틈이되, 길면 적이 우물쭈물해 보인다")]
     [SerializeField, Range(0f, 1f)] float firstAttackDelayRatio = 0.25f;
 
+    [Header("PIE attack hitbox debug")]
+    [SerializeField] bool showAttackHitbox = true;
+    [SerializeField] Color attackHitboxColor =
+        new(1f, 0.18f, 0.08f, 1f);
+
     /// <summary>
     /// 죽는 <b>순간</b> 1회 발행 — 전리품 드롭(§5-2 — <see cref="EnemyLootHolder.HasLoot"/>
     /// 확인)·웨이브 카운트·점수처럼 <b>즉시</b> 일어나야 하는 일이 여기 붙는다.
@@ -91,6 +96,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     public Transform Target =>
         state == State.Chase || state == State.Attack ? target : null;
 
+    bool componentsResolved;
     IEnemyMover mover;
     EnemyAnimator enemyAnimator;
     Collider bodyCollider;
@@ -115,6 +121,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// <summary>사망 연출이 끝나 <see cref="Despawned"/> 를 발행할 시각.</summary>
     float despawnAt = float.MaxValue;
 
+    CombatArcDebugRenderer attackDebugRenderer;
+
     /// <summary>
     /// 사거리 판정에 쓰는 여유 배수. 사거리 경계에서 추격↔공격이 매 프레임 튀지 않게
     /// 나갈 때는 이 배수를 곱한 거리를 쓴다(히스테리시스).
@@ -135,8 +143,36 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     void Awake()
     {
+        ResolveComponents();
+    }
+
+    /// <summary>
+    /// 이웃 컴포넌트를 붙잡는다. <b><see cref="Awake"/> 만으로는 부족하다</b> —
+    /// <see cref="PlacedEnemyManager"/> 는 스테이지 루트가 켜지는 <b>그 프레임</b>에
+    /// <see cref="Initialize"/> 를 부르는데, 그때 이 컴포넌트의 <c>Awake</c> 가 아직
+    /// 돌지 않았을 수 있다. 매니저는 켜지는 계층의 <b>위쪽</b>에 있어서 그쪽
+    /// <c>OnEnable</c> 이 먼저 오기 때문이다.
+    ///
+    /// <para>실제로 스테이지 3 의 적 15마리가 이 순서에 걸려
+    /// <c>Health.ResetHealth</c> 에서 <c>NullReferenceException</c> 을 냈고, 예외가
+    /// <c>SetActive</c> 경계를 넘어 <c>BattleStageAreas</c> 로 보고되는 바람에 증상이
+    /// "구역 전환이 깨진다"로 보였다(2026-07-29).</para>
+    ///
+    /// <para>두 번 불려도 안전하다 — <see cref="componentsResolved"/> 로 한 번만 돈다.
+    /// 이 가드가 없으면 <see cref="EnemyHealth.Died"/> 를 이중 구독해 사망 처리가 두 번
+    /// 일어난다.</para>
+    /// </summary>
+    void ResolveComponents()
+    {
+        if (componentsResolved)
+            return;
+
+        componentsResolved = true;
+
         Health = GetComponent<EnemyHealth>();
         Health.Died += OnDied;
+        if (!TryGetComponent<EnemyHealthBar>(out _))
+            gameObject.AddComponent<EnemyHealthBar>();
 
         // 없어도 동작한다 — 캡슐 placeholder(대조군)는 애니메이션이 없다.
         enemyAnimator = GetComponent<EnemyAnimator>();
@@ -163,6 +199,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     public void Initialize(Transform chaseTarget)
     {
+        // 매니저가 스테이지 루트를 켜는 그 프레임에 부를 수 있다 — 그때는 Awake 가
+        // 아직 돌지 않았을 수 있으므로 여기서 보장한다.
+        ResolveComponents();
+
         if (definition == null)
         {
             Debug.LogError("[Enemy] EnemyDefinition 이 비어 있습니다.", this);
@@ -215,6 +255,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
                 UpdateAttack();
                 break;
         }
+
+        if (state != State.Attack)
+            HideAttackHitboxDebug();
     }
 
     /// <summary>
@@ -267,6 +310,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         if (!lockFacingDuringAttack || !IsAttackMotionPlaying)
             FaceTarget();
 
+        ShowAttackHitboxDebug();
         DeliverPendingImpact();
 
         // 공격 커밋 — 휘두르기 시작했으면 끝날 때까지 움직이지 않는다. 대상이
@@ -360,9 +404,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     void ApplyDamage()
     {
-        if (target == null ||
-            PlanarDistanceToTarget() >
-            definition.attackRange * AttackRangeExitMultiplier)
+        if (!IsTargetInsideAttackArc())
         {
             return;
         }
@@ -410,6 +452,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     public void OnTakenFromPool()
     {
+        // Initialize 와 같은 이유로 여기서도 보장한다 — 배치 복원은 이 호출이 먼저다.
+        ResolveComponents();
+
         // 실제 초기화는 Initialize 가 한다 — 풀은 대상을 모른다. 여기서는 죽으면서
         // 꺼 둔 것들만 되살린다.
         if (bodyCollider != null)
@@ -433,6 +478,70 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     }
 
     // ---- 유틸 --------------------------------------------------------------
+
+    bool IsTargetInsideAttackArc()
+    {
+        if (target == null || definition == null)
+            return false;
+
+        Vector3 offset = target.position - transform.position;
+        offset.y = 0f;
+        float range = Mathf.Max(0.01f, definition.attackRange);
+        if (offset.sqrMagnitude > range * range)
+            return false;
+        if (offset.sqrMagnitude <= 0.0001f)
+            return true;
+
+        float halfAngle = Mathf.Clamp(
+            definition.attackArcDegrees,
+            1f,
+            360f) * 0.5f;
+        return Vector3.Angle(
+            transform.forward,
+            offset.normalized) <= halfAngle;
+    }
+
+    void ShowAttackHitboxDebug()
+    {
+#if UNITY_EDITOR
+        if (!showAttackHitbox ||
+            !CombatHitboxDebugSettings.ShowAllCombatHitboxes ||
+            definition == null)
+        {
+            HideAttackHitboxDebug();
+            return;
+        }
+
+        if (attackDebugRenderer == null)
+        {
+            attackDebugRenderer = CombatArcDebugRenderer.Create(
+                transform,
+                "EnemyAttackHitboxDebug");
+        }
+
+        attackDebugRenderer.Show(
+            GetAttackDebugOrigin(),
+            transform.forward,
+            definition.attackRange,
+            definition.attackArcDegrees,
+            attackHitboxColor);
+#endif
+    }
+
+    void HideAttackHitboxDebug()
+    {
+        attackDebugRenderer?.Hide();
+    }
+
+    Vector3 GetAttackDebugOrigin()
+    {
+        Vector3 origin = transform.position;
+        if (bodyCollider != null)
+            origin.y = bodyCollider.bounds.min.y + 0.035f;
+        else
+            origin.y += 0.035f;
+        return origin;
+    }
 
     float PlanarDistanceToTarget()
     {

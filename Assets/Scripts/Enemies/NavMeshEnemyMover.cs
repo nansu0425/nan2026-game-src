@@ -44,7 +44,7 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
 
     static int nextInstanceIndex;
 
-    NavMeshAgent agent;
+    NavMeshAgent agentField;
     Transform target;
     int instanceIndex;
     float nextRepathAt;
@@ -66,10 +66,40 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     /// </summary>
     bool moving;
 
+    /// <summary>
+    /// 에이전트. <b><see cref="Awake"/> 를 기다리지 않는다</b> —
+    /// <see cref="PlacedEnemyManager"/> 는 스테이지 루트가 켜지는 <b>그 프레임</b>에
+    /// <see cref="IEnemyMover"/> 를 호출하는데, 매니저는 켜지는 계층의 <b>위쪽</b>에
+    /// 있어서 그쪽 <c>OnEnable</c> 이 이 컴포넌트의 <c>Awake</c> 보다 먼저 온다.
+    ///
+    /// <para>실제로 스테이지 3 의 적 15마리가 이 순서에 걸려
+    /// <see cref="SetMoveSpeed"/> 에서 <c>NullReferenceException</c> 을 냈다. 예외가
+    /// <c>SetActive</c> 경계를 넘어 <c>BattleStageAreas</c> 로 보고되는 바람에 증상은
+    /// "스테이지 3 의 적이 통째로 초기화되지 않는다"로 나타났다(2026-07-29).</para>
+    /// </summary>
+    NavMeshAgent agent
+    {
+        get
+        {
+            if (agentField == null)
+                InitializeAgent();
+
+            return agentField;
+        }
+    }
+
     void Awake()
     {
-        agent = GetComponent<NavMeshAgent>();
-        agent.obstacleAvoidanceType = obstacleAvoidance;
+        InitializeAgent();
+    }
+
+    void InitializeAgent()
+    {
+        if (agentField != null)
+            return;
+
+        agentField = GetComponent<NavMeshAgent>();
+        agentField.obstacleAvoidanceType = obstacleAvoidance;
 
         // 같은 프레임에 스폰된 무리가 같은 프레임에 재계산하지 않도록 시작 시점을
         // 인스턴스마다 어긋나게 한다.
@@ -216,16 +246,44 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         agent.avoidancePriority = Mathf.Clamp(priority, 0, 99);
     }
 
+    /// <summary>
+    /// 지정한 자리로 옮긴다.
+    ///
+    /// <para><b>NavMesh 면으로 먼저 스냅한다.</b> 사전 배치된 적의 좌표는 <b>설계값</b>
+    /// (구역 바닥 높이 — 0 · 2.5 · 3.5m)인데, 베이크된 NavMesh 면은 그보다 <b>0.13~0.15m
+    /// 위</b>에 생긴다(2026-07-28 실측 — voxel 해상도 때문이며 정상이다). 설계 좌표를
+    /// 실측값에 맞춰 흔드는 대신 여기서 흡수한다 — 지형을 다시 구우면 그 오차도 달라지므로
+    /// 맞춰 박아 둔 숫자는 곧 틀린다.</para>
+    ///
+    /// <para><b>실패해도 경고하지 않는다.</b> 활성화된 첫 프레임의 에이전트는 아직
+    /// NavMesh 에 배치되지 않아 <see cref="NavMeshAgent.Warp"/> 가 <b>반드시</b> 실패한다
+    /// (2026-07-28 실측 — 배치된 적 36마리 전원이 매 실행마다 한 번씩 경고를 냈다).
+    /// 그 프레임에는 옮길 것도 없고, 에이전트는 다음 프레임에 자기 자리에서 붙는다.
+    /// <b>진짜로 NavMesh 를 벗어난 배치는 <see cref="Update"/> 가 잡는다</b> — 거기서는
+    /// 대상이 주어진 뒤에도 <c>isOnNavMesh</c> 가 false 인 것을 보므로 오탐이 없다.</para>
+    /// </summary>
     public void Warp(Vector3 position)
     {
-        if (!agent.Warp(position))
-            WarnOffNavMeshOnce();
+        if (NavMesh.SamplePosition(
+                position, out NavMeshHit hit, WarpSnapRadius, NavMesh.AllAreas))
+        {
+            position = hit.position;
+        }
+
+        agent.Warp(position);
 
         // 풀 재사용 직후 이전 판의 경로·타이밍이 남지 않게 한다.
         nextRepathAt = Time.time +
             repathInterval * (instanceIndex % 7) / 7f;
         warnedOffNavMesh = false;
     }
+
+    /// <summary>
+    /// 배치 좌표에서 NavMesh 면을 찾는 반경. 실측 어긋남이 0.15m 라 넉넉하되,
+    /// <b>진짜로 갈 수 없는 자리에 놓인 적까지 끌어오지는 않을 만큼</b> 좁게 둔다 —
+    /// 그건 경고로 드러나야 하는 배치 실수다.
+    /// </summary>
+    const float WarpSnapRadius = 1f;
 
     void WarnOffNavMeshOnce()
     {

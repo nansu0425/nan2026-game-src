@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -27,7 +26,7 @@ public static class DarkSlashVfxPlayModeValidator
         "Assets/Scenes/SampleSceneChanpago.unity";
     const int InitializationFrames = 30;
     const int ExpectedRibbonTessellation = 16;
-    const float RecoverySeconds = 1.35f;
+    const float RecoverySeconds = 0.75f;
     const float StartTimeoutSeconds = 2f;
     const float EndTimeoutSeconds = 7f;
 
@@ -50,7 +49,6 @@ public static class DarkSlashVfxPlayModeValidator
     static WebGLTestPlayerController playerController;
     static MannyMarkerSyncedLocomotion animationGraph;
     static DarkKnightDarkSlashVfx darkSlashVfx;
-    static ParticleSystem[] particleSystems;
     static MeshFilter ribbonMeshFilter;
     static MeshRenderer ribbonMeshRenderer;
     static Mesh ribbonMesh;
@@ -59,12 +57,11 @@ public static class DarkSlashVfxPlayModeValidator
     static bool sawSecondSlashWindow;
     static bool sawSilentSlashGap;
     static bool sawIndependentRibbonSegments;
-    static bool disabledParticlesStayedSilent;
     static bool screenshotCaptured;
     static bool secondaryAttacksStayedSilent;
     static bool repeatAttackQueued;
     static bool repeatAttackRestarted;
-    static bool repeatVfxReset;
+    static bool repeatRibbonReset;
     static int unsupportedAttackIndex;
     static int maximumRibbonSamples;
     static int maximumRibbonSampleSerial;
@@ -234,7 +231,6 @@ public static class DarkSlashVfxPlayModeValidator
         playerController = null;
         animationGraph = null;
         darkSlashVfx = null;
-        particleSystems = Array.Empty<ParticleSystem>();
         ribbonMeshFilter = null;
         ribbonMeshRenderer = null;
         ribbonMesh = null;
@@ -243,12 +239,11 @@ public static class DarkSlashVfxPlayModeValidator
         sawSecondSlashWindow = false;
         sawSilentSlashGap = false;
         sawIndependentRibbonSegments = false;
-        disabledParticlesStayedSilent = true;
         screenshotCaptured = false;
         secondaryAttacksStayedSilent = false;
         repeatAttackQueued = false;
         repeatAttackRestarted = false;
-        repeatVfxReset = false;
+        repeatRibbonReset = false;
         unsupportedAttackIndex = -1;
         maximumRibbonSamples = 0;
         maximumRibbonSampleSerial = 0;
@@ -349,11 +344,6 @@ public static class DarkSlashVfxPlayModeValidator
             animationGraph != null
                 ? animationGraph.transform.Find("DarkSwordVFX")
                 : null;
-        particleSystems =
-            runtimeRoot != null
-                ? runtimeRoot
-                    .GetComponentsInChildren<ParticleSystem>(true)
-                : Array.Empty<ParticleSystem>();
         MeshFilter[] meshFilters =
             runtimeRoot != null
                 ? runtimeRoot
@@ -388,16 +378,7 @@ public static class DarkSlashVfxPlayModeValidator
         }
 
         if (runtimeRoot == null ||
-            particleSystems.Length != 3 ||
-            particleSystems.Any(system => system == null) ||
-            particleSystems.Any(system => system.trails.enabled))
-        {
-            throw new InvalidOperationException(
-                "DarkSwordVFX must contain exactly three non-ribbon " +
-                "Shuriken systems.");
-        }
-
-        if (meshFilters.Length != 1 ||
+            meshFilters.Length != 1 ||
             meshRenderers.Length != 1 ||
             ribbonMesh == null ||
             ribbonMesh != darkSlashVfx.RibbonMesh ||
@@ -421,20 +402,8 @@ public static class DarkSlashVfxPlayModeValidator
                 "DarkSwordVFX unexpectedly contains an AudioSource.");
         }
 
-        ValidateSourceParticleConfiguration();
-
-        if (darkSlashVfx.IsSwordDarkEnabled ||
-            darkSlashVfx.IsSlashEmberEnabled)
-        {
-            throw new InvalidOperationException(
-                "SwordDark and SlashEmber must remain disabled while " +
-                "validating the ribbon-only effect.");
-        }
-
         if (darkSlashVfx.IsEffectActive ||
-            darkSlashVfx.IsSwordAuraEmitting ||
             darkSlashVfx.IsSlashTrailEmitting ||
-            TotalParticleCount != 0 ||
             darkSlashVfx.ActiveRibbonSampleCount != 0 ||
             ribbonMesh.vertexCount != 0 ||
             ribbonMeshRenderer.enabled)
@@ -554,14 +523,6 @@ public static class DarkSlashVfxPlayModeValidator
             darkSlashVfx.CurrentAttackElapsedTime;
         float normalized =
             darkSlashVfx.CurrentAttackNormalizedTime;
-        if (darkSlashVfx.IsSwordAuraEmitting ||
-            TotalParticleCount != 0)
-        {
-            disabledParticlesStayedSilent = false;
-            throw new InvalidOperationException(
-                "A disabled SwordDark or SlashEmber particle system " +
-                "emitted during the ribbon-only attack.");
-        }
 
         if (darkSlashVfx.IsSlashTrailEmitting)
         {
@@ -628,7 +589,6 @@ public static class DarkSlashVfxPlayModeValidator
                 maximumRibbonTriangles,
                 darkSlashVfx.ActiveRibbonTriangleCount);
         ObserveRibbonInterpolationDiagnostics();
-        ValidateBladeAnchors();
         ValidateRibbonMesh();
 
         if (!screenshotCaptured &&
@@ -659,7 +619,7 @@ public static class DarkSlashVfxPlayModeValidator
         {
             ValidateObservedAttack();
             repeatAttackRestarted = true;
-            ValidateRepeatedVfxReset();
+            ValidateRepeatedRibbonReset();
             SetStage(Stage.ObserveRepeat);
             return;
         }
@@ -671,7 +631,7 @@ public static class DarkSlashVfxPlayModeValidator
     {
         if (!playerController.IsAttacking)
         {
-            if (!repeatVfxReset)
+            if (!repeatRibbonReset)
             {
                 throw new InvalidOperationException(
                     "The buffered primary attack did not reset its VFX.");
@@ -690,7 +650,6 @@ public static class DarkSlashVfxPlayModeValidator
                 "animation branch.");
         }
 
-        ValidateBladeAnchors();
         ObserveRibbonInterpolationDiagnostics();
         ValidateRibbonMesh();
         if (darkSlashVfx.CurrentAttackElapsedTime >=
@@ -732,35 +691,25 @@ public static class DarkSlashVfxPlayModeValidator
         }
 
         repeatAttackRestarted = true;
-        ValidateRepeatedVfxReset();
+        ValidateRepeatedRibbonReset();
         SetStage(Stage.ObserveRepeat);
     }
 
-    static void ValidateRepeatedVfxReset()
+    static void ValidateRepeatedRibbonReset()
     {
-        ParticleSystem repeatedEmber =
-            particleSystems.FirstOrDefault(
-                system =>
-                    system != null &&
-                    system.name == "SwordEmber");
-        ParticleSystem repeatedSpark =
-            particleSystems.FirstOrDefault(
-                system =>
-                    system != null &&
-                    system.name == "SwordSpark");
-        if (darkSlashVfx.IsSwordAuraEmitting ||
-            repeatedEmber == null ||
-            repeatedSpark == null ||
-            repeatedEmber.isPlaying ||
-            repeatedSpark.isPlaying ||
-            TotalParticleCount != 0)
+        if (darkSlashVfx.IsSlashTrailEmitting ||
+            darkSlashVfx.ActiveRibbonSampleCount != 0 ||
+            darkSlashVfx.ActiveRibbonVertexCount != 0 ||
+            darkSlashVfx.RibbonSampleSerial != 0 ||
+            ribbonMesh.vertexCount != 0 ||
+            ribbonMeshRenderer.enabled)
         {
             throw new InvalidOperationException(
-                "Disabled particle systems restarted for a buffered " +
-                "primary attack.");
+                "Buffered primary attack did not reset the custom " +
+                "ribbon to its initial empty state.");
         }
 
-        repeatVfxReset = true;
+        repeatRibbonReset = true;
     }
 
     static void ObserveRibbonAgeAnchor(
@@ -838,12 +787,11 @@ public static class DarkSlashVfxPlayModeValidator
         if (!sawSlashTrail ||
             !sawFirstSlashWindow ||
             !sawSecondSlashWindow ||
-            !sawSilentSlashGap ||
-            !disabledParticlesStayedSilent)
+            !sawSilentSlashGap)
         {
             throw new InvalidOperationException(
                 "The ribbon did not follow both slash windows with a " +
-                "silent gap and disabled particles.");
+                "silent gap.");
         }
 
         if (maximumRibbonSamples < 6 ||
@@ -925,8 +873,7 @@ public static class DarkSlashVfxPlayModeValidator
 
     static void Recover()
     {
-        if (darkSlashVfx.IsSwordAuraEmitting ||
-            darkSlashVfx.IsSlashTrailEmitting)
+        if (darkSlashVfx.IsSlashTrailEmitting)
         {
             throw new InvalidOperationException(
                 "Dark Slash emission remained enabled after the attack.");
@@ -935,15 +882,13 @@ public static class DarkSlashVfxPlayModeValidator
         if (SecondsInStage < RecoverySeconds)
             return;
 
-        if (TotalParticleCount != 0 ||
-            darkSlashVfx.ActiveRibbonSampleCount != 0 ||
+        if (darkSlashVfx.ActiveRibbonSampleCount != 0 ||
             darkSlashVfx.ActiveRibbonVertexCount != 0 ||
             ribbonMesh.vertexCount != 0 ||
             ribbonMeshRenderer.enabled)
         {
             throw new InvalidOperationException(
-                "Dark Slash particles or ribbon mesh did not expire " +
-                "after recovery.");
+                "Dark Slash ribbon mesh did not expire after recovery.");
         }
 
         unsupportedAttackIndex = 1;
@@ -1016,9 +961,7 @@ public static class DarkSlashVfxPlayModeValidator
     static void ValidateUnsupportedAttackStayedSilent()
     {
         if (darkSlashVfx.IsEffectActive ||
-            darkSlashVfx.IsSwordAuraEmitting ||
             darkSlashVfx.IsSlashTrailEmitting ||
-            TotalParticleCount != 0 ||
             darkSlashVfx.ActiveRibbonSampleCount != 0 ||
             darkSlashVfx.ActiveRibbonVertexCount != 0 ||
             ribbonMesh.vertexCount != 0 ||
@@ -1035,193 +978,6 @@ public static class DarkSlashVfxPlayModeValidator
                 "Dark Slash emitted for unsupported attack index " +
                 unsupportedAttackIndex +
                 ".");
-        }
-    }
-
-    static void ValidateBladeAnchors()
-    {
-        Vector3 bladeBase =
-            darkSlashVfx.BladeBaseWorldPosition;
-        Vector3 bladeTip =
-            darkSlashVfx.BladeTipWorldPosition;
-        if (!IsFinite(bladeBase) ||
-            !IsFinite(bladeTip))
-        {
-            throw new InvalidOperationException(
-                "Dark Slash blade anchors became non-finite.");
-        }
-
-        float bladeLength =
-            Vector3.Distance(bladeBase, bladeTip);
-        if (bladeLength < 0.65f ||
-            bladeLength > 0.85f)
-        {
-            throw new InvalidOperationException(
-                "Dark Slash blade length is outside the sword mesh: " +
-                Format(bladeLength) + ".");
-        }
-    }
-
-    static void ValidateSourceParticleConfiguration()
-    {
-        ParticleSystem swordEmber =
-            particleSystems.FirstOrDefault(
-                system =>
-                    system != null &&
-                    system.name == "SwordEmber");
-        ParticleSystem swordSpark =
-            particleSystems.FirstOrDefault(
-                system =>
-                    system != null &&
-                    system.name == "SwordSpark");
-        ParticleSystem slashEmber =
-            particleSystems.FirstOrDefault(
-                system =>
-                    system != null &&
-                    system.name == "SlashEmber");
-        if (swordEmber == null ||
-            swordSpark == null ||
-            slashEmber == null)
-        {
-            throw new InvalidOperationException(
-                "The three source Niagara particle emitters were not " +
-                "recreated.");
-        }
-
-        ValidateParticleMain(
-            swordEmber,
-            0.6f,
-            1f,
-            4.615593f,
-            9.035906f);
-        ValidateParticleMain(
-            swordSpark,
-            0.242674f,
-            0.485348f,
-            4.615593f,
-            6.923389f);
-        ValidateParticleMain(
-            slashEmber,
-            1.2f,
-            2f,
-            4.615593f,
-            9.035906f);
-        ValidateConstant(
-            swordEmber.emission.rateOverTime,
-            208f,
-            "Sword Ember spawn rate");
-        ValidateConstant(
-            swordSpark.emission.rateOverTime,
-            87f,
-            "Sword Spark spawn rate");
-        ValidateConstant(
-            slashEmber.emission.rateOverTime,
-            217f,
-            "Slash Ember spawn rate");
-        ValidateConstant(
-            slashEmber.emission.rateOverDistance,
-            9.238888f,
-            "Slash Ember distance rate");
-
-        ParticleSystem.ShapeModule swordShape =
-            swordEmber.shape;
-        ParticleSystem.ShapeModule sparkShape =
-            swordSpark.shape;
-        ParticleSystem.ShapeModule slashShape =
-            slashEmber.shape;
-        if (swordShape.shapeType !=
-                ParticleSystemShapeType.ConeVolume ||
-            sparkShape.shapeType !=
-                ParticleSystemShapeType.ConeVolume ||
-            Mathf.Abs(swordShape.radius - 0.03f) > 0.001f ||
-            Mathf.Abs(swordShape.length - 1.2f) > 0.001f ||
-            slashShape.shapeType !=
-                ParticleSystemShapeType.Sphere ||
-            slashShape.radius > 0.002f)
-        {
-            throw new InvalidOperationException(
-                "Dark Slash particle spawn geometry no longer matches " +
-                "the source cylinder and point emitters.");
-        }
-
-        ParticleSystemRenderer emberRenderer =
-            swordEmber.GetComponent<ParticleSystemRenderer>();
-        ParticleSystemRenderer sparkRenderer =
-            swordSpark.GetComponent<ParticleSystemRenderer>();
-        ParticleSystemRenderer slashRenderer =
-            slashEmber.GetComponent<ParticleSystemRenderer>();
-        Material glowMaterial =
-            emberRenderer != null
-                ? emberRenderer.sharedMaterial
-                : null;
-        Material sparkMaterial =
-            sparkRenderer != null
-                ? sparkRenderer.sharedMaterial
-                : null;
-        if (glowMaterial == null ||
-            slashRenderer == null ||
-            slashRenderer.sharedMaterial != glowMaterial ||
-            glowMaterial.shader == null ||
-            glowMaterial.shader.name !=
-                "NAN2026/VFX/Dark Glow Particle" ||
-            glowMaterial.renderQueue != 2450 ||
-            glowMaterial.GetTexture("_SmokeTex") == null ||
-            sparkMaterial == null ||
-            sparkMaterial.shader == null ||
-            sparkMaterial.shader.name !=
-                "NAN2026/VFX/Dark Spark Particle" ||
-            sparkMaterial.renderQueue != 2450 ||
-            sparkRenderer.renderMode !=
-                ParticleSystemRenderMode.Billboard ||
-            sparkRenderer.alignment !=
-                ParticleSystemRenderSpace.Velocity)
-        {
-            throw new InvalidOperationException(
-                "Dark Slash particle materials or renderers are not " +
-                "the source-faithful masked versions.");
-        }
-    }
-
-    static void ValidateParticleMain(
-        ParticleSystem system,
-        float lifetimeMinimum,
-        float lifetimeMaximum,
-        float speedMinimum,
-        float speedMaximum)
-    {
-        ParticleSystem.MainModule main = system.main;
-        if (main.simulationSpace !=
-                ParticleSystemSimulationSpace.World ||
-            Mathf.Abs(
-                main.startLifetime.constantMin -
-                lifetimeMinimum) > 0.001f ||
-            Mathf.Abs(
-                main.startLifetime.constantMax -
-                lifetimeMaximum) > 0.001f ||
-            Mathf.Abs(
-                main.startSpeed.constantMin -
-                speedMinimum) > 0.001f ||
-            Mathf.Abs(
-                main.startSpeed.constantMax -
-                speedMaximum) > 0.001f)
-        {
-            throw new InvalidOperationException(
-                system.name +
-                " no longer matches its source lifetime, speed, or " +
-                "world-space simulation.");
-        }
-    }
-
-    static void ValidateConstant(
-        ParticleSystem.MinMaxCurve curve,
-        float expected,
-        string label)
-    {
-        if (Mathf.Abs(curve.constant - expected) > 0.001f)
-        {
-            throw new InvalidOperationException(
-                label +
-                " no longer matches the source value.");
         }
     }
 
@@ -1795,9 +1551,8 @@ public static class DarkSlashVfxPlayModeValidator
         string[] lines =
         {
             "Result=PASS",
-            "ValidationMethod=PrimaryAttackDarkSlashV7",
+            "ValidationMethod=PrimaryAttackDarkSlashV9",
             "EffectSystems=NS_SlashTrail_Dark",
-            "DisabledSystems=NS_Sword_Dark+SlashEmber",
             "AudioCue=Excluded",
             "Runtime=RigidPoseArcMesh+SpatialUV0+AgeUV1",
             "AttackIndex=0",
@@ -1865,8 +1620,6 @@ public static class DarkSlashVfxPlayModeValidator
             ribbonAgeAdvanceMatches,
             "RibbonPixelDifference=" +
             ribbonPixelDifference,
-            "ParticleSystems=" +
-            particleSystems.Length,
             "RibbonMeshRenderers=1",
             "Screenshot=" + ScreenshotPath,
             "NoRibbonScreenshot=" +
@@ -1888,7 +1641,7 @@ public static class DarkSlashVfxPlayModeValidator
             new[]
             {
                 "Result=FAIL",
-                "ValidationMethod=PrimaryAttackDarkSlashV7",
+                "ValidationMethod=PrimaryAttackDarkSlashV9",
                 "Exception=" +
                 exception.GetType().Name +
                 ": " +
@@ -1902,8 +1655,6 @@ public static class DarkSlashVfxPlayModeValidator
                 sawSilentSlashGap,
                 "IndependentRibbonSegmentsObserved=" +
                 sawIndependentRibbonSegments,
-                "DisabledParticlesStayedSilent=" +
-                disabledParticlesStayedSilent,
                 "MaximumRibbonSamples=" +
                 maximumRibbonSamples,
                 "TotalRibbonSamples=" +
@@ -1948,8 +1699,6 @@ public static class DarkSlashVfxPlayModeValidator
                 ribbonAgeAdvanceMatches,
                 "RibbonPixelDifference=" +
                 ribbonPixelDifference,
-                "RemainingParticles=" +
-                TotalParticleCount,
                 "RemainingRibbonSamples=" +
                 (darkSlashVfx != null
                     ? darkSlashVfx.ActiveRibbonSampleCount
@@ -1960,8 +1709,8 @@ public static class DarkSlashVfxPlayModeValidator
                 repeatAttackQueued,
                 "RepeatAttackRestarted=" +
                 repeatAttackRestarted,
-                "RepeatVfxReset=" +
-                repeatVfxReset,
+                "RepeatRibbonReset=" +
+                repeatRibbonReset,
                 "ScreenshotCaptured=" +
                 screenshotCaptured
             });
@@ -2001,14 +1750,6 @@ public static class DarkSlashVfxPlayModeValidator
         stageStartedRealtime = Time.realtimeSinceStartup;
     }
 
-    static int TotalParticleCount =>
-        particleSystems != null
-            ? particleSystems.Sum(
-                system =>
-                    system != null
-                        ? system.particleCount
-                        : 0)
-            : 0;
     static int FramesInStage =>
         Time.frameCount - stageStartedFrame;
     static float SecondsInStage =>

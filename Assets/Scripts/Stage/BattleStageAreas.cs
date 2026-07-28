@@ -123,6 +123,11 @@ public sealed class BattleStageAreas : MonoBehaviour
 
         if (controllerWasEnabled)
             controller.enabled = true;
+
+        // 카메라도 같이 잡아 준다. 구역 루트가 500m 씩 떨어져 있는데 카메라는 SmoothDamp 로
+        // 따라오므로, 놔두면 그 거리를 훑으며 날아가 전환이 "다음 방으로 들어갔다"가 아니라
+        // "순간이동됐다"로 읽힌다(실측 510m).
+        player.GetComponent<WebGLTestPlayerController>()?.SnapCameraToPlayer();
     }
 
     [ContextMenu("Activate Stage 1")]

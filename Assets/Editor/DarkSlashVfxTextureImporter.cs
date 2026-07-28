@@ -22,12 +22,7 @@ public sealed class DarkSlashVfxTextureImporter : AssetPostprocessor
 
         TextureImporter importer =
             (TextureImporter)assetImporter;
-        int maximumSize =
-            assetPath.EndsWith(
-                "T_Spark_M.png",
-                StringComparison.Ordinal)
-                ? 256
-                : 512;
+        const int maximumSize = 512;
         bool isLinearTexture =
             assetPath.EndsWith(
                 "T_tiled_subsD.png",

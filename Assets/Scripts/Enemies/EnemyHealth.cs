@@ -12,6 +12,7 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
 {
     /// <summary>체력이 0 이 되는 순간 1회 발행된다. 마지막 피해 정보를 함께 넘긴다.</summary>
     public event Action<EnemyHealth, DamageInfo> Died;
+    public event Action<float, float> HealthChanged;
 
     public float Current { get; private set; }
     public float Max { get; private set; }
@@ -25,6 +26,7 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
     {
         Max = Mathf.Max(1f, maxHealth);
         Current = Max;
+        HealthChanged?.Invoke(Current, Max);
     }
 
     public void TakeDamage(float amount, DamageInfo info)
@@ -33,6 +35,7 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
             return;
 
         Current = Mathf.Max(0f, Current - Mathf.Max(0f, amount));
+        HealthChanged?.Invoke(Current, Max);
 
         if (Current <= 0f)
             Died?.Invoke(this, info);

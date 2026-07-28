@@ -51,6 +51,9 @@ public sealed class EnemyDefinition : ScriptableObject
     [Tooltip("이 거리 안에 들어오면 멈추고 때린다")]
     [Min(0.1f)] public float attackRange = 1.6f;
 
+    [Tooltip("근접 공격 타격 프레임에 사용하는 정면 부채꼴의 전체 각도(도).")]
+    [Range(1f, 360f)] public float attackArcDegrees = 110f;
+
     [Tooltip("공격과 공격 사이 간격(초)")]
     [Min(0.1f)] public float attackInterval = 1.2f;
 
