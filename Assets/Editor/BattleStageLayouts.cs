@@ -216,7 +216,21 @@ public static class BattleStageLayouts
         public Vector3 PlayerStart;
         public float PlayerStartYaw;
         public Vector3 Portal;
-        public Vector3[] Loot;
+
+        /// <summary>
+        /// 이 구역에서 전리품을 들고 있는 적의 수(§7-1 — 3 / 3 / 4). 필드에 미리
+        /// 깔아 두던 <c>Loot[]</c> 좌표를 <b>대체한다</b> — §5-2 의 사전 배정은 원래
+        /// "몬스터가 죽으며 떨군다"이고, 필드 배치는 적이 없던 동안의 임시였다.
+        /// 어느 적이 드는지는 <see cref="PlacedEnemyManager"/> 가 스테이지 시작 시
+        /// 무작위로 뽑으므로 여기서는 개수만 정한다.
+        /// </summary>
+        public int LootDropCount;
+
+        /// <summary>
+        /// 이 구역에 배치되는 적의 총 수. 구역마다
+        /// <see cref="SpawnPattern"/> 자리가 하나씩 차므로 구역 수의 배수다.
+        /// </summary>
+        public int EnemyCount => Zones.Length * SpawnPattern.Length;
 
         /// <summary>이 구역 지면의 바탕 layer 이름. 나머지는 길·마모로 얹는다.</summary>
         public string BaseLayer;
@@ -316,12 +330,7 @@ public static class BattleStageLayouts
             PlayerStart = new Vector3(6f, 0f, -32f),
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 화면 안쪽
             Portal = new Vector3(-6f, gateFieldHeight, 29f),
-            Loot = new[]
-            {
-                new Vector3(6f, 0f, -25f),
-                new Vector3(-8f, 0f, 3f),
-                new Vector3(5f, gateFieldHeight, 26f),
-            },
+            LootDropCount = 3,
         };
     }
 
@@ -419,12 +428,7 @@ public static class BattleStageLayouts
             PlayerStartYaw = 315f,   // 북서를 본다
             // 포탈을 순찰로 북쪽 팔 서단에 둬 반드시 성벽을 한 번 오르게 만든다.
             Portal = new Vector3(-25.5f, rampartHeight, 23.5f),
-            Loot = new[]
-            {
-                new Vector3(16f, 0f, 14f),
-                new Vector3(-14f, 0f, -14f),
-                new Vector3(-25.5f, rampartHeight, 10f),
-            },
+            LootDropCount = 3,
         };
     }
 
@@ -513,13 +517,7 @@ public static class BattleStageLayouts
             PlayerStart = new Vector3(36f, 0f, -22f),
             PlayerStartYaw = 270f,   // 서(−X)를 본다 = 회랑 안쪽
             Portal = new Vector3(-24f, upperHeight, 38f),
-            Loot = new[]
-            {
-                new Vector3(30f, 0f, -14f),
-                new Vector3(2f, 0f, -20f),
-                new Vector3(-20f, 0f, -12f),
-                new Vector3(-20f, upperHeight, 20f),
-            },
+            LootDropCount = 4,
         };
     }
 
@@ -663,7 +661,16 @@ public static class BattleStageLayouts
             }
         }
 
-        // ⑤ 전리품·포탈·시작점이 경계 안에 있는가 (대충이라도 벗어나면 즉시 안다).
+        // ⑤ 전리품 수가 배치 수를 넘지 않는가. 넘으면 그 스테이지에서 §7-1 이 정한
+        //    개수를 못 채우고, 증강 획득 횟수(§5-3 의 한 판 12회)가 조용히 줄어든다.
+        if (layout.LootDropCount > layout.EnemyCount)
+        {
+            problems.Add(
+                $"전리품 수({layout.LootDropCount})가 배치 수({layout.EnemyCount})보다 " +
+                "많다. 그만큼 획득 기회가 사라진다.");
+        }
+
+        // ⑥ 포탈·시작점이 경계 안에 있는가 (대충이라도 벗어나면 즉시 안다).
         Bounds bounds = new(
             new Vector3(
                 (layout.TerrainMin.x + layout.TerrainMax.x) * 0.5f, 0f,
@@ -674,13 +681,8 @@ public static class BattleStageLayouts
             problems.Add("PlayerStart 가 Terrain 범위 밖이다.");
         if (!bounds.Contains(new Vector3(layout.Portal.x, 0f, layout.Portal.z)))
             problems.Add("Portal 이 Terrain 범위 밖이다.");
-        for (int i = 0; i < layout.Loot.Length; i++)
-        {
-            if (!bounds.Contains(new Vector3(layout.Loot[i].x, 0f, layout.Loot[i].z)))
-                problems.Add($"Loot_{i + 1:00} 이 Terrain 범위 밖이다.");
-        }
 
-        // ⑥ 경사로 각도가 CharacterController·NavMesh 양쪽 아래인가.
+        // ⑦ 경사로 각도가 CharacterController·NavMesh 양쪽 아래인가.
         foreach (Ramp ramp in layout.Ramps)
         {
             Vector3 delta = ramp.High - ramp.Low;

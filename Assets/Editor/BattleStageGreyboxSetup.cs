@@ -57,6 +57,12 @@ public static class BattleStageGreyboxSetup
     const string PlayerStartName = "PlayerStart";
     const string TerrainObjectName = "Terrain";
     const string ZoneSpawnsName = "ZoneSpawns";
+    const string PlacedEnemiesName = "PlacedEnemies";
+    const string InteractionsName = "Interactions";
+    const string StagePortalName = "StagePortal";
+
+    const string EnemyPrefabPath = "Assets/Prefabs/Enemy_Chaser.prefab";
+    const string LootDropPrefabPath = "Assets/Prefabs/LootDrop_Temp.prefab";
 
     /// <summary>구역 사이 간격. 카메라 far clip 이 200 이라 서로 절대 안 보인다.</summary>
     const float StageSpacing = 500f;
@@ -174,7 +180,9 @@ public static class BattleStageGreyboxSetup
         System.Text.StringBuilder report = new();
         report.AppendLine(
             $"[Stage {layout.Index}] {layout.Title} — " +
-            $"{layout.TerrainSize.x:0}×{layout.TerrainSize.y:0}m, 구역 {layout.Zones.Length}개");
+            $"{layout.TerrainSize.x:0}×{layout.TerrainSize.y:0}m, " +
+            $"구역 {layout.Zones.Length}개, 적 {layout.EnemyCount}마리, " +
+            $"전리품 {layout.LootDropCount}개");
 
         for (int i = 0; i < layout.Zones.Length; i++)
         {
@@ -240,16 +248,19 @@ public static class BattleStageGreyboxSetup
             BuildZoneSpawns(stageRoot.transform, layout);
             BuildMarkers(stageRoot.transform, layout);
             BuildInteractions(stageRoot.transform, layout, flow, materials);
+            BuildPlacedEnemies(stageRoot.transform, layout);
 
             problemCount += ReportLayout(layout);
         }
 
         EnsureNavMeshSurfaceObject(scene);
         WireStageAreas(scene);
+        WirePlacedEnemies(scene);
 
         // 시작점이 옮겨졌으므로 편집 뷰에서도 플레이어·카메라를 거기에 맞춘다. 런타임에는
         // BattleStageAreas 가 다시 잡지만, 씬을 열었을 때 화면이 말이 되게 하려는 것이다.
         PlacePlayerAndCameraAtStart(scene);
+        ConfigurePlayerCombatVisuals(scene);
 
         AssetDatabase.SaveAssets();
         SaveScene(scene);
@@ -506,6 +517,118 @@ public static class BattleStageGreyboxSetup
             Quaternion.Euler(0f, layout.PlayerStartYaw, 0f));
     }
 
+    // ---- 적 사전 배치 --------------------------------------------------------
+
+    /// <summary>
+    /// 구역마다 적 무리를 놓는다(개정 3 의 사전 배치). 좌표는
+    /// <see cref="BuildZoneSpawns"/> 가 심는 마커와 <b>같은</b>
+    /// <see cref="BattleStageLayouts.SpawnPosition"/> 이다 — 마커는 설계 데이터로 남겨
+    /// 두고(검증기 ③ 이 "엄폐물이 배치 지점을 덮는가"를 그걸로 본다) 적은 별도 컨테이너에
+    /// 둔다. 그래야 적을 통째로 지웠다 다시 만들어도 설계가 남는다.
+    ///
+    /// <para><b>매니저를 스테이지 루트마다 하나씩</b> 둔다(§7-3 — "각 맵 루트가 자기 적
+    /// 사전 배치 그룹을 포함한다"). 씬 전체에 하나만 두면 꺼져 있는 다른 구역의 적까지
+    /// 한 집합이 되어, 스테이지 1 클리어에 갈 수도 없는 구역의 적이 필요해진다.</para>
+    /// </summary>
+    static void BuildPlacedEnemies(
+        Transform stageRoot, BattleStageLayouts.Layout layout)
+    {
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabPath);
+        if (prefab == null)
+        {
+            throw new InvalidOperationException(
+                "적 프리팹을 찾지 못했습니다: " + EnemyPrefabPath);
+        }
+
+        GameObject root = EnsureChild(stageRoot, PlacedEnemiesName);
+        ResetLocal(root.transform);
+        EnsureComponent<PlacedEnemyManager>(root);
+
+        HashSet<string> expectedZones = new();
+
+        foreach (BattleStageLayouts.Zone zone in layout.Zones)
+        {
+            expectedZones.Add(zone.Name);
+            GameObject zoneRoot = EnsureChild(root.transform, zone.Name);
+            ResetLocal(zoneRoot.transform);
+
+            HashSet<string> expectedEnemies = new();
+            for (int i = 0; i < BattleStageLayouts.SpawnPattern.Length; i++)
+            {
+                string enemyName = $"Enemy_{i + 1:00}";
+                expectedEnemies.Add(enemyName);
+
+                Vector3 position = BattleStageLayouts.SpawnPosition(zone, i);
+                EnsureEnemy(
+                    zoneRoot.transform,
+                    enemyName,
+                    prefab,
+                    position,
+                    FacingPlayerStart(position, layout));
+            }
+
+            PruneChildren(zoneRoot.transform, expectedEnemies);
+        }
+
+        PruneChildren(root.transform, expectedZones);
+    }
+
+    /// <summary>
+    /// 적이 대기 중에 보는 방향 — 플레이어가 들어오는 쪽이다. 어그로가 걸리면 어차피
+    /// 돌아서지만, 무리가 전부 같은 데를 보고 있어야 배치가 "지키고 있다"로 읽힌다.
+    /// </summary>
+    static Quaternion FacingPlayerStart(
+        Vector3 position, BattleStageLayouts.Layout layout)
+    {
+        Vector3 toStart = layout.PlayerStart - position;
+        toStart.y = 0f;
+        return toStart.sqrMagnitude > 0.0001f
+            ? Quaternion.LookRotation(toStart, Vector3.up)
+            : Quaternion.identity;
+    }
+
+    /// <summary>
+    /// 프리팹 인스턴스를 <b>재사용한다.</b> 매번 새로 만들면 씬 안의 fileID 가 통째로
+    /// 바뀌어 재실행마다 거대한 diff 가 난다(규칙 18 ①). 이름은 같은데 다른 프리팹의
+    /// 인스턴스면 그때만 갈아끼운다.
+    /// </summary>
+    static void EnsureEnemy(
+        Transform parent,
+        string name,
+        GameObject prefab,
+        Vector3 localPosition,
+        Quaternion localRotation)
+    {
+        Transform existing = parent.Find(name);
+        if (existing != null)
+        {
+            string existingPath =
+                PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(existing.gameObject);
+            if (existingPath == EnemyPrefabPath)
+            {
+                existing.localPosition = localPosition;
+                existing.localRotation = localRotation;
+                existing.localScale = Vector3.one;
+                existing.gameObject.SetActive(true);
+                return;
+            }
+
+            UnityEngine.Object.DestroyImmediate(existing.gameObject);
+        }
+
+        GameObject enemy = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+        if (enemy == null)
+        {
+            throw new InvalidOperationException(
+                "적 프리팹 인스턴스를 만들지 못했습니다: " + EnemyPrefabPath);
+        }
+
+        enemy.name = name;
+        enemy.transform.localPosition = localPosition;
+        enemy.transform.localRotation = localRotation;
+        enemy.transform.localScale = Vector3.one;
+    }
+
     // ---- 지면 (Terrain) -----------------------------------------------------
 
     static TerrainLayer[] LoadTerrainLayers()
@@ -696,9 +819,15 @@ public static class BattleStageGreyboxSetup
     // ---- 밟는 것들 ----------------------------------------------------------
 
     /// <summary>
-    /// 걸어가서 밟는 임시 오브젝트 — 전리품 · 스테이지 이동 포탈 · 위험 지대. 상시 버튼 패널
-    /// 대신 이것들이 흐름을 움직이므로 전투 화면이 가려지지 않고, <b>맵을 실제로 돌아다녀야</b>
-    /// 한 판이 끝난다. 전리품 개수는 §7-1 의 스테이지별 표(3 / 3 / 4)를 그대로 따른다.
+    /// 걸어가서 밟는 임시 오브젝트 — 스테이지 출구와 위험 지대. 상시 버튼 패널 대신
+    /// 이것들이 흐름을 움직이므로 전투 화면이 가려지지 않고, <b>맵을 실제로 돌아다녀야</b>
+    /// 한 판이 끝난다.
+    ///
+    /// <para><b>필드 전리품은 더 이상 만들지 않는다.</b> §5-2 의 전리품은 원래
+    /// <b>몬스터가 죽으며 떨구는 것</b>이고, 바닥에 미리 깔아 두던 <c>Loot_NN</c> 은 적이
+    /// 없던 동안의 임시였다. 적이 배치된 지금은 <see cref="PlacedEnemyManager"/> 가
+    /// 스테이지 시작 시 <see cref="BattleStageLayouts.Layout.LootDropCount"/> 마리를 뽑아
+    /// 표시하고, 그 적이 죽는 자리에 떨군다. 남아 있던 옛 오브젝트는 아래에서 치운다.</para>
     /// </summary>
     static void BuildInteractions(
         Transform stageRoot,
@@ -706,21 +835,11 @@ public static class BattleStageGreyboxSetup
         GameFlowController flow,
         GreyboxMaterials materials)
     {
-        GameObject interactions = EnsureChild(stageRoot, "Interactions");
+        GameObject interactions = EnsureChild(stageRoot, InteractionsName);
         ResetLocal(interactions.transform);
 
-        for (int i = 0; i < layout.Loot.Length; i++)
-        {
-            EnsureLoot(
-                interactions.transform,
-                $"Loot_{i + 1:00}",
-                layout.Loot[i],
-                flow,
-                materials.Loot);
-        }
-
-        // 전리품 수가 줄어든 경우 남아 있던 것을 지운다.
-        for (int i = layout.Loot.Length; i < 8; i++)
+        // 옛 필드 전리품을 치운다. 이름으로만 지우므로 사람이 추가한 것은 남는다.
+        for (int i = 0; i < 8; i++)
         {
             Transform stale = interactions.transform.Find($"Loot_{i + 1:00}");
             if (stale != null)
@@ -728,7 +847,7 @@ public static class BattleStageGreyboxSetup
         }
 
         EnsurePortal(
-            interactions.transform, "StagePortal", layout.Portal, flow, materials.Portal);
+            interactions.transform, StagePortalName, layout.Portal, flow, materials.Portal);
 
         // 게임 오버 화면도 걸어서 확인할 수 있게 위험 지대를 하나 둔다. 첫 구역에만 두면
         // 충분하고, 지우고 싶으면 이 호출만 지우면 된다.
@@ -743,45 +862,15 @@ public static class BattleStageGreyboxSetup
         }
     }
 
-    static void EnsureLoot(
-        Transform parent,
-        string name,
-        Vector3 groundPosition,
-        GameFlowController flow,
-        Material material)
-    {
-        GameObject loot = EnsureChild(parent, name);
-        loot.transform.localPosition = groundPosition;
-        loot.transform.localRotation = Quaternion.identity;
-        loot.transform.localScale = Vector3.one;
-
-        // 트리거는 부모(스케일 1)에 두고 겉모습만 자식에서 키운다. 스케일이 걸린
-        // 오브젝트에 콜라이더를 붙이면 반경이 스케일에 딸려가 다루기 나빠진다.
-        SphereCollider trigger = EnsureComponent<SphereCollider>(loot);
-        trigger.isTrigger = true;
-        trigger.radius = 1.3f;
-        trigger.center = new Vector3(0f, 0.8f, 0f);
-
-        // 겉모습은 구슬 + 얇은 기둥. §5-1 이 "멀리서도 보이도록 상승 광선"을 요구하는데,
-        // 파티클 없이 같은 목적을 내는 가장 싼 방법이다.
-        GameObject visual = EnsureChild(loot.transform, "Visual");
-        ResetLocal(visual.transform);
-
-        GameObject orb = EnsureVisual(
-            visual.transform, "Orb", PrimitiveType.Sphere, material);
-        orb.transform.localPosition = new Vector3(0f, 0.8f, 0f);
-        orb.transform.localScale = Vector3.one * 0.8f;
-
-        GameObject beam = EnsureVisual(
-            visual.transform, "Beam", PrimitiveType.Cube, material);
-        beam.transform.localPosition = new Vector3(0f, 2.2f, 0f);
-        beam.transform.localScale = new Vector3(0.18f, 4.4f, 0.18f);
-
-        TempStageTrigger behaviour = EnsureComponent<TempStageTrigger>(loot);
-        behaviour.EditorAssign(TempStageTrigger.TriggerKind.Loot, flow, visual);
-        EditorUtility.SetDirty(behaviour);
-    }
-
+    /// <summary>
+    /// 스테이지 출구. <b>적을 전멸시켜야 열린다</b>(§4-3 — "배치된 적 전멸 = 클리어").
+    /// 잠긴 동안은 밟아도 발동하지 않고, <see cref="PlacedEnemyManager"/> 의 전멸 판정이
+    /// <see cref="TempStageTrigger.Unlock"/> 을 부른다.
+    ///
+    /// <para><b>Pad 는 늘 보이고 Beacon 만 나중에 켜진다.</b> 출구가 어디인지는 처음부터
+    /// 알아야 동선을 정할 수 있고(§4-3 의 "어느 무리와 언제 싸울지를 플레이어가 정한다"),
+    /// 열렸다는 사실은 그와 별개로 눈에 띄어야 하기 때문이다. 기둥이 솟는 것이 그 신호다.</para>
+    /// </summary>
     static void EnsurePortal(
         Transform parent,
         string name,
@@ -805,13 +894,19 @@ public static class BattleStageGreyboxSetup
         pad.transform.localScale = new Vector3(3f, 0.2f, 3f);
 
         // 멀리서도 보이도록 기둥을 세운다. 포탈은 −X/+Z 쪽에 있어 캐릭터를 가리지 않는다.
+        // 전멸 전에는 꺼져 있으므로 이 기둥이 곧 "열렸다"는 신호다.
         GameObject beacon = EnsureVisual(
             portal.transform, "Beacon", PrimitiveType.Cube, material);
         beacon.transform.localPosition = new Vector3(0f, 2f, 0f);
         beacon.transform.localScale = new Vector3(0.5f, 4f, 0.5f);
 
         TempStageTrigger behaviour = EnsureComponent<TempStageTrigger>(portal);
-        behaviour.EditorAssign(TempStageTrigger.TriggerKind.StageClear, flow, null);
+        behaviour.EditorAssign(
+            TempStageTrigger.TriggerKind.StageClear,
+            flow,
+            visualObject: null,
+            locksUntilCleared: true,
+            unlockedVisualObject: beacon);
         EditorUtility.SetDirty(behaviour);
     }
 
@@ -889,7 +984,12 @@ public static class BattleStageGreyboxSetup
         }
 
         PlacePlayerAndCameraAtStart(scene);
+        ConfigurePlayerCombatVisuals(scene);
         WireStageAreas(scene);
+
+        // 적 매니저의 추격 대상도 방금 복사한 플레이어를 가리켜야 한다 — 안 하면
+        // 옛 참조가 남아 적이 대상을 잃는다.
+        WirePlacedEnemies(scene);
         SaveScene(scene);
 
         Debug.Log(
@@ -1111,6 +1211,65 @@ public static class BattleStageGreyboxSetup
             Quaternion.LookRotation(-offset, Vector3.up));
     }
 
+    /// <summary>
+    /// 이 씬에서 플레이어의 전투 <b>비주얼</b>이 제대로 보이도록 맞춘다.
+    ///
+    /// <para><b>① 판정 디버그 선을 끈다.</b> <see cref="CombatHitboxDebugSettings"/> 는
+    /// 기본값이 켬이라, 플레이어의 공격 부채꼴 · E 스킬의 쐐기와 충격파 · 적의 공격 부채꼴이
+    /// 전부 <b>빨간 선</b>으로 그려진다. 판정을 눈으로 맞추던 동안에는 그게 목적이었지만,
+    /// 지금 이 씬은 실제 이펙트가 보여야 하는 화면이고 디버그 선이 그 위를 덮는다.
+    /// 컴포넌트를 지우지는 않는다 — 판정을 다시 봐야 할 때 Inspector 체크박스 하나로
+    /// 되돌릴 수 있어야 한다.</para>
+    ///
+    /// <para><b>② 그을림 VFX 가 이 씬의 지면을 보게 한다.</b>
+    /// <see cref="DarkKnightGroundScorchVfx"/> 는 지면을 레이캐스트로 찾는데 기본 마스크가
+    /// <c>Ground</c> 뿐이다. 그런데 이 씬의 Terrain · 단 · 경사로는 전부 <c>Default</c> 라
+    /// 레이캐스트가 실패해 <b>E 스킬의 그을림과 충격파가 통째로 안 나온다.</b></para>
+    ///
+    /// <para><b>지형을 <c>Ground</c> 로 옮기지 않는 이유</b> — 충돌 매트릭스에서
+    /// <c>Player(7) × Ground(6)</c> 이 꺼져 있는데 적 프리팹이 layer 7 이다. 지형을 옮기면
+    /// 적이 지형과 물리 충돌하지 않게 된다.</para>
+    ///
+    /// <para><b>프리팹이 아니라 씬 인스턴스에 쓰는 이유</b> — <c>DarkKnightMalePlayerVisual</c>
+    /// 은 이 씬만의 것이 아니다. 프리팹을 고치면 <c>SampleSceneChanpago</c> 의 동작까지
+    /// 바뀌고(거기 <c>Test Box</c> 들이 Default 라 없던 그을림이 생긴다), 저장할 때마다
+    /// 재직렬화 부산물이 남아 남의 작업과 충돌한다. 씬 override 로 두면 <b>이 씬 안에서만</b>
+    /// 달라진다.</para>
+    /// </summary>
+    static void ConfigurePlayerCombatVisuals(Scene scene)
+    {
+        GameObject player = FindRoot(scene, PlayerName);
+        if (player == null)
+            return;
+
+        CombatHitboxDebugSettings settings =
+            EnsureComponent<CombatHitboxDebugSettings>(player);
+        SerializedObject serialized = new(settings);
+        serialized.FindProperty("showAllCombatHitboxes").boolValue = false;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(settings);
+
+        DarkKnightGroundScorchVfx scorch =
+            player.GetComponentInChildren<DarkKnightGroundScorchVfx>(true);
+        if (scorch == null)
+        {
+            Debug.LogWarning(
+                "[BattleStage] 플레이어 밑에서 DarkKnightGroundScorchVfx 를 찾지 못했습니다. " +
+                "E 스킬 그을림이 나오지 않을 수 있습니다.");
+            return;
+        }
+
+        SerializedObject scorchSerialized = new(scorch);
+        SerializedProperty mask = scorchSerialized.FindProperty("groundLayers");
+        int desired = mask.intValue | (1 << 0);   // + Default
+        if (mask.intValue == desired)
+            return;
+
+        mask.intValue = desired;
+        scorchSerialized.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(scorch);
+    }
+
     // ---- ③ NavMesh 베이크 ---------------------------------------------------
 
     /// <summary>
@@ -1140,6 +1299,20 @@ public static class BattleStageGreyboxSetup
                     new KeyValuePair<GameObject, bool>(
                         child.gameObject, child.gameObject.activeSelf));
                 child.gameObject.SetActive(true);
+
+                // ★ 적은 빼고 굽는다. 수집 기준이 콜라이더인데(useGeometry =
+                // PhysicsColliders, layerMask = ~0) 적에게도 CapsuleCollider 가 있어,
+                // 켜 둔 채로 구우면 배치 자리마다 NavMesh 에 구멍이 뚫린다. 그러면
+                // 적이 자기 자리에서 NavMesh 에 올라가지 못하는데, 이 증상은
+                // "길찾기가 이상하다"로 오진하기 쉽다.
+                Transform enemies = child.Find(PlacedEnemiesName);
+                if (enemies == null)
+                    continue;
+
+                previousActive.Add(
+                    new KeyValuePair<GameObject, bool>(
+                        enemies.gameObject, enemies.gameObject.activeSelf));
+                enemies.gameObject.SetActive(false);
             }
         }
 
@@ -1149,8 +1322,10 @@ public static class BattleStageGreyboxSetup
         }
         finally
         {
-            foreach (KeyValuePair<GameObject, bool> entry in previousActive)
-                entry.Key.SetActive(entry.Value);
+            // 역순으로 되돌린다. 스테이지 루트를 먼저 켠 뒤 그 안의 적 컨테이너를
+            // 껐으므로, 복원도 안쪽부터 해야 순서가 맞는다.
+            for (int i = previousActive.Count - 1; i >= 0; i--)
+                previousActive[i].Key.SetActive(previousActive[i].Value);
         }
 
         NavMeshData baked = surface.navMeshData;
@@ -1321,6 +1496,82 @@ public static class BattleStageGreyboxSetup
             player != null ? player.transform : null,
             flowObject != null ? flowObject.GetComponent<GameFlowController>() : null);
         EditorUtility.SetDirty(areas);
+    }
+
+    /// <summary>
+    /// 스테이지마다 놓인 <see cref="PlacedEnemyManager"/> 의 참조를 씬 상태에서 다시
+    /// 계산해 채운다. <see cref="WireStageAreas"/> 와 같은 이유로 분리돼 있다 — 지형
+    /// 생성과 플레이어 동기화 어느 쪽을 돌려도 마지막에 부르면 배선이 맞는다.
+    /// </summary>
+    static void WirePlacedEnemies(Scene scene)
+    {
+        GameObject stageAreasObject = FindRoot(scene, StageAreasName);
+        if (stageAreasObject == null)
+            return;
+
+        GameObject player = FindRoot(scene, PlayerName);
+        GameObject flowObject = FindRoot(scene, GameFlowName);
+        GameFlowController flow = flowObject != null
+            ? flowObject.GetComponent<GameFlowController>()
+            : null;
+        TempStageTrigger lootDrop = LoadLootDropPrefab();
+
+        foreach (BattleStageLayouts.Layout layout in BattleStageLayouts.All)
+        {
+            Transform stageRoot =
+                stageAreasObject.transform.Find(StageRootName(layout.Index));
+            if (stageRoot == null)
+                continue;
+
+            Transform enemiesRoot = stageRoot.Find(PlacedEnemiesName);
+            if (enemiesRoot == null)
+                continue;
+
+            PlacedEnemyManager manager =
+                EnsureComponent<PlacedEnemyManager>(enemiesRoot.gameObject);
+            manager.EditorAssign(
+                player != null ? player.transform : null,
+                flow,
+                layout.LootDropCount,
+                lootDrop,
+                FindStageExitGate(stageRoot));
+            EditorUtility.SetDirty(manager);
+        }
+    }
+
+    static TempStageTrigger FindStageExitGate(Transform stageRoot)
+    {
+        Transform interactions = stageRoot.Find(InteractionsName);
+        Transform portal =
+            interactions != null ? interactions.Find(StagePortalName) : null;
+        return portal != null ? portal.GetComponent<TempStageTrigger>() : null;
+    }
+
+    /// <summary>
+    /// 적이 죽는 자리에 놓을 전리품 프리팹. 없으면 <see cref="PlacedEnemyManager"/> 가
+    /// 로그로 대신하므로 <b>치명적이지 않다</b> — 경고만 남기고 넘어간다.
+    /// </summary>
+    static TempStageTrigger LoadLootDropPrefab()
+    {
+        GameObject prefab =
+            AssetDatabase.LoadAssetAtPath<GameObject>(LootDropPrefabPath);
+        if (prefab == null)
+        {
+            Debug.LogWarning(
+                $"[BattleStage] {LootDropPrefabPath} 를 찾지 못했습니다. " +
+                "전리품 드롭이 로그로만 남습니다.");
+            return null;
+        }
+
+        TempStageTrigger trigger = prefab.GetComponent<TempStageTrigger>();
+        if (trigger == null)
+        {
+            Debug.LogWarning(
+                $"[BattleStage] {LootDropPrefabPath} 에 TempStageTrigger 가 없습니다. " +
+                "전리품 드롭이 로그로만 남습니다.");
+        }
+
+        return trigger;
     }
 
     static string StageRootName(int stage) => $"Stage_{stage:00}";
