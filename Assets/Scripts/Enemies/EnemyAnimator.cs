@@ -86,7 +86,9 @@ public sealed class EnemyAnimator : MonoBehaviour
         foreach (AnimationClip clip in
                  animator.runtimeAnimatorController.animationClips)
         {
-            if (clip.name.Contains("Attack"))
+            // 사격형의 발사 클립(HumanM@Rifle_Aim01_Shoot01)은 "Attack" 을 담지
+            // 않으므로 "Shoot" 도 함께 본다 — 계약(Attack 트리거로 재생)은 같다.
+            if (clip.name.Contains("Attack") || clip.name.Contains("Shoot"))
             {
                 attackClipLength = clip.length;
             }
