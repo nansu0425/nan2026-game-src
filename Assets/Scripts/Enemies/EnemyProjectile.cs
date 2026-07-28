@@ -40,6 +40,7 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
     IDamageable targetDamageable;
     GameObject instigator;
     ObjectPool<EnemyProjectile> owningPool;
+    TrailRenderer trail;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
@@ -120,11 +121,21 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
         owningPool?.Release(this);
     }
 
+    void Awake()
+    {
+        trail = GetComponent<TrailRenderer>();
+    }
+
     // ---- IPoolable ---------------------------------------------------------
 
     public void OnTakenFromPool()
     {
         traveled = 0f;
+
+        // 잔상은 <b>월드 좌표에 쌓인 점들</b>이라 위치를 옮겨도 따라오지 않는다.
+        // 지우지 않으면 재사용된 화살이 <b>이전에 죽은 자리에서 새 발사 지점까지</b>
+        // 줄을 긋는다 — 맵을 가로지르는 선이 번쩍인다.
+        trail?.Clear();
     }
 
     public void OnReturnedToPool()
