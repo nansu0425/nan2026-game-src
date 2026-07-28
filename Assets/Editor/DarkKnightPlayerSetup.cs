@@ -18,6 +18,37 @@ public static class DarkKnightPlayerSetup
         "Assets/Dark_Knight/Meshes/SM_DKM_Sword.fbx";
     const string SwordMaterialPath =
         "Assets/Dark_Knight/Materials/M_DKM_Sword.mat";
+    const string GroundImpactSourceAssetRoot =
+        "Assets/Resources/VFX/GroundImpact/Dark/SourceAssets/";
+    const string VefectsShockwaveMeshPath =
+        GroundImpactSourceAssetRoot + "Meshes/" +
+        "SM_VFX_Cyl_In_Out_Floor_Depth_02.fbx";
+    const string VefectsZapTexturePath =
+        GroundImpactSourceAssetRoot + "Textures/RadialLightning/" +
+        "T_VFX_Zap_Lightning_01_Opti.tga";
+    const string VefectsImpactNoiseTexturePath =
+        GroundImpactSourceAssetRoot + "Textures/ImpactFrame/" +
+        "T_VFX_Blue_Noise_01_1024px.tga";
+    const string VefectsImpactCoreTexturePath =
+        GroundImpactSourceAssetRoot + "Textures/ImpactFrame/" +
+        "T_VFX_Radial_Core_LUT_01_End.tga";
+    const string VefectsDistortionTextureRoot =
+        GroundImpactSourceAssetRoot + "Textures/ShockwaveDistortion/";
+    const string VefectsDistortionBaseTexturePath =
+        VefectsDistortionTextureRoot +
+        "T_VFX_Easy_Shockwaves_Noise_03.tga";
+    const string VefectsDistortionIntensityMaskPath =
+        VefectsDistortionTextureRoot +
+        "T_VFX_Easy_Shockwaves_Linear_Mask_01.tga";
+    const string VefectsDistortionNormalTexturePath =
+        VefectsDistortionTextureRoot +
+        "T_VFX_Easy_Shockwaves_Noise_01_Normal.tga";
+    const string VefectsDistortionNoiseTexturePath =
+        VefectsDistortionTextureRoot +
+        "T_VFX_Easy_Shockwaves_Noise_01.tga";
+    const string VefectsDistortionOpacityMaskPath =
+        VefectsDistortionTextureRoot +
+        "T_VFX_Linear_Gradient_DT.tga";
     const string MannyVisualPrefabPath =
         "Assets/Characters/Manny/Prefabs/Default/MannyPlayerVisual.prefab";
     const string MannyControllerPath =
@@ -96,6 +127,33 @@ public static class DarkKnightPlayerSetup
                 AssetDatabase.LoadAssetAtPath<GameObject>(SwordModelPath);
             Material swordMaterial =
                 AssetDatabase.LoadAssetAtPath<Material>(SwordMaterialPath);
+            Mesh vefectsShockwaveMesh =
+                AssetDatabase.LoadAssetAtPath<Mesh>(
+                    VefectsShockwaveMeshPath);
+            Texture2D vefectsZapTexture =
+                AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    VefectsZapTexturePath);
+            Texture2D vefectsImpactNoiseTexture =
+                AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    VefectsImpactNoiseTexturePath);
+            Texture2D vefectsImpactCoreTexture =
+                AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    VefectsImpactCoreTexturePath);
+            Texture2D vefectsDistortionBaseTexture =
+                AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    VefectsDistortionBaseTexturePath);
+            Texture2D vefectsDistortionIntensityMask =
+                AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    VefectsDistortionIntensityMaskPath);
+            Texture2D vefectsDistortionNormalTexture =
+                AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    VefectsDistortionNormalTexturePath);
+            Texture2D vefectsDistortionNoiseTexture =
+                AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    VefectsDistortionNoiseTexturePath);
+            Texture2D vefectsDistortionOpacityMask =
+                AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    VefectsDistortionOpacityMaskPath);
             GameObject mannyVisual =
                 AssetDatabase.LoadAssetAtPath<GameObject>(MannyVisualPrefabPath);
             RuntimeAnimatorController controller =
@@ -114,6 +172,35 @@ public static class DarkKnightPlayerSetup
                 throw new InvalidOperationException(
                     "The Dark Knight sword material was not found at " +
                     SwordMaterialPath + ".");
+            if (vefectsShockwaveMesh == null)
+                throw new InvalidOperationException(
+                    "The Vefects Depth_02 shockwave mesh was not found at " +
+                    VefectsShockwaveMeshPath + ".");
+            if (vefectsZapTexture == null)
+                throw new InvalidOperationException(
+                    "The Vefects optimized zap atlas was not found at " +
+                    VefectsZapTexturePath + ".");
+            if (vefectsImpactNoiseTexture == null)
+                throw new InvalidOperationException(
+                    "The Vefects impact-frame blue-noise texture was not " +
+                    "found at " +
+                    VefectsImpactNoiseTexturePath + ".");
+            if (vefectsImpactCoreTexture == null)
+                throw new InvalidOperationException(
+                    "The Vefects impact-frame radial-core LUT was not found " +
+                    "at " +
+                    VefectsImpactCoreTexturePath + ".");
+            if (vefectsDistortionBaseTexture == null ||
+                vefectsDistortionIntensityMask == null ||
+                vefectsDistortionNormalTexture == null ||
+                vefectsDistortionNoiseTexture == null ||
+                vefectsDistortionOpacityMask == null)
+            {
+                throw new InvalidOperationException(
+                    "One or more Vefects shockwave-distortion textures were " +
+                    "not found under " +
+                    VefectsDistortionTextureRoot + ".");
+            }
             if (mannyVisual == null)
                 throw new InvalidOperationException(
                     "The current Manny player visual prefab was not found.");
@@ -134,6 +221,15 @@ public static class DarkKnightPlayerSetup
                 sourceModel,
                 swordModel,
                 swordMaterial,
+                vefectsShockwaveMesh,
+                vefectsZapTexture,
+                vefectsImpactNoiseTexture,
+                vefectsImpactCoreTexture,
+                vefectsDistortionBaseTexture,
+                vefectsDistortionIntensityMask,
+                vefectsDistortionNormalTexture,
+                vefectsDistortionNoiseTexture,
+                vefectsDistortionOpacityMask,
                 sourceLocomotion,
                 controller);
 
@@ -150,7 +246,8 @@ public static class DarkKnightPlayerSetup
                 "seven body colliders, a 0.165 spine_05 radius, and a " +
                 "roll-aware cloak profile. The Dark Knight sword is attached " +
                 "to hand_r through RightHandSwordSocket, with the sound-free " +
-                "Dark Sword, Dark SlashTrail, and forward ground scorch VFX " +
+                "Dark Sword, Dark SlashTrail, forward ground scorch, and " +
+                "Vefects-based radial lightning plus WebGL impact-frame VFX " +
                 "drivers enabled.");
             return true;
         }
@@ -173,6 +270,15 @@ public static class DarkKnightPlayerSetup
         GameObject sourceModel,
         GameObject swordModel,
         Material swordMaterial,
+        Mesh vefectsShockwaveMesh,
+        Texture2D vefectsZapTexture,
+        Texture2D vefectsImpactNoiseTexture,
+        Texture2D vefectsImpactCoreTexture,
+        Texture2D vefectsDistortionBaseTexture,
+        Texture2D vefectsDistortionIntensityMask,
+        Texture2D vefectsDistortionNormalTexture,
+        Texture2D vefectsDistortionNoiseTexture,
+        Texture2D vefectsDistortionOpacityMask,
         MannyMarkerSyncedLocomotion sourceLocomotion,
         RuntimeAnimatorController controller)
     {
@@ -221,8 +327,24 @@ public static class DarkKnightPlayerSetup
                 previewScene);
             if (instance.GetComponent<DarkKnightDarkSlashVfx>() == null)
                 instance.AddComponent<DarkKnightDarkSlashVfx>();
-            if (instance.GetComponent<DarkKnightGroundScorchVfx>() == null)
-                instance.AddComponent<DarkKnightGroundScorchVfx>();
+            DarkKnightGroundScorchVfx groundImpactVfx =
+                instance.GetComponent<DarkKnightGroundScorchVfx>();
+            if (groundImpactVfx == null)
+            {
+                groundImpactVfx =
+                    instance.AddComponent<DarkKnightGroundScorchVfx>();
+            }
+            ConfigureGroundImpactVefectsAssets(
+                groundImpactVfx,
+                vefectsShockwaveMesh,
+                vefectsZapTexture,
+                vefectsImpactNoiseTexture,
+                vefectsImpactCoreTexture,
+                vefectsDistortionBaseTexture,
+                vefectsDistortionIntensityMask,
+                vefectsDistortionNormalTexture,
+                vefectsDistortionNoiseTexture,
+                vefectsDistortionOpacityMask);
             ConfigureClothForWebGL(instance);
             RestoreInvalidSkinnedMeshBounds(instance, sourceModel);
             ValidateFiniteSkinnedMeshBounds(instance);
@@ -241,6 +363,77 @@ public static class DarkKnightPlayerSetup
         {
             EditorSceneManager.ClosePreviewScene(previewScene);
         }
+    }
+
+    static void ConfigureGroundImpactVefectsAssets(
+        DarkKnightGroundScorchVfx groundImpactVfx,
+        Mesh shockwaveMesh,
+        Texture2D zapTexture,
+        Texture2D impactNoiseTexture,
+        Texture2D impactCoreTexture,
+        Texture2D distortionBaseTexture,
+        Texture2D distortionIntensityMask,
+        Texture2D distortionNormalTexture,
+        Texture2D distortionNoiseTexture,
+        Texture2D distortionOpacityMask)
+    {
+        SerializedObject serializedVfx =
+            new SerializedObject(groundImpactVfx);
+        SerializedProperty meshProperty =
+            serializedVfx.FindProperty("vefectsShockwaveMesh");
+        SerializedProperty textureProperty =
+            serializedVfx.FindProperty("vefectsZapTexture");
+        SerializedProperty impactNoiseProperty =
+            serializedVfx.FindProperty("vefectsImpactNoiseTexture");
+        SerializedProperty impactCoreProperty =
+            serializedVfx.FindProperty("vefectsImpactCoreTexture");
+        SerializedProperty distortionBaseProperty =
+            serializedVfx.FindProperty(
+                "vefectsDistortionBaseTexture");
+        SerializedProperty distortionIntensityProperty =
+            serializedVfx.FindProperty(
+                "vefectsDistortionIntensityMask");
+        SerializedProperty distortionNormalProperty =
+            serializedVfx.FindProperty(
+                "vefectsDistortionNormalTexture");
+        SerializedProperty distortionNoiseProperty =
+            serializedVfx.FindProperty(
+                "vefectsDistortionNoiseTexture");
+        SerializedProperty distortionOpacityProperty =
+            serializedVfx.FindProperty(
+                "vefectsDistortionOpacityMask");
+        if (meshProperty == null ||
+            textureProperty == null ||
+            impactNoiseProperty == null ||
+            impactCoreProperty == null ||
+            distortionBaseProperty == null ||
+            distortionIntensityProperty == null ||
+            distortionNormalProperty == null ||
+            distortionNoiseProperty == null ||
+            distortionOpacityProperty == null)
+        {
+            throw new InvalidOperationException(
+                "The DarkKnightGroundScorchVfx Vefects asset fields " +
+                "could not be serialized.");
+        }
+
+        meshProperty.objectReferenceValue = shockwaveMesh;
+        textureProperty.objectReferenceValue = zapTexture;
+        impactNoiseProperty.objectReferenceValue = impactNoiseTexture;
+        impactCoreProperty.objectReferenceValue = impactCoreTexture;
+        distortionBaseProperty.objectReferenceValue =
+            distortionBaseTexture;
+        distortionIntensityProperty.objectReferenceValue =
+            distortionIntensityMask;
+        distortionNormalProperty.objectReferenceValue =
+            distortionNormalTexture;
+        distortionNoiseProperty.objectReferenceValue =
+            distortionNoiseTexture;
+        distortionOpacityProperty.objectReferenceValue =
+            distortionOpacityMask;
+        serializedVfx.ApplyModifiedPropertiesWithoutUndo();
+        PrefabUtility.RecordPrefabInstancePropertyModifications(
+            groundImpactVfx);
     }
 
     static void ConfigureSwordMaterialForUrp(Material swordMaterial)
@@ -524,6 +717,20 @@ public static class DarkKnightPlayerSetup
             throw new InvalidOperationException(
                 "The generated Dark Knight visual must have exactly one " +
                 "DarkKnightGroundScorchVfx component.");
+        }
+        if (!groundScorchVfx[0].HasVefectsRadialAssets)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight ground impact driver does not " +
+                "reference the Vefects Depth_02 mesh and optimized zap " +
+                "texture.");
+        }
+        if (!groundScorchVfx[0].HasVefectsImpactFrameAssets)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight ground impact driver does not " +
+                "reference the Vefects blue-noise and radial-core LUT " +
+                "textures.");
         }
 
         DarkKnightRollClothController[] rollClothControllers =

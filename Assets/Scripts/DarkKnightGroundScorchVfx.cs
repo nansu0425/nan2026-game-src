@@ -1,5 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.UI;
 
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(520)]
@@ -8,6 +10,10 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     const int GroundLayer = 6;
     const string ShaderResourcePath =
         "VFX/GroundImpact/Dark/DarkGroundScorch";
+    const string RadialShaderResourcePath =
+        "VFX/GroundImpact/Dark/DarkRadialLightning";
+    const string ImpactFrameShaderResourcePath =
+        "VFX/GroundImpact/Dark/DarkImpactFrame";
     const string TextureResourceRoot =
         "VFX/GroundImpact/Dark/Textures/";
     const string MaskTextureName = "T_GroundImpact_Mask";
@@ -23,6 +29,18 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         Shader.PropertyToID("_Opacity");
     static readonly int NoiseOffsetProperty =
         Shader.PropertyToID("_NoiseOffset");
+    static readonly int RevealProperty =
+        Shader.PropertyToID("_Reveal");
+    static readonly int AtlasFrameProperty =
+        Shader.PropertyToID("_AtlasFrame");
+    static readonly int SeedProperty =
+        Shader.PropertyToID("_Seed");
+    static readonly int ImpactCenterProperty =
+        Shader.PropertyToID("_ImpactCenter");
+    static readonly int ImpactAspectProperty =
+        Shader.PropertyToID("_ImpactAspect");
+    static readonly int ImpactFieldScaleProperty =
+        Shader.PropertyToID("_ImpactFieldScale");
 
     [Header("AS_HK_JumpAttack2 impact")]
     [SerializeField, Min(0)] int skillAttackIndex = 2;
@@ -77,11 +95,92 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     float hotFrontWidth = 0.12f;
     [SerializeField, Min(0.1f)] float noiseTiling = 2.2f;
 
+    [Header("Vefects radial lightning")]
+    [SerializeField] Mesh vefectsShockwaveMesh;
+    [SerializeField] Texture2D vefectsZapTexture;
+    [SerializeField] Texture2D vefectsImpactNoiseTexture;
+    [SerializeField] Texture2D vefectsImpactCoreTexture;
+    [SerializeField, Min(0.01f)] float shockwaveRadius = 0.2f;
+    [SerializeField, Min(0.1f)] float shockwaveMaximumRadius = 4.5f;
+    [SerializeField, Min(0.01f)] float shockwaveStartHeight = 0.9f;
+    [SerializeField, Min(0.01f)] float shockwaveEndHeight = 0.18f;
+    [SerializeField, Min(0.05f)] float shockwaveGrowthDuration = 0.32f;
+    [SerializeField, Min(0f)] float shockwaveHoldDuration = 0.06f;
+    [SerializeField, Min(0.05f)] float shockwaveFadeDuration = 0.28f;
+    [SerializeField, Range(7, 24)] int radialBoltCount = 14;
+    [SerializeField, Range(0.1f, 1f)]
+    float radialBoltMinimumLengthRatio = 0.68f;
+    [SerializeField, Range(0.05f, 1.5f)]
+    float radialBoltMinimumWidth = 0.45f;
+    [SerializeField, Range(0.05f, 1.5f)]
+    float radialBoltMaximumWidth = 0.85f;
+    [SerializeField, ColorUsage(true, true)]
+    Color shockwaveColor = new(6f, 0.16f, 0.018f, 1f);
+    [SerializeField, ColorUsage(true, true)]
+    Color radialBoltColor = new(8f, 0.26f, 0.025f, 1f);
+    [SerializeField, Min(0f)] float shockwaveEmissionIntensity = 1.35f;
+    [SerializeField, Min(0f)] float radialBoltEmissionIntensity = 1.7f;
+    [SerializeField, Range(1f, 24f)] float shockwaveAngularTiling = 12f;
+
+    [Header("Vefects impact frame")]
+    [SerializeField] bool enableImpactFrame = true;
+    [SerializeField, Min(0.05f)] float impactFrameDuration = 0.3f;
+    [SerializeField, Range(0f, 1f)] float impactFramePeakOpacity = 1f;
+    // The shader always draws a full-screen quad. This value only restores
+    // the source particle's polar UV/core scale for the follow camera; it
+    // does not control screen coverage.
+    [SerializeField, Min(1f)]
+    float impactFrameBillboardWorldSize = 150f;
+
+    [Header("Vefects shockwave distortion")]
+    [SerializeField] bool enableImpactDistortion = true;
+    [SerializeField] Texture2D vefectsDistortionBaseTexture;
+    [SerializeField] Texture2D vefectsDistortionIntensityMask;
+    [SerializeField] Texture2D vefectsDistortionNormalTexture;
+    [SerializeField] Texture2D vefectsDistortionNoiseTexture;
+    [SerializeField] Texture2D vefectsDistortionOpacityMask;
+    [SerializeField, Min(0f)] float impactDistortionDelay = 0.2f;
+    [SerializeField, Min(0.05f)]
+    float impactDistortionDuration = 1.5f;
+    [SerializeField, Min(0.1f)]
+    float impactDistortionMaximumRadius = 5.5f;
+    [SerializeField, Range(0.01f, 0.4f)]
+    float impactDistortionRingWidth = 0.18f;
+    [SerializeField, Range(0f, 0.15f)]
+    float impactDistortionStrength = 0.065f;
+
+    [Header("Impact screen flash")]
+    [SerializeField] bool enableScreenFlash;
+    [SerializeField] Color screenFlashColor =
+        new(1f, 0.92f, 0.82f, 1f);
+    [SerializeField, Range(0f, 0.6f)]
+    float screenFlashPeakOpacity = 0.3f;
+    [SerializeField, Range(0f, 0.1f)]
+    float screenFlashAttackDuration;
+    [SerializeField, Min(0f)] float screenFlashHoldDuration = 0.035f;
+    [SerializeField, Min(0.01f)] float screenFlashFadeDuration = 0.16f;
+
+    [Header("Impact bloom pulse")]
+    [SerializeField] bool enableBloomPulse = true;
+    [SerializeField, Range(0f, 8f)] float bloomPulseIntensity = 5f;
+    [SerializeField, Min(0f)] float bloomThreshold = 1f;
+    [SerializeField, Range(0f, 1f)] float bloomScatter = 0.6f;
+    [SerializeField, Range(0f, 2f)] float bloomPostExposure;
+    [SerializeField, Min(0f)] float bloomPulseHoldDuration = 0.21f;
+    [SerializeField, Min(0.01f)] float bloomPulseFadeDuration = 0.09f;
+    [SerializeField, Range(0f, 1f)]
+    float impactChromaticAberration = 0.169f;
+    [SerializeField, Range(0f, 1f)] float impactVignette = 0.15f;
+    [SerializeField] float impactVolumePriority = 1000f;
+
     MannyMarkerSyncedLocomotion attackSource;
     WebGLTestPlayerController playerController;
     Transform sword;
     Transform runtimeRoot;
     Material runtimeMaterial;
+    Material runtimeShockwaveMaterial;
+    Material runtimeRadialBoltMaterial;
+    Material runtimeImpactFrameMaterial;
     ScorchInstance[] scorchInstances;
     readonly RaycastHit[] raycastHits =
         new RaycastHit[MaximumRaycastHits];
@@ -90,6 +189,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     float previousAttackNormalizedTime;
     int previousAttackIndex = -1;
     int spawnCount;
+    int shockwaveSpawnCount;
     int lastSpawnVertexCount;
     int lastSpawnTriangleCount;
     bool wasSkillAttacking;
@@ -100,6 +200,49 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     Vector3 lastSpawnForward;
     Transform lastSpawnTransform;
     Mesh lastSpawnMesh;
+    Transform lastShockwaveTransform;
+    Mesh lastShockwaveMesh;
+    float currentShockwaveRadius;
+    float currentShockwaveOpacity;
+    Vector3 lastImpactAnchorPosition;
+    Vector3 lastImpactAnchorNormal;
+    Canvas impactFlashCanvas;
+    Image impactFlashImage;
+    Volume impactBloomVolume;
+    VolumeProfile impactVolumeProfile;
+    Bloom impactBloom;
+    ColorAdjustments impactColorAdjustments;
+    ChromaticAberration impactChromaticAberrationOverride;
+    Vignette impactVignetteOverride;
+    float impactScreenPulseStartTime;
+    float currentScreenFlashOpacity;
+    float currentBloomPulseWeight;
+    int impactScreenPulseCount;
+    bool impactScreenPulseActive;
+    GameObject impactFrameObject;
+    Mesh impactFrameMesh;
+    MeshRenderer impactFrameRenderer;
+    Camera lastImpactFrameCamera;
+    float impactFramePulseStartTime;
+    float currentImpactFrameProgress;
+    float currentImpactFrameOpacity;
+    Vector3 impactFrameWorldPosition;
+    Vector2 currentImpactFrameViewportCenter =
+        new(0.5f, 0.5f);
+    float currentImpactFrameAspect = 1f;
+    float currentImpactFrameFieldScale = 0.05f;
+    bool impactFrameCenterVisible;
+    bool lastImpactFrameUsedSwordContact;
+    int impactFramePulseCount;
+    bool impactFrameActive;
+    float impactDistortionPulseStartTime;
+    float currentImpactDistortionProgress;
+    float currentImpactDistortionOpacity;
+    float currentImpactDistortionMaximumScreenRadius;
+    float impactDistortionSeed;
+    int impactDistortionPulseCount;
+    bool impactDistortionPending;
+    bool impactDistortionActive;
 
     sealed class ScorchInstance
     {
@@ -117,6 +260,21 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         public float SpawnTime;
         public Vector2 NoiseOffset;
         public bool Active;
+        public GameObject ShockwaveObject;
+        public Transform ShockwaveTransform;
+        public MeshRenderer ShockwaveRenderer;
+        public MaterialPropertyBlock ShockwaveProperties;
+        public GameObject RadialBoltObject;
+        public Mesh RadialBoltMesh;
+        public MeshRenderer RadialBoltRenderer;
+        public MaterialPropertyBlock RadialBoltProperties;
+        public Vector3[] RadialBoltVertices;
+        public Vector3[] RadialBoltNormals;
+        public Vector2[] RadialBoltUvs;
+        public Vector2[] RadialBoltRevealUvs;
+        public int[] RadialBoltIndices;
+        public float RadialSeed;
+        public bool ShockwaveActive;
     }
 
     public bool IsRuntimeReady => runtimeReady;
@@ -154,6 +312,132 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     public Mesh LastSpawnMesh => lastSpawnMesh;
     public int LastSpawnVertexCount => lastSpawnVertexCount;
     public int LastSpawnTriangleCount => lastSpawnTriangleCount;
+    public bool HasVefectsRadialAssets =>
+        vefectsShockwaveMesh != null &&
+        vefectsZapTexture != null;
+    public bool HasVefectsImpactFrameAssets =>
+        vefectsImpactNoiseTexture != null &&
+        vefectsImpactCoreTexture != null;
+    public bool HasVefectsImpactDistortionAssets =>
+        vefectsDistortionBaseTexture != null &&
+        vefectsDistortionIntensityMask != null &&
+        vefectsDistortionNormalTexture != null &&
+        vefectsDistortionNoiseTexture != null &&
+        vefectsDistortionOpacityMask != null;
+    public Mesh VefectsShockwaveMesh => vefectsShockwaveMesh;
+    public Texture2D VefectsZapTexture => vefectsZapTexture;
+    public Texture2D ImpactFrameNoiseTexture =>
+        vefectsImpactNoiseTexture;
+    public Texture2D ImpactFrameCoreTexture =>
+        vefectsImpactCoreTexture;
+    public int ShockwaveSpawnCount => shockwaveSpawnCount;
+    public int ActiveShockwaveCount
+    {
+        get
+        {
+            if (scorchInstances == null)
+                return 0;
+
+            int activeCount = 0;
+            foreach (ScorchInstance instance in scorchInstances)
+            {
+                if (instance != null && instance.ShockwaveActive)
+                    activeCount++;
+            }
+
+            return activeCount;
+        }
+    }
+    public Transform LastShockwaveTransform => lastShockwaveTransform;
+    public Mesh LastShockwaveMesh => lastShockwaveMesh;
+    public float ShockwaveRadius => shockwaveRadius;
+    public float ShockwaveMaximumRadius => shockwaveMaximumRadius;
+    public float CurrentShockwaveRadius => currentShockwaveRadius;
+    public float CurrentShockwaveOpacity => currentShockwaveOpacity;
+    public float ShockwaveGrowthDuration => shockwaveGrowthDuration;
+    public float ShockwaveHoldDuration => shockwaveHoldDuration;
+    public float ShockwaveFadeDuration => shockwaveFadeDuration;
+    public Vector3 LastImpactAnchorPosition =>
+        lastImpactAnchorPosition;
+    public Vector3 LastImpactAnchorNormal => lastImpactAnchorNormal;
+    public int ImpactScreenPulseCount => impactScreenPulseCount;
+    public bool IsImpactScreenPulseActive =>
+        impactScreenPulseActive;
+    public float CurrentScreenFlashOpacity =>
+        currentScreenFlashOpacity;
+    public float CurrentBloomPulseWeight =>
+        currentBloomPulseWeight;
+    public float ScreenFlashPeakOpacity =>
+        screenFlashPeakOpacity;
+    public float BloomPulseIntensity => bloomPulseIntensity;
+    public float ScreenFlashAttackDuration =>
+        screenFlashAttackDuration;
+    public float ScreenFlashHoldDuration =>
+        screenFlashHoldDuration;
+    public float ScreenFlashFadeDuration =>
+        screenFlashFadeDuration;
+    public float BloomPulseHoldDuration =>
+        bloomPulseHoldDuration;
+    public float BloomPulseFadeDuration =>
+        bloomPulseFadeDuration;
+    public Canvas ImpactFlashCanvas => impactFlashCanvas;
+    public Image ImpactFlashImage => impactFlashImage;
+    public Volume ImpactBloomVolume => impactBloomVolume;
+    public VolumeProfile ImpactVolumeProfile =>
+        impactVolumeProfile;
+    public int ImpactFramePulseCount => impactFramePulseCount;
+    public bool IsImpactFrameActive => impactFrameActive;
+    public float CurrentImpactFrameProgress =>
+        currentImpactFrameProgress;
+    public float CurrentImpactFrameOpacity =>
+        currentImpactFrameOpacity;
+    public Vector2 CurrentImpactFrameViewportCenter =>
+        currentImpactFrameViewportCenter;
+    public Vector3 ImpactFrameWorldPosition =>
+        impactFrameWorldPosition;
+    public float CurrentImpactFrameAspect =>
+        currentImpactFrameAspect;
+    public bool IsImpactFrameCenterVisible =>
+        impactFrameCenterVisible;
+    public bool LastImpactFrameUsedSwordContact =>
+        lastImpactFrameUsedSwordContact;
+    public float ImpactFrameDuration => impactFrameDuration;
+    public float ImpactFrameFieldScale =>
+        currentImpactFrameFieldScale;
+    public float ImpactFrameBillboardWorldSize =>
+        impactFrameBillboardWorldSize;
+    public MeshRenderer ImpactFrameRenderer =>
+        impactFrameRenderer;
+    public Material ImpactFrameMaterial =>
+        runtimeImpactFrameMaterial;
+    public Camera LastImpactFrameCamera =>
+        lastImpactFrameCamera;
+    public int ImpactDistortionPulseCount =>
+        impactDistortionPulseCount;
+    public bool IsImpactDistortionPending =>
+        impactDistortionPending;
+    public bool IsImpactDistortionActive =>
+        impactDistortionActive;
+    public float CurrentImpactDistortionProgress =>
+        currentImpactDistortionProgress;
+    public float CurrentImpactDistortionOpacity =>
+        currentImpactDistortionOpacity;
+    public float CurrentImpactDistortionMaximumScreenRadius =>
+        currentImpactDistortionMaximumScreenRadius;
+    public float ImpactDistortionDelay =>
+        impactDistortionDelay;
+    public float ImpactDistortionDuration =>
+        impactDistortionDuration;
+    public float ImpactDistortionMaximumRadius =>
+        impactDistortionMaximumRadius;
+    public float ImpactDistortionRingWidth =>
+        impactDistortionRingWidth;
+    public float ImpactDistortionStrength =>
+        impactDistortionStrength;
+    public bool IsImpactDistortionRendererFeatureAvailable =>
+        DarkKnightImpactDistortionRendererFeature.IsAvailable;
+    public int ImpactDistortionRenderedFrameCount =>
+        DarkKnightImpactDistortionRuntime.RenderedFrameCount;
 
     void Awake()
     {
@@ -173,6 +457,11 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     {
         if (!Application.isPlaying)
             return;
+
+        float currentUnscaledTime = Time.unscaledTime;
+        UpdateImpactScreenPulse(currentUnscaledTime);
+        UpdateImpactFrame(currentUnscaledTime);
+        UpdateImpactDistortion(currentUnscaledTime);
 
         if (!runtimeReady)
         {
@@ -244,6 +533,86 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             0.01f,
             0.4f);
         noiseTiling = Mathf.Max(0.1f, noiseTiling);
+        shockwaveRadius = Mathf.Max(0.01f, shockwaveRadius);
+        shockwaveMaximumRadius = Mathf.Max(
+            shockwaveRadius,
+            shockwaveMaximumRadius);
+        shockwaveStartHeight = Mathf.Max(0.01f, shockwaveStartHeight);
+        shockwaveEndHeight = Mathf.Max(0.01f, shockwaveEndHeight);
+        shockwaveGrowthDuration =
+            Mathf.Max(0.05f, shockwaveGrowthDuration);
+        shockwaveHoldDuration =
+            Mathf.Max(0f, shockwaveHoldDuration);
+        shockwaveFadeDuration =
+            Mathf.Max(0.05f, shockwaveFadeDuration);
+        radialBoltCount = Mathf.Clamp(radialBoltCount, 7, 24);
+        radialBoltMinimumLengthRatio = Mathf.Clamp(
+            radialBoltMinimumLengthRatio,
+            0.1f,
+            1f);
+        radialBoltMinimumWidth = Mathf.Clamp(
+            radialBoltMinimumWidth,
+            0.05f,
+            1.5f);
+        radialBoltMaximumWidth = Mathf.Clamp(
+            radialBoltMaximumWidth,
+            radialBoltMinimumWidth,
+            1.5f);
+        shockwaveEmissionIntensity =
+            Mathf.Max(0f, shockwaveEmissionIntensity);
+        radialBoltEmissionIntensity =
+            Mathf.Max(0f, radialBoltEmissionIntensity);
+        shockwaveAngularTiling = Mathf.Clamp(
+            shockwaveAngularTiling,
+            1f,
+            24f);
+        impactFrameDuration =
+            Mathf.Max(0.05f, impactFrameDuration);
+        impactFramePeakOpacity =
+            Mathf.Clamp01(impactFramePeakOpacity);
+        impactFrameBillboardWorldSize =
+            Mathf.Max(1f, impactFrameBillboardWorldSize);
+        impactDistortionDelay =
+            Mathf.Max(0f, impactDistortionDelay);
+        impactDistortionDuration =
+            Mathf.Max(0.05f, impactDistortionDuration);
+        impactDistortionMaximumRadius =
+            Mathf.Max(0.1f, impactDistortionMaximumRadius);
+        impactDistortionRingWidth =
+            Mathf.Clamp(
+                impactDistortionRingWidth,
+                0.01f,
+                0.4f);
+        impactDistortionStrength =
+            Mathf.Clamp(
+                impactDistortionStrength,
+                0f,
+                0.15f);
+        screenFlashPeakOpacity =
+            Mathf.Clamp(screenFlashPeakOpacity, 0f, 0.6f);
+        screenFlashAttackDuration =
+            Mathf.Clamp(screenFlashAttackDuration, 0f, 0.1f);
+        screenFlashHoldDuration =
+            Mathf.Max(0f, screenFlashHoldDuration);
+        screenFlashFadeDuration =
+            Mathf.Max(0.01f, screenFlashFadeDuration);
+        bloomPulseIntensity = Mathf.Clamp(
+            bloomPulseIntensity,
+            0f,
+            8f);
+        bloomThreshold = Mathf.Max(0f, bloomThreshold);
+        bloomScatter = Mathf.Clamp01(bloomScatter);
+        bloomPostExposure = Mathf.Clamp(
+            bloomPostExposure,
+            0f,
+            2f);
+        bloomPulseHoldDuration =
+            Mathf.Max(0f, bloomPulseHoldDuration);
+        bloomPulseFadeDuration =
+            Mathf.Max(0.01f, bloomPulseFadeDuration);
+        impactChromaticAberration =
+            Mathf.Clamp01(impactChromaticAberration);
+        impactVignette = Mathf.Clamp01(impactVignette);
     }
 
     void ResolveDependencies()
@@ -290,19 +659,46 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         Shader shader = Resources.Load<Shader>(ShaderResourcePath);
         if (shader == null)
             shader = Shader.Find("NAN2026/VFX/Dark Ground Scorch");
+        Shader radialShader = Resources.Load<Shader>(
+            RadialShaderResourcePath);
+        if (radialShader == null)
+        {
+            radialShader = Shader.Find(
+                "NAN2026/VFX/Dark Radial Lightning");
+        }
+        Shader impactFrameShader = Resources.Load<Shader>(
+            ImpactFrameShaderResourcePath);
+        if (impactFrameShader == null)
+        {
+            impactFrameShader = Shader.Find(
+                "NAN2026/VFX/Dark Impact Frame");
+        }
         Texture2D packedMask = Resources.Load<Texture2D>(
             TextureResourceRoot + MaskTextureName);
         Texture2D noiseTexture = Resources.Load<Texture2D>(
             TextureResourceRoot + NoiseTextureName);
+        bool hasDistortionResources =
+            !enableImpactDistortion ||
+            HasVefectsImpactDistortionAssets;
         if (shader == null ||
+            radialShader == null ||
+            impactFrameShader == null ||
             packedMask == null ||
-            noiseTexture == null)
+            noiseTexture == null ||
+            vefectsShockwaveMesh == null ||
+            vefectsZapTexture == null ||
+            vefectsImpactNoiseTexture == null ||
+            vefectsImpactCoreTexture == null ||
+            !hasDistortionResources)
         {
             if (!missingResourcesLogged)
             {
                 Debug.LogError(
-                    "Dark ground scorch resources were not found under " +
-                    "Resources/VFX/GroundImpact/Dark.",
+                    "Dark ground impact resources are incomplete. The " +
+                    "Resources shaders/textures and the serialized Vefects " +
+                    "Depth_02 mesh, zap texture, blue-noise texture, and " +
+                    "radial-core LUT plus shockwave-distortion textures are " +
+                    "required.",
                     this);
                 missingResourcesLogged = true;
             }
@@ -329,21 +725,264 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         runtimeMaterial.SetFloat("_HotFrontWidth", hotFrontWidth);
         runtimeMaterial.SetFloat("_NoiseTiling", noiseTiling);
 
+        runtimeShockwaveMaterial = new Material(radialShader)
+        {
+            name = "MI_DarkShockwave_Runtime",
+            hideFlags = HideFlags.DontSave,
+            renderQueue = 3020
+        };
+        runtimeShockwaveMaterial.SetTexture(
+            "_ZapTex",
+            vefectsZapTexture);
+        runtimeShockwaveMaterial.SetColor(
+            "_TintColor",
+            shockwaveColor);
+        runtimeShockwaveMaterial.SetFloat(
+            "_EmissionIntensity",
+            shockwaveEmissionIntensity);
+        runtimeShockwaveMaterial.SetFloat("_ProjectionMode", 1f);
+        runtimeShockwaveMaterial.SetFloat(
+            "_AngularTiling",
+            shockwaveAngularTiling);
+        runtimeShockwaveMaterial.SetFloat("_FresnelStrength", 0.72f);
+        runtimeShockwaveMaterial.SetFloat("_RevealSoftness", 0.09f);
+
+        runtimeRadialBoltMaterial = new Material(radialShader)
+        {
+            name = "MI_DarkRadialBolts_Runtime",
+            hideFlags = HideFlags.DontSave,
+            renderQueue = 3030
+        };
+        runtimeRadialBoltMaterial.SetTexture(
+            "_ZapTex",
+            vefectsZapTexture);
+        runtimeRadialBoltMaterial.SetColor(
+            "_TintColor",
+            radialBoltColor);
+        runtimeRadialBoltMaterial.SetFloat(
+            "_EmissionIntensity",
+            radialBoltEmissionIntensity);
+        runtimeRadialBoltMaterial.SetFloat("_ProjectionMode", 0f);
+        runtimeRadialBoltMaterial.SetFloat(
+            "_FresnelStrength",
+            0f);
+        runtimeRadialBoltMaterial.SetFloat(
+            "_RevealSoftness",
+            0.075f);
+
+        runtimeImpactFrameMaterial = new Material(impactFrameShader)
+        {
+            name = "MI_DarkImpactFrame_Runtime",
+            hideFlags = HideFlags.DontSave,
+            renderQueue = 3000
+        };
+        runtimeImpactFrameMaterial.SetTexture(
+            "_NoiseTex",
+            vefectsImpactNoiseTexture);
+        runtimeImpactFrameMaterial.SetTexture(
+            "_CoreLUT",
+            vefectsImpactCoreTexture);
+        runtimeImpactFrameMaterial.SetFloat(ProgressProperty, 0f);
+        runtimeImpactFrameMaterial.SetFloat(OpacityProperty, 0f);
+        runtimeImpactFrameMaterial.SetVector(
+            ImpactCenterProperty,
+            new Vector4(0.5f, 0.5f, 0f, 0f));
+        runtimeImpactFrameMaterial.SetFloat(
+            ImpactAspectProperty,
+            1f);
+        runtimeImpactFrameMaterial.SetFloat(
+            ImpactFieldScaleProperty,
+            currentImpactFrameFieldScale);
+
         GameObject rootObject = new("DarkGroundScorchVFX");
         rootObject.hideFlags = HideFlags.DontSave;
+        rootObject.layer = 0;
+        rootObject.SetActive(false);
         runtimeRoot = rootObject.transform;
         runtimeRoot.SetPositionAndRotation(
             Vector3.zero,
             Quaternion.identity);
         runtimeRoot.localScale = Vector3.one;
+        CreateImpactScreenObjects(rootObject);
+        CreateImpactFrameObject();
 
         int poolSize = Mathf.Clamp(maximumActiveScorches, 1, 8);
         scorchInstances = new ScorchInstance[poolSize];
         for (int index = 0; index < poolSize; index++)
             scorchInstances[index] = CreateScorchInstance(index);
 
+        rootObject.SetActive(true);
         missingResourcesLogged = false;
         runtimeReady = true;
+    }
+
+    void CreateImpactScreenObjects(GameObject rootObject)
+    {
+        impactVolumeProfile =
+            ScriptableObject.CreateInstance<VolumeProfile>();
+        impactVolumeProfile.name =
+            "DarkKnightImpactVolume_Runtime";
+        impactVolumeProfile.hideFlags = HideFlags.DontSave;
+
+        impactBloom = impactVolumeProfile.Add<Bloom>(true);
+        impactBloom.active = true;
+        impactBloom.threshold.value = bloomThreshold;
+        impactBloom.intensity.value = bloomPulseIntensity;
+        impactBloom.scatter.value = bloomScatter;
+        impactBloom.highQualityFiltering.value = false;
+        impactBloom.downscale.value = BloomDownscaleMode.Quarter;
+        impactBloom.maxIterations.value = 4;
+
+        impactColorAdjustments =
+            impactVolumeProfile.Add<ColorAdjustments>(true);
+        impactColorAdjustments.active = true;
+        impactColorAdjustments.postExposure.value =
+            bloomPostExposure;
+        impactColorAdjustments.colorFilter.value = Color.white;
+
+        impactChromaticAberrationOverride =
+            impactVolumeProfile.Add<ChromaticAberration>(true);
+        impactChromaticAberrationOverride.active = true;
+        impactChromaticAberrationOverride.intensity.value =
+            impactChromaticAberration;
+
+        impactVignetteOverride =
+            impactVolumeProfile.Add<Vignette>(true);
+        impactVignetteOverride.active = true;
+        impactVignetteOverride.color.value = Color.black;
+        impactVignetteOverride.intensity.value = impactVignette;
+        impactVignetteOverride.smoothness.value = 0.2f;
+
+        impactBloomVolume = rootObject.AddComponent<Volume>();
+        impactBloomVolume.isGlobal = true;
+        impactBloomVolume.priority = impactVolumePriority;
+        impactBloomVolume.blendDistance = 0f;
+        impactBloomVolume.weight = 0f;
+        impactBloomVolume.profile = impactVolumeProfile;
+
+        GameObject canvasObject = new(
+            "DarkKnightImpactFlashCanvas",
+            typeof(RectTransform),
+            typeof(Canvas));
+        canvasObject.hideFlags = HideFlags.DontSave;
+        canvasObject.layer = 0;
+        canvasObject.transform.SetParent(runtimeRoot, false);
+        impactFlashCanvas = canvasObject.GetComponent<Canvas>();
+        impactFlashCanvas.renderMode =
+            RenderMode.ScreenSpaceOverlay;
+        impactFlashCanvas.sortingOrder = 32700;
+        impactFlashCanvas.pixelPerfect = false;
+
+        GameObject imageObject = new(
+            "ImpactFlash",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image));
+        imageObject.hideFlags = HideFlags.DontSave;
+        imageObject.layer = 0;
+        imageObject.transform.SetParent(
+            canvasObject.transform,
+            false);
+        RectTransform imageTransform =
+            imageObject.GetComponent<RectTransform>();
+        imageTransform.anchorMin = Vector2.zero;
+        imageTransform.anchorMax = Vector2.one;
+        imageTransform.offsetMin = Vector2.zero;
+        imageTransform.offsetMax = Vector2.zero;
+
+        impactFlashImage = imageObject.GetComponent<Image>();
+        impactFlashImage.raycastTarget = false;
+        impactFlashImage.maskable = false;
+        impactFlashImage.color = new Color(
+            screenFlashColor.r,
+            screenFlashColor.g,
+            screenFlashColor.b,
+            0f);
+        impactFlashCanvas.enabled = false;
+    }
+
+    void CreateImpactFrameObject()
+    {
+        impactFrameMesh = new Mesh
+        {
+            name = "DarkImpactFrame_RuntimeMesh",
+            hideFlags = HideFlags.DontSave
+        };
+        impactFrameMesh.vertices =
+        new[]
+        {
+            new Vector3(-1f, -1f, 0f),
+            new Vector3(1f, -1f, 0f),
+            new Vector3(1f, 1f, 0f),
+            new Vector3(-1f, 1f, 0f)
+        };
+        impactFrameMesh.uv =
+        new[]
+        {
+            new Vector2(0f, 0f),
+            new Vector2(1f, 0f),
+            new Vector2(1f, 1f),
+            new Vector2(0f, 1f)
+        };
+        impactFrameMesh.triangles =
+            new[] { 0, 1, 2, 0, 2, 3 };
+        impactFrameMesh.bounds =
+            new Bounds(Vector3.zero, Vector3.one * 10f);
+
+        impactFrameObject = new GameObject(
+            "DarkKnightImpactFrame",
+            typeof(MeshFilter),
+            typeof(MeshRenderer));
+        impactFrameObject.hideFlags = HideFlags.DontSave;
+        impactFrameObject.layer = 0;
+        impactFrameObject.transform.SetParent(runtimeRoot, false);
+
+        MeshFilter meshFilter =
+            impactFrameObject.GetComponent<MeshFilter>();
+        meshFilter.sharedMesh = impactFrameMesh;
+
+        impactFrameRenderer =
+            impactFrameObject.GetComponent<MeshRenderer>();
+        impactFrameRenderer.sharedMaterial =
+            runtimeImpactFrameMaterial;
+        impactFrameRenderer.shadowCastingMode =
+            ShadowCastingMode.Off;
+        impactFrameRenderer.receiveShadows = false;
+        impactFrameRenderer.lightProbeUsage =
+            LightProbeUsage.Off;
+        impactFrameRenderer.reflectionProbeUsage =
+            ReflectionProbeUsage.Off;
+        impactFrameRenderer.allowOcclusionWhenDynamic = false;
+        // Draw after the ground scorch (4), but before the red shockwave
+        // and bolts (6/7), so the opaque-texture frame cannot erase them.
+        impactFrameRenderer.sortingOrder = 5;
+        impactFrameRenderer.enabled = false;
+
+        SyncImpactFrameCamera();
+    }
+
+    void SyncImpactFrameCamera()
+    {
+        if (impactFrameObject == null)
+            return;
+
+        Camera camera = Camera.main;
+        if (camera == null)
+            camera = FindFirstObjectByType<Camera>();
+        if (camera == null)
+            return;
+
+        Transform frameTransform = impactFrameObject.transform;
+        if (frameTransform.parent != camera.transform)
+            frameTransform.SetParent(camera.transform, false);
+
+        frameTransform.localPosition = new Vector3(
+            0f,
+            0f,
+            Mathf.Max(camera.nearClipPlane + 0.05f, 0.1f));
+        frameTransform.localRotation = Quaternion.identity;
+        frameTransform.localScale = Vector3.one;
+        lastImpactFrameCamera = camera;
     }
 
     ScorchInstance CreateScorchInstance(int index)
@@ -365,14 +1004,45 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         mesh.MarkDynamic();
         meshFilter.sharedMesh = mesh;
         meshRenderer.sharedMaterial = runtimeMaterial;
-        meshRenderer.sortingOrder = 4;
-        meshRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        meshRenderer.receiveShadows = false;
-        meshRenderer.lightProbeUsage = LightProbeUsage.Off;
-        meshRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-        meshRenderer.motionVectorGenerationMode =
-            MotionVectorGenerationMode.ForceNoMotion;
-        meshRenderer.allowOcclusionWhenDynamic = false;
+        ConfigureEffectRenderer(meshRenderer, 4);
+
+        GameObject shockwaveObject = new("VefectsShockwaveDome");
+        shockwaveObject.hideFlags = HideFlags.DontSave;
+        shockwaveObject.layer = gameObject.layer;
+        shockwaveObject.transform.SetParent(
+            scorchObject.transform,
+            false);
+        MeshFilter shockwaveFilter =
+            shockwaveObject.AddComponent<MeshFilter>();
+        MeshRenderer shockwaveRenderer =
+            shockwaveObject.AddComponent<MeshRenderer>();
+        shockwaveFilter.sharedMesh = vefectsShockwaveMesh;
+        shockwaveRenderer.sharedMaterial = runtimeShockwaveMaterial;
+        ConfigureEffectRenderer(shockwaveRenderer, 6);
+        shockwaveRenderer.enabled = false;
+
+        GameObject radialBoltObject =
+            new("VefectsRadialGroundBolts");
+        radialBoltObject.hideFlags = HideFlags.DontSave;
+        radialBoltObject.layer = gameObject.layer;
+        radialBoltObject.transform.SetParent(
+            scorchObject.transform,
+            false);
+        MeshFilter radialBoltFilter =
+            radialBoltObject.AddComponent<MeshFilter>();
+        MeshRenderer radialBoltRenderer =
+            radialBoltObject.AddComponent<MeshRenderer>();
+        Mesh radialBoltMesh = new()
+        {
+            name = $"DarkRadialBolts_RuntimeMesh_{index}",
+            hideFlags = HideFlags.DontSave,
+            indexFormat = IndexFormat.UInt16
+        };
+        radialBoltMesh.MarkDynamic();
+        radialBoltFilter.sharedMesh = radialBoltMesh;
+        radialBoltRenderer.sharedMaterial = runtimeRadialBoltMaterial;
+        ConfigureEffectRenderer(radialBoltRenderer, 7);
+        radialBoltRenderer.enabled = false;
 
         int vertexCount = gridColumns * gridRows;
         int maximumIndexCount =
@@ -389,10 +1059,42 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             Uvs = new Vector2[vertexCount],
             WorldHeights = new float[vertexCount],
             ValidVertices = new bool[vertexCount],
-            Indices = new int[maximumIndexCount]
+            Indices = new int[maximumIndexCount],
+            ShockwaveObject = shockwaveObject,
+            ShockwaveTransform = shockwaveObject.transform,
+            ShockwaveRenderer = shockwaveRenderer,
+            ShockwaveProperties = new MaterialPropertyBlock(),
+            RadialBoltObject = radialBoltObject,
+            RadialBoltMesh = radialBoltMesh,
+            RadialBoltRenderer = radialBoltRenderer,
+            RadialBoltProperties = new MaterialPropertyBlock(),
+            RadialBoltVertices =
+                new Vector3[radialBoltCount * 4],
+            RadialBoltNormals =
+                new Vector3[radialBoltCount * 4],
+            RadialBoltUvs =
+                new Vector2[radialBoltCount * 4],
+            RadialBoltRevealUvs =
+                new Vector2[radialBoltCount * 4],
+            RadialBoltIndices =
+                new int[radialBoltCount * 6]
         };
         scorchObject.SetActive(false);
         return instance;
+    }
+
+    static void ConfigureEffectRenderer(
+        MeshRenderer renderer,
+        int sortingOrder)
+    {
+        renderer.sortingOrder = sortingOrder;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        renderer.motionVectorGenerationMode =
+            MotionVectorGenerationMode.ForceNoMotion;
+        renderer.allowOcclusionWhenDynamic = false;
     }
 
     void UpdateSkillImpactTrigger()
@@ -469,10 +1171,12 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             ownerRoot.position +
             forward * fallbackForwardOffset;
         Vector3 contactProbe = fallbackProbe;
+        Vector3 swordTip = fallbackProbe;
+        bool hasSwordTip = false;
         if (sword != null)
         {
-            Vector3 swordTip =
-                sword.TransformPoint(bladeTipLocalPosition);
+            swordTip = sword.TransformPoint(bladeTipLocalPosition);
+            hasSwordTip = true;
             if (centerImpactOnForwardAxis)
             {
                 float forwardDistance = Vector3.Dot(
@@ -492,6 +1196,18 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             !TryFindGroundHit(fallbackProbe, ownerRoot, out anchor))
         {
             return;
+        }
+
+        Vector3 frameWorldPosition = anchor.point;
+        bool usedSwordContact = false;
+        if (hasSwordTip &&
+            TryFindGroundHit(
+                swordTip,
+                ownerRoot,
+                out RaycastHit swordContact))
+        {
+            frameWorldPosition = swordContact.point;
+            usedSwordContact = true;
         }
 
         Vector3 surfaceForward =
@@ -515,14 +1231,24 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         }
 
         spawnCount++;
+        shockwaveSpawnCount++;
         instance.SpawnTime = Time.time;
         instance.NoiseOffset = new Vector2(
             Mathf.Repeat(spawnCount * 0.6180339f, 1f),
             Mathf.Repeat(spawnCount * 0.381966f, 1f));
+        instance.RadialSeed =
+            Mathf.Repeat(shockwaveSpawnCount * 0.7548777f, 1f);
+        BuildRadialBoltMesh(instance, shockwaveSpawnCount);
         instance.Active = true;
+        instance.ShockwaveActive = true;
         instance.GameObject.SetActive(true);
         instance.Renderer.enabled = true;
+        instance.ShockwaveObject.SetActive(true);
+        instance.ShockwaveRenderer.enabled = true;
+        instance.RadialBoltObject.SetActive(true);
+        instance.RadialBoltRenderer.enabled = true;
         ApplyInstanceProperties(instance, 0f);
+        ApplyShockwaveProperties(instance, 0f);
 
         lastSpawnPosition = instance.Transform.position;
         lastSpawnForward = instance.Transform.forward;
@@ -530,6 +1256,602 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         lastSpawnMesh = instance.Mesh;
         lastSpawnVertexCount = instance.Vertices.Length;
         lastSpawnTriangleCount = triangleCount;
+        lastShockwaveTransform = instance.ShockwaveTransform;
+        lastShockwaveMesh = vefectsShockwaveMesh;
+        currentShockwaveRadius = shockwaveRadius;
+        currentShockwaveOpacity = 1f;
+        lastImpactAnchorPosition = anchor.point;
+        lastImpactAnchorNormal = anchor.normal;
+        impactFrameWorldPosition = frameWorldPosition;
+        lastImpactFrameUsedSwordContact = usedSwordContact;
+        PlayImpactScreenPulse();
+    }
+
+    void PlayImpactScreenPulse()
+    {
+        float currentTime = Time.unscaledTime;
+
+        if (enableScreenFlash || enableBloomPulse)
+        {
+            impactScreenPulseCount++;
+            impactScreenPulseStartTime = currentTime;
+            impactScreenPulseActive = true;
+            ApplyImpactScreenPulse(
+                screenFlashAttackDuration > 0f ? 0f : 1f,
+                1f);
+        }
+
+        if (enableImpactFrame)
+            PlayImpactFrame(currentTime);
+        if (enableImpactDistortion)
+            PlayImpactDistortion(currentTime);
+    }
+
+    void UpdateImpactScreenPulse(float currentTime)
+    {
+        if (!impactScreenPulseActive)
+            return;
+
+        float age = Mathf.Max(
+            0f,
+            currentTime - impactScreenPulseStartTime);
+        float flashEnvelope = EvaluateImpactPulse(
+            age,
+            screenFlashAttackDuration,
+            screenFlashHoldDuration,
+            screenFlashFadeDuration);
+        float bloomEnvelope = EvaluateImpactPulse(
+            age,
+            0f,
+            bloomPulseHoldDuration,
+            bloomPulseFadeDuration);
+        ApplyImpactScreenPulse(flashEnvelope, bloomEnvelope);
+
+        if (flashEnvelope > 0f || bloomEnvelope > 0f)
+            return;
+
+        impactScreenPulseActive = false;
+        if (impactFlashCanvas != null)
+            impactFlashCanvas.enabled = false;
+    }
+
+    static float EvaluateImpactPulse(
+        float age,
+        float attackDuration,
+        float holdDuration,
+        float fadeDuration)
+    {
+        attackDuration = Mathf.Max(0f, attackDuration);
+        holdDuration = Mathf.Max(0f, holdDuration);
+        fadeDuration = Mathf.Max(0.001f, fadeDuration);
+
+        if (attackDuration > 0f && age < attackDuration)
+        {
+            return Mathf.SmoothStep(
+                0f,
+                1f,
+                age / attackDuration);
+        }
+
+        float fadeAge = age - attackDuration - holdDuration;
+        if (fadeAge <= 0f)
+            return 1f;
+        if (fadeAge >= fadeDuration)
+            return 0f;
+
+        return 1f - Mathf.SmoothStep(
+            0f,
+            1f,
+            fadeAge / fadeDuration);
+    }
+
+    void ApplyImpactScreenPulse(
+        float flashEnvelope,
+        float bloomEnvelope)
+    {
+        currentScreenFlashOpacity =
+            enableScreenFlash
+                ? screenFlashPeakOpacity *
+                  Mathf.Clamp01(flashEnvelope)
+                : 0f;
+        currentBloomPulseWeight =
+            enableBloomPulse
+                ? Mathf.Clamp01(bloomEnvelope)
+                : 0f;
+
+        if (impactFlashImage != null)
+        {
+            impactFlashImage.color = new Color(
+                screenFlashColor.r,
+                screenFlashColor.g,
+                screenFlashColor.b,
+                screenFlashColor.a *
+                currentScreenFlashOpacity);
+        }
+        if (impactFlashCanvas != null)
+        {
+            impactFlashCanvas.enabled =
+                currentScreenFlashOpacity > 0.0001f;
+        }
+        if (impactBloomVolume != null)
+            impactBloomVolume.weight = currentBloomPulseWeight;
+    }
+
+    void StopImpactScreenPulse()
+    {
+        impactScreenPulseActive = false;
+        currentScreenFlashOpacity = 0f;
+        currentBloomPulseWeight = 0f;
+
+        if (impactFlashImage != null)
+        {
+            Color color = impactFlashImage.color;
+            color.a = 0f;
+            impactFlashImage.color = color;
+        }
+        if (impactFlashCanvas != null)
+            impactFlashCanvas.enabled = false;
+        if (impactBloomVolume != null)
+            impactBloomVolume.weight = 0f;
+    }
+
+    void PlayImpactFrame(float currentTime)
+    {
+        if (runtimeImpactFrameMaterial == null ||
+            impactFrameRenderer == null)
+        {
+            return;
+        }
+
+        SyncImpactFrameCamera();
+        UpdateImpactFrameViewportCenter();
+        impactFramePulseCount++;
+        impactFramePulseStartTime = currentTime;
+        impactFrameActive = true;
+        ApplyImpactFrame(0f, impactFramePeakOpacity);
+    }
+
+    void UpdateImpactFrame(float currentTime)
+    {
+        if (!impactFrameActive)
+            return;
+
+        if (lastImpactFrameCamera == null ||
+            impactFrameObject == null ||
+            impactFrameObject.transform.parent !=
+            lastImpactFrameCamera.transform)
+        {
+            SyncImpactFrameCamera();
+        }
+        UpdateImpactFrameViewportCenter();
+
+        float age = Mathf.Max(
+            0f,
+            currentTime - impactFramePulseStartTime);
+        float progress = Mathf.Clamp01(
+            age / Mathf.Max(impactFrameDuration, 0.001f));
+        float fadeEnvelope = progress <= 0.7f
+            ? 1f
+            : 1f - Mathf.InverseLerp(0.7f, 1f, progress);
+        ApplyImpactFrame(
+            progress,
+            impactFramePeakOpacity * fadeEnvelope);
+
+        if (progress < 1f)
+            return;
+
+        impactFrameActive = false;
+        if (impactFrameRenderer != null)
+            impactFrameRenderer.enabled = false;
+    }
+
+    void ApplyImpactFrame(float progress, float opacity)
+    {
+        currentImpactFrameProgress = Mathf.Clamp01(progress);
+        currentImpactFrameOpacity = Mathf.Clamp01(opacity);
+
+        if (runtimeImpactFrameMaterial != null)
+        {
+            runtimeImpactFrameMaterial.SetFloat(
+                ProgressProperty,
+                currentImpactFrameProgress);
+            runtimeImpactFrameMaterial.SetFloat(
+                OpacityProperty,
+                currentImpactFrameOpacity);
+        }
+        if (impactFrameRenderer != null)
+        {
+            impactFrameRenderer.enabled =
+                currentImpactFrameOpacity > 0.0001f &&
+                impactFrameCenterVisible;
+        }
+    }
+
+    void UpdateImpactFrameViewportCenter()
+    {
+        Vector2 viewportCenter = new(0.5f, 0.5f);
+        float aspect = 1f;
+        float fieldScale = 0.05f;
+        bool centerVisible = false;
+        Camera camera = lastImpactFrameCamera;
+        if (camera != null)
+        {
+            Rect pixelRect = camera.pixelRect;
+            aspect = Mathf.Max(
+                pixelRect.width /
+                Mathf.Max(pixelRect.height, 1f),
+                0.0001f);
+            Vector3 viewportPoint =
+                camera.WorldToViewportPoint(
+                    impactFrameWorldPosition);
+            if (viewportPoint.z >= camera.nearClipPlane &&
+                viewportPoint.z <= camera.farClipPlane &&
+                IsFinite(viewportPoint.x) &&
+                IsFinite(viewportPoint.y))
+            {
+                float projectedHalfHeight = camera.orthographic
+                    ? camera.orthographicSize
+                    : viewportPoint.z * Mathf.Tan(
+                        camera.fieldOfView *
+                        0.5f *
+                        Mathf.Deg2Rad);
+                fieldScale = Mathf.Max(
+                    4f * projectedHalfHeight /
+                    Mathf.Max(impactFrameBillboardWorldSize, 1f),
+                    0.0001f);
+                viewportCenter = new Vector2(
+                    viewportPoint.x,
+                    viewportPoint.y);
+                Vector2 closestViewportPoint = new(
+                    Mathf.Clamp01(viewportPoint.x),
+                    Mathf.Clamp01(viewportPoint.y));
+                Vector2 supportDelta =
+                    viewportCenter - closestViewportPoint;
+                Vector2 supportOffset = Vector2.Scale(
+                    supportDelta,
+                    new Vector2(aspect, 1f)) *
+                    fieldScale;
+                centerVisible =
+                    supportOffset.sqrMagnitude < 1f;
+            }
+        }
+
+        currentImpactFrameViewportCenter = viewportCenter;
+        currentImpactFrameAspect = aspect;
+        currentImpactFrameFieldScale = fieldScale;
+        impactFrameCenterVisible = centerVisible;
+        if (runtimeImpactFrameMaterial != null)
+        {
+            runtimeImpactFrameMaterial.SetVector(
+                ImpactCenterProperty,
+                new Vector4(
+                    viewportCenter.x,
+                    viewportCenter.y,
+                    0f,
+                    0f));
+            runtimeImpactFrameMaterial.SetFloat(
+                ImpactAspectProperty,
+                aspect);
+            runtimeImpactFrameMaterial.SetFloat(
+                ImpactFieldScaleProperty,
+                fieldScale);
+        }
+    }
+
+    void StopImpactFrame()
+    {
+        impactFrameActive = false;
+        currentImpactFrameProgress = 0f;
+        currentImpactFrameOpacity = 0f;
+        currentImpactFrameViewportCenter =
+            new Vector2(0.5f, 0.5f);
+        currentImpactFrameAspect = 1f;
+        currentImpactFrameFieldScale = 0.05f;
+        impactFrameCenterVisible = false;
+
+        if (runtimeImpactFrameMaterial != null)
+        {
+            runtimeImpactFrameMaterial.SetFloat(
+                ProgressProperty,
+                0f);
+            runtimeImpactFrameMaterial.SetFloat(
+                OpacityProperty,
+                0f);
+            runtimeImpactFrameMaterial.SetVector(
+                ImpactCenterProperty,
+                new Vector4(0.5f, 0.5f, 0f, 0f));
+            runtimeImpactFrameMaterial.SetFloat(
+                ImpactAspectProperty,
+                1f);
+            runtimeImpactFrameMaterial.SetFloat(
+                ImpactFieldScaleProperty,
+                currentImpactFrameFieldScale);
+        }
+        if (impactFrameRenderer != null)
+            impactFrameRenderer.enabled = false;
+    }
+
+    void PlayImpactDistortion(float currentTime)
+    {
+        if (!HasVefectsImpactDistortionAssets)
+            return;
+
+        SyncImpactFrameCamera();
+        UpdateImpactFrameViewportCenter();
+        DarkKnightImpactDistortionRuntime.Clear(this);
+        impactDistortionPulseCount++;
+        impactDistortionPulseStartTime = currentTime;
+        impactDistortionSeed = Mathf.Repeat(
+            impactDistortionPulseCount * 0.6180339f,
+            1f);
+        currentImpactDistortionProgress = 0f;
+        currentImpactDistortionOpacity = 0f;
+        currentImpactDistortionMaximumScreenRadius = 0f;
+        impactDistortionPending = true;
+        impactDistortionActive = false;
+    }
+
+    void UpdateImpactDistortion(float currentTime)
+    {
+        if (!impactDistortionPending &&
+            !impactDistortionActive)
+        {
+            return;
+        }
+
+        float age = Mathf.Max(
+            0f,
+            currentTime - impactDistortionPulseStartTime);
+        if (age < impactDistortionDelay)
+        {
+            currentImpactDistortionProgress = 0f;
+            currentImpactDistortionOpacity = 0f;
+            impactDistortionPending = true;
+            impactDistortionActive = false;
+            DarkKnightImpactDistortionRuntime.Clear(this);
+            return;
+        }
+
+        float progress = Mathf.Clamp01(
+            (age - impactDistortionDelay) /
+            Mathf.Max(impactDistortionDuration, 0.001f));
+        if (progress >= 1f)
+        {
+            StopImpactDistortion();
+            return;
+        }
+
+        if (lastImpactFrameCamera == null ||
+            impactFrameObject == null ||
+            impactFrameObject.transform.parent !=
+            lastImpactFrameCamera.transform)
+        {
+            SyncImpactFrameCamera();
+        }
+        UpdateImpactFrameViewportCenter();
+
+        Camera camera = lastImpactFrameCamera;
+        if (camera == null)
+        {
+            impactDistortionPending = false;
+            impactDistortionActive = false;
+            DarkKnightImpactDistortionRuntime.Clear(this);
+            return;
+        }
+
+        Vector3 viewportPoint =
+            camera.WorldToViewportPoint(
+                impactFrameWorldPosition);
+        float projectedHalfHeight = camera.orthographic
+            ? camera.orthographicSize
+            : viewportPoint.z * Mathf.Tan(
+                camera.fieldOfView *
+                0.5f *
+                Mathf.Deg2Rad);
+        float maximumScreenRadius =
+            impactDistortionMaximumRadius /
+            Mathf.Max(2f * projectedHalfHeight, 0.001f);
+        maximumScreenRadius = Mathf.Clamp(
+            maximumScreenRadius,
+            0.001f,
+            2f);
+
+        Vector2 closestViewportPoint = new(
+            Mathf.Clamp01(currentImpactFrameViewportCenter.x),
+            Mathf.Clamp01(currentImpactFrameViewportCenter.y));
+        Vector2 supportDelta =
+            currentImpactFrameViewportCenter -
+            closestViewportPoint;
+        Vector2 aspectSupportDelta = Vector2.Scale(
+            supportDelta,
+            new Vector2(currentImpactFrameAspect, 1f));
+        bool visible =
+            viewportPoint.z >= camera.nearClipPlane &&
+            viewportPoint.z <= camera.farClipPlane &&
+            IsFinite(maximumScreenRadius) &&
+            aspectSupportDelta.sqrMagnitude <=
+            maximumScreenRadius * maximumScreenRadius;
+
+        currentImpactDistortionProgress = progress;
+        currentImpactDistortionOpacity = 1f - progress;
+        currentImpactDistortionMaximumScreenRadius =
+            maximumScreenRadius;
+        impactDistortionPending = false;
+        impactDistortionActive = visible;
+        if (!visible)
+        {
+            DarkKnightImpactDistortionRuntime.Clear(this);
+            return;
+        }
+
+        DarkKnightImpactDistortionRuntime.Set(
+            new DarkKnightImpactDistortionData
+            {
+                Owner = this,
+                Camera = camera,
+                Center = currentImpactFrameViewportCenter,
+                Aspect = currentImpactFrameAspect,
+                Progress = progress,
+                Opacity = 1f,
+                MaximumRadius = maximumScreenRadius,
+                RingWidth = impactDistortionRingWidth,
+                Strength = impactDistortionStrength,
+                Seed = impactDistortionSeed,
+                BaseTexture =
+                    vefectsDistortionBaseTexture,
+                IntensityMask =
+                    vefectsDistortionIntensityMask,
+                NormalTexture =
+                    vefectsDistortionNormalTexture,
+                NoiseTexture =
+                    vefectsDistortionNoiseTexture,
+                OpacityMask =
+                    vefectsDistortionOpacityMask
+            });
+    }
+
+    void StopImpactDistortion()
+    {
+        DarkKnightImpactDistortionRuntime.Clear(this);
+        impactDistortionPending = false;
+        impactDistortionActive = false;
+        currentImpactDistortionProgress = 0f;
+        currentImpactDistortionOpacity = 0f;
+        currentImpactDistortionMaximumScreenRadius = 0f;
+    }
+
+    void BuildRadialBoltMesh(
+        ScorchInstance instance,
+        int seed)
+    {
+        float angleStep = Mathf.PI * 2f / radialBoltCount;
+        float atlasInset = 0.5f / 256f;
+
+        for (int boltIndex = 0;
+             boltIndex < radialBoltCount;
+             boltIndex++)
+        {
+            float angleJitter =
+                (Hash01(boltIndex, seed, 0) - 0.5f) *
+                angleStep *
+                0.68f;
+            float angle = boltIndex * angleStep + angleJitter;
+            Vector3 direction = new(
+                Mathf.Sin(angle),
+                0f,
+                Mathf.Cos(angle));
+            Vector3 tangent = new(
+                direction.z,
+                0f,
+                -direction.x);
+
+            float startRadius =
+                Mathf.Lerp(
+                    0.12f,
+                    0.48f,
+                    Hash01(boltIndex, seed, 1));
+            float endRatio = Mathf.Lerp(
+                radialBoltMinimumLengthRatio,
+                1f,
+                Hash01(boltIndex, seed, 2));
+            float endRadius =
+                shockwaveMaximumRadius * endRatio;
+            float width = Mathf.Lerp(
+                radialBoltMinimumWidth,
+                radialBoltMaximumWidth,
+                Hash01(boltIndex, seed, 3));
+            float halfWidth = width * 0.5f;
+
+            Vector3 nearCenter = direction * startRadius;
+            Vector3 farCenter = direction * endRadius;
+            int vertex = boltIndex * 4;
+            float height = surfaceOffset * 1.5f;
+            instance.RadialBoltVertices[vertex] =
+                nearCenter - tangent * halfWidth +
+                Vector3.up * height;
+            instance.RadialBoltVertices[vertex + 1] =
+                nearCenter + tangent * halfWidth +
+                Vector3.up * height;
+            instance.RadialBoltVertices[vertex + 2] =
+                farCenter - tangent * halfWidth +
+                Vector3.up * height;
+            instance.RadialBoltVertices[vertex + 3] =
+                farCenter + tangent * halfWidth +
+                Vector3.up * height;
+
+            for (int offset = 0; offset < 4; offset++)
+                instance.RadialBoltNormals[vertex + offset] = Vector3.up;
+
+            int atlasFrame =
+                Mathf.FloorToInt(
+                    Hash01(boltIndex, seed, 4) * 3.999f);
+            float uMinimum =
+                atlasFrame * 0.25f + atlasInset;
+            float uMaximum =
+                (atlasFrame + 1) * 0.25f - atlasInset;
+            bool flipHorizontal =
+                Hash01(boltIndex, seed, 5) > 0.5f;
+            if (flipHorizontal)
+                (uMinimum, uMaximum) = (uMaximum, uMinimum);
+            bool flipLongitudinal =
+                Hash01(boltIndex, seed, 6) > 0.5f;
+            float nearV = flipLongitudinal ? 1f : 0f;
+            float farV = flipLongitudinal ? 0f : 1f;
+            instance.RadialBoltUvs[vertex] =
+                new Vector2(uMinimum, nearV);
+            instance.RadialBoltUvs[vertex + 1] =
+                new Vector2(uMaximum, nearV);
+            instance.RadialBoltUvs[vertex + 2] =
+                new Vector2(uMinimum, farV);
+            instance.RadialBoltUvs[vertex + 3] =
+                new Vector2(uMaximum, farV);
+
+            float nearReveal =
+                startRadius / shockwaveMaximumRadius;
+            float farReveal =
+                endRadius / shockwaveMaximumRadius;
+            instance.RadialBoltRevealUvs[vertex] =
+                new Vector2(nearReveal, 0f);
+            instance.RadialBoltRevealUvs[vertex + 1] =
+                new Vector2(nearReveal, 0f);
+            instance.RadialBoltRevealUvs[vertex + 2] =
+                new Vector2(farReveal, 0f);
+            instance.RadialBoltRevealUvs[vertex + 3] =
+                new Vector2(farReveal, 0f);
+
+            int triangle = boltIndex * 6;
+            instance.RadialBoltIndices[triangle] = vertex;
+            instance.RadialBoltIndices[triangle + 1] = vertex + 2;
+            instance.RadialBoltIndices[triangle + 2] = vertex + 1;
+            instance.RadialBoltIndices[triangle + 3] = vertex + 1;
+            instance.RadialBoltIndices[triangle + 4] = vertex + 2;
+            instance.RadialBoltIndices[triangle + 5] = vertex + 3;
+        }
+
+        instance.RadialBoltMesh.Clear(false);
+        instance.RadialBoltMesh.vertices =
+            instance.RadialBoltVertices;
+        instance.RadialBoltMesh.normals =
+            instance.RadialBoltNormals;
+        instance.RadialBoltMesh.uv = instance.RadialBoltUvs;
+        instance.RadialBoltMesh.uv2 =
+            instance.RadialBoltRevealUvs;
+        instance.RadialBoltMesh.triangles =
+            instance.RadialBoltIndices;
+        instance.RadialBoltMesh.RecalculateBounds();
+    }
+
+    static float Hash01(
+        int index,
+        int seed,
+        int channel)
+    {
+        float value = Mathf.Sin(
+            (index + 1) * 12.9898f +
+            (seed + 1) * 78.233f +
+            channel * 37.719f) *
+            43758.5453f;
+        return Mathf.Repeat(value, 1f);
     }
 
     ScorchInstance GetAvailableInstance()
@@ -770,6 +2092,150 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             }
 
             ApplyInstanceProperties(instance, age);
+            UpdateShockwaveInstance(instance, age);
+        }
+    }
+
+    void UpdateShockwaveInstance(
+        ScorchInstance instance,
+        float age)
+    {
+        if (!instance.ShockwaveActive)
+            return;
+
+        float lifetime =
+            shockwaveGrowthDuration +
+            shockwaveHoldDuration +
+            shockwaveFadeDuration;
+        if (age >= lifetime)
+        {
+            DeactivateShockwave(instance);
+            return;
+        }
+
+        ApplyShockwaveProperties(instance, age);
+    }
+
+    void ApplyShockwaveProperties(
+        ScorchInstance instance,
+        float age)
+    {
+        float growthT = Mathf.Clamp01(
+            age / Mathf.Max(shockwaveGrowthDuration, 0.001f));
+        float easedGrowth =
+            1f - Mathf.Pow(1f - growthT, 3f);
+        float radius = Mathf.Lerp(
+            shockwaveRadius,
+            shockwaveMaximumRadius,
+            easedGrowth);
+        float height = Mathf.Lerp(
+            shockwaveStartHeight,
+            shockwaveEndHeight,
+            easedGrowth);
+        ApplyShockwaveTransform(
+            instance.ShockwaveTransform,
+            radius,
+            height);
+
+        float fadeStart =
+            shockwaveGrowthDuration + shockwaveHoldDuration;
+        float opacity = 1f - Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.InverseLerp(
+                fadeStart,
+                fadeStart + shockwaveFadeDuration,
+                age));
+        float reveal = Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.Clamp01(growthT * 1.08f));
+        int frame =
+            Mathf.FloorToInt(instance.RadialSeed * 3.999f);
+
+        instance.ShockwaveProperties.Clear();
+        instance.ShockwaveProperties.SetFloat(
+            RevealProperty,
+            reveal);
+        instance.ShockwaveProperties.SetFloat(
+            OpacityProperty,
+            opacity);
+        instance.ShockwaveProperties.SetFloat(
+            AtlasFrameProperty,
+            frame);
+        instance.ShockwaveProperties.SetFloat(
+            SeedProperty,
+            instance.RadialSeed);
+        instance.ShockwaveRenderer.SetPropertyBlock(
+            instance.ShockwaveProperties);
+
+        float boltFlicker =
+            0.84f +
+            0.16f *
+            Mathf.Sin(age * 92f + instance.RadialSeed * 17f);
+        instance.RadialBoltProperties.Clear();
+        instance.RadialBoltProperties.SetFloat(
+            RevealProperty,
+            reveal);
+        instance.RadialBoltProperties.SetFloat(
+            OpacityProperty,
+            opacity * boltFlicker);
+        instance.RadialBoltProperties.SetFloat(
+            SeedProperty,
+            instance.RadialSeed);
+        instance.RadialBoltRenderer.SetPropertyBlock(
+            instance.RadialBoltProperties);
+
+        if (lastShockwaveTransform == instance.ShockwaveTransform)
+        {
+            currentShockwaveRadius = radius;
+            currentShockwaveOpacity = opacity;
+        }
+    }
+
+    void ApplyShockwaveTransform(
+        Transform shockwaveTransform,
+        float radius,
+        float height)
+    {
+        Bounds bounds = vefectsShockwaveMesh.bounds;
+        float horizontalRadius = Mathf.Max(
+            Mathf.Abs(bounds.min.x),
+            Mathf.Abs(bounds.max.x),
+            Mathf.Abs(bounds.min.z),
+            Mathf.Abs(bounds.max.z),
+            0.001f);
+        float verticalSize = Mathf.Max(bounds.size.y, 0.001f);
+        float horizontalScale = radius / horizontalRadius;
+        float verticalScale = height / verticalSize;
+
+        shockwaveTransform.localRotation = Quaternion.identity;
+        shockwaveTransform.localScale = new Vector3(
+            horizontalScale,
+            verticalScale,
+            horizontalScale);
+        shockwaveTransform.localPosition = new Vector3(
+            -bounds.center.x * horizontalScale,
+            surfaceOffset - bounds.min.y * verticalScale,
+            -bounds.center.z * horizontalScale);
+    }
+
+    void DeactivateShockwave(ScorchInstance instance)
+    {
+        instance.ShockwaveActive = false;
+        if (instance.ShockwaveRenderer != null)
+            instance.ShockwaveRenderer.enabled = false;
+        if (instance.RadialBoltRenderer != null)
+            instance.RadialBoltRenderer.enabled = false;
+        if (instance.ShockwaveObject != null)
+            instance.ShockwaveObject.SetActive(false);
+        if (instance.RadialBoltObject != null)
+            instance.RadialBoltObject.SetActive(false);
+
+        if (lastShockwaveTransform == instance.ShockwaveTransform)
+        {
+            currentShockwaveRadius = 0f;
+            currentShockwaveOpacity = 0f;
         }
     }
 
@@ -814,11 +2280,12 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         instance.Renderer.SetPropertyBlock(instance.Properties);
     }
 
-    static void DeactivateInstance(ScorchInstance instance)
+    void DeactivateInstance(ScorchInstance instance)
     {
         if (instance == null)
             return;
 
+        DeactivateShockwave(instance);
         instance.Active = false;
         if (instance.Renderer != null)
             instance.Renderer.enabled = false;
@@ -839,6 +2306,9 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     {
         runtimeReady = false;
         ResetAttackTracking();
+        StopImpactScreenPulse();
+        StopImpactFrame();
+        StopImpactDistortion();
         if (scorchInstances != null)
         {
             foreach (ScorchInstance instance in scorchInstances)
@@ -848,9 +2318,42 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
 
                 DestroyRuntimeObject(instance.Mesh);
                 instance.Mesh = null;
+                DestroyRuntimeObject(instance.RadialBoltMesh);
+                instance.RadialBoltMesh = null;
             }
         }
         scorchInstances = null;
+
+        if (impactBloomVolume != null)
+            impactBloomVolume.profile = null;
+        if (impactVolumeProfile != null)
+        {
+            foreach (VolumeComponent component
+                     in impactVolumeProfile.components)
+            {
+                DestroyRuntimeObject(component);
+            }
+            impactVolumeProfile.components.Clear();
+            DestroyRuntimeObject(impactVolumeProfile);
+        }
+        impactVolumeProfile = null;
+        impactBloom = null;
+        impactColorAdjustments = null;
+        impactChromaticAberrationOverride = null;
+        impactVignetteOverride = null;
+        impactBloomVolume = null;
+        impactFlashCanvas = null;
+        impactFlashImage = null;
+
+        if (impactFrameRenderer != null)
+            impactFrameRenderer.sharedMaterial = null;
+        if (impactFrameObject != null)
+            DestroyRuntimeObject(impactFrameObject);
+        impactFrameObject = null;
+        impactFrameRenderer = null;
+        lastImpactFrameCamera = null;
+        DestroyRuntimeObject(impactFrameMesh);
+        impactFrameMesh = null;
 
         if (runtimeRoot != null)
         {
@@ -859,10 +2362,28 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         }
         DestroyRuntimeObject(runtimeMaterial);
         runtimeMaterial = null;
+        DestroyRuntimeObject(runtimeShockwaveMaterial);
+        runtimeShockwaveMaterial = null;
+        DestroyRuntimeObject(runtimeRadialBoltMaterial);
+        runtimeRadialBoltMaterial = null;
+        DestroyRuntimeObject(runtimeImpactFrameMaterial);
+        runtimeImpactFrameMaterial = null;
         lastSpawnTransform = null;
         lastSpawnMesh = null;
+        lastShockwaveTransform = null;
+        lastShockwaveMesh = null;
+        currentShockwaveRadius = 0f;
+        currentShockwaveOpacity = 0f;
+        impactFrameWorldPosition = Vector3.zero;
+        lastImpactFrameUsedSwordContact = false;
         lastSpawnVertexCount = 0;
         lastSpawnTriangleCount = 0;
+    }
+
+    static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) &&
+               !float.IsInfinity(value);
     }
 
     static void DestroyRuntimeObject(Object target)
