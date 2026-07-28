@@ -411,6 +411,17 @@ public static class BattleStagePlayModeValidator
             areas.ActiveStage == 1,
             $"state={flow.State} stage={flow.CurrentStage} 구역={areas.ActiveStage}");
 
+        // --- V7-d: 같은 구역이 다시 시작되는 경로 ---
+        //
+        // 여기서는 구역이 <b>이미 켜져 있어</b> SetActive 가 아무 일도 하지 않는다. 즉
+        // 매니저의 OnEnable 이 오지 않고 StageStarted 만 온다. 이 경로가 재초기화를
+        // 못 하면 적이 부활하지 않아 <b>더 잡을 적도 떨어질 전리품도 없어진다</b> —
+        // 구역 전환이 없는 EnemyTestSceneTesh 에서는 스테이지가 넘어갈 때마다 이 경로다.
+        KillAllEnemies(FindStageManager(1));
+        flow.FailRun();
+        flow.Restart();
+        CheckEnemiesReady(1, "V7-d");
+
         // --- V5: NavMesh 가 시작점에서 고지대까지 이어지는가 ---
         RunNavMeshChecks();
         RunPlaceholderUiCheck();
