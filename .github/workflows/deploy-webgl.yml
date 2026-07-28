@@ -32,13 +32,40 @@ jobs:
   build:
     name: Build WebGL
     runs-on: ubuntu-latest
+    # 빌드 시간의 절반은 Unity 도커 이미지를 runner 디스크에 푸는 시간이다(측정치 3분 41초 중
+    # 압축 해제만 3분 10초). ephemeral runner 라 이 비용은 매 run 마다 새로 든다.
+    # 줄일 수 있는 건 "그 뒤에 직렬로 붙어 있던 작업"이므로, pull 을 백그라운드로 먼저 띄우고
+    # checkout·LFS·Library 캐시 복원(합계 약 85초)을 그 그늘에서 처리한다.
+    env:
+      # unity-builder 가 조립하는 태그와 **정확히** 같아야 사전 pull 이 재사용된다:
+      #   {containerRegistryRepository}:ubuntu-{unityVersion}-{platform}-{containerRegistryImageVersion}
+      # 아래 빌드 스텝에서 두 값을 명시적으로 고정해 drift 를 막는다.
+      UNITY_IMAGE_REPO: unityci/editor
+      UNITY_IMAGE_VERSION: '3'
     steps:
-      - name: Checkout (with LFS)
+      # 1단계는 LFS 없이 받는다(약 3초). ProjectVersion.txt 만 있으면 이미지 태그를 계산할 수 있고,
+      # 무거운 LFS 오브젝트는 pull 이 도는 동안 따로 받는다.
+      - name: Checkout (LFS 제외)
         uses: actions/checkout@v4
         with:
-          lfs: true
+          lfs: false
 
-      # Library 캐시로 이후 빌드 시간을 크게 단축한다.
+      # 백그라운드 프로세스는 job 이 끝날 때까지 살아남는다. stdout 을 파일로 돌려야
+      # step 이 파이프를 기다리며 멈추지 않는다.
+      - name: Unity 이미지 사전 pull 시작 (백그라운드)
+        run: |
+          version="$(awk -F': ' '/^m_EditorVersion:/{print $2}' ProjectSettings/ProjectVersion.txt | tr -d '\r')"
+          image="${UNITY_IMAGE_REPO}:ubuntu-${version}-webgl-${UNITY_IMAGE_VERSION}"
+          echo "UNITY_IMAGE=$image" >> "$GITHUB_ENV"
+          echo "사전 pull 대상: $image"
+          nohup docker pull "$image" > /tmp/unity-image-pull.log 2>&1 &
+          echo $! > /tmp/unity-image-pull.pid
+
+      - name: LFS 오브젝트 받기
+        run: git lfs pull
+
+      # Library 캐시로 Unity 의 asset import 시간을 크게 단축한다.
+      # 정확 키는 커밋마다 바뀌므로 사실상 항상 restore-keys 로 최근 캐시를 잡아온다.
       - name: Cache Library
         uses: actions/cache@v4
         with:
@@ -47,6 +74,18 @@ jobs:
           restore-keys: |
             Library-WebGL-
             Library-
+
+      # 사전 pull 이 실패해도 빌드는 막지 않는다 — unity-builder 가 직접 pull 한다(원래 속도).
+      - name: 사전 pull 완료 대기
+        run: |
+          pid="$(cat /tmp/unity-image-pull.pid)"
+          while kill -0 "$pid" 2>/dev/null; do sleep 5; done
+          if docker image inspect "$UNITY_IMAGE" > /dev/null 2>&1; then
+            echo "이미지 준비 완료: $UNITY_IMAGE"
+          else
+            echo "::warning::사전 pull 실패 — unity-builder 가 직접 pull 한다(빌드 시간 증가)."
+            tail -n 20 /tmp/unity-image-pull.log || true
+          fi
 
       # game-ci/unity-builder 가 ProjectSettings/ProjectVersion.txt 에서 Unity 버전을
       # 자동 감지해 해당 WebGL 도커 이미지로 빌드한다. 압축(Gzip)·Decompression Fallback 등
@@ -59,6 +98,9 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: WebGL
+          # 사전 pull 한 태그와 어긋나지 않도록 고정(둘 다 action 의 현재 기본값).
+          containerRegistryRepository: ${{ env.UNITY_IMAGE_REPO }}
+          containerRegistryImageVersion: ${{ env.UNITY_IMAGE_VERSION }}
 
       # unity-builder 산출물 경로(build/WebGL 또는 build/WebGL/WebGL)에 무관하게
       # index.html 이 있는 디렉터리를 찾아 그 폴더만 Pages artifact 로 올린다.

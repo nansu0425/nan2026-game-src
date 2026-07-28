@@ -6,9 +6,11 @@ using UnityEngine;
 /// <see cref="EnemyDefinition"/> 의 수치를 읽어 움직인다 — 적 종류(§6-3)는 클래스가
 /// 아니라 데이터로 갈린다는 것이 이 구조의 전제다.
 ///
-/// <para><b>지금은 추격형(Chaser)만 구현돼 있다.</b> 사격형·돌진형이 붙을 자리는
-/// <see cref="UpdateChase"/>/<see cref="UpdateAttack"/> 의 archetype 분기이고, 추적·피격·
-/// 사망·풀 반환 같은 공통 골격은 그대로 재사용한다.</para>
+/// <para><b>추격형(Chaser)·사격형(Shooter)이 구현돼 있다.</b> 두 유형의 차이는
+/// <b>사거리(<see cref="EnemyDefinition.attackRange"/>)와 타격의 전달 방식</b>
+/// (<see cref="DeliverAttack"/> — 근접 즉시 판정 vs 투사체 발사)뿐이고, 접근·자리
+/// 잡기·공격 커밋·사망·풀 반환 골격은 공유한다. 돌진형이 붙을 자리는
+/// <see cref="UpdateChase"/>/<see cref="UpdateAttack"/> 의 archetype 분기다.</para>
 ///
 /// <para><b>이동은 <see cref="IEnemyMover"/> 만 본다.</b> NavMesh 를 쓰는지(§6-5·§14-2)는
 /// 이 클래스가 알지 않는다 — 같은 GameObject 에 붙은 Mover 구현체를 Awake 에서 찾는다.</para>
@@ -37,12 +39,23 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     [SerializeField] EnemyDefinition definition;
 
-    [Tooltip("공격 중 대상을 바라보는 회전 속도(도/초)")]
+    [Tooltip("공격 중 대상을 바라보는 회전 속도(도/초). 사격형에서는 이것이 곧 " +
+             "명중률이다 — 화살이 바라보는 방향으로 나가므로(FireProjectile), 값이 " +
+             "낮을수록 옆으로 도는 플레이어를 놓친다. 참고: 7m 거리에서 플레이어의 " +
+             "각속도는 달리기 49°/s · 걷기 25°/s 이므로, 이 값이 그보다 충분히 크면 " +
+             "옆걸음으로는 조준을 벗어나지 못한다")]
     [SerializeField, Min(0f)] float attackFacingTurnSpeed = 540f;
 
     [Tooltip("멈춰 설 거리를 공격 사거리의 몇 배로 잡는가. 1보다 작아야 도착과 동시에 " +
              "사거리 안에 들어온다 — 1이면 경계에 서서 조금만 밀려도 사거리를 벗어난다")]
     [SerializeField, Range(0.5f, 1f)] float approachDistanceRatio = 0.85f;
+
+    [Tooltip("공격 모션이 시작된 뒤 조준을 고정할지. <b>사격형에 켠다</b> — 발사 " +
+             "직전까지 몸이 계속 돌면 조준이 플레이어를 따라다녀 옆으로 빠져도 " +
+             "맞는다. 고정하면 '겨눈 곳으로 쏜다'가 되어, 사격형이 여럿일 때 그 " +
+             "사이를 파고들 여지가 생긴다. 근접형은 꺼 둔다 — 휘두르는 동안 " +
+             "놓치기 시작하면 교전 템포(2026-07-28 조정)가 무너진다")]
+    [SerializeField] bool lockFacingDuringAttack;
 
     [Tooltip("사망 클립이 끝난 뒤 시체가 추가로 남는 시간(초). 사라지는 순간이 클립 " +
              "끝과 정확히 겹치면 뚝 끊겨 보인다")]
@@ -83,6 +96,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     public Transform Target =>
         state == State.Chase || state == State.Attack ? target : null;
 
+    bool componentsResolved;
     IEnemyMover mover;
     EnemyAnimator enemyAnimator;
     Collider bodyCollider;
@@ -93,6 +107,13 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     /// <summary>예약된 타격이 실제로 들어가는 시각. 없으면 <see cref="float.MaxValue"/>.</summary>
     float impactAt = float.MaxValue;
+
+    /// <summary>
+    /// 공격 모션이 재생 중이다 — 트리거부터 클립이 끝날 때까지. <b>타격이 나간
+    /// 뒤에도 끝까지 참이다</b>: 화살이 떠난 순간 고정을 풀면, 쏘는 자세를 유지한
+    /// 채로 몸만 돌아가는 그림이 된다.
+    /// </summary>
+    bool IsAttackMotionPlaying => Time.time < attackRecoverAt;
 
     /// <summary>휘두르기가 끝나는 시각. 이 전에는 추격으로 복귀하지 않는다(공격 커밋).</summary>
     float attackRecoverAt;
@@ -122,6 +143,32 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     void Awake()
     {
+        ResolveComponents();
+    }
+
+    /// <summary>
+    /// 이웃 컴포넌트를 붙잡는다. <b><see cref="Awake"/> 만으로는 부족하다</b> —
+    /// <see cref="PlacedEnemyManager"/> 는 스테이지 루트가 켜지는 <b>그 프레임</b>에
+    /// <see cref="Initialize"/> 를 부르는데, 그때 이 컴포넌트의 <c>Awake</c> 가 아직
+    /// 돌지 않았을 수 있다. 매니저는 켜지는 계층의 <b>위쪽</b>에 있어서 그쪽
+    /// <c>OnEnable</c> 이 먼저 오기 때문이다.
+    ///
+    /// <para>실제로 스테이지 3 의 적 15마리가 이 순서에 걸려
+    /// <c>Health.ResetHealth</c> 에서 <c>NullReferenceException</c> 을 냈고, 예외가
+    /// <c>SetActive</c> 경계를 넘어 <c>BattleStageAreas</c> 로 보고되는 바람에 증상이
+    /// "구역 전환이 깨진다"로 보였다(2026-07-29).</para>
+    ///
+    /// <para>두 번 불려도 안전하다 — <see cref="componentsResolved"/> 로 한 번만 돈다.
+    /// 이 가드가 없으면 <see cref="EnemyHealth.Died"/> 를 이중 구독해 사망 처리가 두 번
+    /// 일어난다.</para>
+    /// </summary>
+    void ResolveComponents()
+    {
+        if (componentsResolved)
+            return;
+
+        componentsResolved = true;
+
         Health = GetComponent<EnemyHealth>();
         Health.Died += OnDied;
         if (!TryGetComponent<EnemyHealthBar>(out _))
@@ -152,6 +199,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     public void Initialize(Transform chaseTarget)
     {
+        // 매니저가 스테이지 루트를 켜는 그 프레임에 부를 수 있다 — 그때는 Awake 가
+        // 아직 돌지 않았을 수 있으므로 여기서 보장한다.
+        ResolveComponents();
+
         if (definition == null)
         {
             Debug.LogError("[Enemy] EnemyDefinition 이 비어 있습니다.", this);
@@ -251,14 +302,21 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     void UpdateAttack()
     {
-        FaceTarget();
+        // 조준 고정(사격형) — 공격 모션이 재생되는 <b>동안 내내</b> 겨눈 방향을
+        // 유지한다. 이 창이 없으면 발사 직전까지 조준이 따라붙어 <b>옆으로 빠지는
+        // 것으로는 절대 피할 수 없고</b>, 사격형이 여럿인 구역에 접근할 방법이
+        // 사라진다. 화살이 떠난 뒤에도 클립이 끝날 때까지 유지하는 이유는
+        // <see cref="IsAttackMotionPlaying"/> 참조.
+        if (!lockFacingDuringAttack || !IsAttackMotionPlaying)
+            FaceTarget();
+
         ShowAttackHitboxDebug();
         DeliverPendingImpact();
 
         // 공격 커밋 — 휘두르기 시작했으면 끝날 때까지 움직이지 않는다. 대상이
         // 빠져나가도 모션을 마저 마치고(빗나감은 타격 시점의 거리 검사가 처리),
         // 그 다음에야 추격으로 복귀한다.
-        if (Time.time < attackRecoverAt)
+        if (IsAttackMotionPlaying)
             return;
 
         if (PlanarDistanceToTarget() >
@@ -283,7 +341,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         // 동작 그대로).
         float delay = enemyAnimator != null ? enemyAnimator.AttackImpactDelay : 0f;
         if (delay <= 0f)
-            ApplyDamage();
+            DeliverAttack();
         else
             impactAt = Time.time + delay;
     }
@@ -294,7 +352,61 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             return;
 
         impactAt = float.MaxValue;
-        ApplyDamage();
+        DeliverAttack();
+    }
+
+    /// <summary>
+    /// 근접 부채꼴 판정(<see cref="IsTargetInsideAttackArc"/>)으로 때리는 유형인가.
+    /// 사격형은 투사체로 때리므로 부채꼴 자체가 없다.
+    ///
+    /// <para><b>타격 전달과 디버그 표시가 같은 값을 본다.</b> 둘이 갈라지면 화면에는
+    /// 부채꼴이 그려지는데 실제 판정은 다른 경로로 도는 상태가 되어, 히트박스 디버그가
+    /// 거짓말을 하게 된다.</para>
+    /// </summary>
+    bool UsesMeleeArc =>
+        definition != null &&
+        definition.archetype != EnemyDefinition.Archetype.Shooter;
+
+    /// <summary>타격의 전달 — 유형이 갈리는 유일한 지점.</summary>
+    void DeliverAttack()
+    {
+        if (UsesMeleeArc)
+        {
+            ApplyDamage();
+            return;
+        }
+
+        FireProjectile();
+    }
+
+    /// <summary>
+    /// <b>지금 바라보는 방향</b>으로 화살을 놓는다. 근접의 거리 재검사
+    /// (<see cref="ApplyDamage"/>)에 해당하는 것이 사격형에는 없다 — 빗나감은
+    /// 화살이 직진하는 동안 대상이 조준선을 벗어나는 것으로 판정된다
+    /// (<see cref="EnemyProjectile"/> — 유도 없음).
+    ///
+    /// <para><b>대상 위치를 다시 계산하지 않는 것이 중요하다.</b> 그러면 몸은 아직
+    /// 옆을 보는데 화살만 플레이어를 향해 나가, <b>석궁에서 비스듬히 튀어나오는
+    /// 그림</b>이 된다. 조준(회전)이 곧 명중이 되게 묶어 두면
+    /// <see cref="attackFacingTurnSpeed"/> 가 사격형의 명중률 손잡이가 된다 —
+    /// 값이 낮을수록 옆으로 도는 플레이어를 놓친다.</para>
+    /// </summary>
+    void FireProjectile()
+    {
+        if (target == null)
+            return;
+
+        Vector3 muzzle = transform.position +
+            Vector3.up * 1.2f + transform.forward * 0.4f;
+        EnemyProjectile.Fire(
+            definition.projectilePrefab,
+            muzzle,
+            muzzle + transform.forward,
+            definition.projectileSpeed,
+            definition.attackDamage,
+            target,
+            targetDamageable,
+            gameObject);
     }
 
     /// <summary>
@@ -352,6 +464,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     public void OnTakenFromPool()
     {
+        // Initialize 와 같은 이유로 여기서도 보장한다 — 배치 복원은 이 호출이 먼저다.
+        ResolveComponents();
+
         // 실제 초기화는 Initialize 가 한다 — 풀은 대상을 모른다. 여기서는 죽으면서
         // 꺼 둔 것들만 되살린다.
         if (bodyCollider != null)
@@ -401,9 +516,11 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     void ShowAttackHitboxDebug()
     {
 #if UNITY_EDITOR
+        // UsesMeleeArc 가 definition null 도 함께 걸러 준다. 사격형에서 꺼지는 것이
+        // 핵심이다 — 부채꼴을 그려 봐야 그 유형은 그 판정으로 때리지 않는다.
         if (!showAttackHitbox ||
-            !CombatHitboxDebugSettings.ShowAllCombatHitboxes ||
-            definition == null)
+            !UsesMeleeArc ||
+            !CombatHitboxDebugSettings.ShowAllCombatHitboxes)
         {
             HideAttackHitboxDebug();
             return;

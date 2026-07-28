@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 /// 같은 저장소의 <c>MannyRollPlayModeValidator</c> 와 같은 방식으로 동작한다 —
 /// 요청 파일이 있을 때만 Play Mode 로 들어가고, 프레임을 하나씩 밟으며 검사한다.
 ///
-/// <para><b>여기서 보는 것은 넷이다.</b></para>
+/// <para><b>여기서 보는 것은 여섯이다.</b></para>
 /// <list type="number">
 /// <item><b>구역 전환</b> — 스테이지가 넘어갈 때만 플레이어가 다음 구역으로 옮겨진다.</item>
 /// <item><b>전리품은 옮기지 않는다</b> — 전리품으로 증강을 먹어도 제자리다(§5-3의 두 경로
@@ -20,6 +20,13 @@ using UnityEngine.SceneManagement;
 /// <item><b>루프 완주</b> — 타이틀에서 시작해 스테이지 3까지 클리어하면 엔딩에 닿는다.</item>
 /// <item><b>지형이 실제로 통한다</b> — NavMesh 가 고지대까지 이어지고, 사람이 경사로를
 /// 걸어 올라간다. 둘 다 통해야 "높이차 있는 아레나"가 성립한다(GAME_DESIGN.md §6-5).</item>
+/// <item><b>구역마다 적이 준비된다</b>(V7) — 세 구역 각각에서 배치된 적이 초기화까지
+/// 끝나야 한다. <b>2·3 구역이 특히 위험하다</b> — 그 루트는 <c>StageStarted</c> 가
+/// 발행되는 <b>도중</b>에 켜지므로, 매니저가 그때 건 구독으로는 그 호출을 받지 못한다.
+/// 실제로 <c>PlacedEnemyManager.OnEnable</c> 의 자체 시작이 없으면 여기서 살아 있는 적이
+/// 0 으로 나온다(2026-07-28 A/B 확인).</item>
+/// <item><b>전멸이 출구를 연다</b>(V15) — §4-3 의 "배치된 적 전멸 = 클리어". 전멸 전에는
+/// 잠겨 있고, 전부 잡으면 열리며, 전리품을 든 적이 죽은 자리에 전리품이 떨어진다(§5-2).</item>
 /// </list>
 ///
 /// <para><b>자동 실행되지 않는다.</b> <c>Library/</c> 의 요청 파일이 있을 때만 살아나며
@@ -39,8 +46,8 @@ public static class BattleStagePlayModeValidator
     const int WalkFrameBudget = 900;
 
     /// <summary>
-    /// 고지대 윗면은 2.5m 다. 여기까지 올라와야 "경사로로 고지대에 도달했다"가 되며,
-    /// 중간에 걸려 멈추는 것과 구분된다.
+    /// 스테이지 1 성문 앞 단의 윗면은 2.5m 다. 여기까지 올라와야 "경사로로 고지대에
+    /// 도달했다"가 되며, 중간에 걸려 멈추는 것과 구분된다.
     /// </summary>
     const float RampSuccessFootHeight = 2.45f;
 
@@ -56,10 +63,12 @@ public static class BattleStagePlayModeValidator
         Warmup,
         StaticChecks,
         StartShotSettle,
+        SkillCast,
+        PrimaryCast,
+        GateChecks,
         RampSetup,
         RampClimb,
         HighgroundShotSettle,
-        WalkToLoot,
         WalkToPortal,
         Report,
     }
@@ -78,6 +87,47 @@ public static class BattleStagePlayModeValidator
     static Transform playerTransform;
     static Transform walkTarget;
     static float rampBestFootHeight;
+
+    /// <summary>포탈로 걸어가는 동안 밟은 전리품 수. 리포트에만 남긴다.</summary>
+    static int lootPickedUpWhileWalking;
+
+    static float skillCastStartedAt;
+    static bool skillObserved;
+    static bool skillImpactCaptured;
+
+    /// <summary>E(도약 강타)의 공격 인덱스. <c>DarkKnightESkillCombat</c> 과 같아야 한다.</summary>
+    const int SkillAttackIndex = 2;
+
+    /// <summary>
+    /// 임팩트 순간을 담는 시점. 임팩트가 <c>26 / 30 = 0.87초</c>이고 화면 섬광이
+    /// 0.2초 남짓이라 그 안에 든다 — 섬광·왜곡이 절정인 그림이다.
+    /// </summary>
+    const float SkillImpactCaptureSeconds = 1f;
+
+    /// <summary>
+    /// 지면 그을림을 담는 시점.
+    ///
+    /// <para><b>왜 이렇게 늦는가</b> — 충격 왜곡이 <c>impactDistortionDuration = 1.5초</c>
+    /// 동안 화면 전체를 일그러뜨려 그 사이에는 지면이 보이지 않는다(실측 — 1.05초에 찍은
+    /// 첫 그림이 통째로 하얬다). 임팩트(0.87초)에 왜곡 1.5초를 더한 뒤가 2.4초이고,
+    /// 그을림은 <c>0.4 + 0.2 + 2.4</c> 초까지 진하게 남으므로 여기서 찍으면 둘 다 만족한다.</para>
+    /// </summary>
+    const float SkillCaptureSeconds = 2.6f;
+
+    /// <summary>기본 공격의 인덱스. <c>DarkKnightDarkSlashVfx.primaryAttackIndex</c> 와 같다.</summary>
+    const int PrimaryAttackIndex = 0;
+
+    /// <summary>
+    /// 참격을 담는 시점. 리본 트레일 수명이 0.33초라 휘두르는 중에 들어가야 한다.
+    /// </summary>
+    const float PrimaryCaptureSeconds = 0.45f;
+
+    /// <summary>휘두르기가 끝나기를 기다리는 상한. 넘으면 그냥 진행한다.</summary>
+    const float PrimaryMaxWaitSeconds = 3f;
+
+    static float primaryCastStartedAt;
+    static bool primaryObserved;
+    static bool primaryCaptured;
 
     static BattleStagePlayModeValidator()
     {
@@ -129,6 +179,9 @@ public static class BattleStagePlayModeValidator
         Results.Clear();
         failed = false;
         rampBestFootHeight = float.MinValue;
+        lootPickedUpWhileWalking = 0;
+        skillObserved = false;
+        primaryObserved = false;
         stage = Stage.Warmup;
         stageStartedFrame = Time.frameCount;
         lastObservedFrame = Time.frameCount - 1;
@@ -182,10 +235,25 @@ public static class BattleStagePlayModeValidator
             case Stage.StartShotSettle:
                 if (Time.frameCount - stageStartedFrame >= CaptureSettleFrames)
                 {
+                    // 적이 아직 살아 있는 동안 찍는다 — 이 그림의 용도가 "배치가
+                    // 어떻게 보이는가"라서, 뒤이은 전멸 검사 다음에 찍으면 시체만 남는다.
                     CaptureView("Logs/BattleStage_Start.png");
-                    EnterStage(Stage.RampSetup);
+                    BeginSkillCast();
                 }
 
+                break;
+
+            case Stage.SkillCast:
+                UpdateSkillCast();
+                break;
+
+            case Stage.PrimaryCast:
+                UpdatePrimaryCast();
+                break;
+
+            case Stage.GateChecks:
+                RunGateChecks();
+                EnterStage(Stage.RampSetup);
                 break;
 
             case Stage.RampSetup:
@@ -202,17 +270,10 @@ public static class BattleStagePlayModeValidator
                 {
                     CaptureView("Logs/BattleStage_Highground.png");
                     BeginWalk(
-                        FindInStage(1, "Interactions/Loot_03"),
-                        Stage.WalkToLoot);
+                        FindInStage(1, "Interactions/StagePortal"),
+                        Stage.WalkToPortal);
                 }
 
-                break;
-
-            case Stage.WalkToLoot:
-                UpdateWalk(
-                    "V15 걸어가서 전리품을 밟으면 증강 선택이 열린다",
-                    () => flow.State == GameState.AugmentPick,
-                    OnLootReached);
                 break;
 
             case Stage.WalkToPortal:
@@ -258,6 +319,8 @@ public static class BattleStagePlayModeValidator
             "V6-b START → 전투 상태 · 스테이지 1",
             flow.State == GameState.Battle && flow.CurrentStage == 1,
             $"state={flow.State} stage={flow.CurrentStage}");
+
+        CheckEnemiesReady(1, "V7-a");
 
         // --- V10: 전리품으로 증강을 먹어도 제자리여야 한다 ---
         // 시작점에서 일부러 멀리 떨어뜨려 두고, 돌아온 뒤 그 자리에 그대로 있는지 본다.
@@ -312,11 +375,26 @@ public static class BattleStagePlayModeValidator
             IsOnlyStageActive(2),
             ActiveStageReport());
 
+        CheckEnemiesReady(2, "V7-b");
+
+        // --- V11-c: 구역이 바뀌어도 카메라가 따라 순간이동해야 한다 ---
+        //
+        // 구역 루트는 500m 씩 떨어져 있는데, 컨트롤러의 카메라는 SmoothDamp 로 따라온다.
+        // 전환 때 카메라를 다시 잡아 주지 않으면 <b>그 500m 를 훑고 날아가</b> 플레이어에게는
+        // "다음 방으로 갔다"가 아니라 "어딘가로 던져졌다"로 읽힌다. 여기서 그 거리를 잰다.
+        float cameraGap = MeasureCameraGap();
+        Check(
+            "V11-c 구역 전환 직후 카메라가 플레이어를 잡고 있다",
+            cameraGap < 1f,
+            $"카메라가 있어야 할 곳에서 {cameraGap:0.0}m 떨어져 있음 " +
+            "(SmoothDamp 가 그 거리를 훑으면 전환이 순간이동으로 읽힌다)");
+
         // --- V12: 루프가 엔딩까지 닿는다 ---
         flow.ClearStage();
         flow.ConfirmAugment();
         bool reachedStage3 =
             flow.CurrentStage == 3 && areas.ActiveStage == 3;
+        CheckEnemiesReady(3, "V7-c");
         flow.ClearStage();
         Check(
             "V12 스테이지 3 클리어 → 엔딩 (증강 없이 바로)",
@@ -333,9 +411,113 @@ public static class BattleStagePlayModeValidator
             areas.ActiveStage == 1,
             $"state={flow.State} stage={flow.CurrentStage} 구역={areas.ActiveStage}");
 
+        // --- V7-d: 같은 구역이 다시 시작되는 경로 ---
+        //
+        // 여기서는 구역이 <b>이미 켜져 있어</b> SetActive 가 아무 일도 하지 않는다. 즉
+        // 매니저의 OnEnable 이 오지 않고 StageStarted 만 온다. 이 경로가 재초기화를
+        // 못 하면 적이 부활하지 않아 <b>더 잡을 적도 떨어질 전리품도 없어진다</b> —
+        // 구역 전환이 없는 EnemyTestSceneTesh 에서는 스테이지가 넘어갈 때마다 이 경로다.
+        KillAllEnemies(FindStageManager(1));
+        flow.FailRun();
+        flow.Restart();
+        CheckEnemiesReady(1, "V7-d");
+
         // --- V5: NavMesh 가 시작점에서 고지대까지 이어지는가 ---
         RunNavMeshChecks();
         RunPlaceholderUiCheck();
+    }
+
+    /// <summary>
+    /// 그 구역의 적이 <b>배치돼 있고 초기화까지 끝났는가.</b>
+    ///
+    /// <para><see cref="PlacedEnemyManager.AliveCount"/> 가 0 이면 초기화가 안 돈 것이다 —
+    /// 스테이지 루트는 <see cref="GameFlowController.StageStarted"/> 가 <b>발행되는 도중</b>에
+    /// 켜지므로, 매니저가 그때 건 구독으로는 그 호출을 받지 못한다(멀티캐스트 델리게이트는
+    /// 호출 시작 시점의 목록을 순회한다). 매니저가 <c>OnEnable</c> 에서 스스로 시작하지
+    /// 않으면 2·3 구역의 적은 대상을 모른 채 서 있고 클리어 판정도 돌지 않는다.</para>
+    /// </summary>
+    static void CheckEnemiesReady(int stage, string label)
+    {
+        PlacedEnemyManager manager = FindStageManager(stage);
+        int expected = BattleStageLayouts.Get(stage).EnemyCount;
+
+        Check(
+            $"{label} 스테이지 {stage} 의 적이 배치·초기화돼 있다",
+            manager != null &&
+            manager.PlacedCount == expected &&
+            manager.AliveCount == expected,
+            manager != null
+                ? $"살아 있는 적={manager.AliveCount}, 배치={manager.PlacedCount}, " +
+                  $"기대={expected}"
+                : $"Stage_{stage:00} 의 PlacedEnemies 를 찾지 못함");
+
+        if (manager == null)
+            return;
+
+        // 초기화가 됐어도 <b>에이전트가 NavMesh 에 올라가지 못하면 적은 못 움직인다.</b>
+        // V5 는 배치 지점 좌표만 봤을 뿐 실제 에이전트는 보지 않았다.
+        int offMesh = 0;
+        string firstOff = null;
+        foreach (NavMeshAgent agent in
+                 manager.GetComponentsInChildren<NavMeshAgent>(includeInactive: true))
+        {
+            if (agent.isOnNavMesh)
+                continue;
+
+            offMesh++;
+            firstOff ??=
+                $"{agent.transform.parent?.name}/{agent.name} @ " +
+                $"{agent.transform.position} (활성={agent.gameObject.activeInHierarchy}, " +
+                $"enabled={agent.enabled})";
+        }
+
+        Check(
+            $"{label}-nav 스테이지 {stage} 의 적이 전부 NavMesh 위에 있다",
+            offMesh == 0,
+            $"벗어난 적 {offMesh}/{expected}" +
+            (firstOff != null ? $" — 첫 실패: {firstOff}" : ""));
+
+        // 배치 좌표(설계값)와 실제 NavMesh 면 사이의 거리. NavMeshAgent.Warp 는 이
+        // 어긋남에 예민해서, 작아 보여도 실패하면 적이 그 자리에서 경고를 낸다.
+        float worstGap = 0f;
+        string worstAt = null;
+        foreach (Transform enemy in
+                 EnumerateEnemyTransforms(manager))
+        {
+            if (!NavMesh.SamplePosition(
+                    enemy.position, out NavMeshHit hit, 2f, NavMesh.AllAreas))
+            {
+                continue;
+            }
+
+            float gap = Vector3.Distance(enemy.position, hit.position);
+            if (gap <= worstGap)
+                continue;
+
+            worstGap = gap;
+            worstAt =
+                $"{enemy.parent?.name}/{enemy.name} 배치 y={enemy.position.y:0.000} " +
+                $"→ NavMesh y={hit.position.y:0.000}";
+        }
+
+        // NavMesh 면은 걷는 표면보다 0.13~0.15m 위에 구워진다(voxel 해상도). 이 정도는
+        // NavMeshEnemyMover.Warp 의 스냅이 흡수하므로 정상이다. 여기서 보는 것은 그
+        // 스냅 반경(1m)을 넘어 <b>배치가 아예 엉뚱한 곳</b>에 있지는 않은가이다.
+        Check(
+            $"{label}-gap 배치 좌표가 NavMesh 면에서 스냅 가능한 거리에 있다",
+            worstGap < 1f,
+            $"최대 어긋남 {worstGap:0.000}m (스냅 반경 1.000m)" +
+            (worstAt != null ? $" — {worstAt}" : ""));
+    }
+
+    static IEnumerable<Transform> EnumerateEnemyTransforms(
+        PlacedEnemyManager manager)
+    {
+        foreach (EnemyController enemy in
+                 manager.GetComponentsInChildren<EnemyController>(includeInactive: true))
+        {
+            yield return enemy.transform;
+        }
     }
 
     /// <summary>
@@ -377,53 +559,78 @@ public static class BattleStagePlayModeValidator
             $"선택중 timeScale=0 → {timeStopped}, 복귀 후 timeScale=1 → {timeResumed}");
     }
 
+    /// <summary>
+    /// <b>세 구역 전부</b>에 대해 "시작점에서 모든 배치 지점까지 걸어서 닿는가"를 본다.
+    ///
+    /// <para>구역 하나만 보던 옛 검사를 넓힌 이유는 지형이 셋으로 갈라졌기 때문이다.
+    /// 그리고 이 검사가 <b>고지대 연결을 자동으로 포함</b>한다 — 스테이지 2 의 성벽 순찰로와
+    /// 3 의 상단 뜰이 배치 지점을 갖고 있으므로, 경사로가 끊기면 여기서 바로 드러난다.</para>
+    /// </summary>
     static void RunNavMeshChecks()
     {
-        Transform start = FindPlayerStart(1);
-        Transform highgroundSpawn = FindSpawnPoint(1, 5);
-        if (start == null || highgroundSpawn == null)
-        {
-            Check("V5 NavMesh 경로", false, "시작점 또는 고지대 스폰 포인트를 찾지 못함");
-            return;
-        }
-
-        bool startOnNavMesh = NavMesh.SamplePosition(
-            start.position, out NavMeshHit startHit, 2f, NavMesh.AllAreas);
-        bool goalOnNavMesh = NavMesh.SamplePosition(
-            highgroundSpawn.position, out NavMeshHit goalHit, 2f, NavMesh.AllAreas);
-
-        Check(
-            "V5-a 시작점과 고지대가 모두 NavMesh 위에 있다",
-            startOnNavMesh && goalOnNavMesh,
-            $"시작점={startOnNavMesh} 고지대={goalOnNavMesh}");
-
-        if (!startOnNavMesh || !goalOnNavMesh)
-            return;
-
-        NavMeshPath path = new();
-        bool calculated = NavMesh.CalculatePath(
-            startHit.position, goalHit.position, NavMesh.AllAreas, path);
-        Check(
-            "V5-b 시작점 → 고지대 경로가 끊기지 않는다",
-            calculated && path.status == NavMeshPathStatus.PathComplete,
-            $"status={path.status} corners={path.corners.Length}");
-
         int offNavMesh = 0;
-        for (int index = 1; index <= 8; index++)
+        int unreachable = 0;
+        int total = 0;
+        string firstFailure = null;
+
+        for (int stage = 1; stage <= BattleStageLayouts.StageCount; stage++)
         {
-            Transform spawn = FindSpawnPoint(1, index);
-            if (spawn == null ||
+            areas.ActivateStage(stage);
+
+            Transform start = FindPlayerStart(stage);
+            if (start == null ||
                 !NavMesh.SamplePosition(
-                    spawn.position, out NavMeshHit _, 2f, NavMesh.AllAreas))
+                    start.position, out NavMeshHit startHit, 2f, NavMesh.AllAreas))
             {
-                offNavMesh++;
+                Check($"V5 Stage {stage} 시작점이 NavMesh 위에 있다", false, "시작점을 찾지 못함");
+                continue;
+            }
+
+            BattleStageLayouts.Layout layout = BattleStageLayouts.Get(stage);
+            for (int zone = 0; zone < layout.Zones.Length; zone++)
+            {
+                for (int slot = 0; slot < BattleStageLayouts.SpawnPattern.Length; slot++)
+                {
+                    Transform spawn = FindZoneSpawn(stage, zone, slot);
+                    total++;
+
+                    string label =
+                        $"Stage {stage} / {layout.Zones[zone].Name} / Spawn_{slot + 1:00}";
+
+                    if (spawn == null ||
+                        !NavMesh.SamplePosition(
+                            spawn.position, out NavMeshHit goalHit, 2f, NavMesh.AllAreas))
+                    {
+                        offNavMesh++;
+                        firstFailure ??= label + " (NavMesh 밖)";
+                        continue;
+                    }
+
+                    NavMeshPath path = new();
+                    NavMesh.CalculatePath(
+                        startHit.position, goalHit.position, NavMesh.AllAreas, path);
+                    if (path.status != NavMeshPathStatus.PathComplete)
+                    {
+                        unreachable++;
+                        firstFailure ??= label + $" ({path.status})";
+                    }
+                }
             }
         }
 
+        areas.ActivateStage(1);
+
         Check(
-            "V5-c 스폰 포인트 8개가 모두 NavMesh 위에 있다",
+            "V5-a 세 구역의 모든 배치 지점이 NavMesh 위에 있다",
             offNavMesh == 0,
-            $"벗어난 스폰 포인트 {offNavMesh}개");
+            $"벗어난 지점 {offNavMesh}/{total}개" +
+            (firstFailure != null ? $" — 첫 실패: {firstFailure}" : ""));
+
+        Check(
+            "V5-b 시작점에서 모든 배치 지점까지 경로가 끊기지 않는다 (고지대 포함)",
+            unreachable == 0,
+            $"닿지 않는 지점 {unreachable}/{total}개" +
+            (firstFailure != null ? $" — 첫 실패: {firstFailure}" : ""));
     }
 
     /// <summary>
@@ -439,10 +646,11 @@ public static class BattleStagePlayModeValidator
 
         // 경사로 오브젝트에서 시작 위치와 방향을 유도한다. 아레나 상수를 바꿔 다시
         // 생성해도 이 검사가 따라오게 하려는 것이다.
-        Transform ramp = FindInStage(1, "Ramp_South");
+        // 스테이지 1 의 유일한 경사로 — 성문 앞 단(2.5m)으로 오르는 길이다.
+        Transform ramp = FindInStage(1, "Ramps/Ramp_GateField");
         if (ramp == null)
         {
-            Check("V4 경사로 걸어 오르기", false, "Ramp_South 를 찾지 못함");
+            Check("V4 경사로 걸어 오르기", false, "Ramps/Ramp_GateField 를 찾지 못함");
             Finish();
             return;
         }
@@ -504,10 +712,7 @@ public static class BattleStagePlayModeValidator
         walkTarget = target;
         if (walkTarget == null)
         {
-            Check(
-                walkStage == Stage.WalkToLoot ? "V15 전리품 밟기" : "V16 포탈 밟기",
-                false,
-                "목표 오브젝트를 찾지 못함");
+            Check("V16 포탈 밟기", false, "목표 오브젝트를 찾지 못함");
             Finish();
             return;
         }
@@ -531,6 +736,8 @@ public static class BattleStagePlayModeValidator
             onSucceeded();
             return;
         }
+
+        ResolveLootPickupIfOpen();
 
         if (Time.frameCount - stageStartedFrame >= WalkFrameBudget)
         {
@@ -559,25 +766,310 @@ public static class BattleStagePlayModeValidator
         playerController.SetEditorRunningOverride(null);
     }
 
-    static void OnLootReached()
+    // ---- E 스킬 이펙트 ------------------------------------------------------
+
+    /// <summary>
+    /// 가장 가까운 적을 향해 서서 E 스킬을 쓴다. <b>적을 화면에 넣는 이유</b>는 이 단계의
+    /// 산출물이 스크린샷이기 때문이다 — 이펙트가 허공이 아니라 교전 장면 안에서 어떻게
+    /// 보이는지가 확인할 대상이다.
+    /// </summary>
+    static void BeginSkillCast()
+    {
+        playerController.SetEditorMovementOverride(Vector2.zero);
+        playerController.SetEditorRunningOverride(false);
+        playerController.SetEditorAimDirectionOverride(FacingNearestEnemy());
+        playerController.RequestEditorAttack(SkillAttackIndex);
+
+        skillCastStartedAt = Time.unscaledTime;
+        skillObserved = false;
+        skillImpactCaptured = false;
+        EnterStage(Stage.SkillCast);
+    }
+
+    /// <summary>
+    /// 임팩트가 지난 뒤 한 장 찍는다. <b>프레임 수가 아니라 시간으로 재는 이유</b>는
+    /// 임팩트 시점이 <c>impactFrame / skillFrameRate</c> 라는 <b>초 단위</b> 값이고,
+    /// 에디터의 한 프레임 밟기가 실제 60fps 와 같은 간격이라는 보장이 없기 때문이다.
+    /// </summary>
+    static void UpdateSkillCast()
+    {
+        if (playerController.IsAttacking &&
+            playerController.CurrentAttackIndex == SkillAttackIndex)
+        {
+            skillObserved = true;
+        }
+
+        // E 스킬이 적을 잡으면 그 자리에 전리품이 떨어지고, 플레이어가 그 위에 서 있으면
+        // 바로 밟힌다. 그대로 두면 timeScale 이 0 이 되어 아래 시간이 멈춘다.
+        ResolveLootPickupIfOpen();
+
+        float elapsed = Time.unscaledTime - skillCastStartedAt;
+
+        if (!skillImpactCaptured && elapsed >= SkillImpactCaptureSeconds)
+        {
+            skillImpactCaptured = true;
+            CaptureView("Logs/BattleStage_ESkill_Impact.png");
+        }
+
+        if (elapsed < SkillCaptureSeconds)
+            return;
+
+        CaptureView("Logs/BattleStage_ESkill.png");
+
+        Check(
+            "V18 E 스킬이 실제로 발동한다",
+            skillObserved,
+            $"공격 인덱스 {SkillAttackIndex} 관측={skillObserved}");
+
+        RunEffectChecks();
+        BeginPrimaryCast();
+    }
+
+    /// <summary>
+    /// 기본 공격(참격). <see cref="DarkKnightDarkSlashVfx"/> 는 지면 레이캐스트를 쓰지
+    /// 않고 공격 인덱스만 보므로 <b>이 씬에서도 원래 나와야 한다</b> — 여기서는 그 사실을
+    /// 그림으로 확인한다.
+    /// </summary>
+    static void BeginPrimaryCast()
+    {
+        playerController.SetEditorAimDirectionOverride(FacingNearestEnemy());
+        playerController.RequestEditorAttack(PrimaryAttackIndex);
+
+        primaryCastStartedAt = Time.unscaledTime;
+        primaryObserved = false;
+        primaryCaptured = false;
+        EnterStage(Stage.PrimaryCast);
+    }
+
+    static void UpdatePrimaryCast()
+    {
+        if (playerController.IsAttacking &&
+            playerController.CurrentAttackIndex == PrimaryAttackIndex)
+        {
+            primaryObserved = true;
+        }
+
+        ResolveLootPickupIfOpen();
+
+        float elapsed = Time.unscaledTime - primaryCastStartedAt;
+
+        if (!primaryCaptured && elapsed >= PrimaryCaptureSeconds)
+        {
+            primaryCaptured = true;
+            CaptureView("Logs/BattleStage_PrimaryAttack.png");
+
+            Check(
+                "V19 기본 공격이 실제로 발동한다",
+                primaryObserved,
+                $"공격 인덱스 {PrimaryAttackIndex} 관측={primaryObserved}");
+        }
+
+        if (!primaryCaptured)
+            return;
+
+        // 휘두르기가 끝나야 이동 override 가 먹는다. 안 기다리면 다음 단계(경사로
+        // 오르기)가 공격 모션에 묶여 제자리걸음으로 실패한다 — 실제로 발 높이
+        // 0.08m 로 FAIL 했다.
+        if (playerController.IsAttacking && elapsed < PrimaryMaxWaitSeconds)
+            return;
+
+        StopWalking();
+        EnterStage(Stage.GateChecks);
+    }
+
+    /// <summary>
+    /// 전리품을 밟아 증강 선택이 열렸으면 고르고 나온다.
+    ///
+    /// <para><b>안 하면 검사가 통째로 멈춘다.</b> 증강 선택 동안 <c>timeScale</c> 이
+    /// 0 이라(§4-4) <c>Time.time</c> 도 <c>deltaTime</c> 도 흐르지 않아, 시간으로 재는
+    /// 단계가 영영 끝나지 않는다. 실제로 E 스킬이 적을 잡고 그 자리에 떨어진 전리품을
+    /// 플레이어가 밟아 이 상태에 빠졌다(2026-07-29 — 콘솔에 <c>Assertion failed: dt > 0</c>).</para>
+    /// </summary>
+    static void ResolveLootPickupIfOpen()
+    {
+        if (flow.State != GameState.AugmentPick ||
+            flow.PendingAugmentReason !=
+            GameFlowController.AugmentPickReason.LootPickup)
+        {
+            return;
+        }
+
+        lootPickedUpWhileWalking++;
+        flow.ConfirmAugment();
+    }
+
+    /// <summary>
+    /// 가장 가까운 적을 향하는 평면 방향. 없으면 지금 보는 쪽을 유지한다.
+    /// </summary>
+    static Vector3 FacingNearestEnemy()
+    {
+        Transform nearest = FindNearestEnemy(FindStageManager(1));
+        if (nearest == null)
+            return playerTransform.forward;
+
+        Vector3 toEnemy = nearest.position - playerTransform.position;
+        toEnemy.y = 0f;
+        return toEnemy.sqrMagnitude > 0.0001f
+            ? toEnemy.normalized
+            : playerTransform.forward;
+    }
+
+    /// <summary>
+    /// 이펙트가 <b>나올 수 있는 상태인가</b>를 본다. 그림 자체가 맞는지는 스크린샷으로
+    /// 사람이 판단할 몫이고, 여기서는 <b>안 나오게 만드는 조건</b>이 없는지만 확인한다 —
+    /// 실제로 이 둘이 각각 이펙트를 통째로 지웠던 원인이다(2026-07-28).
+    /// </summary>
+    static void RunEffectChecks()
     {
         Check(
-            "V15-b 전리품 경로라 같은 스테이지로 돌아온다",
-            flow.PendingAugmentReason ==
-            GameFlowController.AugmentPickReason.LootPickup,
-            $"이유={flow.PendingAugmentReason}");
+            "V18-b 전투 판정 디버그 선이 꺼져 있다",
+            !CombatHitboxDebugSettings.ShowAllCombatHitboxes,
+            $"ShowAllCombatHitboxes={CombatHitboxDebugSettings.ShowAllCombatHitboxes} " +
+            "(켜져 있으면 빨간 판정선이 이펙트를 덮는다)");
 
-        Vector3 positionBefore = playerTransform.position;
-        flow.ConfirmAugment();
+        DarkKnightGroundScorchVfx scorch =
+            playerController.GetComponentInChildren<DarkKnightGroundScorchVfx>(true);
+        if (scorch == null)
+        {
+            Check("V18-c 그을림 VFX 가 붙어 있다", false, "컴포넌트를 찾지 못함");
+            return;
+        }
+
+        // 이 씬의 Terrain·단·경사로는 전부 Default(0) 다. 마스크에 Ground(6) 만 있으면
+        // 지면 레이캐스트가 실패해 그을림이 통째로 안 나온다.
+        int mask = scorch.GroundLayerMask;
         Check(
-            "V15-c 증강을 고른 뒤에도 제자리에서 이어서 한다",
-            flow.State == GameState.Battle &&
-            areas.ActiveStage == 1 &&
-            Vector3.Distance(playerTransform.position, positionBefore) < 0.001f,
-            $"state={flow.State} 구역={areas.ActiveStage}");
-
-        BeginWalk(FindInStage(1, "Interactions/StagePortal"), Stage.WalkToPortal);
+            "V18-c 그을림 VFX 가 이 씬의 지면 레이어를 본다",
+            (mask & (1 << 0)) != 0,
+            $"groundLayers={mask} — Default(0) 포함={(mask & 1) != 0}, " +
+            $"Ground(6) 포함={(mask & (1 << 6)) != 0}");
     }
+
+    static Transform FindNearestEnemy(PlacedEnemyManager manager)
+    {
+        if (manager == null)
+            return null;
+
+        Transform nearest = null;
+        float bestDistance = float.MaxValue;
+        foreach (EnemyController enemy in
+                 manager.GetComponentsInChildren<EnemyController>())
+        {
+            float distance = Vector3.SqrMagnitude(
+                enemy.transform.position - playerTransform.position);
+            if (distance >= bestDistance)
+                continue;
+
+            bestDistance = distance;
+            nearest = enemy.transform;
+        }
+
+        return nearest;
+    }
+
+    // ---- 전멸 → 출구 열림 ---------------------------------------------------
+
+    /// <summary>
+    /// <b>이 씬의 새 클리어 규칙을 확인한다</b>(§4-3 — "배치된 적 전멸 = 클리어").
+    /// 전멸 전에는 출구가 잠겨 있어야 하고, 전부 잡으면 열려야 하며, 전리품을 든 적이
+    /// 죽은 자리에는 전리품이 떨어져 있어야 한다(§5-2).
+    ///
+    /// <para>죽이는 것은 즉사 데미지로 대신한다 — 여기서 보려는 것은 전투 밸런스가 아니라
+    /// <b>전멸 판정이 출구로 이어지는가</b>이기 때문이다.</para>
+    ///
+    /// <para><b>뒤이은 검사들을 위해서도 필요하다.</b> 이 단계가 적을 전부 치우므로
+    /// 경사로 오르기와 포탈까지 걷기가 전투에 방해받지 않는다 — 안 그러면 9마리에게
+    /// 둘러싸여 걷지도 못하고, 맞아 죽으면 흐름이 GameOver 로 새어 검사 전체가
+    /// 무의미해진다.</para>
+    /// </summary>
+    static void RunGateChecks()
+    {
+        PlacedEnemyManager manager = FindStageManager(1);
+        TempStageTrigger gate = FindStageGate(1);
+
+        if (manager == null || gate == null)
+        {
+            Check(
+                "V15 전멸 → 출구 열림",
+                false,
+                $"manager={manager != null} gate={gate != null}");
+            Finish();
+            return;
+        }
+
+        Check(
+            "V15-a 전멸 전에는 출구가 잠겨 있다",
+            gate.Locked,
+            $"잠김={gate.Locked} 남은 적={manager.AliveCount}/{manager.PlacedCount}");
+
+        int killed = KillAllEnemies(manager);
+
+        Check(
+            "V15-b 적을 전부 잡으면 출구가 열린다",
+            !gate.Locked && manager.AliveCount == 0,
+            $"잡은 수={killed} 남은 적={manager.AliveCount} 잠김={gate.Locked}");
+
+        // <b>이 검사 안에서 떨어진 수가 아니라 총합을 본다.</b> 앞 단계의 E 스킬이 이미
+        // 적을 잡아 그 몫이 먼저 떨어져 있으므로, 차분을 재면 그만큼 모자라게 나온다.
+        // §5-2 가 요구하는 것도 "한 판의 획득 수가 항상 같다"이지 "언제 떨어졌나"가 아니다.
+        int dropped = CountFieldLoot();
+        Check(
+            "V15-c 배정한 수만큼 전리품이 떨어진다 (§5-2)",
+            dropped == ExpectedLootDropCount(1),
+            $"떨어진 수={dropped} / 기대={ExpectedLootDropCount(1)} " +
+            $"(전멸로 잡은 수={killed})");
+    }
+
+    /// <summary>
+    /// 배치된 적을 전부 즉사시킨다. 사망 <b>순간</b>에 전멸 판정과 전리품 드롭이 일어나므로
+    /// (사망 연출이 끝나기를 기다리지 않는다) 같은 프레임에 결과를 볼 수 있다.
+    /// </summary>
+    static int KillAllEnemies(PlacedEnemyManager manager)
+    {
+        EnemyController[] enemies =
+            manager.GetComponentsInChildren<EnemyController>(includeInactive: true);
+
+        int killed = 0;
+        foreach (EnemyController enemy in enemies)
+        {
+            if (enemy.Health == null || enemy.Health.IsDead)
+                continue;
+
+            enemy.Health.TakeDamage(
+                float.MaxValue,
+                new DamageInfo(enemy.gameObject, enemy.transform.position));
+            killed++;
+        }
+
+        return killed;
+    }
+
+    /// <summary>
+    /// 지금까지 필드에 떨어진 전리품 수. 적이 떨군 것은 씬 루트에 생기므로 씬 전체에서
+    /// 센다.
+    ///
+    /// <para><b>이미 주운 것도 센다.</b> 밟아도 오브젝트는 남고 겉모습만 꺼지므로
+    /// (<see cref="TempStageTrigger"/> 는 스테이지가 다시 시작될 때 정리된다) 여기서
+    /// <c>Consumed</c> 를 빼면 "떨어졌는가"가 아니라 "아직 안 주웠는가"를 세게 된다.
+    /// 실제로 E 스킬이 적 하나를 먼저 잡고 그 전리품을 플레이어가 밟는 바람에 드롭 수가
+    /// 3 이 아니라 2 로 보였다(2026-07-29).</para>
+    /// </summary>
+    static int CountFieldLoot()
+    {
+        int count = 0;
+        foreach (TempStageTrigger trigger in
+                 Object.FindObjectsByType<TempStageTrigger>(
+                     FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (trigger.Kind == TempStageTrigger.TriggerKind.Loot)
+                count++;
+        }
+
+        return count;
+    }
+
+    static int ExpectedLootDropCount(int stage) =>
+        BattleStageLayouts.Get(stage).LootDropCount;
 
     static void OnPortalReached()
     {
@@ -585,7 +1077,21 @@ public static class BattleStagePlayModeValidator
         Check(
             "V16-b 포탈을 밟으면 스테이지 2 구역으로 옮겨진다",
             flow.CurrentStage == 2 && areas.ActiveStage == 2,
-            $"stage={flow.CurrentStage} 구역={areas.ActiveStage}");
+            $"stage={flow.CurrentStage} 구역={areas.ActiveStage} " +
+            $"(가는 길에 주운 전리품 {lootPickedUpWhileWalking}개)");
+
+        // 흐름을 직접 호출한 V7-b 와 달리 <b>실제 트리거 경로</b>(포탈을 밟아 넘어간 것)
+        // 로도 적이 준비되는지 본다. 초기화 누락 자체는 V7-b 가 더 예민하게 잡는다 —
+        // 이 검사는 매니저의 OnEnable 초기화를 뺀 코드로도 통과했다(2026-07-28 A/B 확인).
+        PlacedEnemyManager manager = FindStageManager(2);
+        Check(
+            "V17 실제로 걸어서 넘어간 구역의 적도 초기화된다",
+            manager != null &&
+            manager.PlacedCount > 0 &&
+            manager.AliveCount == manager.PlacedCount,
+            manager != null
+                ? $"살아 있는 적={manager.AliveCount}/{manager.PlacedCount}"
+                : "Stage_02 의 PlacedEnemies 를 찾지 못함");
 
         Finish();
     }
@@ -660,16 +1166,63 @@ public static class BattleStagePlayModeValidator
         return playerBody != null;
     }
 
+    /// <summary>
+    /// 카메라가 "있어야 할 자리"(플레이어 + 고정 offset)에서 얼마나 떨어져 있는지.
+    /// 전환 직후에 재면 카메라가 따라왔는지 아니면 아직 옛 구역에 남아 있는지가 그대로 나온다.
+    /// </summary>
+    static float MeasureCameraGap()
+    {
+        if (playerController == null)
+            return float.MaxValue;
+
+        Transform camera = playerController.FollowCamera;
+        if (camera == null)
+            return float.MaxValue;
+
+        Vector3 expected =
+            playerTransform.position + Vector3.up * 0.8f + playerController.CameraOffset;
+        return Vector3.Distance(camera.position, expected);
+    }
+
     static Transform FindPlayerStart(int stage) =>
         FindInStage(stage, "PlayerStart");
 
-    static Transform FindSpawnPoint(int stage, int index) =>
-        FindInStage(stage, $"SpawnPoints/SpawnPoint_{index:00}");
+    /// <summary>
+    /// 구역 안 <paramref name="spawnIndex"/> 번째 배치 지점. 옛 평면 목록
+    /// (<c>SpawnPoints/SpawnPoint_NN</c>) 대신 <b>구역별로 묶인 계층</b>을 찾는다 —
+    /// 개정 3 의 사전 배치가 무리 단위이므로 지점도 무리로 묶여 있다.
+    /// </summary>
+    static Transform FindZoneSpawn(int stage, int zoneIndex, int spawnIndex)
+    {
+        BattleStageLayouts.Layout layout = BattleStageLayouts.Get(stage);
+        if (zoneIndex < 0 || zoneIndex >= layout.Zones.Length)
+            return null;
+
+        return FindInStage(
+            stage,
+            $"ZoneSpawns/{layout.Zones[zoneIndex].Name}/Spawn_{spawnIndex + 1:00}");
+    }
 
     static Transform FindInStage(int stage, string path)
     {
         Transform root = FindStageRoot(stage);
         return root != null ? root.Find(path) : null;
+    }
+
+    /// <summary>
+    /// 그 구역의 적 매니저. 꺼져 있는 구역도 찾아야 하므로
+    /// <see cref="FindStageRoot"/> 를 거친다.
+    /// </summary>
+    static PlacedEnemyManager FindStageManager(int stage)
+    {
+        Transform root = FindInStage(stage, "PlacedEnemies");
+        return root != null ? root.GetComponent<PlacedEnemyManager>() : null;
+    }
+
+    static TempStageTrigger FindStageGate(int stage)
+    {
+        Transform portal = FindInStage(stage, "Interactions/StagePortal");
+        return portal != null ? portal.GetComponent<TempStageTrigger>() : null;
     }
 
     static Transform FindStageRoot(int stage)

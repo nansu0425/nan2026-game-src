@@ -12,32 +12,42 @@
 * text=auto eol=lf
 
 # -------------------------------------------------------------
-# Unity YAML 에셋 (텍스트, LF 고정)
+# Unity 에셋 (텍스트면 LF 고정, 바이너리면 손대지 않음)
 # merge=unityyamlmerge 는 팀원이 UnityYAMLMerge(Smart Merge)를
 # git config에 등록하면 동작. 미등록 시 git 기본 merge로 fallback.
+#
+# 반드시 `text` 가 아니라 `text=auto` 여야 한다.
+# 명시적 `text` 는 내용 검사를 건너뛰고 무조건 CRLF→LF 정규화를 적용한다.
+# 이 확장자들은 Force Text 모드에서도 일부가 바이너리로 저장되며
+# (TerrainData·NavMesh·LightingData 같은 자동 생성 .asset 이 대표적),
+# 그런 파일에 정규화가 걸리면 blob 안의 0x0D 바이트가 삭제돼 에셋이 조용히
+# 깨진다. 로컬 작업본은 그대로라 PIE·로컬 빌드는 멀쩡하고 CI 의 fresh
+# checkout 에서만 깨지므로 발견이 매우 늦다(실제로 Terrain-Stage01.asset 이
+# 이렇게 1바이트 손실돼 배포본에서 바닥이 사라졌다).
+# `text=auto` 는 NUL 을 포함한 파일을 바이너리로 판정해 정규화에서 제외한다.
 # -------------------------------------------------------------
-*.unity           text eol=lf merge=unityyamlmerge
-*.prefab          text eol=lf merge=unityyamlmerge
-*.asset           text eol=lf merge=unityyamlmerge
-*.meta            text eol=lf merge=unityyamlmerge
-*.mat             text eol=lf merge=unityyamlmerge
-*.anim            text eol=lf merge=unityyamlmerge
-*.controller      text eol=lf merge=unityyamlmerge
-*.overrideController text eol=lf merge=unityyamlmerge
-*.physicMaterial  text eol=lf merge=unityyamlmerge
-*.physicsMaterial2D text eol=lf merge=unityyamlmerge
-*.playable        text eol=lf merge=unityyamlmerge
-*.mask            text eol=lf merge=unityyamlmerge
-*.brush           text eol=lf merge=unityyamlmerge
-*.flare           text eol=lf merge=unityyamlmerge
-*.fontsettings    text eol=lf merge=unityyamlmerge
-*.guiskin         text eol=lf merge=unityyamlmerge
-*.giparams        text eol=lf merge=unityyamlmerge
-*.renderTexture   text eol=lf merge=unityyamlmerge
-*.spriteatlas     text eol=lf merge=unityyamlmerge
-*.terrainlayer    text eol=lf merge=unityyamlmerge
-*.mixer           text eol=lf merge=unityyamlmerge
-*.shadervariants  text eol=lf merge=unityyamlmerge
+*.unity           text=auto eol=lf merge=unityyamlmerge
+*.prefab          text=auto eol=lf merge=unityyamlmerge
+*.asset           text=auto eol=lf merge=unityyamlmerge
+*.meta            text=auto eol=lf merge=unityyamlmerge
+*.mat             text=auto eol=lf merge=unityyamlmerge
+*.anim            text=auto eol=lf merge=unityyamlmerge
+*.controller      text=auto eol=lf merge=unityyamlmerge
+*.overrideController text=auto eol=lf merge=unityyamlmerge
+*.physicMaterial  text=auto eol=lf merge=unityyamlmerge
+*.physicsMaterial2D text=auto eol=lf merge=unityyamlmerge
+*.playable        text=auto eol=lf merge=unityyamlmerge
+*.mask            text=auto eol=lf merge=unityyamlmerge
+*.brush           text=auto eol=lf merge=unityyamlmerge
+*.flare           text=auto eol=lf merge=unityyamlmerge
+*.fontsettings    text=auto eol=lf merge=unityyamlmerge
+*.guiskin         text=auto eol=lf merge=unityyamlmerge
+*.giparams        text=auto eol=lf merge=unityyamlmerge
+*.renderTexture   text=auto eol=lf merge=unityyamlmerge
+*.spriteatlas     text=auto eol=lf merge=unityyamlmerge
+*.terrainlayer    text=auto eol=lf merge=unityyamlmerge
+*.mixer           text=auto eol=lf merge=unityyamlmerge
+*.shadervariants  text=auto eol=lf merge=unityyamlmerge
 
 # 코드/설정 텍스트 파일
 *.cs              text diff=csharp
@@ -54,72 +64,83 @@
 
 # -------------------------------------------------------------
 # 대용량 바이너리 에셋 → Git LFS
+#
+# 확장자를 `*.png` 가 아니라 `*.[pP][nN][gG]` 로 쓰는 이유:
+# gitattributes 의 패턴 매칭은 core.ignorecase 를 따른다. Windows 는 기본이
+# true 라 `*.png` 가 `T_brown_mud_Color.PNG` 에도 매치되지만, Linux CI 는
+# false 라 매치되지 않는다. 그러면 checkout 때 LFS smudge 가 돌지 않아
+# 실제 이미지 대신 130 바이트짜리 LFS pointer 텍스트가 그대로 남고,
+# Unity 는 그걸 임포트하지 못해 텍스처가 흰색으로, 메시는 아예 사라진다.
+# 로컬(Windows)에서는 정상이라 CI 배포본에서만 재현되므로 발견이 늦다
+# (실제로 .PNG 텍스처 11 개와 .FBX 메시 5 개가 이렇게 깨졌다).
+# 문자클래스로 쓰면 두 환경 모두에서 동일하게 매치된다.
+# 새 확장자를 추가할 때도 이 형식을 지킬 것.
 # -------------------------------------------------------------
 # 이미지
-*.png    filter=lfs diff=lfs merge=lfs -text
-*.jpg    filter=lfs diff=lfs merge=lfs -text
-*.jpeg   filter=lfs diff=lfs merge=lfs -text
-*.gif    filter=lfs diff=lfs merge=lfs -text
-*.bmp    filter=lfs diff=lfs merge=lfs -text
-*.tga    filter=lfs diff=lfs merge=lfs -text
-*.tif    filter=lfs diff=lfs merge=lfs -text
-*.tiff   filter=lfs diff=lfs merge=lfs -text
-*.psd    filter=lfs diff=lfs merge=lfs -text
-*.exr    filter=lfs diff=lfs merge=lfs -text
-*.hdr    filter=lfs diff=lfs merge=lfs -text
-*.dds    filter=lfs diff=lfs merge=lfs -text
-*.iff    filter=lfs diff=lfs merge=lfs -text
-*.pict   filter=lfs diff=lfs merge=lfs -text
+*.[pP][nN][gG]              filter=lfs diff=lfs merge=lfs -text
+*.[jJ][pP][gG]              filter=lfs diff=lfs merge=lfs -text
+*.[jJ][pP][eE][gG]          filter=lfs diff=lfs merge=lfs -text
+*.[gG][iI][fF]              filter=lfs diff=lfs merge=lfs -text
+*.[bB][mM][pP]              filter=lfs diff=lfs merge=lfs -text
+*.[tT][gG][aA]              filter=lfs diff=lfs merge=lfs -text
+*.[tT][iI][fF]              filter=lfs diff=lfs merge=lfs -text
+*.[tT][iI][fF][fF]          filter=lfs diff=lfs merge=lfs -text
+*.[pP][sS][dD]              filter=lfs diff=lfs merge=lfs -text
+*.[eE][xX][rR]              filter=lfs diff=lfs merge=lfs -text
+*.[hH][dD][rR]              filter=lfs diff=lfs merge=lfs -text
+*.[dD][dD][sS]              filter=lfs diff=lfs merge=lfs -text
+*.[iI][fF][fF]              filter=lfs diff=lfs merge=lfs -text
+*.[pP][iI][cC][tT]          filter=lfs diff=lfs merge=lfs -text
 
 # 3D 모델
-*.fbx    filter=lfs diff=lfs merge=lfs -text
-*.obj    filter=lfs diff=lfs merge=lfs -text
-*.blend  filter=lfs diff=lfs merge=lfs -text
-*.dae    filter=lfs diff=lfs merge=lfs -text
-*.3ds    filter=lfs diff=lfs merge=lfs -text
-*.dxf    filter=lfs diff=lfs merge=lfs -text
-*.max    filter=lfs diff=lfs merge=lfs -text
-*.c4d    filter=lfs diff=lfs merge=lfs -text
-*.ma     filter=lfs diff=lfs merge=lfs -text
-*.mb     filter=lfs diff=lfs merge=lfs -text
+*.[fF][bB][xX]              filter=lfs diff=lfs merge=lfs -text
+*.[oO][bB][jJ]              filter=lfs diff=lfs merge=lfs -text
+*.[bB][lL][eE][nN][dD]      filter=lfs diff=lfs merge=lfs -text
+*.[dD][aA][eE]              filter=lfs diff=lfs merge=lfs -text
+*.3[dD][sS]                 filter=lfs diff=lfs merge=lfs -text
+*.[dD][xX][fF]              filter=lfs diff=lfs merge=lfs -text
+*.[mM][aA][xX]              filter=lfs diff=lfs merge=lfs -text
+*.[cC]4[dD]                 filter=lfs diff=lfs merge=lfs -text
+*.[mM][aA]                  filter=lfs diff=lfs merge=lfs -text
+*.[mM][bB]                  filter=lfs diff=lfs merge=lfs -text
 
 # 오디오
-*.wav    filter=lfs diff=lfs merge=lfs -text
-*.mp3    filter=lfs diff=lfs merge=lfs -text
-*.ogg    filter=lfs diff=lfs merge=lfs -text
-*.aif    filter=lfs diff=lfs merge=lfs -text
-*.aiff   filter=lfs diff=lfs merge=lfs -text
-*.flac   filter=lfs diff=lfs merge=lfs -text
-*.mod    filter=lfs diff=lfs merge=lfs -text
-*.it     filter=lfs diff=lfs merge=lfs -text
-*.s3m    filter=lfs diff=lfs merge=lfs -text
-*.xm     filter=lfs diff=lfs merge=lfs -text
-*.bank   filter=lfs diff=lfs merge=lfs -text
+*.[wW][aA][vV]              filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP]3                 filter=lfs diff=lfs merge=lfs -text
+*.[oO][gG][gG]              filter=lfs diff=lfs merge=lfs -text
+*.[aA][iI][fF]              filter=lfs diff=lfs merge=lfs -text
+*.[aA][iI][fF][fF]          filter=lfs diff=lfs merge=lfs -text
+*.[fF][lL][aA][cC]          filter=lfs diff=lfs merge=lfs -text
+*.[mM][oO][dD]              filter=lfs diff=lfs merge=lfs -text
+*.[iI][tT]                  filter=lfs diff=lfs merge=lfs -text
+*.[sS]3[mM]                 filter=lfs diff=lfs merge=lfs -text
+*.[xX][mM]                  filter=lfs diff=lfs merge=lfs -text
+*.[bB][aA][nN][kK]          filter=lfs diff=lfs merge=lfs -text
 
 # 비디오
-*.mp4    filter=lfs diff=lfs merge=lfs -text
-*.mov    filter=lfs diff=lfs merge=lfs -text
-*.webm   filter=lfs diff=lfs merge=lfs -text
-*.avi    filter=lfs diff=lfs merge=lfs -text
-*.wmv    filter=lfs diff=lfs merge=lfs -text
-*.asf    filter=lfs diff=lfs merge=lfs -text
-*.mpg    filter=lfs diff=lfs merge=lfs -text
-*.mpeg   filter=lfs diff=lfs merge=lfs -text
-*.m4v    filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP]4                 filter=lfs diff=lfs merge=lfs -text
+*.[mM][oO][vV]              filter=lfs diff=lfs merge=lfs -text
+*.[wW][eE][bB][mM]          filter=lfs diff=lfs merge=lfs -text
+*.[aA][vV][iI]              filter=lfs diff=lfs merge=lfs -text
+*.[wW][mM][vV]              filter=lfs diff=lfs merge=lfs -text
+*.[aA][sS][fF]              filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP][gG]              filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP][eE][gG]          filter=lfs diff=lfs merge=lfs -text
+*.[mM]4[vV]                 filter=lfs diff=lfs merge=lfs -text
 
 # 폰트
-*.ttf    filter=lfs diff=lfs merge=lfs -text
-*.otf    filter=lfs diff=lfs merge=lfs -text
+*.[tT][tT][fF]              filter=lfs diff=lfs merge=lfs -text
+*.[oO][tT][fF]              filter=lfs diff=lfs merge=lfs -text
 
 # 기타 바이너리 / 네이티브 / 아카이브
-*.dll    filter=lfs diff=lfs merge=lfs -text
-*.so     filter=lfs diff=lfs merge=lfs -text
-*.dylib  filter=lfs diff=lfs merge=lfs -text
-*.a      filter=lfs diff=lfs merge=lfs -text
-*.pdf    filter=lfs diff=lfs merge=lfs -text
-*.zip    filter=lfs diff=lfs merge=lfs -text
-*.7z     filter=lfs diff=lfs merge=lfs -text
-*.gz     filter=lfs diff=lfs merge=lfs -text
-*.rar    filter=lfs diff=lfs merge=lfs -text
-*.bundle filter=lfs diff=lfs merge=lfs -text
-*.unity3d filter=lfs diff=lfs merge=lfs -text
+*.[dD][lL][lL]              filter=lfs diff=lfs merge=lfs -text
+*.[sS][oO]                  filter=lfs diff=lfs merge=lfs -text
+*.[dD][yY][lL][iI][bB]      filter=lfs diff=lfs merge=lfs -text
+*.[aA]                      filter=lfs diff=lfs merge=lfs -text
+*.[pP][dD][fF]              filter=lfs diff=lfs merge=lfs -text
+*.[zZ][iI][pP]              filter=lfs diff=lfs merge=lfs -text
+*.7[zZ]                     filter=lfs diff=lfs merge=lfs -text
+*.[gG][zZ]                  filter=lfs diff=lfs merge=lfs -text
+*.[rR][aA][rR]              filter=lfs diff=lfs merge=lfs -text
+*.[bB][uU][nN][dD][lL][eE]  filter=lfs diff=lfs merge=lfs -text
+*.[uU][nN][iI][tT][yY]3[dD] filter=lfs diff=lfs merge=lfs -text
