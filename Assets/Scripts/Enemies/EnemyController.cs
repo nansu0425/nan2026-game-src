@@ -52,6 +52,11 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
              "반응(회피)할 틈이되, 길면 적이 우물쭈물해 보인다")]
     [SerializeField, Range(0f, 1f)] float firstAttackDelayRatio = 0.25f;
 
+    [Header("PIE attack hitbox debug")]
+    [SerializeField] bool showAttackHitbox = true;
+    [SerializeField] Color attackHitboxColor =
+        new(1f, 0.18f, 0.08f, 1f);
+
     /// <summary>
     /// 죽는 <b>순간</b> 1회 발행 — 전리품 드롭(§5-2 — <see cref="EnemyLootHolder.HasLoot"/>
     /// 확인)·웨이브 카운트·점수처럼 <b>즉시</b> 일어나야 하는 일이 여기 붙는다.
@@ -95,6 +100,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// <summary>사망 연출이 끝나 <see cref="Despawned"/> 를 발행할 시각.</summary>
     float despawnAt = float.MaxValue;
 
+    CombatArcDebugRenderer attackDebugRenderer;
+
     /// <summary>
     /// 사거리 판정에 쓰는 여유 배수. 사거리 경계에서 추격↔공격이 매 프레임 튀지 않게
     /// 나갈 때는 이 배수를 곱한 거리를 쓴다(히스테리시스).
@@ -117,6 +124,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     {
         Health = GetComponent<EnemyHealth>();
         Health.Died += OnDied;
+        if (!TryGetComponent<EnemyHealthBar>(out _))
+            gameObject.AddComponent<EnemyHealthBar>();
 
         // 없어도 동작한다 — 캡슐 placeholder(대조군)는 애니메이션이 없다.
         enemyAnimator = GetComponent<EnemyAnimator>();
@@ -195,6 +204,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
                 UpdateAttack();
                 break;
         }
+
+        if (state != State.Attack)
+            HideAttackHitboxDebug();
     }
 
     /// <summary>
@@ -240,6 +252,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     void UpdateAttack()
     {
         FaceTarget();
+        ShowAttackHitboxDebug();
         DeliverPendingImpact();
 
         // 공격 커밋 — 휘두르기 시작했으면 끝날 때까지 움직이지 않는다. 대상이
@@ -291,9 +304,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     void ApplyDamage()
     {
-        if (target == null ||
-            PlanarDistanceToTarget() >
-            definition.attackRange * AttackRangeExitMultiplier)
+        if (!IsTargetInsideAttackArc())
         {
             return;
         }
@@ -364,6 +375,70 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     }
 
     // ---- 유틸 --------------------------------------------------------------
+
+    bool IsTargetInsideAttackArc()
+    {
+        if (target == null || definition == null)
+            return false;
+
+        Vector3 offset = target.position - transform.position;
+        offset.y = 0f;
+        float range = Mathf.Max(0.01f, definition.attackRange);
+        if (offset.sqrMagnitude > range * range)
+            return false;
+        if (offset.sqrMagnitude <= 0.0001f)
+            return true;
+
+        float halfAngle = Mathf.Clamp(
+            definition.attackArcDegrees,
+            1f,
+            360f) * 0.5f;
+        return Vector3.Angle(
+            transform.forward,
+            offset.normalized) <= halfAngle;
+    }
+
+    void ShowAttackHitboxDebug()
+    {
+#if UNITY_EDITOR
+        if (!showAttackHitbox ||
+            !CombatHitboxDebugSettings.ShowAllCombatHitboxes ||
+            definition == null)
+        {
+            HideAttackHitboxDebug();
+            return;
+        }
+
+        if (attackDebugRenderer == null)
+        {
+            attackDebugRenderer = CombatArcDebugRenderer.Create(
+                transform,
+                "EnemyAttackHitboxDebug");
+        }
+
+        attackDebugRenderer.Show(
+            GetAttackDebugOrigin(),
+            transform.forward,
+            definition.attackRange,
+            definition.attackArcDegrees,
+            attackHitboxColor);
+#endif
+    }
+
+    void HideAttackHitboxDebug()
+    {
+        attackDebugRenderer?.Hide();
+    }
+
+    Vector3 GetAttackDebugOrigin()
+    {
+        Vector3 origin = transform.position;
+        if (bodyCollider != null)
+            origin.y = bodyCollider.bounds.min.y + 0.035f;
+        else
+            origin.y += 0.035f;
+        return origin;
+    }
 
     float PlanarDistanceToTarget()
     {
