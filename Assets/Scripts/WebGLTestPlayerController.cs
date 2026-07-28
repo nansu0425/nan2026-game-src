@@ -92,6 +92,23 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     int editorAttackRequested = -1;
 #endif
 
+    /// <summary>따라오는 카메라. 전환 검사가 카메라가 제자리에 있는지 보는 데 쓴다.</summary>
+    public Transform FollowCamera => followCamera;
+
+    /// <summary>
+    /// 카메라를 보간 없이 플레이어 자리로 즉시 옮긴다.
+    /// <b>플레이어를 순간이동시킨 쪽이 반드시 불러야 한다.</b>
+    ///
+    /// <para>카메라는 <see cref="Vector3.SmoothDamp"/> 로 따라오므로, 스테이지 전환처럼
+    /// 수백 m 를 건너뛰면 <b>그 거리를 훑으며 날아간다</b>(구역 루트가 500m 간격이라 실측
+    /// 510m). 그러면 플레이어에게는 "다음 방으로 걸어 들어갔다"가 아니라 "어딘가로
+    /// 던져졌다"로 읽힌다.</para>
+    /// </summary>
+    public void SnapCameraToPlayer() => SnapCamera();
+
+    /// <summary>플레이어 기준 카메라 위치. 고정 쿼터뷰라 상수처럼 쓰인다.</summary>
+    public Vector3 CameraOffset => cameraOffset;
+
     public Vector3 CurrentAimDirection => aimDirection;
     public Vector3 CurrentAimWorldPoint => aimWorldPoint;
     public Vector3 CurrentLocomotionDirection => lastMovementDirection;
