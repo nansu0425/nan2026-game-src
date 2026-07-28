@@ -170,6 +170,55 @@ public sealed class CombatArcDebugRenderer : MonoBehaviour
 #endif
     }
 
+    public void ShowBox(
+        Vector3 center,
+        Quaternion rotation,
+        Vector3 halfExtents,
+        Color color)
+    {
+#if UNITY_EDITOR
+        EnsureRenderer();
+        if (lineRenderer == null)
+            return;
+
+        halfExtents.x = Mathf.Max(0.01f, halfExtents.x);
+        halfExtents.y = Mathf.Max(0.01f, halfExtents.y);
+        halfExtents.z = Mathf.Max(0.01f, halfExtents.z);
+        Vector3[] corners =
+        {
+            center + rotation * new Vector3(
+                -halfExtents.x, -halfExtents.y, -halfExtents.z),
+            center + rotation * new Vector3(
+                halfExtents.x, -halfExtents.y, -halfExtents.z),
+            center + rotation * new Vector3(
+                halfExtents.x, -halfExtents.y, halfExtents.z),
+            center + rotation * new Vector3(
+                -halfExtents.x, -halfExtents.y, halfExtents.z),
+            center + rotation * new Vector3(
+                -halfExtents.x, halfExtents.y, -halfExtents.z),
+            center + rotation * new Vector3(
+                halfExtents.x, halfExtents.y, -halfExtents.z),
+            center + rotation * new Vector3(
+                halfExtents.x, halfExtents.y, halfExtents.z),
+            center + rotation * new Vector3(
+                -halfExtents.x, halfExtents.y, halfExtents.z)
+        };
+        int[] path =
+        {
+            0, 1, 2, 3, 0,
+            4, 5, 6, 7, 4,
+            5, 1, 2, 6, 7, 3
+        };
+
+        lineRenderer.positionCount = path.Length;
+        lineRenderer.startColor = color;
+        lineRenderer.endColor = color;
+        for (int index = 0; index < path.Length; index++)
+            lineRenderer.SetPosition(index, corners[path[index]]);
+        lineRenderer.enabled = true;
+#endif
+    }
+
     public void ShowCircle(
         Vector3 center,
         float radius,

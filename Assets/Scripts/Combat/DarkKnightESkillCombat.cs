@@ -2,8 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// E attack: an impact-frame forward ground wedge followed by an expanding
-/// circular shockwave. The damage shapes mirror the ground-scorch VFX.
+/// E attack: a moving vertical slash box followed by an expanding circular
+/// shockwave. The moving query is independent from the camera-facing VFX.
 /// </summary>
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(610)]
@@ -16,11 +16,14 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     [SerializeField, Min(1f)] float skillFrameRate = 30f;
     [SerializeField, Min(0)] int impactFrame = 26;
 
-    [Header("Forward ground wedge")]
-    [SerializeField, Min(0.1f)] float wedgeLength = 15f;
-    [SerializeField, Min(0.01f)] float wedgeNearWidth = 0.35f;
-    [SerializeField, Min(0.01f)] float wedgeFarWidth = 8f;
-    [SerializeField, Min(0f)] float wedgeDamage = 24f;
+    [Header("Travelling vertical slash sweep")]
+    [SerializeField, Min(0.1f)] float waveFallbackTravelDistance = 15f;
+    [SerializeField, Min(0.05f)] float waveFallbackTravelDuration = 0.42f;
+    [SerializeField, Min(0.1f)] float waveFallbackInitialRadius = 1f;
+    [SerializeField, Min(1f)] float waveFallbackMaximumScale = 4f;
+    [SerializeField, Min(0.05f)] float waveHalfWidth = 0.3f;
+    [SerializeField, Min(0.05f)] float waveMaximumSweepStep = 0.35f;
+    [SerializeField, Min(0f)] float waveDamage = 24f;
 
     [Header("Expanding ground shockwave")]
     [SerializeField, Min(0.01f)] float shockwaveStartRadius = 0.2f;
@@ -34,29 +37,37 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
 
     [Header("PIE debug")]
     [SerializeField] bool showSkillHitboxes = true;
-    [SerializeField] Color wedgeDebugColor =
+    [SerializeField] Color waveDebugColor =
         new(1f, 0.15f, 0.04f, 1f);
     [SerializeField] Color shockwaveDebugColor =
         new(1f, 0.78f, 0.12f, 1f);
 
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
-    readonly HashSet<EnemyHealth> wedgeHitEnemies = new();
+    readonly HashSet<EnemyHealth> waveHitEnemies = new();
     readonly HashSet<EnemyHealth> shockwaveHitEnemies = new();
 
     MannyMarkerSyncedLocomotion attackSource;
     WebGLTestPlayerController playerController;
     DarkKnightGroundScorchVfx groundScorchVfx;
-    CombatArcDebugRenderer wedgeDebugRenderer;
+    DarkKnightEGroundSlashVfx groundSlashVfx;
+    CombatArcDebugRenderer waveDebugRenderer;
     CombatArcDebugRenderer shockwaveDebugRenderer;
     bool wasSkillAttacking;
     float previousSkillElapsed;
     bool impactTriggered;
     bool shockwaveActive;
+    bool waveActive;
     Vector3 impactOrigin;
     Vector3 impactForward;
+    float waveStartedAt;
+    float waveTravelDistance;
+    float waveTravelDuration;
+    float waveInitialRadius;
+    float waveMaximumScale;
+    float previousWaveProgress;
     float shockwaveStartedAt;
     float previousShockwaveRadius;
-    float wedgeDebugUntil;
+    float waveDebugUntil;
 
     float ImpactTime => impactFrame / Mathf.Max(skillFrameRate, 1f);
 
@@ -69,14 +80,16 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     {
         ResolveDependencies();
         UpdateImpactTrigger();
+        UpdateWave();
         UpdateShockwave();
         UpdateDebugVisibility();
     }
 
     void OnDisable()
     {
-        wedgeDebugRenderer?.Hide();
+        waveDebugRenderer?.Hide();
         shockwaveDebugRenderer?.Hide();
+        waveActive = false;
         shockwaveActive = false;
     }
 
@@ -89,6 +102,8 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
                 GetComponentInParent<WebGLTestPlayerController>();
         if (groundScorchVfx == null)
             groundScorchVfx = GetComponent<DarkKnightGroundScorchVfx>();
+        if (groundSlashVfx == null)
+            groundSlashVfx = GetComponent<DarkKnightEGroundSlashVfx>();
     }
 
     void UpdateImpactTrigger()
@@ -134,29 +149,126 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
                 : playerController.transform.position + impactForward * 0.6f;
         impactOrigin.y += 0.04f;
 
-        wedgeHitEnemies.Clear();
+        waveHitEnemies.Clear();
         shockwaveHitEnemies.Clear();
-        ApplyWedgeDamage();
+
+        float travelEndRatio = groundSlashVfx != null
+            ? groundSlashVfx.LastSpawnTravelEndRatio
+            : 1f;
+        waveTravelDistance =
+            (groundSlashVfx != null
+                ? groundSlashVfx.TravelDistance
+                : waveFallbackTravelDistance) *
+            Mathf.Clamp01(travelEndRatio);
+        waveTravelDuration =
+            (groundSlashVfx != null
+                ? groundSlashVfx.TravelDuration
+                : waveFallbackTravelDuration) *
+            Mathf.Clamp01(travelEndRatio);
+        waveTravelDuration = Mathf.Max(0.01f, waveTravelDuration);
+        waveInitialRadius = groundSlashVfx != null
+            ? groundSlashVfx.LastSpawnInitialSlashSize
+            : waveFallbackInitialRadius;
+        waveInitialRadius = Mathf.Max(0.1f, waveInitialRadius);
+        waveMaximumScale = groundSlashVfx != null
+            ? groundSlashVfx.SlashMaximumScale
+            : waveFallbackMaximumScale;
+        waveMaximumScale = Mathf.Max(1f, waveMaximumScale);
+        waveActive = true;
+        waveStartedAt = Time.time;
+        previousWaveProgress = 0f;
+        ApplyWaveSweep(0f, 0f);
 
         shockwaveActive = true;
         shockwaveStartedAt = Time.time;
         previousShockwaveRadius = 0f;
-        wedgeDebugUntil = Time.time + 0.3f;
-        ShowWedgeDebug();
+        waveDebugUntil = Time.time + 0.3f;
     }
 
-    void ApplyWedgeDamage()
+    void UpdateWave()
     {
-        float queryRadius = Mathf.Sqrt(
-            wedgeLength * wedgeLength +
-            wedgeFarWidth * wedgeFarWidth) + 0.5f;
-        int hitCount = Physics.OverlapSphereNonAlloc(
-            impactOrigin + impactForward * (wedgeLength * 0.5f),
-            queryRadius * 0.5f,
+        if (!waveActive)
+            return;
+
+        float age = Mathf.Max(0f, Time.time - waveStartedAt);
+        float currentProgress = Mathf.Clamp01(
+            age / Mathf.Max(waveTravelDuration, 0.01f));
+        ApplyWaveSweep(previousWaveProgress, currentProgress);
+        previousWaveProgress = currentProgress;
+        waveDebugUntil = Time.time + 0.3f;
+
+        if (currentProgress >= 1f)
+        {
+            waveActive = false;
+        }
+    }
+
+    void ApplyWaveSweep(float fromProgress, float toProgress)
+    {
+        float fromDistance =
+            waveTravelDistance * SmoothTravel(fromProgress);
+        float toDistance =
+            waveTravelDistance * SmoothTravel(toProgress);
+        float distanceDelta = Mathf.Abs(toDistance - fromDistance);
+        int stepCount = Mathf.Max(
+            1,
+            Mathf.CeilToInt(
+                distanceDelta /
+                Mathf.Max(waveMaximumSweepStep, 0.05f)));
+        Quaternion queryRotation =
+            Quaternion.LookRotation(impactForward, Vector3.up) *
+            Quaternion.Euler(0f, 90f, 0f);
+
+        for (int step = 0; step <= stepCount; step++)
+        {
+            float interpolation = step / (float)stepCount;
+            float progress = Mathf.Lerp(
+                fromProgress,
+                toProgress,
+                interpolation);
+            float distance = Mathf.Lerp(
+                fromDistance,
+                toDistance,
+                interpolation);
+            float radius =
+                waveInitialRadius *
+                Mathf.Lerp(1f, waveMaximumScale, progress);
+            float halfHeight = Mathf.Max(0.15f, radius);
+            Vector3 halfExtents = new(
+                radius,
+                halfHeight,
+                Mathf.Max(0.05f, waveHalfWidth));
+            Vector3 queryCenter =
+                impactOrigin +
+                impactForward * distance;
+
+            ApplyWaveBoxDamage(
+                queryCenter,
+                halfExtents,
+                queryRotation);
+
+            if (step == stepCount)
+            {
+                ShowWaveDebug(
+                    queryCenter,
+                    halfExtents,
+                    queryRotation);
+            }
+        }
+    }
+
+    void ApplyWaveBoxDamage(
+        Vector3 center,
+        Vector3 halfExtents,
+        Quaternion rotation)
+    {
+        int hitCount = Physics.OverlapBoxNonAlloc(
+            center,
+            halfExtents,
             hitBuffer,
+            rotation,
             targetLayers,
             QueryTriggerInteraction.Ignore);
-        Vector3 right = Vector3.Cross(Vector3.up, impactForward);
 
         for (int index = 0; index < hitCount; index++)
         {
@@ -167,25 +279,19 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
 
             EnemyHealth enemy =
                 candidate.GetComponentInParent<EnemyHealth>();
-            if (enemy == null || wedgeHitEnemies.Contains(enemy))
+            if (enemy == null || !waveHitEnemies.Add(enemy))
                 continue;
 
-            Vector3 local = candidate.ClosestPoint(impactOrigin) - impactOrigin;
-            float forwardDistance = Vector3.Dot(local, impactForward);
-            if (forwardDistance < 0f || forwardDistance > wedgeLength)
-                continue;
-            float width = Mathf.Lerp(
-                wedgeNearWidth,
-                wedgeFarWidth,
-                forwardDistance / Mathf.Max(wedgeLength, 0.01f));
-            if (Mathf.Abs(Vector3.Dot(local, right)) > width * 0.5f)
-                continue;
-
-            wedgeHitEnemies.Add(enemy);
             enemy.TakeDamage(
-                wedgeDamage,
-                new DamageInfo(playerController.gameObject, impactOrigin));
+                waveDamage,
+                new DamageInfo(playerController.gameObject, center));
         }
+    }
+
+    static float SmoothTravel(float progress)
+    {
+        progress = Mathf.Clamp01(progress);
+        return progress * progress * (3f - 2f * progress);
     }
 
     void UpdateShockwave()
@@ -254,34 +360,35 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     {
         if (!showSkillHitboxes ||
             !CombatHitboxDebugSettings.ShowAllCombatHitboxes ||
-            Time.time >= wedgeDebugUntil)
+            Time.time >= waveDebugUntil)
         {
-            wedgeDebugRenderer?.Hide();
+            waveDebugRenderer?.Hide();
             if (!CombatHitboxDebugSettings.ShowAllCombatHitboxes)
                 shockwaveDebugRenderer?.Hide();
         }
     }
 
-    void ShowWedgeDebug()
+    void ShowWaveDebug(
+        Vector3 center,
+        Vector3 halfExtents,
+        Quaternion rotation)
     {
 #if UNITY_EDITOR
         if (!showSkillHitboxes ||
             !CombatHitboxDebugSettings.ShowAllCombatHitboxes)
             return;
-        if (wedgeDebugRenderer == null)
+        if (waveDebugRenderer == null)
         {
-            wedgeDebugRenderer = CombatArcDebugRenderer.Create(
+            waveDebugRenderer = CombatArcDebugRenderer.Create(
                 transform,
-                "ESkillWedgeHitboxDebug");
+                "ESkillTravellingBoxHitboxDebug");
         }
 
-        wedgeDebugRenderer.ShowWedge(
-            impactOrigin,
-            impactForward,
-            wedgeLength,
-            wedgeNearWidth,
-            wedgeFarWidth,
-            wedgeDebugColor);
+        waveDebugRenderer.ShowBox(
+            center,
+            rotation,
+            halfExtents,
+            waveDebugColor);
 #endif
     }
 
