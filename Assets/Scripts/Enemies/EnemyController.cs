@@ -39,12 +39,23 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     [SerializeField] EnemyDefinition definition;
 
-    [Tooltip("공격 중 대상을 바라보는 회전 속도(도/초)")]
+    [Tooltip("공격 중 대상을 바라보는 회전 속도(도/초). 사격형에서는 이것이 곧 " +
+             "명중률이다 — 화살이 바라보는 방향으로 나가므로(FireProjectile), 값이 " +
+             "낮을수록 옆으로 도는 플레이어를 놓친다. 참고: 7m 거리에서 플레이어의 " +
+             "각속도는 달리기 49°/s · 걷기 25°/s 이므로, 이 값이 그보다 충분히 크면 " +
+             "옆걸음으로는 조준을 벗어나지 못한다")]
     [SerializeField, Min(0f)] float attackFacingTurnSpeed = 540f;
 
     [Tooltip("멈춰 설 거리를 공격 사거리의 몇 배로 잡는가. 1보다 작아야 도착과 동시에 " +
              "사거리 안에 들어온다 — 1이면 경계에 서서 조금만 밀려도 사거리를 벗어난다")]
     [SerializeField, Range(0.5f, 1f)] float approachDistanceRatio = 0.85f;
+
+    [Tooltip("공격 모션이 시작된 뒤 조준을 고정할지. <b>사격형에 켠다</b> — 발사 " +
+             "직전까지 몸이 계속 돌면 조준이 플레이어를 따라다녀 옆으로 빠져도 " +
+             "맞는다. 고정하면 '겨눈 곳으로 쏜다'가 되어, 사격형이 여럿일 때 그 " +
+             "사이를 파고들 여지가 생긴다. 근접형은 꺼 둔다 — 휘두르는 동안 " +
+             "놓치기 시작하면 교전 템포(2026-07-28 조정)가 무너진다")]
+    [SerializeField] bool lockFacingDuringAttack;
 
     [Tooltip("사망 클립이 끝난 뒤 시체가 추가로 남는 시간(초). 사라지는 순간이 클립 " +
              "끝과 정확히 겹치면 뚝 끊겨 보인다")]
@@ -90,6 +101,13 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     /// <summary>예약된 타격이 실제로 들어가는 시각. 없으면 <see cref="float.MaxValue"/>.</summary>
     float impactAt = float.MaxValue;
+
+    /// <summary>
+    /// 공격 모션이 재생 중이다 — 트리거부터 클립이 끝날 때까지. <b>타격이 나간
+    /// 뒤에도 끝까지 참이다</b>: 화살이 떠난 순간 고정을 풀면, 쏘는 자세를 유지한
+    /// 채로 몸만 돌아가는 그림이 된다.
+    /// </summary>
+    bool IsAttackMotionPlaying => Time.time < attackRecoverAt;
 
     /// <summary>휘두르기가 끝나는 시각. 이 전에는 추격으로 복귀하지 않는다(공격 커밋).</summary>
     float attackRecoverAt;
@@ -241,13 +259,20 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     void UpdateAttack()
     {
-        FaceTarget();
+        // 조준 고정(사격형) — 공격 모션이 재생되는 <b>동안 내내</b> 겨눈 방향을
+        // 유지한다. 이 창이 없으면 발사 직전까지 조준이 따라붙어 <b>옆으로 빠지는
+        // 것으로는 절대 피할 수 없고</b>, 사격형이 여럿인 구역에 접근할 방법이
+        // 사라진다. 화살이 떠난 뒤에도 클립이 끝날 때까지 유지하는 이유는
+        // <see cref="IsAttackMotionPlaying"/> 참조.
+        if (!lockFacingDuringAttack || !IsAttackMotionPlaying)
+            FaceTarget();
+
         DeliverPendingImpact();
 
         // 공격 커밋 — 휘두르기 시작했으면 끝날 때까지 움직이지 않는다. 대상이
         // 빠져나가도 모션을 마저 마치고(빗나감은 타격 시점의 거리 검사가 처리),
         // 그 다음에야 추격으로 복귀한다.
-        if (Time.time < attackRecoverAt)
+        if (IsAttackMotionPlaying)
             return;
 
         if (PlanarDistanceToTarget() >
@@ -299,10 +324,16 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     }
 
     /// <summary>
-    /// 발사 시점의 대상 위치로 조준해 화살을 놓는다. 근접의 거리 재검사
+    /// <b>지금 바라보는 방향</b>으로 화살을 놓는다. 근접의 거리 재검사
     /// (<see cref="ApplyDamage"/>)에 해당하는 것이 사격형에는 없다 — 빗나감은
     /// 화살이 직진하는 동안 대상이 조준선을 벗어나는 것으로 판정된다
     /// (<see cref="EnemyProjectile"/> — 유도 없음).
+    ///
+    /// <para><b>대상 위치를 다시 계산하지 않는 것이 중요하다.</b> 그러면 몸은 아직
+    /// 옆을 보는데 화살만 플레이어를 향해 나가, <b>석궁에서 비스듬히 튀어나오는
+    /// 그림</b>이 된다. 조준(회전)이 곧 명중이 되게 묶어 두면
+    /// <see cref="attackFacingTurnSpeed"/> 가 사격형의 명중률 손잡이가 된다 —
+    /// 값이 낮을수록 옆으로 도는 플레이어를 놓친다.</para>
     /// </summary>
     void FireProjectile()
     {
@@ -314,7 +345,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         EnemyProjectile.Fire(
             definition.projectilePrefab,
             muzzle,
-            target.position,
+            muzzle + transform.forward,
             definition.projectileSpeed,
             definition.attackDamage,
             target,
