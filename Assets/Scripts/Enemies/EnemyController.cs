@@ -83,6 +83,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     public Transform Target =>
         state == State.Chase || state == State.Attack ? target : null;
 
+    bool componentsResolved;
     IEnemyMover mover;
     EnemyAnimator enemyAnimator;
     Collider bodyCollider;
@@ -122,6 +123,32 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     void Awake()
     {
+        ResolveComponents();
+    }
+
+    /// <summary>
+    /// 이웃 컴포넌트를 붙잡는다. <b><see cref="Awake"/> 만으로는 부족하다</b> —
+    /// <see cref="PlacedEnemyManager"/> 는 스테이지 루트가 켜지는 <b>그 프레임</b>에
+    /// <see cref="Initialize"/> 를 부르는데, 그때 이 컴포넌트의 <c>Awake</c> 가 아직
+    /// 돌지 않았을 수 있다. 매니저는 켜지는 계층의 <b>위쪽</b>에 있어서 그쪽
+    /// <c>OnEnable</c> 이 먼저 오기 때문이다.
+    ///
+    /// <para>실제로 스테이지 3 의 적 15마리가 이 순서에 걸려
+    /// <c>Health.ResetHealth</c> 에서 <c>NullReferenceException</c> 을 냈고, 예외가
+    /// <c>SetActive</c> 경계를 넘어 <c>BattleStageAreas</c> 로 보고되는 바람에 증상이
+    /// "구역 전환이 깨진다"로 보였다(2026-07-29).</para>
+    ///
+    /// <para>두 번 불려도 안전하다 — <see cref="componentsResolved"/> 로 한 번만 돈다.
+    /// 이 가드가 없으면 <see cref="EnemyHealth.Died"/> 를 이중 구독해 사망 처리가 두 번
+    /// 일어난다.</para>
+    /// </summary>
+    void ResolveComponents()
+    {
+        if (componentsResolved)
+            return;
+
+        componentsResolved = true;
+
         Health = GetComponent<EnemyHealth>();
         Health.Died += OnDied;
         if (!TryGetComponent<EnemyHealthBar>(out _))
@@ -152,6 +179,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     public void Initialize(Transform chaseTarget)
     {
+        // 매니저가 스테이지 루트를 켜는 그 프레임에 부를 수 있다 — 그때는 Awake 가
+        // 아직 돌지 않았을 수 있으므로 여기서 보장한다.
+        ResolveComponents();
+
         if (definition == null)
         {
             Debug.LogError("[Enemy] EnemyDefinition 이 비어 있습니다.", this);
@@ -352,6 +383,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     public void OnTakenFromPool()
     {
+        // Initialize 와 같은 이유로 여기서도 보장한다 — 배치 복원은 이 호출이 먼저다.
+        ResolveComponents();
+
         // 실제 초기화는 Initialize 가 한다 — 풀은 대상을 모른다. 여기서는 죽으면서
         // 꺼 둔 것들만 되살린다.
         if (bodyCollider != null)

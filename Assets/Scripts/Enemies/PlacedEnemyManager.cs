@@ -26,6 +26,11 @@ using UnityEngine.InputSystem;
 /// (재)시작될 때마다 배치를 복원하고(§8-2 — 죽은 적 되살려 원위치·대기 상태로),
 /// 연결이 없으면(순수 테스트) <c>Start</c> 에서 한 번만 초기화한다.</para>
 ///
+/// <para><b>스테이지 루트마다 하나씩 둔다</b>(§7-3 — "각 맵 루트가 자기 적 사전 배치
+/// 그룹을 포함한다"). 씬 전체에 하나만 두면 <see cref="Awake"/> 의 수집이
+/// <c>includeInactive</c> 라 꺼져 있는 다른 구역의 적까지 한 집합이 되고, 그러면
+/// 스테이지 1 을 클리어하는 데 갈 수도 없는 구역의 적이 필요해진다.</para>
+///
 /// <para><b>전리품 드롭</b> — <see cref="lootDropPrefab"/> 이 연결돼 있으면 표시된
 /// 적이 죽는 자리에 인스턴스를 놓는다. 프리팹의 실체는 greybox 의
 /// <see cref="TempStageTrigger"/>(Loot) 재사용이라, 밟으면
@@ -46,8 +51,26 @@ public sealed class PlacedEnemyManager : MonoBehaviour
     [Tooltip("표시된 적이 죽는 자리에 놓을 전리품. 비우면 로그로 대신한다")]
     [SerializeField] TempStageTrigger lootDropPrefab;
 
+    [Tooltip("전멸했을 때 열 출구. 비우면 전멸 즉시 ClearStage 를 부른다(테스트 씬)")]
+    [SerializeField] TempStageTrigger exitGate;
+
     readonly List<EnemyController> placed = new();
     readonly HashSet<EnemyController> alive = new();
+
+    /// <summary>
+    /// 이번 스테이지의 초기화가 이미 끝났는가. <see cref="OnEnable"/> 과
+    /// <see cref="OnStageStarted"/> 두 경로가 있어 이중 초기화를 막는다.
+    /// </summary>
+    bool initialized;
+
+    /// <summary>이 구역에 배치된 적의 수. 자동 검증이 배치를 확인할 수 있게 열어 둔다.</summary>
+    public int PlacedCount => placed.Count;
+
+    /// <summary>
+    /// 아직 살아 있는 적의 수. <b>초기화가 돌았는지의 지표이기도 하다</b> — 배치가 있는데
+    /// 이 값이 0 이면 <see cref="InitializeEnemies"/> 가 아직 안 돈 것이다.
+    /// </summary>
+    public int AliveCount => alive.Count;
 
     /// <summary>배치 복원(§8-2)에 쓰는 원위치. Awake 에서 한 번 찍는다.</summary>
     readonly List<Pose> initialPoses = new();
@@ -79,33 +102,63 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// <b>켜지는 순간이 곧 이 스테이지의 시작일 수 있다.</b> 스테이지 루트는
+    /// <see cref="BattleStageAreas"/> 가 <see cref="GameFlowController.StageStarted"/> 를
+    /// 받아 켜는데, 그 시점은 <b>그 이벤트가 발행되는 도중</b>이다. 여기서 방금 건
+    /// 구독은 <b>진행 중인 그 호출을 받지 못한다</b> — 멀티캐스트 델리게이트는 호출을
+    /// 시작할 때의 목록을 순회하기 때문이다. 그래서 구독만 걸고 끝내면 2·3 구역의 적은
+    /// <see cref="EnemyController.Initialize"/> 를 영영 못 받아 대상을 모른 채 서 있고,
+    /// <see cref="alive"/> 가 비어 클리어 판정도 돌지 않는다.
+    ///
+    /// <para>그래서 <b>켜질 때 이미 전투 중이면 여기서 직접 시작</b>한다. 타이틀에서
+    /// 씬을 열어 둔 동안(<see cref="GameState.Battle"/> 이 아님)에는 아무것도 하지
+    /// 않으므로, START 전에 적이 살아나는 일도 없다.</para>
+    /// </summary>
     void OnEnable()
     {
-        if (gameFlow != null)
-            gameFlow.StageStarted += OnStageStarted;
+        if (gameFlow == null)
+            return;
+
+        gameFlow.StageStarted += OnStageStarted;
+
+        if (gameFlow.State == GameState.Battle)
+            BeginStage();
     }
 
     void OnDisable()
     {
         if (gameFlow != null)
             gameFlow.StageStarted -= OnStageStarted;
+
+        // 다음에 켜질 때는 새 스테이지다 — 그때 다시 초기화되어야 한다.
+        initialized = false;
     }
 
     void Start()
     {
-        // 흐름이 있으면 StageStarted 가 초기화 시점이다 — 타이틀에서 START 를 누르기
-        // 전에는 적이 살아 있으면 안 된다. 흐름이 없을 때만 즉시 시작한다.
+        // 흐름이 있으면 StageStarted 나 OnEnable 이 초기화 시점이다 — 타이틀에서
+        // START 를 누르기 전에는 적이 살아 있으면 안 된다. 흐름이 없을 때만 즉시
+        // 시작한다.
         if (gameFlow == null)
             InitializeEnemies();
     }
+
+    void OnStageStarted(int stage) => BeginStage();
 
     /// <summary>
     /// 스테이지 (재)시작 — §8-2 의 "씬 재로드 없는 초기화"가 적 쪽에서 하는 일.
     /// 죽어 꺼진 적을 되살려 원위치·대기 상태로 돌리고, 남은 전리품을 치우고,
     /// 배정을 다시 뽑는다.
     /// </summary>
-    void OnStageStarted(int stage)
+    void BeginStage()
     {
+        // OnEnable 과 OnStageStarted 두 경로가 있다. 어느 쪽이 먼저 와도 한 번만 돈다.
+        if (initialized)
+            return;
+
+        initialized = true;
+
         foreach (TempStageTrigger loot in droppedLoot)
         {
             if (loot != null)
@@ -210,8 +263,14 @@ public sealed class PlacedEnemyManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 죽는 순간 — 클리어 판정은 여기서 한다. 사망 연출이 끝나기를 기다리면 마지막
-    /// 적을 잡고도 클리어가 1초 늦는다.
+    /// 죽는 순간 — 전멸 판정은 여기서 한다. 사망 연출이 끝나기를 기다리면 마지막
+    /// 적을 잡고도 판정이 1초 늦는다.
+    ///
+    /// <para><b>전멸이 곧 클리어는 아니다.</b> <see cref="exitGate"/> 가 연결돼 있으면
+    /// 전멸은 <b>출구를 여는</b> 데까지만 하고, 클리어 확정은 플레이어가 그 출구로
+    /// 걸어 들어갈 때 게이트가 부른다 — 그래야 스테이지가 "다음 구역으로 이동한다"로
+    /// 끝나고, 마지막 적을 잡은 자리에서 화면이 넘어가지 않는다. 게이트가 없으면
+    /// (테스트 씬) 전멸 즉시 클리어다.</para>
     /// </summary>
     void OnEnemyDied(EnemyController enemy)
     {
@@ -223,6 +282,12 @@ public sealed class PlacedEnemyManager : MonoBehaviour
 
         if (alive.Count > 0)
             return;
+
+        if (exitGate != null)
+        {
+            exitGate.Unlock();
+            return;
+        }
 
         if (gameFlow != null)
             gameFlow.ClearStage();
@@ -254,4 +319,25 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         enemy.Despawned -= OnEnemyDespawned;
         enemy.gameObject.SetActive(false);
     }
+
+#if UNITY_EDITOR
+    /// <summary>
+    /// 에디터 셋업 스크립트가 참조를 채워 넣는 통로. 런타임 코드는 쓰지 않는다.
+    /// 같은 값을 다시 대입해도 직렬화 결과가 같으므로 재실행이 diff 를 만들지 않는다
+    /// (ASSET_PIPELINE.md 규칙 18 ①).
+    /// </summary>
+    public void EditorAssign(
+        Transform chaseTarget,
+        GameFlowController flowController,
+        int dropCount,
+        TempStageTrigger dropPrefab,
+        TempStageTrigger gate)
+    {
+        target = chaseTarget;
+        gameFlow = flowController;
+        lootDropCount = dropCount;
+        lootDropPrefab = dropPrefab;
+        exitGate = gate;
+    }
+#endif
 }
