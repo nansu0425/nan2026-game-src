@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/BattleSceneNanSu.unity
+    guid: a02c77c68071e5143a838879251b6f6e
+  - enabled: 0
     path: Assets/Scenes/EnemyTestSceneTesh.unity
     guid: 9270d734c949d5a409a331f8db4ced42
   m_configObjects:
