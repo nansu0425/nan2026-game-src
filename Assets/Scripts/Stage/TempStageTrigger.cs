@@ -112,6 +112,16 @@ public sealed class TempStageTrigger : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 런타임 스폰이 참조를 채워 넣는 통로 — 적이 죽으며 전리품(§5-2 사전 배정)을
+    /// 떨굴 때 <see cref="PlacedEnemyManager"/> 가 프리팹 인스턴스에 부른다. 프리팹은
+    /// 씬의 흐름을 미리 알 수 없으므로 스폰하는 쪽이 주입한다.
+    /// </summary>
+    public void RuntimeAssign(GameFlowController flowController)
+    {
+        flow = flowController;
+    }
+
 #if UNITY_EDITOR
     /// <summary>에디터 셋업 스크립트가 참조를 채워 넣는 통로.</summary>
     public void EditorAssign(
