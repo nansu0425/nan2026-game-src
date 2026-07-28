@@ -41,15 +41,14 @@ public static class SkeletonCrossbowEnemySetup
     const string WeaponName = "SkeletonCrossbow";
 
     /// <summary>
-    /// 석궁이 오른손 그립에 오도록 <c>hand.r</c> 기준으로 맞춘 초기값. 검 소켓
-    /// (<see cref="SkeletonKnightEnemySetup"/>)에서 출발해 눈으로 보정한다 — 값이
-    /// 소켓에 모여 있으므로 재실행으로 반복 조정이 싸다.
+    /// 석궁이 오른손 그립에 오도록 <c>hand.r</c> 기준으로 눈으로 맞춘 값
+    /// (2026-07-28 tesh). 값이 소켓에 모여 있으므로 재실행으로 반복 조정이 싸다.
     /// </summary>
     static readonly Vector3 WeaponSocketLocalPosition =
-        new(0f, 0.0855f, -0.0365f);
+        new(0f, 0.112f, -0.062f);
 
     static readonly Quaternion WeaponSocketLocalRotation =
-        Quaternion.Euler(80.971f, 0f, 270f);
+        Quaternion.Euler(270f, 270f, 0f);
 
     /// <summary>걷기 최대 재생 배율 — 기사 셋업과 같은 근거.</summary>
     const float MaxWalkPlaybackRate = 1.8f;
