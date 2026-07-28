@@ -6,9 +6,11 @@ using UnityEngine;
 /// <see cref="EnemyDefinition"/> 의 수치를 읽어 움직인다 — 적 종류(§6-3)는 클래스가
 /// 아니라 데이터로 갈린다는 것이 이 구조의 전제다.
 ///
-/// <para><b>지금은 추격형(Chaser)만 구현돼 있다.</b> 사격형·돌진형이 붙을 자리는
-/// <see cref="UpdateChase"/>/<see cref="UpdateAttack"/> 의 archetype 분기이고, 추적·피격·
-/// 사망·풀 반환 같은 공통 골격은 그대로 재사용한다.</para>
+/// <para><b>추격형(Chaser)·사격형(Shooter)이 구현돼 있다.</b> 두 유형의 차이는
+/// <b>사거리(<see cref="EnemyDefinition.attackRange"/>)와 타격의 전달 방식</b>
+/// (<see cref="DeliverAttack"/> — 근접 즉시 판정 vs 투사체 발사)뿐이고, 접근·자리
+/// 잡기·공격 커밋·사망·풀 반환 골격은 공유한다. 돌진형이 붙을 자리는
+/// <see cref="UpdateChase"/>/<see cref="UpdateAttack"/> 의 archetype 분기다.</para>
 ///
 /// <para><b>이동은 <see cref="IEnemyMover"/> 만 본다.</b> NavMesh 를 쓰는지(§6-5·§14-2)는
 /// 이 클래스가 알지 않는다 — 같은 GameObject 에 붙은 Mover 구현체를 Awake 에서 찾는다.</para>
@@ -270,7 +272,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         // 동작 그대로).
         float delay = enemyAnimator != null ? enemyAnimator.AttackImpactDelay : 0f;
         if (delay <= 0f)
-            ApplyDamage();
+            DeliverAttack();
         else
             impactAt = Time.time + delay;
     }
@@ -281,7 +283,43 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             return;
 
         impactAt = float.MaxValue;
+        DeliverAttack();
+    }
+
+    /// <summary>타격의 전달 — 유형이 갈리는 유일한 지점.</summary>
+    void DeliverAttack()
+    {
+        if (definition.archetype == EnemyDefinition.Archetype.Shooter)
+        {
+            FireProjectile();
+            return;
+        }
+
         ApplyDamage();
+    }
+
+    /// <summary>
+    /// 발사 시점의 대상 위치로 조준해 화살을 놓는다. 근접의 거리 재검사
+    /// (<see cref="ApplyDamage"/>)에 해당하는 것이 사격형에는 없다 — 빗나감은
+    /// 화살이 직진하는 동안 대상이 조준선을 벗어나는 것으로 판정된다
+    /// (<see cref="EnemyProjectile"/> — 유도 없음).
+    /// </summary>
+    void FireProjectile()
+    {
+        if (target == null)
+            return;
+
+        Vector3 muzzle = transform.position +
+            Vector3.up * 1.2f + transform.forward * 0.4f;
+        EnemyProjectile.Fire(
+            definition.projectilePrefab,
+            muzzle,
+            target.position,
+            definition.projectileSpeed,
+            definition.attackDamage,
+            target,
+            targetDamageable,
+            gameObject);
     }
 
     /// <summary>

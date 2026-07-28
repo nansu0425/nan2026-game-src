@@ -54,9 +54,12 @@ public sealed class EnemyDefinition : ScriptableObject
     [Tooltip("공격과 공격 사이 간격(초)")]
     [Min(0.1f)] public float attackInterval = 1.2f;
 
-    [Header("Shooter 전용 — 자리만 (미구현)")]
-    [Tooltip("사격형이 유지하려는 거리")]
-    [Min(0f)] public float preferredDistance = 6f;
+    [Header("Shooter 전용")]
+    [Tooltip("화살 프리팹 — 사격형만 채운다. 발사는 공유 풀(EnemyProjectile.Fire)")]
+    public EnemyProjectile projectilePrefab;
+
+    [Tooltip("화살 비행 속도(m/s). 느릴수록 옆걸음으로 피하기 쉽다")]
+    [Min(1f)] public float projectileSpeed = 12f;
 
     [Header("Charger 전용 — 자리만 (미구현)")]
     [Tooltip("돌진 전 예비 동작 시간(초). 회피 유도가 이 유형의 존재 이유다(§6-3)")]
