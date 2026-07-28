@@ -891,7 +891,7 @@ public static class DarkSlashVfxPlayModeValidator
                 "Dark Slash ribbon mesh did not expire after recovery.");
         }
 
-        unsupportedAttackIndex = 1;
+        unsupportedAttackIndex = 2;
         ribbonSerialBeforeUnsupported =
             darkSlashVfx.RibbonSampleSerial;
         playerController.RequestEditorAttack(
@@ -940,15 +940,6 @@ public static class DarkSlashVfxPlayModeValidator
                     " did not finish.");
             }
 
-            return;
-        }
-
-        if (unsupportedAttackIndex == 1)
-        {
-            unsupportedAttackIndex = 2;
-            playerController.RequestEditorAttack(
-                unsupportedAttackIndex);
-            SetStage(Stage.WaitUnsupportedStart);
             return;
         }
 
@@ -1556,7 +1547,8 @@ public static class DarkSlashVfxPlayModeValidator
             "AudioCue=Excluded",
             "Runtime=RigidPoseArcMesh+SpatialUV0+AgeUV1",
             "AttackIndex=0",
-            "ExcludedAttackIndices=1,2",
+            "SupportedAttackIndices=0,1",
+            "ExcludedAttackIndices=2",
             "BufferedPrimaryRestart=PASS",
             "AttackFrameRate=" +
             Format(darkSlashVfx.PrimaryAttackFrameRate),

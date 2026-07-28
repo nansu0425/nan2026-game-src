@@ -441,6 +441,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
 
     void Awake()
     {
+        if (GetComponent<DarkKnightQSkillGroundVfx>() == null)
+            gameObject.AddComponent<DarkKnightQSkillGroundVfx>();
         ResolveDependencies();
     }
 

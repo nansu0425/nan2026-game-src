@@ -29,12 +29,20 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     [SerializeField, Min(0)] int secondSlashStartFrame = 30;
     [SerializeField, Min(1)] int secondSlashEndFrame = 34;
 
+    [Header("AS_HK_Combo5 Q slash frames")]
+    [SerializeField, Min(0)] int qAttackIndex = 1;
+    [SerializeField, Min(1f)] float qAttackFrameRate = 30f;
+    [SerializeField, Min(0)] int qSlashStartFrame = 28;
+    [SerializeField, Min(1)] int qSlashEndFrame = 46;
+
     [Header("Dark Knight sword")]
     [SerializeField] string swordObjectName = "DarkKnightSword";
     [SerializeField] Vector3 ribbonBaseLocalPosition =
         new(0f, 0f, 0.2f);
     [SerializeField] Vector3 ribbonTipLocalPosition =
         new(0f, 0f, 1.2f);
+    [SerializeField, Min(1f)] float primaryRibbonTipScale = 2f;
+    [SerializeField, Min(1f)] float qRibbonTipScale = 3f;
 
     [Header("WebGL trail budget")]
     [SerializeField, Min(0.005f)] float ribbonSampleInterval =
@@ -114,8 +122,8 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     public bool IsEffectActive =>
         attackSource != null &&
         attackSource.IsAttacking &&
-        attackSource.CurrentAttackIndex ==
-        primaryAttackIndex;
+        (attackSource.CurrentAttackIndex == primaryAttackIndex ||
+         attackSource.CurrentAttackIndex == qAttackIndex);
     public bool IsSlashTrailEmitting => slashTrailEmitting;
     public int CurrentAttackIndex =>
         attackSource != null
@@ -148,6 +156,9 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     public float SecondSlashEndTime =>
         FrameToAttackTime(secondSlashEndFrame);
     public int PrimaryAttackIndex => primaryAttackIndex;
+    public int QAttackIndex => qAttackIndex;
+    public int QSlashStartFrame => qSlashStartFrame;
+    public int QSlashEndFrame => qSlashEndFrame;
     public int ActiveRibbonSampleCount => ribbonSampleCount;
     public int ActiveRibbonParticleCount => ribbonSampleCount;
     public int ActiveRibbonVertexCount => ribbonVertexCount;
@@ -226,9 +237,12 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 
         bool attacking = attackSource.IsAttacking;
         int attackIndex = attackSource.CurrentAttackIndex;
+        bool primaryAttack =
+            attacking && attackIndex == primaryAttackIndex;
+        bool qAttack =
+            attacking && attackIndex == qAttackIndex;
         bool supportedAttack =
-            attacking &&
-            attackIndex == primaryAttackIndex;
+            primaryAttack || qAttack;
         float normalizedTime =
             attackSource.AttackNormalizedTime;
         float attackElapsedTime =
@@ -253,20 +267,32 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 Mathf.Min(
                     previousAttackElapsedTime,
                     attackElapsedTime);
-            ProcessSlashWindow(
-                0,
-                FirstSlashStartTime,
-                FirstSlashEndTime,
-                frameStartTime,
-                attackElapsedTime);
-            ProcessSlashWindow(
-                1,
-                SecondSlashStartTime,
-                SecondSlashEndTime,
-                frameStartTime,
-                attackElapsedTime);
+            if (primaryAttack)
+            {
+                ProcessSlashWindow(
+                    0,
+                    FirstSlashStartTime,
+                    FirstSlashEndTime,
+                    frameStartTime,
+                    attackElapsedTime);
+                ProcessSlashWindow(
+                    1,
+                    SecondSlashStartTime,
+                    SecondSlashEndTime,
+                    frameStartTime,
+                    attackElapsedTime);
+            }
+            else
+            {
+                ProcessSlashWindow(
+                    2,
+                    QSlashStartTime,
+                    QSlashEndTime,
+                    frameStartTime,
+                    attackElapsedTime);
+            }
 
-            if (!IsInsideSlashWindow(attackElapsedTime))
+            if (!IsInsideSlashWindow(attackIndex, attackElapsedTime))
             {
                 activeSlashWindowIndex = -1;
                 activeRibbonSegmentId = -1;
@@ -326,6 +352,12 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             Mathf.Max(
                 secondSlashStartFrame + 1,
                 secondSlashEndFrame);
+        qAttackIndex = Mathf.Max(0, qAttackIndex);
+        qAttackFrameRate = Mathf.Max(1f, qAttackFrameRate);
+        qSlashStartFrame = Mathf.Max(0, qSlashStartFrame);
+        qSlashEndFrame = Mathf.Max(qSlashStartFrame + 1, qSlashEndFrame);
+        primaryRibbonTipScale = Mathf.Max(1f, primaryRibbonTipScale);
+        qRibbonTipScale = Mathf.Max(1f, qRibbonTipScale);
         ribbonSampleInterval =
             Mathf.Max(0.005f, ribbonSampleInterval);
         ribbonTrailLifetime =
@@ -477,8 +509,23 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                Mathf.Max(primaryAttackFrameRate, 1f);
     }
 
-    bool IsInsideSlashWindow(float attackTime)
+    float QFrameToAttackTime(int frame)
     {
+        return Mathf.Max(frame, 0) /
+               Mathf.Max(qAttackFrameRate, 1f);
+    }
+
+    float QSlashStartTime => QFrameToAttackTime(qSlashStartFrame);
+    float QSlashEndTime => QFrameToAttackTime(qSlashEndFrame);
+
+    bool IsInsideSlashWindow(int attackIndex, float attackTime)
+    {
+        if (attackIndex == qAttackIndex)
+        {
+            return attackTime >= QSlashStartTime &&
+                   attackTime < QSlashEndTime;
+        }
+
         return
             (attackTime >= FirstSlashStartTime &&
              attackTime < FirstSlashEndTime) ||
@@ -612,10 +659,12 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 
     void UpdateBladePose()
     {
+        Vector3 currentTipLocalPosition =
+            GetCurrentRibbonTipLocalPosition();
         ribbonBaseWorldPosition =
             sword.TransformPoint(ribbonBaseLocalPosition);
         ribbonTipWorldPosition =
-            sword.TransformPoint(ribbonTipLocalPosition);
+            sword.TransformPoint(currentTipLocalPosition);
         currentRibbonPose =
             new RibbonPose
             {
@@ -664,8 +713,26 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         pose.Tip =
             TransformRibbonPoint(
                 pose,
-                ribbonTipLocalPosition);
+                GetCurrentRibbonTipLocalPosition());
         return pose;
+    }
+
+    Vector3 GetCurrentRibbonTipLocalPosition()
+    {
+        bool qAttackActive =
+            attackSource != null &&
+            attackSource.IsAttacking &&
+            attackSource.CurrentAttackIndex == qAttackIndex;
+        if (qAttackActive)
+            return ribbonTipLocalPosition * Mathf.Max(1f, qRibbonTipScale);
+
+        bool primaryAttackActive =
+            attackSource != null &&
+            attackSource.IsAttacking &&
+            attackSource.CurrentAttackIndex == primaryAttackIndex;
+        return primaryAttackActive
+            ? ribbonTipLocalPosition * Mathf.Max(1f, primaryRibbonTipScale)
+            : ribbonTipLocalPosition;
     }
 
     static Vector3 TransformRibbonPoint(
