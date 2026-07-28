@@ -12,32 +12,42 @@
 * text=auto eol=lf
 
 # -------------------------------------------------------------
-# Unity YAML 에셋 (텍스트, LF 고정)
+# Unity 에셋 (텍스트면 LF 고정, 바이너리면 손대지 않음)
 # merge=unityyamlmerge 는 팀원이 UnityYAMLMerge(Smart Merge)를
 # git config에 등록하면 동작. 미등록 시 git 기본 merge로 fallback.
+#
+# 반드시 `text` 가 아니라 `text=auto` 여야 한다.
+# 명시적 `text` 는 내용 검사를 건너뛰고 무조건 CRLF→LF 정규화를 적용한다.
+# 이 확장자들은 Force Text 모드에서도 일부가 바이너리로 저장되며
+# (TerrainData·NavMesh·LightingData 같은 자동 생성 .asset 이 대표적),
+# 그런 파일에 정규화가 걸리면 blob 안의 0x0D 바이트가 삭제돼 에셋이 조용히
+# 깨진다. 로컬 작업본은 그대로라 PIE·로컬 빌드는 멀쩡하고 CI 의 fresh
+# checkout 에서만 깨지므로 발견이 매우 늦다(실제로 Terrain-Stage01.asset 이
+# 이렇게 1바이트 손실돼 배포본에서 바닥이 사라졌다).
+# `text=auto` 는 NUL 을 포함한 파일을 바이너리로 판정해 정규화에서 제외한다.
 # -------------------------------------------------------------
-*.unity           text eol=lf merge=unityyamlmerge
-*.prefab          text eol=lf merge=unityyamlmerge
-*.asset           text eol=lf merge=unityyamlmerge
-*.meta            text eol=lf merge=unityyamlmerge
-*.mat             text eol=lf merge=unityyamlmerge
-*.anim            text eol=lf merge=unityyamlmerge
-*.controller      text eol=lf merge=unityyamlmerge
-*.overrideController text eol=lf merge=unityyamlmerge
-*.physicMaterial  text eol=lf merge=unityyamlmerge
-*.physicsMaterial2D text eol=lf merge=unityyamlmerge
-*.playable        text eol=lf merge=unityyamlmerge
-*.mask            text eol=lf merge=unityyamlmerge
-*.brush           text eol=lf merge=unityyamlmerge
-*.flare           text eol=lf merge=unityyamlmerge
-*.fontsettings    text eol=lf merge=unityyamlmerge
-*.guiskin         text eol=lf merge=unityyamlmerge
-*.giparams        text eol=lf merge=unityyamlmerge
-*.renderTexture   text eol=lf merge=unityyamlmerge
-*.spriteatlas     text eol=lf merge=unityyamlmerge
-*.terrainlayer    text eol=lf merge=unityyamlmerge
-*.mixer           text eol=lf merge=unityyamlmerge
-*.shadervariants  text eol=lf merge=unityyamlmerge
+*.unity           text=auto eol=lf merge=unityyamlmerge
+*.prefab          text=auto eol=lf merge=unityyamlmerge
+*.asset           text=auto eol=lf merge=unityyamlmerge
+*.meta            text=auto eol=lf merge=unityyamlmerge
+*.mat             text=auto eol=lf merge=unityyamlmerge
+*.anim            text=auto eol=lf merge=unityyamlmerge
+*.controller      text=auto eol=lf merge=unityyamlmerge
+*.overrideController text=auto eol=lf merge=unityyamlmerge
+*.physicMaterial  text=auto eol=lf merge=unityyamlmerge
+*.physicsMaterial2D text=auto eol=lf merge=unityyamlmerge
+*.playable        text=auto eol=lf merge=unityyamlmerge
+*.mask            text=auto eol=lf merge=unityyamlmerge
+*.brush           text=auto eol=lf merge=unityyamlmerge
+*.flare           text=auto eol=lf merge=unityyamlmerge
+*.fontsettings    text=auto eol=lf merge=unityyamlmerge
+*.guiskin         text=auto eol=lf merge=unityyamlmerge
+*.giparams        text=auto eol=lf merge=unityyamlmerge
+*.renderTexture   text=auto eol=lf merge=unityyamlmerge
+*.spriteatlas     text=auto eol=lf merge=unityyamlmerge
+*.terrainlayer    text=auto eol=lf merge=unityyamlmerge
+*.mixer           text=auto eol=lf merge=unityyamlmerge
+*.shadervariants  text=auto eol=lf merge=unityyamlmerge
 
 # 코드/설정 텍스트 파일
 *.cs              text diff=csharp
