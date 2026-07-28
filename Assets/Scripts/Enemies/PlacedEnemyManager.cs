@@ -144,7 +144,18 @@ public sealed class PlacedEnemyManager : MonoBehaviour
             InitializeEnemies();
     }
 
-    void OnStageStarted(int stage) => BeginStage();
+    /// <summary>
+    /// <b>명시적인 새 스테이지 신호는 언제나 재초기화한다.</b> 켜진 채로 다음 스테이지가
+    /// 시작되는 씬이 있기 때문이다 — 구역을 껐다 켜는 <see cref="BattleStageAreas"/> 가
+    /// 없는 테스트 씬에서는 <see cref="OnDisable"/> 이 영영 오지 않아
+    /// <see cref="initialized"/> 가 true 로 굳고, 그러면 스테이지가 넘어가도 적이
+    /// 부활하지 않아 <b>더 잡을 적도 떨어질 전리품도 없어진다.</b>
+    /// </summary>
+    void OnStageStarted(int stage)
+    {
+        initialized = false;
+        BeginStage();
+    }
 
     /// <summary>
     /// 스테이지 (재)시작 — §8-2 의 "씬 재로드 없는 초기화"가 적 쪽에서 하는 일.
@@ -153,7 +164,8 @@ public sealed class PlacedEnemyManager : MonoBehaviour
     /// </summary>
     void BeginStage()
     {
-        // OnEnable 과 OnStageStarted 두 경로가 있다. 어느 쪽이 먼저 와도 한 번만 돈다.
+        // OnEnable 과 OnStageStarted 두 경로가 <b>같은 스테이지 시작</b>에 대해 겹치는
+        // 것만 막는다. 새 스테이지가 오면 OnStageStarted 가 이 플래그를 먼저 내린다.
         if (initialized)
             return;
 
