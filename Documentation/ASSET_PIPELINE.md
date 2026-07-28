@@ -542,7 +542,7 @@ Editor 메뉴에서 실행하는 검사 하나로 통합합니다. 항목은 **�
 | 10 | itch.io 병행 배포 | 대기 | 주최측 답장 | P2 |
 | 11 | §0·§4-3 의 "기획 없음" 전제 재검토 | 대기 | `GAME_DESIGN.md` 가 추가되면서 적·캐릭터 구성이 생겼다. §4-3 "개수" 빈칸을 채울 수 있는지 확인하고 단가 × 개수로 예산 소계를 낸다 | P1 |
 | 12 | **`MannyAnimationSetup` 을 일반화할 것인가 정리할 것인가** | 대기 | 씬은 DarkKnight 로 갔는데 스크립트는 Manny 경로를 하드코딩한다. 규칙 18 이 피해는 막았지만 간극은 남는다. 규칙 4 대로 캐릭터 무관하게 일반화할지, 부트스트랩 역할이 끝났으니 정리할지 **원작자 판단**. `MannyAnimationPlayModeValidator` 도 Manny 컨트롤러 구조를 기대하므로 함께 판단한다 (§2-7) | P1 |
-| 13 | 고아 에셋 삭제 | 대기 | `Animations/Default/MF_Unarmed_Jog_Fwd.fbx`(1.2MB)와 `Generated/Manny_Run_InPlace.anim` 은 참조가 0 이다(코드·에셋 모두 확인). `FMCBaseLocomotion/Jog/` 에 대체본이 있다. 8 방향 로코모션 작업자 확인 후 삭제. **빌드 용량은 줄지 않는다** — 참조 없는 에셋은 빌드에 포함되지 않으므로 clone·import 무게만 준다 | P2 |
+| 13 | 고아 에셋 삭제 | **완료 (2026-07-27)** | 현재 `Assets/Animations/` 20개에 포함되지 않는 기존 Manny 애니메이션 34개와 `.meta`를 삭제해 소스 약 326.3MiB를 정리했다. Setup의 Idle 재생성 원본 `MM_Idle.fbx`와 런타임 필수 설정 `MannyLocomotionSyncProfile.asset`은 유지한다. **빌드 용량은 줄지 않는다** — 참조 없는 에셋은 빌드에 포함되지 않으므로 clone·import 무게만 준다 | P2 |
 | 14 | **첫 플레이까지의 로딩 시간** (§4-5 의 1차 지표) | **미측정** | [PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) §6-5 의 절차로 재고 기준선을 세운다. 크기 예산은 이것의 대리 지표일 뿐이므로 이쪽이 상위 기준이다 | **P0** |
 | 15 | **`Assets/Dark_Knight/Textures/` 의 import 설정** | **규칙 10 위반 (확인)** | 15장이 `maxTextureSize: 4096`·WebGL override 없음이고 씬이 참조한다. 규칙 10 의 캐릭터 512 를 해상도에서 8배 넘으며, 이 상태로 빌드하면 [PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) §4 의 목표선 55MB 를 초과한다. 규칙 4 의 postprocessor 로 강제할지 개별 조정할지 결정 | **P0** |
 
