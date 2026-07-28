@@ -573,6 +573,20 @@ public sealed class DarkKnightImpactDistortionRendererFeature
                 stencilBuilder.UseTexture(
                     groundVisibility,
                     AccessFlags.Read);
+                // On WebGL's native render-pass path, binding only the
+                // camera depth target can leave the camera color target's
+                // first-use clear until the following opaque pass. That
+                // clear also wipes the stencil value written here. Bind the
+                // color target now so the camera clear happens before the
+                // stencil draw. The mask shader uses ColorMask 0, so this
+                // pass does not alter the camera color.
+                if (resourceData.activeColorTexture.IsValid())
+                {
+                    stencilBuilder.SetRenderAttachment(
+                        resourceData.activeColorTexture,
+                        0,
+                        AccessFlags.ReadWrite);
+                }
                 stencilBuilder.SetRenderAttachmentDepth(
                     resourceData.activeDepthTexture,
                     AccessFlags.ReadWrite);

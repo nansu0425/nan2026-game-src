@@ -10,6 +10,10 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     const int GroundLayer = 6;
     const string ShaderResourcePath =
         "VFX/GroundImpact/Dark/DarkGroundScorch";
+    const string CrevasseStencilShaderResourcePath =
+        "VFX/GroundImpact/Dark/DarkECrevasseDepthMask";
+    const string CrevasseInteriorShaderResourcePath =
+        "VFX/GroundImpact/Dark/DarkECrevasseInterior";
     const string RadialShaderResourcePath =
         "VFX/GroundImpact/Dark/DarkRadialLightning";
     const string ImpactFrameShaderResourcePath =
@@ -19,8 +23,11 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     const string MaskTextureName = "T_GroundImpact_BlockMask";
     const string NormalTextureName = "T_GroundImpact_BlockNormal";
     const string NoiseTextureName = "T_GroundImpact_Noise";
+    const string WallTextureName = "T_ECrevasse_Wall";
     const float DependencyRetryInterval = 1f;
     const int MaximumRaycastHits = 12;
+    const int CrevasseStencilRenderQueue = 1800;
+    const int CrevasseInteriorRenderQueue = 2005;
 
     static readonly int ProgressProperty =
         Shader.PropertyToID("_Progress");
@@ -32,10 +39,20 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         Shader.PropertyToID("_NoiseOffset");
     static readonly int RevealProperty =
         Shader.PropertyToID("_Reveal");
-    static readonly int AtlasFrameProperty =
-        Shader.PropertyToID("_AtlasFrame");
+    static readonly int ElapsedProperty =
+        Shader.PropertyToID("_Elapsed");
+    static readonly int TravelDurationProperty =
+        Shader.PropertyToID("_TravelDuration");
+    static readonly int HotDurationProperty =
+        Shader.PropertyToID("_HotDuration");
+    static readonly int HoldDurationProperty =
+        Shader.PropertyToID("_HoldDuration");
+    static readonly int FadeDurationProperty =
+        Shader.PropertyToID("_FadeDuration");
     static readonly int SeedProperty =
         Shader.PropertyToID("_Seed");
+    static readonly int AtlasFrameProperty =
+        Shader.PropertyToID("_AtlasFrame");
     static readonly int ImpactCenterProperty =
         Shader.PropertyToID("_ImpactCenter");
     static readonly int ImpactAspectProperty =
@@ -60,7 +77,28 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField, Range(9, 33)] int gridColumns = 25;
     [SerializeField, Range(9, 33)] int gridRows = 25;
 
-    [Header("Shallow crater mesh")]
+    [Header("Stencil-cut circular crevasse")]
+    [SerializeField, Range(0.25f, 2.5f)]
+    float circularCrevasseDepth = 1.4f;
+    [SerializeField, Range(0.05f, 0.45f)]
+    float circularMinimumDepthRatio = 0.18f;
+    [SerializeField, Range(0.05f, 0.8f)]
+    float circularHoleThreshold = 0.28f;
+    [SerializeField]
+    Color circularShallowWallColor =
+        new(0.18f, 0.02f, 0.008f, 1f);
+    [SerializeField]
+    Color circularDeepWallColor =
+        new(0.07f, 0.0015f, 0.0005f, 1f);
+    [SerializeField, ColorUsage(true, true)]
+    Color circularCoreColor =
+        new(1.8f, 0.025f, 0.003f, 1f);
+    [SerializeField, Range(0f, 4f)]
+    float circularInteriorEmission = 1.35f;
+    [SerializeField, Range(0.25f, 3f)]
+    float circularWallContrast = 1.55f;
+
+    [Header("Raised crater edge mesh")]
     [SerializeField, Range(0f, 0.2f)] float craterRimHeight = 0.16f;
     [SerializeField, Range(0.35f, 0.9f)]
     float craterRimRadiusRatio = 0.7f;
@@ -213,6 +251,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     Transform sword;
     Transform runtimeRoot;
     Material runtimeMaterial;
+    Material runtimeCrevasseStencilMaterial;
+    Material runtimeCrevasseInteriorMaterial;
     Material runtimeShockwaveMaterial;
     Material runtimeRadialBoltMaterial;
     Material runtimeImpactFrameMaterial;
@@ -288,6 +328,11 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         public Mesh Mesh;
         public MeshRenderer Renderer;
         public MaterialPropertyBlock Properties;
+        public MeshRenderer StencilRenderer;
+        public MaterialPropertyBlock StencilProperties;
+        public Mesh InteriorMesh;
+        public MeshRenderer InteriorRenderer;
+        public MaterialPropertyBlock InteriorProperties;
         public Vector3[] Vertices;
         public Vector3[] Normals;
         public Vector2[] Uvs;
@@ -545,6 +590,26 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         circularCrackRadius = Mathf.Max(0.5f, circularCrackRadius);
         gridColumns = Mathf.Clamp(gridColumns, 9, 33);
         gridRows = Mathf.Clamp(gridRows, 9, 33);
+        circularCrevasseDepth = Mathf.Clamp(
+            circularCrevasseDepth,
+            0.25f,
+            2.5f);
+        circularMinimumDepthRatio = Mathf.Clamp(
+            circularMinimumDepthRatio,
+            0.05f,
+            0.45f);
+        circularHoleThreshold = Mathf.Clamp(
+            circularHoleThreshold,
+            0.05f,
+            0.8f);
+        circularInteriorEmission = Mathf.Clamp(
+            circularInteriorEmission,
+            0f,
+            4f);
+        circularWallContrast = Mathf.Clamp(
+            circularWallContrast,
+            0.25f,
+            3f);
         craterRimHeight = Mathf.Clamp(craterRimHeight, 0f, 0.2f);
         craterRimRadiusRatio = Mathf.Clamp(
             craterRimRadiusRatio,
@@ -736,6 +801,20 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         Shader shader = Resources.Load<Shader>(ShaderResourcePath);
         if (shader == null)
             shader = Shader.Find("NAN2026/VFX/Dark Ground Scorch");
+        Shader crevasseStencilShader = Resources.Load<Shader>(
+            CrevasseStencilShaderResourcePath);
+        if (crevasseStencilShader == null)
+        {
+            crevasseStencilShader = Shader.Find(
+                "NAN2026/VFX/Dark E Crevasse Stencil Mask");
+        }
+        Shader crevasseInteriorShader = Resources.Load<Shader>(
+            CrevasseInteriorShaderResourcePath);
+        if (crevasseInteriorShader == null)
+        {
+            crevasseInteriorShader = Shader.Find(
+                "NAN2026/VFX/Dark E Crevasse Interior");
+        }
         Shader radialShader = Resources.Load<Shader>(
             RadialShaderResourcePath);
         if (radialShader == null)
@@ -756,15 +835,20 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             TextureResourceRoot + NormalTextureName);
         Texture2D noiseTexture = Resources.Load<Texture2D>(
             TextureResourceRoot + NoiseTextureName);
+        Texture2D wallTexture = Resources.Load<Texture2D>(
+            TextureResourceRoot + WallTextureName);
         bool hasDistortionResources =
             !enableImpactDistortion ||
             HasVefectsImpactDistortionAssets;
         if (shader == null ||
+            crevasseStencilShader == null ||
+            crevasseInteriorShader == null ||
             radialShader == null ||
             impactFrameShader == null ||
             packedMask == null ||
             normalTexture == null ||
             noiseTexture == null ||
+            wallTexture == null ||
             vefectsShockwaveMesh == null ||
             vefectsZapTexture == null ||
             vefectsImpactNoiseTexture == null ||
@@ -775,7 +859,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             {
                 Debug.LogError(
                     "Dark ground impact resources are incomplete. The " +
-                    "Resources mask/normal shaders and textures plus the " +
+                    "Resources mask/normal/stencil/interior shaders and " +
+                    "textures plus the " +
                     "serialized Vefects " +
                     "Depth_02 mesh, zap texture, blue-noise texture, and " +
                     "radial-core LUT plus shockwave-distortion textures are " +
@@ -831,6 +916,60 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         runtimeMaterial.SetFloat("_RevealJitter", revealJitter);
         runtimeMaterial.SetFloat("_HotFrontWidth", hotFrontWidth);
         runtimeMaterial.SetFloat("_NoiseTiling", noiseTiling);
+
+        runtimeCrevasseStencilMaterial =
+            new Material(crevasseStencilShader)
+            {
+                name =
+                    "MI_DarkCircularCrevasseStencil_Runtime",
+                hideFlags = HideFlags.DontSave,
+                renderQueue = CrevasseStencilRenderQueue
+            };
+        runtimeCrevasseStencilMaterial.SetTexture(
+            "_HoleMask",
+            packedMask);
+        runtimeCrevasseStencilMaterial.SetTexture(
+            "_NoiseTex",
+            noiseTexture);
+        runtimeCrevasseStencilMaterial.SetFloat(
+            "_RadialReveal",
+            1f);
+        runtimeCrevasseStencilMaterial.SetFloat(
+            "_HoleThreshold",
+            circularHoleThreshold);
+
+        runtimeCrevasseInteriorMaterial =
+            new Material(crevasseInteriorShader)
+            {
+                name =
+                    "MI_DarkCircularCrevasseInterior_Runtime",
+                hideFlags = HideFlags.DontSave,
+                renderQueue = CrevasseInteriorRenderQueue
+            };
+        runtimeCrevasseInteriorMaterial.SetTexture(
+            "_WallTex",
+            wallTexture);
+        runtimeCrevasseInteriorMaterial.SetTexture(
+            "_NoiseTex",
+            noiseTexture);
+        runtimeCrevasseInteriorMaterial.SetColor(
+            "_ShallowColor",
+            circularShallowWallColor);
+        runtimeCrevasseInteriorMaterial.SetColor(
+            "_DeepColor",
+            circularDeepWallColor);
+        runtimeCrevasseInteriorMaterial.SetColor(
+            "_CoreColor",
+            circularCoreColor);
+        runtimeCrevasseInteriorMaterial.SetFloat(
+            "_EmissionIntensity",
+            circularInteriorEmission);
+        runtimeCrevasseInteriorMaterial.SetFloat(
+            "_WallContrast",
+            circularWallContrast);
+        runtimeCrevasseInteriorMaterial.SetFloat(
+            "_RadialReveal",
+            1f);
 
         runtimeShockwaveMaterial = new Material(radialShader)
         {
@@ -1139,6 +1278,47 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         meshRenderer.sharedMaterial = runtimeMaterial;
         ConfigureEffectRenderer(meshRenderer, 4);
 
+        GameObject stencilObject =
+            new("CircularCrevasseStencilMask");
+        stencilObject.hideFlags = HideFlags.DontSave;
+        stencilObject.layer = gameObject.layer;
+        stencilObject.transform.SetParent(
+            scorchObject.transform,
+            false);
+        MeshFilter stencilFilter =
+            stencilObject.AddComponent<MeshFilter>();
+        MeshRenderer stencilRenderer =
+            stencilObject.AddComponent<MeshRenderer>();
+        stencilFilter.sharedMesh = mesh;
+        stencilRenderer.sharedMaterial =
+            runtimeCrevasseStencilMaterial;
+        ConfigureEffectRenderer(stencilRenderer, 0);
+
+        GameObject interiorObject =
+            new("CircularCrevasseLitInterior");
+        interiorObject.hideFlags = HideFlags.DontSave;
+        interiorObject.layer = gameObject.layer;
+        interiorObject.transform.SetParent(
+            scorchObject.transform,
+            false);
+        Mesh interiorMesh = new()
+        {
+            name =
+                $"DarkCircularCrevasseInterior_RuntimeMesh_{index}",
+            hideFlags = HideFlags.DontSave,
+            indexFormat = IndexFormat.UInt16
+        };
+        interiorMesh.MarkDynamic();
+        MeshFilter interiorFilter =
+            interiorObject.AddComponent<MeshFilter>();
+        MeshRenderer interiorRenderer =
+            interiorObject.AddComponent<MeshRenderer>();
+        interiorFilter.sharedMesh = interiorMesh;
+        interiorRenderer.sharedMaterial =
+            runtimeCrevasseInteriorMaterial;
+        ConfigureEffectRenderer(interiorRenderer, -1);
+        interiorRenderer.receiveShadows = true;
+
         GameObject shockwaveObject = new("VefectsShockwaveDome");
         shockwaveObject.hideFlags = HideFlags.DontSave;
         shockwaveObject.layer = gameObject.layer;
@@ -1203,6 +1383,11 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             Mesh = mesh,
             Renderer = meshRenderer,
             Properties = new MaterialPropertyBlock(),
+            StencilRenderer = stencilRenderer,
+            StencilProperties = new MaterialPropertyBlock(),
+            InteriorMesh = interiorMesh,
+            InteriorRenderer = interiorRenderer,
+            InteriorProperties = new MaterialPropertyBlock(),
             Vertices = new Vector3[vertexCount],
             Normals = new Vector3[vertexCount],
             Uvs = new Vector2[vertexCount],
@@ -1488,6 +1673,13 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         instance.ShockwaveActive = true;
         instance.GameObject.SetActive(true);
         instance.Renderer.enabled = enableGroundScorchRendering;
+        instance.StencilRenderer.enabled =
+            enableGroundScorchRendering;
+        instance.InteriorRenderer.enabled =
+            enableGroundScorchRendering;
+        DarkKnightCrevasseStencilRuntime.SetActive(
+            instance.GameObject,
+            enableGroundScorchRendering);
         instance.ShockwaveObject.SetActive(true);
         instance.ShockwaveRenderer.enabled =
             enableShockwaveDomeRendering;
@@ -2242,7 +2434,86 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             true);
         instance.Mesh.RecalculateNormals();
         instance.Mesh.RecalculateBounds();
+        if (!BuildCircularInteriorMesh(instance, indexCount))
+            return false;
         triangleCount = indexCount / 3;
+        return true;
+    }
+
+    bool BuildCircularInteriorMesh(
+        ScorchInstance instance,
+        int indexCount)
+    {
+        if (instance.InteriorMesh == null ||
+            indexCount < 3)
+        {
+            return false;
+        }
+
+        int vertexCount = instance.Vertices.Length;
+        Vector3[] vertices = new Vector3[vertexCount];
+        Vector2[] wallUvs = new Vector2[vertexCount];
+        Vector2[] flowUvs = new Vector2[vertexCount];
+        Color[] colors = new Color[vertexCount];
+
+        for (int vertexIndex = 0;
+             vertexIndex < vertexCount;
+             vertexIndex++)
+        {
+            Vector2 uv = instance.Uvs[vertexIndex];
+            Vector2 centered = (uv - Vector2.one * 0.5f) * 2f;
+            float radial = centered.magnitude;
+            float centerDepth =
+                1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(radial));
+            float outerFade =
+                1f - Mathf.SmoothStep(
+                    0f,
+                    1f,
+                    Mathf.InverseLerp(0.88f, 1.04f, radial));
+            float depthRatio =
+                Mathf.Lerp(
+                    circularMinimumDepthRatio,
+                    1f,
+                    centerDepth) *
+                outerFade;
+            Vector3 localNormal = instance.Normals[vertexIndex];
+            if (localNormal.sqrMagnitude <= 0.0001f)
+                localNormal = Vector3.up;
+            else
+                localNormal.Normalize();
+
+            vertices[vertexIndex] =
+                instance.Vertices[vertexIndex] -
+                localNormal *
+                (surfaceOffset +
+                 circularCrevasseDepth * depthRatio);
+            wallUvs[vertexIndex] = uv * 3.5f;
+            flowUvs[vertexIndex] =
+                new Vector2(Mathf.Clamp01(radial), depthRatio);
+            float coreWeight =
+                Mathf.Lerp(
+                    0.12f,
+                    1f,
+                    depthRatio * depthRatio);
+            colors[vertexIndex] =
+                new Color(coreWeight, 0f, 0f, 1f);
+        }
+
+        Mesh mesh = instance.InteriorMesh;
+        mesh.Clear(false);
+        mesh.vertices = vertices;
+        mesh.uv = wallUvs;
+        mesh.uv2 = flowUvs;
+        mesh.colors = colors;
+        mesh.SetIndices(
+            instance.Indices,
+            0,
+            indexCount,
+            MeshTopology.Triangles,
+            0,
+            true);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
         return true;
     }
 
@@ -2555,6 +2826,44 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 0f,
                 0f));
         instance.Renderer.SetPropertyBlock(instance.Properties);
+
+        ApplyCircularCrevasseProperties(
+            instance.StencilProperties,
+            age,
+            progress,
+            instance.NoiseOffset.x);
+        instance.StencilRenderer.SetPropertyBlock(
+            instance.StencilProperties);
+
+        ApplyCircularCrevasseProperties(
+            instance.InteriorProperties,
+            age,
+            progress,
+            instance.NoiseOffset.x);
+        instance.InteriorRenderer.SetPropertyBlock(
+            instance.InteriorProperties);
+    }
+
+    void ApplyCircularCrevasseProperties(
+        MaterialPropertyBlock properties,
+        float elapsed,
+        float reveal,
+        float seed)
+    {
+        properties.Clear();
+        properties.SetFloat(RevealProperty, reveal);
+        properties.SetFloat(ElapsedProperty, elapsed);
+        properties.SetFloat(
+            TravelDurationProperty,
+            growthDuration);
+        properties.SetFloat(
+            HotDurationProperty,
+            growthDuration + hotHoldDuration);
+        properties.SetFloat(
+            HoldDurationProperty,
+            growthDuration + scorchHoldDuration);
+        properties.SetFloat(FadeDurationProperty, fadeDuration);
+        properties.SetFloat(SeedProperty, seed);
     }
 
     void DeactivateInstance(ScorchInstance instance)
@@ -2570,8 +2879,15 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 ParticleSystemStopBehavior.StopEmittingAndClear);
         }
         instance.Active = false;
+        DarkKnightCrevasseStencilRuntime.SetActive(
+            instance.GameObject,
+            false);
         if (instance.Renderer != null)
             instance.Renderer.enabled = false;
+        if (instance.StencilRenderer != null)
+            instance.StencilRenderer.enabled = false;
+        if (instance.InteriorRenderer != null)
+            instance.InteriorRenderer.enabled = false;
         if (instance.GameObject != null)
             instance.GameObject.SetActive(false);
     }
@@ -2599,8 +2915,13 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 if (instance == null)
                     continue;
 
+                DarkKnightCrevasseStencilRuntime.SetActive(
+                    instance.GameObject,
+                    false);
                 DestroyRuntimeObject(instance.Mesh);
                 instance.Mesh = null;
+                DestroyRuntimeObject(instance.InteriorMesh);
+                instance.InteriorMesh = null;
                 DestroyRuntimeObject(instance.RadialBoltMesh);
                 instance.RadialBoltMesh = null;
             }
@@ -2645,6 +2966,10 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         }
         DestroyRuntimeObject(runtimeMaterial);
         runtimeMaterial = null;
+        DestroyRuntimeObject(runtimeCrevasseStencilMaterial);
+        runtimeCrevasseStencilMaterial = null;
+        DestroyRuntimeObject(runtimeCrevasseInteriorMaterial);
+        runtimeCrevasseInteriorMaterial = null;
         DestroyRuntimeObject(runtimeShockwaveMaterial);
         runtimeShockwaveMaterial = null;
         DestroyRuntimeObject(runtimeRadialBoltMaterial);
