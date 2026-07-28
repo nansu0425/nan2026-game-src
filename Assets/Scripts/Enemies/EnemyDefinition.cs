@@ -39,6 +39,12 @@ public sealed class EnemyDefinition : ScriptableObject
     [Min(1f)] public float maxHealth = 30f;
     [Min(0.1f)] public float moveSpeed = 3.5f;
 
+    [Header("인지")]
+    [Tooltip("이 거리 안에 플레이어가 들어오면 추격을 시작한다(어그로). 사전 배치 " +
+             "방식(2026-07-28 결정)에서 적은 스폰 즉시 쫓아오지 않고 이 반경으로 " +
+             "교전 시작 시점이 갈린다")]
+    [Min(0.1f)] public float aggroRange = 8f;
+
     [Header("공격 (근접 — Chaser)")]
     [Min(0f)] public float attackDamage = 5f;
 

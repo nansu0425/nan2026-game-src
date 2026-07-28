@@ -2,7 +2,7 @@ using System;
 using UnityEngine;
 
 /// <summary>
-/// 적 한 마리의 행동. 가벼운 enum 상태 머신(추격 → 공격 → 사망)으로,
+/// 적 한 마리의 행동. 가벼운 enum 상태 머신(대기 → 추격 → 공격 → 사망)으로,
 /// <see cref="EnemyDefinition"/> 의 수치를 읽어 움직인다 — 적 종류(§6-3)는 클래스가
 /// 아니라 데이터로 갈린다는 것이 이 구조의 전제다.
 ///
@@ -18,6 +18,13 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 {
     enum State
     {
+        /// <summary>
+        /// 제자리 대기 — 대상이 인식 반경(<see cref="EnemyDefinition.aggroRange"/>)
+        /// 안에 들어오면 추격으로 전이한다. 사전 배치 방식(2026-07-28 결정)의 시작
+        /// 상태다.
+        /// </summary>
+        Idle,
+
         /// <summary>대상을 향해 이동 중.</summary>
         Chase,
 
@@ -64,10 +71,12 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     public EnemyHealth Health { get; private set; }
 
     /// <summary>
-    /// 지금 쫓고 있는 대상. 살아 있지 않으면 <c>null</c>. <see cref="EnemySeparation"/> 이
-    /// 플레이어와의 겹침을 풀 때 읽는다.
+    /// 지금 <b>교전 중인</b>(추격·공격) 대상. 대기 중이거나 살아 있지 않으면
+    /// <c>null</c> — <see cref="EnemySeparation"/> 이 이 값의 유무로 포위 슬롯을
+    /// 배정하므로, 아직 어그로가 끌리지 않은 적이 자리를 점유하면 안 된다.
     /// </summary>
-    public Transform Target => target;
+    public Transform Target =>
+        state == State.Chase || state == State.Attack ? target : null;
 
     IEnemyMover mover;
     EnemyAnimator enemyAnimator;
@@ -125,8 +134,12 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     }
 
     /// <summary>
-    /// 스폰 직후 스포너가 호출한다. 대상은 씬 검색이 아니라 주입으로 받는다 —
-    /// 스포너만 대상을 알면 되고, 적이 씬 구조를 뒤지지 않는다.
+    /// 스테이지 시작 시 매니저가 호출한다. 대상은 씬 검색이 아니라 주입으로 받는다 —
+    /// 매니저만 대상을 알면 되고, 적이 씬 구조를 뒤지지 않는다.
+    ///
+    /// <para><b>주입 즉시 쫓지 않는다.</b> 대기 상태로 시작해 대상이 인식 반경
+    /// (<see cref="EnemyDefinition.aggroRange"/>) 안에 들어와야 추격으로 전이한다 —
+    /// 사전 배치 방식(2026-07-28 결정)에서 교전 시작 시점은 플레이어의 접근이 정한다.</para>
     /// </summary>
     public void Initialize(Transform chaseTarget)
     {
@@ -147,9 +160,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             definition.attackRange * approachDistanceRatio);
         mover?.SetAvoidancePriority(ChasingAvoidancePriority);
         mover?.Warp(transform.position);
-        mover?.StartChasing(target);
         enemyAnimator?.SetAttackInterval(definition.attackInterval);
-        state = State.Chase;
+        state = State.Idle;
     }
 
     void Update()
@@ -173,6 +185,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         switch (state)
         {
+            case State.Idle:
+                UpdateIdle();
+                break;
             case State.Chase:
                 UpdateChase();
                 break;
@@ -180,6 +195,19 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
                 UpdateAttack();
                 break;
         }
+    }
+
+    /// <summary>
+    /// 대상이 인식 반경 안에 들어오면 추격을 시작한다. 평면 거리 비교뿐이라 배치된
+    /// 수십 마리가 매 프레임 돌아도 싸다 — 시야(가림) 판정은 필요해질 때 붙인다.
+    /// </summary>
+    void UpdateIdle()
+    {
+        if (PlanarDistanceToTarget() > definition.aggroRange)
+            return;
+
+        mover?.StartChasing(target);
+        state = State.Chase;
     }
 
     /// <summary>
