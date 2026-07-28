@@ -39,8 +39,8 @@ public static class BattleStagePlayModeValidator
     const int WalkFrameBudget = 900;
 
     /// <summary>
-    /// 고지대 윗면은 2.5m 다. 여기까지 올라와야 "경사로로 고지대에 도달했다"가 되며,
-    /// 중간에 걸려 멈추는 것과 구분된다.
+    /// 스테이지 1 성문 앞 단의 윗면은 2.5m 다. 여기까지 올라와야 "경사로로 고지대에
+    /// 도달했다"가 되며, 중간에 걸려 멈추는 것과 구분된다.
     /// </summary>
     const float RampSuccessFootHeight = 2.45f;
 
@@ -312,6 +312,18 @@ public static class BattleStagePlayModeValidator
             IsOnlyStageActive(2),
             ActiveStageReport());
 
+        // --- V11-c: 구역이 바뀌어도 카메라가 따라 순간이동해야 한다 ---
+        //
+        // 구역 루트는 500m 씩 떨어져 있는데, 컨트롤러의 카메라는 SmoothDamp 로 따라온다.
+        // 전환 때 카메라를 다시 잡아 주지 않으면 <b>그 500m 를 훑고 날아가</b> 플레이어에게는
+        // "다음 방으로 갔다"가 아니라 "어딘가로 던져졌다"로 읽힌다. 여기서 그 거리를 잰다.
+        float cameraGap = MeasureCameraGap();
+        Check(
+            "V11-c 구역 전환 직후 카메라가 플레이어를 잡고 있다",
+            cameraGap < 1f,
+            $"카메라가 있어야 할 곳에서 {cameraGap:0.0}m 떨어져 있음 " +
+            "(SmoothDamp 가 그 거리를 훑으면 전환이 순간이동으로 읽힌다)");
+
         // --- V12: 루프가 엔딩까지 닿는다 ---
         flow.ClearStage();
         flow.ConfirmAugment();
@@ -377,53 +389,78 @@ public static class BattleStagePlayModeValidator
             $"선택중 timeScale=0 → {timeStopped}, 복귀 후 timeScale=1 → {timeResumed}");
     }
 
+    /// <summary>
+    /// <b>세 구역 전부</b>에 대해 "시작점에서 모든 배치 지점까지 걸어서 닿는가"를 본다.
+    ///
+    /// <para>구역 하나만 보던 옛 검사를 넓힌 이유는 지형이 셋으로 갈라졌기 때문이다.
+    /// 그리고 이 검사가 <b>고지대 연결을 자동으로 포함</b>한다 — 스테이지 2 의 성벽 순찰로와
+    /// 3 의 상단 뜰이 배치 지점을 갖고 있으므로, 경사로가 끊기면 여기서 바로 드러난다.</para>
+    /// </summary>
     static void RunNavMeshChecks()
     {
-        Transform start = FindPlayerStart(1);
-        Transform highgroundSpawn = FindSpawnPoint(1, 5);
-        if (start == null || highgroundSpawn == null)
-        {
-            Check("V5 NavMesh 경로", false, "시작점 또는 고지대 스폰 포인트를 찾지 못함");
-            return;
-        }
-
-        bool startOnNavMesh = NavMesh.SamplePosition(
-            start.position, out NavMeshHit startHit, 2f, NavMesh.AllAreas);
-        bool goalOnNavMesh = NavMesh.SamplePosition(
-            highgroundSpawn.position, out NavMeshHit goalHit, 2f, NavMesh.AllAreas);
-
-        Check(
-            "V5-a 시작점과 고지대가 모두 NavMesh 위에 있다",
-            startOnNavMesh && goalOnNavMesh,
-            $"시작점={startOnNavMesh} 고지대={goalOnNavMesh}");
-
-        if (!startOnNavMesh || !goalOnNavMesh)
-            return;
-
-        NavMeshPath path = new();
-        bool calculated = NavMesh.CalculatePath(
-            startHit.position, goalHit.position, NavMesh.AllAreas, path);
-        Check(
-            "V5-b 시작점 → 고지대 경로가 끊기지 않는다",
-            calculated && path.status == NavMeshPathStatus.PathComplete,
-            $"status={path.status} corners={path.corners.Length}");
-
         int offNavMesh = 0;
-        for (int index = 1; index <= 8; index++)
+        int unreachable = 0;
+        int total = 0;
+        string firstFailure = null;
+
+        for (int stage = 1; stage <= BattleStageLayouts.StageCount; stage++)
         {
-            Transform spawn = FindSpawnPoint(1, index);
-            if (spawn == null ||
+            areas.ActivateStage(stage);
+
+            Transform start = FindPlayerStart(stage);
+            if (start == null ||
                 !NavMesh.SamplePosition(
-                    spawn.position, out NavMeshHit _, 2f, NavMesh.AllAreas))
+                    start.position, out NavMeshHit startHit, 2f, NavMesh.AllAreas))
             {
-                offNavMesh++;
+                Check($"V5 Stage {stage} 시작점이 NavMesh 위에 있다", false, "시작점을 찾지 못함");
+                continue;
+            }
+
+            BattleStageLayouts.Layout layout = BattleStageLayouts.Get(stage);
+            for (int zone = 0; zone < layout.Zones.Length; zone++)
+            {
+                for (int slot = 0; slot < BattleStageLayouts.SpawnPattern.Length; slot++)
+                {
+                    Transform spawn = FindZoneSpawn(stage, zone, slot);
+                    total++;
+
+                    string label =
+                        $"Stage {stage} / {layout.Zones[zone].Name} / Spawn_{slot + 1:00}";
+
+                    if (spawn == null ||
+                        !NavMesh.SamplePosition(
+                            spawn.position, out NavMeshHit goalHit, 2f, NavMesh.AllAreas))
+                    {
+                        offNavMesh++;
+                        firstFailure ??= label + " (NavMesh 밖)";
+                        continue;
+                    }
+
+                    NavMeshPath path = new();
+                    NavMesh.CalculatePath(
+                        startHit.position, goalHit.position, NavMesh.AllAreas, path);
+                    if (path.status != NavMeshPathStatus.PathComplete)
+                    {
+                        unreachable++;
+                        firstFailure ??= label + $" ({path.status})";
+                    }
+                }
             }
         }
 
+        areas.ActivateStage(1);
+
         Check(
-            "V5-c 스폰 포인트 8개가 모두 NavMesh 위에 있다",
+            "V5-a 세 구역의 모든 배치 지점이 NavMesh 위에 있다",
             offNavMesh == 0,
-            $"벗어난 스폰 포인트 {offNavMesh}개");
+            $"벗어난 지점 {offNavMesh}/{total}개" +
+            (firstFailure != null ? $" — 첫 실패: {firstFailure}" : ""));
+
+        Check(
+            "V5-b 시작점에서 모든 배치 지점까지 경로가 끊기지 않는다 (고지대 포함)",
+            unreachable == 0,
+            $"닿지 않는 지점 {unreachable}/{total}개" +
+            (firstFailure != null ? $" — 첫 실패: {firstFailure}" : ""));
     }
 
     /// <summary>
@@ -439,10 +476,11 @@ public static class BattleStagePlayModeValidator
 
         // 경사로 오브젝트에서 시작 위치와 방향을 유도한다. 아레나 상수를 바꿔 다시
         // 생성해도 이 검사가 따라오게 하려는 것이다.
-        Transform ramp = FindInStage(1, "Ramp_South");
+        // 스테이지 1 의 유일한 경사로 — 성문 앞 단(2.5m)으로 오르는 길이다.
+        Transform ramp = FindInStage(1, "Ramps/Ramp_GateField");
         if (ramp == null)
         {
-            Check("V4 경사로 걸어 오르기", false, "Ramp_South 를 찾지 못함");
+            Check("V4 경사로 걸어 오르기", false, "Ramps/Ramp_GateField 를 찾지 못함");
             Finish();
             return;
         }
@@ -660,11 +698,42 @@ public static class BattleStagePlayModeValidator
         return playerBody != null;
     }
 
+    /// <summary>
+    /// 카메라가 "있어야 할 자리"(플레이어 + 고정 offset)에서 얼마나 떨어져 있는지.
+    /// 전환 직후에 재면 카메라가 따라왔는지 아니면 아직 옛 구역에 남아 있는지가 그대로 나온다.
+    /// </summary>
+    static float MeasureCameraGap()
+    {
+        if (playerController == null)
+            return float.MaxValue;
+
+        Transform camera = playerController.FollowCamera;
+        if (camera == null)
+            return float.MaxValue;
+
+        Vector3 expected =
+            playerTransform.position + Vector3.up * 0.8f + playerController.CameraOffset;
+        return Vector3.Distance(camera.position, expected);
+    }
+
     static Transform FindPlayerStart(int stage) =>
         FindInStage(stage, "PlayerStart");
 
-    static Transform FindSpawnPoint(int stage, int index) =>
-        FindInStage(stage, $"SpawnPoints/SpawnPoint_{index:00}");
+    /// <summary>
+    /// 구역 안 <paramref name="spawnIndex"/> 번째 배치 지점. 옛 평면 목록
+    /// (<c>SpawnPoints/SpawnPoint_NN</c>) 대신 <b>구역별로 묶인 계층</b>을 찾는다 —
+    /// 개정 3 의 사전 배치가 무리 단위이므로 지점도 무리로 묶여 있다.
+    /// </summary>
+    static Transform FindZoneSpawn(int stage, int zoneIndex, int spawnIndex)
+    {
+        BattleStageLayouts.Layout layout = BattleStageLayouts.Get(stage);
+        if (zoneIndex < 0 || zoneIndex >= layout.Zones.Length)
+            return null;
+
+        return FindInStage(
+            stage,
+            $"ZoneSpawns/{layout.Zones[zoneIndex].Name}/Spawn_{spawnIndex + 1:00}");
+    }
 
     static Transform FindInStage(int stage, string path)
     {
