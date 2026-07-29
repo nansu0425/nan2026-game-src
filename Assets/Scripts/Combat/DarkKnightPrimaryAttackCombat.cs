@@ -35,7 +35,7 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
     [SerializeField, Min(0.01f)] float maximumSweepStep = 0.08f;
 
     [Header("Targeting")]
-    [SerializeField] LayerMask targetLayers = 1 << 7;
+    [SerializeField] LayerMask targetLayers = 1 << 8;
 
     [Header("PIE debug")]
     [SerializeField] bool showAttackHitboxes = true;
