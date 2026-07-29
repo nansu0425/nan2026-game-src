@@ -23,6 +23,20 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
     [SerializeField, Min(1f)] float maxRange = 25f;
 
     /// <summary>
+    /// 화살을 <b>막는</b> 레이어 — <c>Default</c>(0, 벽·환경) 와 <c>Ground</c>(6, 지형·
+    /// 성벽 플랫폼). 성벽 뒤나 고지대 너머로 화살이 지나가지 않게 한다.
+    ///
+    /// <para><b>캐릭터 레이어는 넣지 않는다.</b> <c>Enemy</c>(8) 를 넣으면 발사 지점이
+    /// 쏘는 적의 몸 안이라 <b>쏘자마자 자기 자신에 막히고</b>, 뒷줄 사격형(§7-1 고지대
+    /// 배치)이 앞줄 아군을 넘겨 쏠 수도 없게 된다. <c>Player</c>(7) 를 넣으면 화살이
+    /// <b>플레이어 몸에 막혀 데미지 없이 사라진다</b> — 명중은 레이캐스트가 아니라
+    /// <see cref="hitRadius"/> 거리 판정이 처리한다.</para>
+    /// </summary>
+    [Tooltip("화살을 막는 레이어. 벽(Default)과 지형(Ground)이며, 캐릭터 레이어는 " +
+             "넣지 않는다 — 명중 판정은 거리로 하고 있다")]
+    [SerializeField] LayerMask blockingLayers = (1 << 0) | (1 << 6);
+
+    /// <summary>
     /// "Enter Play Mode Options" 로 도메인 리로드를 끄면 static 이 이전 플레이의
     /// 파괴된 풀을 물고 있다. 재생 시작마다 비운다 — <see cref="EnemySeparation"/> 의
     /// 같은 장치와 같은 이유.
@@ -94,6 +108,27 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
     void Update()
     {
         float step = speed * Time.deltaTime;
+
+        // 벽 판정. <b>이번 프레임에 지나갈 선분 전체</b>를 검사한다 — 도착 지점만
+        // 보면 얇은 벽을 건너뛴다(속도 16 m/s 면 60fps 에서 한 프레임에 0.27m 를
+        // 이동하므로, 그보다 얇은 벽은 앞뒤 지점이 모두 벽 바깥이 된다).
+        //
+        // 트리거는 무시한다 — 구역 판정용 트리거가 화살을 세우면 안 된다.
+        if (Physics.Raycast(
+                transform.position,
+                direction,
+                out RaycastHit hit,
+                step,
+                blockingLayers,
+                QueryTriggerInteraction.Ignore))
+        {
+            // 벽에 닿은 자리에서 사라진다. 잔상(TrailRenderer)이 벽면에서 끝나야
+            // 관통한 것처럼 보이지 않는다.
+            transform.position = hit.point;
+            Despawn();
+            return;
+        }
+
         transform.position += direction * step;
         traveled += step;
 
