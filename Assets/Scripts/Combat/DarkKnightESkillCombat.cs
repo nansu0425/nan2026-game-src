@@ -33,7 +33,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     [SerializeField, Min(0.01f)] float shockwaveBandThickness = 0.3f;
 
     [Header("Targeting")]
-    [SerializeField] LayerMask targetLayers = 1 << 7;
+    [SerializeField] LayerMask targetLayers = 1 << 8;
 
     [Header("PIE debug")]
     [SerializeField] bool showSkillHitboxes = true;

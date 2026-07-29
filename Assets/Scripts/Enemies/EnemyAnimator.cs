@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -11,8 +13,13 @@ using UnityEngine;
 ///
 /// <para>파라미터 계약(Enemy_SkeletonKnight.controller 와 짝):
 /// <c>Speed</c>(float, m/s) · <c>AttackSpeed</c>(float, 재생 배율) ·
-/// <c>Attack</c>(trigger) · <c>Dead</c>(bool) · <c>DeathVariant</c>(int 0~2).
+/// <c>Attack</c>(trigger) · <c>Damage</c>(trigger) · <c>DamageVariant</c>(int) ·
+/// <c>Dead</c>(bool) · <c>DeathVariant</c>(int).
 /// 사격형·돌진형(§6-3)도 같은 계약을 재사용한다.</para>
+///
+/// <para><b>변형 개수는 상수가 아니다</b> — <see cref="EnemyAnimationClipManifest"/> 가
+/// 셋업이 실제로 넣은 클립 목록을 들고 있고, 그 길이가 곧 변형 수다. 예전에는
+/// <c>DeathVariantCount = 3</c> 이 런타임과 셋업 양쪽에 따로 박혀 있었다.</para>
 /// </summary>
 public sealed class EnemyAnimator : MonoBehaviour
 {
@@ -27,6 +34,9 @@ public sealed class EnemyAnimator : MonoBehaviour
     static readonly int SpeedParameter = Animator.StringToHash("Speed");
     static readonly int AttackSpeedParameter = Animator.StringToHash("AttackSpeed");
     static readonly int AttackParameter = Animator.StringToHash("Attack");
+    static readonly int DamageParameter = Animator.StringToHash("Damage");
+    static readonly int DamageVariantParameter =
+        Animator.StringToHash("DamageVariant");
     static readonly int DeadParameter = Animator.StringToHash("Dead");
     static readonly int DeathVariantParameter =
         Animator.StringToHash("DeathVariant");
@@ -34,13 +44,25 @@ public sealed class EnemyAnimator : MonoBehaviour
     /// <summary>Speed 파라미터 감쇠 시간. 블렌드가 프레임마다 툭툭 튀지 않게 한다.</summary>
     const float SpeedDampTime = 0.1f;
 
-    const int DeathVariantCount = 3;
+    /// <summary>
+    /// 사망 클립 길이를 못 구했을 때의 대체값(초). 시체가 사라지는 시점을 정하는 데만
+    /// 쓰이므로 틀려도 치명적이지 않지만, 여기로 떨어졌다면 매니페스트가 컨트롤러와
+    /// 어긋난 것이다 — <see cref="CacheClipLengths"/> 가 경고를 남긴다.
+    /// </summary>
+    const float FallbackDeathClipLength = 0.8f;
+
+    /// <summary>피격 클립 길이를 못 구했을 때의 대체값(초).</summary>
+    const float FallbackDamageClipLength = 0.6f;
 
     float attackClipLength;
-    float[] deathClipLengths;
+    float[] deathClipLengths = Array.Empty<float>();
+    float[] damageClipLengths = Array.Empty<float>();
     float attackPlaybackRate = 1f;
 
     public bool HasAnimator => animator != null;
+
+    /// <summary>재생할 피격 변형이 하나라도 있는가.</summary>
+    public bool HasDamageMotion => animator != null && damageClipLengths.Length > 0;
 
     /// <summary>
     /// 공격 트리거 후 <b>칼이 닿기까지</b>의 실제 시간(초). 재생 배율이 반영된다.
@@ -72,37 +94,72 @@ public sealed class EnemyAnimator : MonoBehaviour
     /// <summary>
     /// 클립 길이를 컨트롤러에서 읽어 캐시한다. 길이를 직렬화 상수로 박지 않는 이유는
     /// 클립을 교체했을 때 코드가 조용히 틀어지지 않게 하기 위함이다.
+    ///
+    /// <para><b>어느 클립이 무엇인지는 이름으로 추측하지 않는다</b> —
+    /// <see cref="EnemyAnimationClipManifest"/> 가 셋업이 넣은 목록을 그대로 들고
+    /// 있으므로 이름과 인덱스를 거기서 받는다. 이름 규칙(끝글자가 변형 인덱스)에
+    /// 기대던 시절에는 다른 팩 클립을 섞는 순간 조용히 틀어졌다.</para>
     /// </summary>
     void CacheClipLengths()
     {
-        deathClipLengths = new float[DeathVariantCount];
+        if (animator == null || animator.runtimeAnimatorController == null)
+            return;
 
-        if (animator == null ||
-            animator.runtimeAnimatorController == null)
+        EnemyAnimationClipManifest manifest =
+            GetComponentInChildren<EnemyAnimationClipManifest>();
+        if (manifest == null)
         {
+            Debug.LogWarning(
+                "[EnemyAnimator] EnemyAnimationClipManifest 를 찾지 못했습니다. " +
+                "클립 길이를 알 수 없어 타격 지연과 시체 유지 시간이 대체값으로 " +
+                "떨어집니다. 해당 적의 셋업 메뉴를 다시 실행하세요.",
+                this);
             return;
         }
 
+        Dictionary<string, float> lengthByName = new(StringComparer.Ordinal);
         foreach (AnimationClip clip in
                  animator.runtimeAnimatorController.animationClips)
         {
-            // 사격형의 발사 클립(HumanM@Rifle_Aim01_Shoot01)은 "Attack" 을 담지
-            // 않으므로 "Shoot" 도 함께 본다 — 계약(Attack 트리거로 재생)은 같다.
-            if (clip.name.Contains("Attack") || clip.name.Contains("Shoot"))
-            {
-                attackClipLength = clip.length;
-            }
-            else if (clip.name.Contains("Death"))
-            {
-                // Death01_A/_B/_C — 마지막 글자로 변형 인덱스를 얻는다.
-                int variant = clip.name[^1] switch
-                {
-                    'A' => 0, 'B' => 1, 'C' => 2, _ => -1,
-                };
-                if (variant >= 0)
-                    deathClipLengths[variant] = clip.length;
-            }
+            lengthByName[clip.name] = clip.length;
         }
+
+        attackClipLength = LookUpLength(lengthByName, manifest.AttackClipName);
+
+        damageClipLengths = new float[manifest.DamageClipNames.Count];
+        for (int index = 0; index < damageClipLengths.Length; index++)
+        {
+            damageClipLengths[index] =
+                LookUpLength(lengthByName, manifest.DamageClipNames[index]);
+        }
+
+        deathClipLengths = new float[manifest.DeathClipNames.Count];
+        for (int index = 0; index < deathClipLengths.Length; index++)
+        {
+            deathClipLengths[index] =
+                LookUpLength(lengthByName, manifest.DeathClipNames[index]);
+        }
+    }
+
+    /// <summary>
+    /// 매니페스트에 적힌 이름이 컨트롤러에 실제로 없으면 <b>소리를 낸다.</b> 조용히 0 을
+    /// 돌려주면 증상(타이밍이 미묘하게 어긋난다)에서 원인(셋업 재실행 누락)까지
+    /// 거리가 멀어진다 — 이 프로젝트가 한 번 겪은 실패 모드다.
+    /// </summary>
+    float LookUpLength(Dictionary<string, float> lengthByName, string clipName)
+    {
+        if (string.IsNullOrEmpty(clipName))
+            return 0f;
+
+        if (lengthByName.TryGetValue(clipName, out float length))
+            return length;
+
+        Debug.LogWarning(
+            $"[EnemyAnimator] 매니페스트의 클립 '{clipName}' 이 컨트롤러에 " +
+            "없습니다. 매니페스트와 컨트롤러가 어긋났습니다 — 셋업 메뉴를 다시 " +
+            "실행하세요.",
+            this);
+        return 0f;
     }
 
     /// <summary>매 프레임. 평면 이동 속도(m/s)를 로코모션 블렌드에 넣는다.</summary>
@@ -142,21 +199,53 @@ public sealed class EnemyAnimator : MonoBehaviour
     }
 
     /// <summary>
+    /// 피격 변형을 뽑아 재생한다. <b>언제 부를지는 컨트롤러가 정한다</b> — 공격
+    /// 모션 중에는 부르지 않는 것이 현재 규칙(2026-07-29 결정)이라, 여기서는
+    /// 상태를 보지 않는다.
+    ///
+    /// <para>사망 처리와 겹칠 일은 없다 — <see cref="EnemyHealth"/> 가 치명타에서는
+    /// <c>Damaged</c> 대신 <c>Died</c> 만 발행하고, 컨트롤러 쪽 전이에도
+    /// <c>Dead == false</c> 조건이 걸려 있다.</para>
+    ///
+    /// <para>뽑힌 클립의 길이(초)를 돌려준다 — 컨트롤러가 <b>경직 시간</b>을 이 값에서
+    /// 잡는다. 상수로 박으면 클립을 바꿨을 때 모션과 경직이 어긋난다(변형마다 길이가
+    /// 다르다: 0.53초 · 0.87초).</para>
+    /// </summary>
+    public float PlayDamage()
+    {
+        if (!HasDamageMotion)
+            return 0f;
+
+        int variant = UnityEngine.Random.Range(0, damageClipLengths.Length);
+        animator.SetInteger(DamageVariantParameter, variant);
+        animator.ResetTrigger(DamageParameter);
+        animator.SetTrigger(DamageParameter);
+
+        float length = damageClipLengths[variant];
+        return length > 0f ? length : FallbackDamageClipLength;
+    }
+
+    /// <summary>
     /// 죽음 변형을 <b>지금</b> 뽑아 재생하고 그 클립 길이(초)를 돌려준다. 스폰 시가
     /// 아니라 사망 시에 뽑는 이유는, 풀에서 재사용되는 같은 인스턴스가 늘 같은 죽음을
     /// 보이지 않게 하기 위함이다.
     /// </summary>
     public float PlayDeath()
     {
-        if (animator == null)
+        if (animator == null || deathClipLengths.Length == 0)
             return 0f;
 
-        int variant = Random.Range(0, DeathVariantCount);
+        // 죽는 순간 남아 있던 피격 트리거를 지운다. AnyState 전이 목록에서 피격이
+        // 사망보다 앞에 있으므로, 지우지 않으면 같은 프레임에 들어온 피격이 사망
+        // 전이를 이길 여지가 있다(전이 조건의 Dead == false 와 이중 안전장치).
+        animator.ResetTrigger(DamageParameter);
+
+        int variant = UnityEngine.Random.Range(0, deathClipLengths.Length);
         animator.SetInteger(DeathVariantParameter, variant);
         animator.SetBool(DeadParameter, true);
 
         float length = deathClipLengths[variant];
-        return length > 0f ? length : 0.8f; // 캐시 실패 시 실측 클립 평균으로
+        return length > 0f ? length : FallbackDeathClipLength;
     }
 
     /// <summary>
