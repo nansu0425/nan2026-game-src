@@ -33,6 +33,21 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         /// <summary>사거리 안 — 멈춰서 주기적으로 때린다.</summary>
         Attack,
 
+        /// <summary>
+        /// 돌진 예비 동작 — 제자리에서 겨누며 지면에 경로를 그린다. <b>이 시간이 곧
+        /// 플레이어가 읽고 비킬 시간</b>이므로 중간에 끊기지 않는다(§6-3).
+        /// </summary>
+        ChargeWindup,
+
+        /// <summary>
+        /// 직선 돌진 중. <b>여기서는 절대 <see cref="FaceTarget"/> 을 부르지 않는다</b> —
+        /// 방향은 예비 동작이 끝난 순간의 스냅샷이 전부다.
+        /// </summary>
+        Charging,
+
+        /// <summary>돌진 후딜 — 무방비. 플레이어의 반격 창이다.</summary>
+        ChargeRecover,
+
         /// <summary>죽었다. 풀로 돌아가기를 기다린다.</summary>
         Dead,
     }
@@ -75,6 +90,19 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     [Tooltip("자리를 잡은 뒤 첫 타격까지의 대기 — 공격 주기에 대한 비율. 플레이어가 " +
              "반응(회피)할 틈이되, 길면 적이 우물쭈물해 보인다")]
     [SerializeField, Range(0f, 1f)] float firstAttackDelayRatio = 0.25f;
+
+    [Tooltip("돌진 예비 동작이 끝나기 <b>몇 초 전에 조준을 멈출지</b>. 이 시간 동안 " +
+             "장판이 그 자리에 얼어붙고, 플레이어는 <b>어디로 오는지 확정된 것을 보고</b> " +
+             "비킬 수 있다.\n\n" +
+             "조준 자체를 느리게 하는 방법도 있지만 그러면 적이 굼떠 보이고 어디를 " +
+             "노리는지도 흐려진다. 끝까지 빠르게 따라붙되 <b>마지막에 딱 멈추는</b> " +
+             "편이 읽기 쉽다 — 멈추는 순간이 곧 '지금 비켜라'는 신호가 된다.\n\n" +
+             "예비 시간(chargeWindupSeconds)보다 크면 예비 내내 조준하지 않는다")]
+    [SerializeField, Min(0f)] float chargeAimFreezeSeconds = 0.3f;
+
+    [Header("돌진 경로 표시 (Charger — 디버그가 아니라 게임의 일부)")]
+    [SerializeField] Color chargeTelegraphColor =
+        new(1f, 0.35f, 0.1f, 0.9f);
 
     [Header("PIE attack hitbox debug")]
     [SerializeField] bool showAttackHitbox = true;
@@ -151,6 +179,47 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     bool IsHitStunned => Time.time < hitStunUntil;
 
     CombatArcDebugRenderer attackDebugRenderer;
+
+    // ---- 돌진(Charger) -----------------------------------------------------
+
+    /// <summary>
+    /// 예비 동작이 끝나는 순간 얼어붙는 진행 방향. <b>이후 갱신되지 않는 것이
+    /// 이 유형의 전부다</b> — 유도하는 순간 옆으로 비키는 것이 대응이 아니게 되고,
+    /// 예비 동작·후딜이 전부 무의미해진다.
+    /// </summary>
+    Vector3 chargeDirection;
+
+    /// <summary>돌진을 시작한 자리. 여기서부터 잰 거리로 종료를 판정한다.</summary>
+    Vector3 chargeStartPosition;
+
+    /// <summary>
+    /// 직전 프레임의 위치. 충돌 판정을 <b>점</b>이 아니라 <b>이번 프레임에 지나온
+    /// 선분</b>으로 하기 위해 남긴다 — 초속 12m 면 프레임 사이를 건너뛴다.
+    /// </summary>
+    Vector3 chargePreviousPosition;
+
+    float chargeWindupEndsAt;
+    float chargeRecoverEndsAt;
+
+    /// <summary>
+    /// 거리로 종료를 못 재는 경우의 안전장치. 벽에 정면으로 박히면 <b>이동 거리가
+    /// 영영 늘지 않아</b> 돌진이 끝나지 않는다.
+    /// </summary>
+    float chargeTimeoutAt;
+
+    /// <summary>이번 돌진에서 이미 때렸는가. <b>한 번의 돌진에 데미지는 1회.</b></summary>
+    bool chargeHitApplied;
+
+    /// <summary>다음 돌진이 가능해지는 시각(쿨다운).</summary>
+    float nextChargeAt;
+
+    ChargePathTelegraph chargeTelegraph;
+
+    /// <summary>
+    /// 이동 거리로 재는 종료 판정이 실패했을 때 시간으로 끊기까지의 여유 배수.
+    /// 1 보다 커야 정상적인 돌진이 벽 판정에 먼저 걸리지 않는다.
+    /// </summary>
+    const float ChargeTimeoutMultiplier = 1.5f;
 
     /// <summary>
     /// 사거리 판정에 쓰는 여유 배수. 사거리 경계에서 추격↔공격이 매 프레임 튀지 않게
@@ -293,6 +362,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
             // 공격 상태는 원래 멈춰 있는 것이 정상이므로 되살리지 않는다 —
             // 여기서 켜면 사거리 안에서 자리를 잡은 적이 다시 걷기 시작한다.
+            // 돌진 후딜도 같다: 무방비로 서 있는 것이 그 상태의 정의다.
             if (state == State.Chase)
                 mover?.ResumeMoving();
         }
@@ -308,7 +378,19 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             case State.Attack:
                 UpdateAttack();
                 break;
+            case State.ChargeWindup:
+                UpdateChargeWindup();
+                break;
+            case State.Charging:
+                UpdateCharging();
+                break;
+            case State.ChargeRecover:
+                UpdateChargeRecover();
+                break;
         }
+
+        if (state != State.ChargeWindup)
+            HideChargeTelegraph();
 
         if (state != State.Attack)
             HideAttackHitboxDebug();
@@ -341,6 +423,12 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     void UpdateChase()
     {
+        // 돌진은 사거리 판정보다 먼저 본다 — 돌진 거리(7)가 근접 사거리(1.6)보다
+        // 훨씬 머므로, 순서가 반대여도 결과는 같지만 "붙기 전에 건다"는 의도가
+        // 코드에 남지 않는다.
+        if (TryBeginChargeWindup())
+            return;
+
         if (PlanarDistanceToTarget() > definition.attackRange)
             return;
 
@@ -400,6 +488,165 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             impactAt = Time.time + delay;
     }
 
+    // ---- 돌진 -------------------------------------------------------------
+
+    /// <summary>
+    /// 돌진을 걸 수 있으면 예비 동작으로 들어간다. 돌진형이 아니거나 쿨다운 중이면
+    /// 아무 일도 없고, 그동안 이 적은 <b>추격형과 똑같이</b> 행동한다 — 쿨다운마다
+    /// 굳어 서 있으면 코앞의 플레이어를 두고 3초를 버리게 된다.
+    /// </summary>
+    bool TryBeginChargeWindup()
+    {
+        if (definition.archetype != EnemyDefinition.Archetype.Charger)
+            return false;
+
+        if (Time.time < nextChargeAt)
+            return false;
+
+        if (PlanarDistanceToTarget() > definition.chargeTriggerRange)
+            return false;
+
+        mover?.StopMoving();
+        mover?.SetAvoidancePriority(AttackingAvoidancePriority);
+
+        chargeWindupEndsAt = Time.time + definition.chargeWindupSeconds;
+
+        // ★ 예비 동작 + 돌진 전체를 "공격 모션 재생 중"으로 잡는다. 이 한 줄이
+        // OnDamaged 의 "휘두르는 동안은 경직 없음" 을 그대로 재사용해 <b>돌진이
+        // 연타에 끊기지 않는 것</b>을 보장한다 — 끊기면 예비 동작을 본 플레이어가
+        // 비키는 대신 때려서 지우는 것이 정답이 되어 유형이 무의미해진다.
+        // 후딜은 일부러 제외한다: 거기서 맞는 것이 반격 창의 보상이다.
+        attackRecoverAt = chargeWindupEndsAt + ChargeDuration();
+
+        enemyAnimator?.PlayChargeWindup(definition.chargeWindupSeconds);
+        state = State.ChargeWindup;
+        return true;
+    }
+
+    /// <summary>
+    /// 예비 동작. <b>여기서는 계속 겨눈다</b> — 플레이어가 읽고 비켜야 하는 대상이
+    /// 바로 이 회전이며, 돌진이 시작되는 순간 그대로 얼어붙는다.
+    /// </summary>
+    void UpdateChargeWindup()
+    {
+        // ★ 마지막 chargeAimFreezeSeconds 동안은 조준을 놓는다 — 여기서 장판이
+        // 멈추고, 그 멈춘 장판이 "이 선으로 온다"는 확정 신호가 된다. 발사 직전까지
+        // 따라붙으면 옆으로 도는 것이 대응이 되지 못한다.
+        if (Time.time < chargeWindupEndsAt - chargeAimFreezeSeconds)
+            FaceTarget();
+
+        ShowChargeTelegraph();
+
+        if (Time.time < chargeWindupEndsAt)
+            return;
+
+        BeginCharging();
+    }
+
+    void BeginCharging()
+    {
+        Vector3 direction = transform.forward;
+        direction.y = 0f;
+
+        if (direction.sqrMagnitude <= 0.0001f)
+        {
+            // 방향이 없으면 돌진 자체가 성립하지 않는다. 후딜로 흘려보내
+            // 상태가 끼이지 않게 한다.
+            EndCharge();
+            return;
+        }
+
+        chargeDirection = direction.normalized;
+        chargeStartPosition = transform.position;
+        chargePreviousPosition = transform.position;
+        chargeHitApplied = false;
+        chargeTimeoutAt = Time.time + ChargeDuration();
+
+        mover?.StartCharging(chargeDirection, definition.chargeSpeed);
+        enemyAnimator?.PlayCharge();
+        HideChargeTelegraph();
+        state = State.Charging;
+    }
+
+    /// <summary>
+    /// 돌진 중. <b>명중해도 멈추지 않는다</b>(2026-07-29 결정) — 맞은 자리에 서 버리면
+    /// 적이 플레이어 코앞에서 후딜에 들어가, 피하지 못한 쪽이 오히려 때리기 쉬워진다.
+    /// </summary>
+    void UpdateCharging()
+    {
+        Vector3 previous = chargePreviousPosition;
+        Vector3 current = transform.position;
+        chargePreviousPosition = current;
+
+        TryApplyChargeHit(previous, current);
+
+        Vector3 travelled = current - chargeStartPosition;
+        travelled.y = 0f;
+
+        if (travelled.magnitude < definition.chargeDistance &&
+            Time.time < chargeTimeoutAt)
+        {
+            return;
+        }
+
+        EndCharge();
+    }
+
+    void EndCharge()
+    {
+        mover?.StopCharging();
+        enemyAnimator?.StopCharge();
+
+        chargeRecoverEndsAt = Time.time + definition.chargeRecoverSeconds;
+        nextChargeAt = Time.time + definition.chargeCooldownSeconds;
+
+        // 후딜부터는 경직이 걸린다 — 무방비란 곧 맞는다는 뜻이다.
+        attackRecoverAt = Time.time;
+
+        state = State.ChargeRecover;
+    }
+
+    void UpdateChargeRecover()
+    {
+        if (Time.time < chargeRecoverEndsAt)
+            return;
+
+        mover?.ResumeMoving();
+        mover?.SetAvoidancePriority(ChasingAvoidancePriority);
+        state = State.Chase;
+    }
+
+    /// <summary>
+    /// 돌진 판정. 부채꼴(<see cref="IsTargetInsideAttackArc"/>)은 쓸 수 없다 —
+    /// 그것은 <b>제자리에서 앞을 쓸는</b> 판정이고, 돌진은 <b>지나가며 스치는</b> 판정이다.
+    ///
+    /// <para>이번 프레임에 지나온 <b>선분</b>과의 거리로 잰다. 점(현재 위치)으로 재면
+    /// 초속 12m 에서 프레임당 0.2m 씩 건너뛰므로, 낮은 프레임률에서 대상을 그냥
+    /// 통과해 버린다.</para>
+    /// </summary>
+    void TryApplyChargeHit(Vector3 from, Vector3 to)
+    {
+        if (chargeHitApplied || target == null)
+            return;
+
+        float radius = definition.chargeWidth * 0.5f;
+        if (PlanarDistanceToSegment(target.position, from, to) > radius)
+            return;
+
+        chargeHitApplied = true;
+        targetDamageable?.TakeDamage(
+            definition.attackDamage,
+            new DamageInfo(gameObject, transform.position));
+    }
+
+    /// <summary>
+    /// 돌진이 <b>정상적으로</b> 걸리는 시간. 벽에 막혀 거리가 늘지 않는 경우를
+    /// 끊는 시한으로도 쓴다.
+    /// </summary>
+    float ChargeDuration() =>
+        definition.chargeDistance /
+        Mathf.Max(0.01f, definition.chargeSpeed) * ChargeTimeoutMultiplier;
+
     void DeliverPendingImpact()
     {
         if (Time.time < impactAt)
@@ -416,10 +663,17 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// <para><b>타격 전달과 디버그 표시가 같은 값을 본다.</b> 둘이 갈라지면 화면에는
     /// 부채꼴이 그려지는데 실제 판정은 다른 경로로 도는 상태가 되어, 히트박스 디버그가
     /// 거짓말을 하게 된다.</para>
+    ///
+    /// <para><b>유형을 하나씩 세는 형태로 적는다</b>(<c>!= Shooter</c> 가 아니라).
+    /// 부정형이면 유형이 늘어날 때마다 <b>아무도 결정하지 않은 채</b> 근접 부채꼴이
+    /// 켜진다. 돌진형이 여기 포함되는 것은 판단의 결과다 — 돌진 쿨다운 중에는 근접
+    /// 공격으로 싸우므로 부채꼴이 필요하다. <b>돌진 자체의 판정은 부채꼴이 아니라
+    /// <see cref="TryApplyChargeHit"/> 의 선분 판정이다.</b></para>
     /// </summary>
     bool UsesMeleeArc =>
         definition != null &&
-        definition.archetype != EnemyDefinition.Archetype.Shooter;
+        (definition.archetype == EnemyDefinition.Archetype.Chaser ||
+         definition.archetype == EnemyDefinition.Archetype.Charger);
 
     /// <summary>타격의 전달 — 유형이 갈리는 유일한 지점.</summary>
     void DeliverAttack()
@@ -538,6 +792,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         mover?.StopMoving();
         mover?.SetAvoidancePriority(DeadAvoidancePriority);
 
+        // 예비 동작 중에 죽었으면 오지 않을 돌진의 경로가 지면에 남는다.
+        HideChargeTelegraph();
+
         // 시체는 때릴 수도 없고 플레이어를 막지도 않는다.
         if (bodyCollider != null)
             bodyCollider.enabled = false;
@@ -577,6 +834,16 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         nextDamageReactionAt = 0f;
         hitStunUntil = 0f;
         hitStunActive = false;
+
+        // 돌진 — 스테이지 재시작이 이 경로를 탄다. 쿨다운이 남아 있으면 부활한
+        // 적이 첫 접근에서 돌진을 걸지 않고, 명중 표시가 남아 있으면 다음 돌진이
+        // 통째로 무해해진다.
+        nextChargeAt = 0f;
+        chargeWindupEndsAt = 0f;
+        chargeRecoverEndsAt = 0f;
+        chargeTimeoutAt = 0f;
+        chargeHitApplied = false;
+        HideChargeTelegraph();
 
         // Rebind 로 시체 포즈·Dead 파라미터를 지운다. 이게 없으면 부활한 적이 한
         // 프레임 죽은 자세로 서 있다.
@@ -649,6 +916,40 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         attackDebugRenderer?.Hide();
     }
 
+    /// <summary>
+    /// 돌진 경로 표시. <b>디버그가 아니라 게임의 일부다</b> — 이것이 보이지 않으면
+    /// 돌진은 피할 수 없는 공격이 되므로 <see cref="showAttackHitbox"/> 같은 스위치에
+    /// 묶지 않는다.
+    /// </summary>
+    void ShowChargeTelegraph()
+    {
+        if (chargeTelegraph == null)
+        {
+            chargeTelegraph = ChargePathTelegraph.Create(
+                transform,
+                "EnemyChargeTelegraph");
+        }
+
+        float progress = definition.chargeWindupSeconds <= 0f
+            ? 1f
+            : 1f - Mathf.Clamp01(
+                (chargeWindupEndsAt - Time.time) /
+                definition.chargeWindupSeconds);
+
+        chargeTelegraph.Show(
+            GetAttackDebugOrigin(),
+            transform.forward,
+            definition.chargeDistance,
+            definition.chargeWidth,
+            chargeTelegraphColor,
+            progress);
+    }
+
+    void HideChargeTelegraph()
+    {
+        chargeTelegraph?.Hide();
+    }
+
     Vector3 GetAttackDebugOrigin()
     {
         Vector3 origin = transform.position;
@@ -659,6 +960,23 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         return origin;
     }
 
+    /// <summary>점에서 선분까지의 평면 거리. 선분이 한 점이면 그 점까지의 거리.</summary>
+    static float PlanarDistanceToSegment(Vector3 point, Vector3 from, Vector3 to)
+    {
+        point.y = 0f;
+        from.y = 0f;
+        to.y = 0f;
+
+        Vector3 segment = to - from;
+        float lengthSquared = segment.sqrMagnitude;
+        if (lengthSquared <= 0.000001f)
+            return Vector3.Distance(point, from);
+
+        float t = Mathf.Clamp01(
+            Vector3.Dot(point - from, segment) / lengthSquared);
+        return Vector3.Distance(point, from + segment * t);
+    }
+
     float PlanarDistanceToTarget()
     {
         Vector3 delta = target.position - transform.position;
@@ -666,7 +984,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         return delta.magnitude;
     }
 
-    void FaceTarget()
+    void FaceTarget() => FaceTarget(attackFacingTurnSpeed);
+
+    void FaceTarget(float turnSpeed)
     {
         Vector3 direction = target.position - transform.position;
         direction.y = 0f;
@@ -678,6 +998,6 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         transform.rotation = Quaternion.RotateTowards(
             transform.rotation,
             look,
-            attackFacingTurnSpeed * Time.deltaTime);
+            turnSpeed * Time.deltaTime);
     }
 }

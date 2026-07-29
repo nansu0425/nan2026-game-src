@@ -5,7 +5,8 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// 스켈레톤 계열 적 셋업이 공유하는 에셋 조작 헬퍼.
+/// 적 셋업이 공유하는 에셋 조작 헬퍼. 스켈레톤 계열에서 출발했지만 돌진형
+/// (BookHeadMonster)도 같은 것을 쓴다.
 ///
 /// <para><b>왜 모았는가</b> — <see cref="SkeletonKnightEnemySetup"/> 과
 /// <see cref="SkeletonCrossbowEnemySetup"/> 은 파츠 레시피·무기·공격 클립만 다르고
@@ -15,7 +16,7 @@ using UnityEngine;
 /// 갈라져 있었다 — 석궁만 <c>Assets/Kevin Iglesias</c> 를 봤고 기사는 못 봐서, 기사
 /// 컨트롤러에 Human 팩 클립을 넣으려는 순간 예외로 죽었다.</para>
 /// </summary>
-public static class SkeletonEnemySetupShared
+public static class EnemySetupShared
 {
     /// <summary>
     /// 이름이 정확히 일치하는 클립을 찾고, <b>없으면 던진다.</b> 조용히 null 을
