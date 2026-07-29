@@ -340,12 +340,18 @@ public static class BattleStageGreyboxSetup
     // ---- 경계벽 -------------------------------------------------------------
 
     /// <summary>
-    /// 경계를 폴리곤의 변마다 하나씩 세운다.
+    /// 경계를 폴리곤의 변마다 박스 하나로 세운다. <b>이 박스는 막기만 한다</b> — 이동을
+    /// 멈추고 NavMesh 를 자르는 것이 전부이고, 보이는 것은 드레싱이 올리는 성벽·난간이다.
     ///
-    /// <para><b>카메라 쪽 변은 렌더러를 끄고 낮은 턱만 남긴다.</b> 고정 쿼터뷰라 카메라는 항상
-    /// 플레이어의 남동쪽에 있으므로, 그쪽 벽을 그리면 플레이어가 가장자리에 붙었을 때 벽 뒤로
-    /// 숨는다. 어느 변이 카메라 쪽인지는 <b>바깥 법선으로 계산</b>한다 — 손으로 지정하면
-    /// 폴리곤을 고칠 때마다 틀린다.</para>
+    /// <para><b>렌더러는 켜 둔 채로 넘긴다.</b> 그래야 드레싱이 덮지 못한 변이 있으면
+    /// 회색 상자로 <b>눈에 띄게</b> 남고, <c>BattleStageDressing</c> 의 마지막 검사가 그걸
+    /// 실패로 잡는다. 예전에는 반대였다 — 카메라 쪽 변을 여기서 미리 끄고 낮은 턱을
+    /// 덧댔는데, 그 턱이 곧 <b>맵마다 텍스처가 12배까지 늘어난 베이지 판때기</b>였고
+    /// (72m 짜리 턱에 tiling 6 고정), 성벽과 색도 재질도 맞지 않았다.</para>
+    ///
+    /// <para>턱을 없앨 수 있는 이유는 그 자리를 <b>성벽 아래 드레싱 밴드</b>가 대신하기
+    /// 때문이다. 턱이 하던 일("바닥 끝이 낭떠러지로 읽히지 않게")을 이제 실제 성벽과
+    /// 그 앞에 쌓인 물건들이 한다.</para>
     /// </summary>
     static void BuildWalls(
         Transform root,
@@ -367,14 +373,6 @@ public static class BattleStageGreyboxSetup
                 continue;
 
             Vector2 direction = delta / length;
-
-            // 폴리곤이 시계 반대 방향이므로 바깥 법선은 진행 방향을 −90° 돌린 것이다.
-            Vector2 outward = new(direction.y, -direction.x);
-            bool cameraSide =
-                Vector2.Dot(outward, BattleStageLayouts.CameraDirection) > 0.3f;
-            bool visible =
-                wall.Visibility == BattleStageLayouts.WallVisibility.Always || !cameraSide;
-
             Vector2 center = (wall.A + wall.B) * 0.5f;
             Quaternion rotation = Quaternion.LookRotation(
                 new Vector3(direction.x, 0f, direction.y), Vector3.up);
@@ -387,28 +385,9 @@ public static class BattleStageGreyboxSetup
             box.transform.localRotation = rotation;
             box.transform.localScale = new Vector3(
                 BattleStageLayouts.WallThickness, wall.Height, length);
-            box.GetComponent<MeshRenderer>().enabled = visible;
-
-            // 보이지 않는 벽 자리에는 턱을 덧대 바닥 끝이 낭떠러지로 읽히지 않게 한다.
-            // 턱은 벽과 같은 자리를 차지하므로 이동을 더 막지 않는다.
-            string curbName = $"Curb_{i:00}";
-            if (visible)
-            {
-                Transform staleCurb = wallRoot.transform.Find(curbName);
-                if (staleCurb != null)
-                    UnityEngine.Object.DestroyImmediate(staleCurb.gameObject);
-                continue;
-            }
-
-            GameObject curb = EnsureBox(wallRoot.transform, curbName, materials.Wall);
-            curb.transform.localPosition = new Vector3(
-                center.x, BattleStageLayouts.CurbHeight * 0.5f, center.y);
-            curb.transform.localRotation = rotation;
-            curb.transform.localScale = new Vector3(
-                BattleStageLayouts.WallThickness, BattleStageLayouts.CurbHeight, length);
-            expected.Add(curbName);
         }
 
+        // 옛 턱(Curb_NN)은 여기서 자동으로 사라진다 — expected 에 없으므로.
         PruneChildren(wallRoot.transform, expected);
     }
 
