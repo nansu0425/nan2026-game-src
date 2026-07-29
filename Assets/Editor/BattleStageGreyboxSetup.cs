@@ -280,6 +280,16 @@ public static class BattleStageGreyboxSetup
         AssetDatabase.SaveAssets();
         SaveScene(scene);
 
+        // 드레싱을 반드시 이어 돌린다. 위의 EnsureBox 가 박스 렌더러를 <b>전부 켜므로</b>
+        // 여기서 멈추면 MedCastle 프리팹이 이미 덮고 있는 자리까지 민짜 박스가 다시 그려진다
+        // (BattleStageDressing.ApplyGreyboxVisibility 주석의 788475d 사례). 드레싱은 겉모습만
+        // 만지고 콜라이더·NavMesh 는 건드리지 않으므로, 이어 돌려도 위에서 만든 지형의 의미는
+        // 그대로다.
+        //
+        // <b>규칙 위반 예외보다 먼저 돌린다.</b> 위반이 있어도 씬은 이미 저장됐고, 그 상태로
+        // 멈추면 되살아난 박스가 그대로 남아 원래 고치려던 문제가 재현된다.
+        BattleStageDressing.Apply();
+
         if (problemCount > 0)
         {
             throw new InvalidOperationException(
@@ -289,7 +299,7 @@ public static class BattleStageGreyboxSetup
 
         Debug.Log(
             "NAN2026_BATTLE_STAGE_GENERATE: PASS - " +
-            $"{BattleStageLayouts.StageCount}개 구역 생성 ({ScenePath}).");
+            $"{BattleStageLayouts.StageCount}개 구역 생성 후 드레싱까지 적용 ({ScenePath}).");
     }
 
     /// <summary>
