@@ -19,6 +19,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     [Header("Roll")]
     [SerializeField] float rollDistance = 4.5f;
     [SerializeField] float rollCooldown = 0f;
+    [SerializeField] float rollInputBufferDuration = 0.2f;
 
     [Header("Attack")]
     [SerializeField] float attackInputBufferDuration = 0.2f;
@@ -47,8 +48,17 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         Animator.StringToHash("ShouldMove");
     static readonly int AimYawParameter = Animator.StringToHash("AimYaw");
 
+    enum BufferedActionType
+    {
+        None,
+        Attack,
+        Roll,
+    }
+
     CharacterController characterController;
     MannyMarkerSyncedLocomotion markerSyncedLocomotion;
+    GameFlowController gameFlow;
+    PlayerHealth playerHealth;
     Vector3 smoothedCameraFocusPoint;
     Vector3 cameraVelocity;
     Vector3 aimDirection;
@@ -72,7 +82,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     float rollElapsed;
     float activeRollDuration;
     float rollCooldownRemaining;
-    float attackInputBufferRemaining;
+    float bufferedActionExpiresAtUnscaled;
     bool locomotionMoving;
     bool isRolling;
     bool isAttacking;
@@ -81,6 +91,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     bool attackRootMotionHitSide;
     int activeAttackIndex = -1;
     int bufferedAttackIndex = -1;
+    BufferedActionType bufferedActionType;
+    Vector3 bufferedRollDirection;
     GUIStyle titleStyle;
     GUIStyle labelStyle;
 
@@ -162,6 +174,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public float RollCooldownRemaining => rollCooldownRemaining;
     public MannyMarkerSyncedLocomotion MarkerSyncedLocomotion =>
         markerSyncedLocomotion;
+    public bool HasBufferedAction =>
+        IsBufferedActionValid();
 
     public void AssignCamera(Transform cameraTransform)
     {
@@ -175,6 +189,19 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         animator = targetAnimator;
         CacheMarkerSyncedLocomotion();
         markerSyncedLocomotion?.ClearProceduralBodyInput();
+    }
+
+    /// <summary>
+    /// Death, stun, UI, and other hard state changes use this to prevent a
+    /// previously pressed action from firing after control returns.
+    /// </summary>
+    public void ClearBufferedActionInput()
+    {
+        ClearBufferedAction();
+#if UNITY_EDITOR
+        editorRollRequested = false;
+        editorAttackRequested = -1;
+#endif
     }
 
 #if UNITY_EDITOR
@@ -207,6 +234,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     void Awake()
     {
         characterController = GetComponent<CharacterController>();
+        gameFlow = FindFirstObjectByType<GameFlowController>();
+        playerHealth = GetComponent<PlayerHealth>();
 
         if (followCamera == null && Camera.main != null)
             followCamera = Camera.main.transform;
@@ -222,16 +251,33 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         lastWASDDirection = GetDefaultWASDDirection();
     }
 
+    void OnEnable()
+    {
+        if (gameFlow == null)
+            gameFlow = FindFirstObjectByType<GameFlowController>();
+        if (gameFlow != null)
+            gameFlow.StateChanged += OnGameStateChanged;
+
+        if (playerHealth == null)
+            playerHealth = GetComponent<PlayerHealth>();
+        if (playerHealth != null)
+            playerHealth.HealthChanged += OnPlayerHealthChanged;
+    }
+
     void OnDisable()
     {
+        if (gameFlow != null)
+            gameFlow.StateChanged -= OnGameStateChanged;
+        if (playerHealth != null)
+            playerHealth.HealthChanged -= OnPlayerHealthChanged;
+
         markerSyncedLocomotion?.CancelFullBodyAction();
         markerSyncedLocomotion?.ClearProceduralBodyInput();
         isRolling = false;
         isAttacking = false;
         activeAttackIndex = -1;
-        bufferedAttackIndex = -1;
+        ClearBufferedActionInput();
         bufferedAttackRootMotionDelta = Vector3.zero;
-        attackInputBufferRemaining = 0f;
         rollElapsed = 0f;
         activeRollDuration = 0f;
         planarVelocity = Vector3.zero;
@@ -240,6 +286,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void Update()
     {
+        bool gameplayInputAllowed = IsGameplayInputAllowed();
         smoothedDeltaTime = Mathf.Lerp(
             smoothedDeltaTime <= 0f
                 ? Time.unscaledDeltaTime
@@ -273,7 +320,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             bufferedAttackRootMotionDelta = Vector3.zero;
         }
 
-        Vector2 input = ReadMovementInput();
+        Vector2 input =
+            gameplayInputAllowed
+                ? ReadMovementInput()
+                : Vector2.zero;
         Vector3 desiredMoveDirection =
             GetCameraRelativeDirection(input);
         bool hasMoveInput =
@@ -281,7 +331,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (!isRolling && !isAttacking && hasMoveInput)
             lastWASDDirection = desiredMoveDirection.normalized;
 
-        bool runRequested = ReadRunningInput();
+        bool runRequested =
+            gameplayInputAllowed && ReadRunningInput();
         runDirectionAllowed =
             IsRunDirectionAllowed(desiredMoveDirection);
         running =
@@ -310,34 +361,22 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         rollCooldownRemaining = Mathf.Max(
             0f,
             rollCooldownRemaining - Time.deltaTime);
-        attackInputBufferRemaining = Mathf.Max(
-            0f,
-            attackInputBufferRemaining - Time.deltaTime);
-        if (attackInputBufferRemaining <= 0f)
-            bufferedAttackIndex = -1;
+        ExpireBufferedAction();
 
-        int requestedAttackIndex = ReadAttackPressed();
-        if (requestedAttackIndex >= 0)
-            BufferAttackInput(requestedAttackIndex);
-
-        bool rollPressed = ReadRollPressed();
-        if (isAttacking && rollPressed)
+        if (gameplayInputAllowed)
         {
-            TryCancelBasicAttackIntoRoll(
-                desiredMoveDirection);
+            int requestedAttackIndex = ReadAttackPressed();
+            if (requestedAttackIndex >= 0)
+                BufferAttackInput(requestedAttackIndex);
+
+            if (ReadRollPressed())
+                BufferRollInput(desiredMoveDirection);
+
+            TryConsumeBufferedAction();
         }
-
-        if (!isRolling && !isAttacking)
+        else
         {
-            if (rollPressed)
-                TryStartRoll(desiredMoveDirection);
-
-            if (!isRolling &&
-                bufferedAttackIndex >= 0 &&
-                TryStartAttack(bufferedAttackIndex))
-            {
-                ClearAttackInputBuffer();
-            }
+            ClearBufferedActionInput();
         }
 
         if (isRolling || isAttacking)
@@ -444,14 +483,22 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 : !isAttacking &&
                   locomotionMoving);
 
+        bool actionFinished = false;
         if (isRolling && rollElapsed >= activeRollDuration)
+        {
             FinishRoll(targetPlanarVelocity);
+            actionFinished = true;
+        }
         if (isAttacking &&
             markerSyncedLocomotion != null &&
             !markerSyncedLocomotion.IsAttacking)
         {
             FinishAttack();
+            actionFinished = true;
         }
+
+        if (actionFinished && gameplayInputAllowed)
+            TryConsumeBufferedAction();
     }
 
     bool TryStartRoll(Vector3 currentWASDDirection)
@@ -551,7 +598,6 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         locomotionMoving = false;
         running = false;
         planarVelocity = Vector3.zero;
-        ClearAttackInputBuffer();
     }
 
     void FinishRoll(Vector3 exitPlanarVelocity)
@@ -595,16 +641,130 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void BufferAttackInput(int attackIndex)
     {
-        bufferedAttackIndex = attackIndex;
-        attackInputBufferRemaining = Mathf.Max(
-            0.01f,
+        TryBufferAction(
+            BufferedActionType.Attack,
+            attackIndex,
+            Vector3.zero,
             attackInputBufferDuration);
     }
 
-    void ClearAttackInputBuffer()
+    void BufferRollInput(Vector3 currentWASDDirection)
     {
+        if (!TryResolveRollDirection(
+                currentWASDDirection,
+                out Vector3 requestedDirection))
+        {
+            return;
+        }
+
+        TryBufferAction(
+            BufferedActionType.Roll,
+            -1,
+            requestedDirection,
+            rollInputBufferDuration);
+    }
+
+    bool TryBufferAction(
+        BufferedActionType actionType,
+        int attackIndex,
+        Vector3 rollInputDirection,
+        float duration)
+    {
+        ExpireBufferedAction();
+        int incomingPriority =
+            GetBufferedActionPriority(actionType, attackIndex);
+        int currentPriority =
+            GetBufferedActionPriority(
+                bufferedActionType,
+                bufferedAttackIndex);
+        if (IsBufferedActionValid() &&
+            incomingPriority < currentPriority)
+        {
+            return false;
+        }
+
+        bufferedActionType = actionType;
+        bufferedAttackIndex = attackIndex;
+        bufferedRollDirection = rollInputDirection;
+        bufferedActionExpiresAtUnscaled =
+            Time.unscaledTime + Mathf.Max(0.01f, duration);
+        return true;
+    }
+
+    bool TryConsumeBufferedAction()
+    {
+        ExpireBufferedAction();
+        if (!IsBufferedActionValid() ||
+            !IsGameplayInputAllowed())
+        {
+            return false;
+        }
+
+        bool consumed = false;
+        switch (bufferedActionType)
+        {
+            case BufferedActionType.Roll:
+                if (isAttacking)
+                {
+                    consumed =
+                        TryCancelBasicAttackIntoRoll(
+                            bufferedRollDirection);
+                }
+                else if (!isRolling)
+                {
+                    consumed =
+                        TryStartRoll(
+                            bufferedRollDirection);
+                }
+                break;
+
+            case BufferedActionType.Attack:
+                if (!isRolling && !isAttacking)
+                    consumed = TryStartAttack(bufferedAttackIndex);
+                break;
+        }
+
+        if (consumed)
+            ClearBufferedAction();
+        return consumed;
+    }
+
+    bool IsBufferedActionValid()
+    {
+        return
+            bufferedActionType != BufferedActionType.None &&
+            Time.unscaledTime <=
+            bufferedActionExpiresAtUnscaled + 0.0001f;
+    }
+
+    void ExpireBufferedAction()
+    {
+        if (bufferedActionType != BufferedActionType.None &&
+            !IsBufferedActionValid())
+        {
+            ClearBufferedAction();
+        }
+    }
+
+    void ClearBufferedAction()
+    {
+        bufferedActionType = BufferedActionType.None;
         bufferedAttackIndex = -1;
-        attackInputBufferRemaining = 0f;
+        bufferedRollDirection = Vector3.zero;
+        bufferedActionExpiresAtUnscaled = 0f;
+    }
+
+    static int GetBufferedActionPriority(
+        BufferedActionType actionType,
+        int attackIndex)
+    {
+        return actionType switch
+        {
+            BufferedActionType.Roll => 3,
+            BufferedActionType.Attack when attackIndex > 0 => 2,
+            BufferedActionType.Attack => 1,
+            _ => 0,
+        };
     }
 
     void FinishAttack()
@@ -617,6 +777,26 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         planarVelocity = Vector3.zero;
         actualPlanarVelocity = Vector3.zero;
         bufferedAttackRootMotionDelta = Vector3.zero;
+    }
+
+    bool IsGameplayInputAllowed()
+    {
+        return
+            (gameFlow == null ||
+             gameFlow.State == GameState.Battle) &&
+            (playerHealth == null || !playerHealth.IsDead);
+    }
+
+    void OnGameStateChanged(GameState state)
+    {
+        if (state != GameState.Battle)
+            ClearBufferedActionInput();
+    }
+
+    void OnPlayerHealthChanged(float current, float _)
+    {
+        if (current <= 0f)
+            ClearBufferedActionInput();
     }
 
     void FaceAttackDirection()
@@ -853,12 +1033,12 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         }
 #endif
 
-        if (Mouse.current?.leftButton.wasPressedThisFrame == true)
-            return 0;
-        if (Keyboard.current?.qKey.wasPressedThisFrame == true)
-            return 1;
         if (Keyboard.current?.eKey.wasPressedThisFrame == true)
             return 2;
+        if (Keyboard.current?.qKey.wasPressedThisFrame == true)
+            return 1;
+        if (Mouse.current?.leftButton.wasPressedThisFrame == true)
+            return 0;
 
         return -1;
     }

@@ -11,6 +11,8 @@ using UnityEngine.SceneManagement;
 public static class MannyRollPlayModeValidator
 {
     // Validates the production full-body action graph in Play Mode.
+    // Roll cooldown is intentionally disabled; chaining is covered by the
+    // dedicated action-input-buffer validator.
     const string RequestPath =
         "Library/MannyRollValidation.request";
     const string ReportPath =
@@ -24,6 +26,7 @@ public static class MannyRollPlayModeValidator
     const int StartTimeoutFrames = 20;
     const int EndTimeoutFrames = 120;
     const int LocomotionRecoveryFrames = 30;
+    const int ClothRecoveryTimeoutFrames = 30;
 
     static readonly float[] DirectionAngles =
     {
@@ -67,7 +70,6 @@ public static class MannyRollPlayModeValidator
         PrepareDirection,
         WaitDirectionStart,
         WaitDirectionEnd,
-        CheckCooldownRejection,
         WaitCooldown,
         PrepareMouseIndependent,
         WaitMouseIndependentStart,
@@ -96,7 +98,6 @@ public static class MannyRollPlayModeValidator
     static float maximumFacingError;
     static float selectedRollDuration;
     static bool screenshotCaptured;
-    static bool cooldownRejected;
     static bool mouseIndependenceValidated;
     static bool locomotionRecoveryValidated;
     static bool wallValidated;
@@ -227,9 +228,6 @@ public static class MannyRollPlayModeValidator
                 case ValidationStage.WaitDirectionEnd:
                     WaitDirectionEnd();
                     break;
-                case ValidationStage.CheckCooldownRejection:
-                    CheckCooldownRejection();
-                    break;
                 case ValidationStage.WaitCooldown:
                     WaitCooldown();
                     break;
@@ -332,13 +330,16 @@ public static class MannyRollPlayModeValidator
         baselineRollClothWorldAccelerationScale =
             rollCloth.worldAccelerationScale;
 
+        // Keep the eight unobstructed direction checks away from the four
+        // permanent Test Box colliders around the scene origin.
         validationOrigin =
-            player.transform.position +
-            new Vector3(-6f, 0f, -6f);
+            new Vector3(
+                8f,
+                player.transform.position.y,
+                8f);
         DirectionResults.Clear();
         directionIndex = 0;
         screenshotCaptured = false;
-        cooldownRejected = false;
         mouseIndependenceValidated = false;
         locomotionRecoveryValidated = false;
         wallValidated = false;
@@ -474,7 +475,7 @@ public static class MannyRollPlayModeValidator
                 ExpectedRollDurations[directionIndex]) <= 0.005f &&
             !animationGraph.IsPlayingFullBodyAction &&
             animationGraph.FullBodyActionWeight <= 0.001f;
-        DirectionResults.Add(
+        string directionResult =
             string.Join(
                 ",",
                 $"Direction={DirectionNames[directionIndex]}",
@@ -488,11 +489,13 @@ public static class MannyRollPlayModeValidator
                 $"ExpectedDuration=" +
                 $"{Format(ExpectedRollDurations[directionIndex])}",
                 $"MaxActionWeight={Format(maximumActionWeight)}",
-                $"Valid={valid}"));
+                $"Valid={valid}");
+        DirectionResults.Add(directionResult);
         if (!valid)
         {
             throw new InvalidOperationException(
-                $"Roll {DirectionNames[directionIndex]} failed validation.");
+                $"Roll {DirectionNames[directionIndex]} failed validation. " +
+                directionResult);
         }
         if (directionIndex == 0 && !rollClothRestrictionValidated)
         {
@@ -503,31 +506,6 @@ public static class MannyRollPlayModeValidator
         playerController.SetEditorMovementOverride(Vector2.zero);
         playerController.SetEditorAimDirectionOverride(Vector3.forward);
         directionIndex++;
-        if (directionIndex == 1)
-        {
-            playerController.RequestEditorRoll();
-            SetStage(ValidationStage.CheckCooldownRejection);
-        }
-        else
-        {
-            SetStage(ValidationStage.WaitCooldown);
-        }
-    }
-
-    static void CheckCooldownRejection()
-    {
-        if (FramesInStage < 2)
-            return;
-
-        cooldownRejected =
-            !playerController.IsRolling &&
-            playerController.RollCooldownRemaining > 0f;
-        if (!cooldownRejected)
-        {
-            throw new InvalidOperationException(
-                "A roll restarted during its cooldown.");
-        }
-
         SetStage(ValidationStage.WaitCooldown);
     }
 
@@ -536,10 +514,28 @@ public static class MannyRollPlayModeValidator
         if (playerController.RollCooldownRemaining > 0f)
             return;
 
-        if (directionIndex >= 1 && !rollClothRecoveryValidated)
+        if (directionIndex >= 1)
         {
-            ValidateRollClothRecovery();
-            rollClothRecoveryValidated = true;
+            // With no gameplay cooldown, wait for the cloth controller's
+            // authored 0.2-second recovery instead of using cooldown time as
+            // an implicit delay.
+            bool clothStillRecovering =
+                rollClothController.IsRollConstraintActive ||
+                !Mathf.Approximately(
+                    rollClothController.CurrentMaxDistanceScale,
+                    1f);
+            if (clothStillRecovering &&
+                FramesInStage <= ClothRecoveryTimeoutFrames)
+            {
+                return;
+            }
+
+            if (clothStillRecovering ||
+                !rollClothRecoveryValidated)
+            {
+                ValidateRollClothRecovery();
+                rollClothRecoveryValidated = true;
+            }
         }
 
         if (directionIndex < DirectionAngles.Length)
@@ -910,7 +906,7 @@ public static class MannyRollPlayModeValidator
             "BodySeparationJobsActive=True",
             $"RollClothRestriction={rollClothRestrictionValidated}",
             $"RollClothRecovery={rollClothRecoveryValidated}",
-            $"CooldownRejected={cooldownRejected}",
+            "RollCooldownDisabled=True",
             $"MouseIndependent={mouseIndependenceValidated}",
             $"LocomotionRecovery={locomotionRecoveryValidated}",
             $"WallCollisionValid={wallValidated}",
