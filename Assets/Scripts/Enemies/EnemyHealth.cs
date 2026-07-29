@@ -12,6 +12,18 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
 {
     /// <summary>체력이 0 이 되는 순간 1회 발행된다. 마지막 피해 정보를 함께 넘긴다.</summary>
     public event Action<EnemyHealth, DamageInfo> Died;
+
+    /// <summary>
+    /// <b>살아남은</b> 피격마다 발행된다 — 치명타에서는 <see cref="Died"/> 만 나가고
+    /// 이것은 나가지 않는다. 둘이 함께 나가면 사망 연출 위에 피격 연출이 겹쳐,
+    /// 죽는 순간에만 모션이 튄다.
+    ///
+    /// <para><see cref="HealthChanged"/> 로 대신할 수 없다 — 그쪽은 수치만 넘기므로
+    /// 체력바는 그릴 수 있어도 <b>어디서 맞았는지</b>를 모른다. 피격 반응(모션 방향·
+    /// 플래시·넉백)은 <see cref="DamageInfo"/> 가 있어야 한다.</para>
+    /// </summary>
+    public event Action<EnemyHealth, DamageInfo> Damaged;
+
     public event Action<float, float> HealthChanged;
 
     public float Current { get; private set; }
@@ -38,6 +50,11 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
         HealthChanged?.Invoke(Current, Max);
 
         if (Current <= 0f)
+        {
             Died?.Invoke(this, info);
+            return;
+        }
+
+        Damaged?.Invoke(this, info);
     }
 }

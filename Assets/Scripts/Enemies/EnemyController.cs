@@ -61,6 +61,17 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
              "끝과 정확히 겹치면 뚝 끊겨 보인다")]
     [SerializeField, Min(0f)] float deathLingerSeconds = 0.3f;
 
+    [Tooltip("피격 경직을 피격 클립 길이의 몇 배로 잡는가. 1 이면 클립이 끝날 때까지 " +
+             "멈춘다. 기본값 0.85 는 컨트롤러의 복귀 전이가 시작되는 지점과 맞춰 둔 " +
+             "것으로, 경직이 풀리는 순간과 모션이 빠지는 순간이 겹쳐 이어져 보인다")]
+    [SerializeField, Range(0f, 1f)] float hitStunClipRatio = 0.85f;
+
+    [Tooltip("경직이 풀린 뒤 <b>다시 경직되지 않는</b> 시간(초). 이 값이 곧 포이즈다 — " +
+             "0 으로 두면 플레이어가 계속 때려서 적을 영구히 무력화할 수 있다. 피격 " +
+             "클립이 0.53~0.87초이므로, 0.8 이면 아무리 두들겨 맞아도 적은 시간의 " +
+             "절반 이상을 자유롭게 쓴다")]
+    [SerializeField, Min(0f)] float poiseRecoverySeconds = 0.8f;
+
     [Tooltip("자리를 잡은 뒤 첫 타격까지의 대기 — 공격 주기에 대한 비율. 플레이어가 " +
              "반응(회피)할 틈이되, 길면 적이 우물쭈물해 보인다")]
     [SerializeField, Range(0f, 1f)] float firstAttackDelayRatio = 0.25f;
@@ -121,6 +132,24 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// <summary>사망 연출이 끝나 <see cref="Despawned"/> 를 발행할 시각.</summary>
     float despawnAt = float.MaxValue;
 
+    /// <summary>
+    /// 다시 경직될 수 있는 가장 이른 시각(포이즈). 경직이 <b>끝나는</b> 시각에서부터
+    /// <see cref="poiseRecoverySeconds"/> 뒤로 잡으므로, 경직과 경직 사이에 적이
+    /// 반드시 그만큼의 자유 시간을 얻는다 — 연타로 영구히 묶이지 않는 근거다.
+    /// </summary>
+    float nextDamageReactionAt;
+
+    /// <summary>피격 경직이 풀리는 시각.</summary>
+    float hitStunUntil;
+
+    /// <summary>
+    /// 경직이 <b>끝나는 순간</b>을 한 번만 처리하기 위한 표시. 추격 중에 경직됐다면
+    /// 멈춰 세운 이동을 다시 켜 줘야 하는데, 그 복귀를 매 프레임 부르면 안 된다.
+    /// </summary>
+    bool hitStunActive;
+
+    bool IsHitStunned => Time.time < hitStunUntil;
+
     CombatArcDebugRenderer attackDebugRenderer;
 
     /// <summary>
@@ -171,8 +200,14 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         Health = GetComponent<EnemyHealth>();
         Health.Died += OnDied;
+        Health.Damaged += OnDamaged;
         if (!TryGetComponent<EnemyHealthBar>(out _))
             gameObject.AddComponent<EnemyHealthBar>();
+
+        // 플래시·히트스톱. 자세를 건드리지 않으므로 공격 중에도 나가며, 그래서
+        // 피격 모션을 생략하는 창(OnDamaged)에서도 "맞았다"가 보인다.
+        if (!TryGetComponent<EnemyHitFeedback>(out _))
+            gameObject.AddComponent<EnemyHitFeedback>();
 
         // 없어도 동작한다 — 캡슐 placeholder(대조군)는 애니메이션이 없다.
         enemyAnimator = GetComponent<EnemyAnimator>();
@@ -242,6 +277,25 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         // 실제 이동 속도를 로코모션 블렌드에 공급한다. 공격 중에도 계속 넣는다 —
         // 0 으로 내려가는 감쇠가 있어야 걷다 멈추는 전환이 부드럽다.
         enemyAnimator?.SetLocomotionSpeed(mover?.CurrentPlanarSpeed ?? 0f);
+
+        // 피격 경직 — 맞는 동안은 이동도 공격도 없다. 이 창이 없으면 피격 클립이
+        // 재생되는 내내 적이 계속 걸어오고 타이머가 차는 대로 휘둘러서, 모션만
+        // 나오고 <b>맞았다는 사실이 행동에 전혀 반영되지 않는다.</b>
+        if (IsHitStunned)
+        {
+            HideAttackHitboxDebug();
+            return;
+        }
+
+        if (hitStunActive)
+        {
+            hitStunActive = false;
+
+            // 공격 상태는 원래 멈춰 있는 것이 정상이므로 되살리지 않는다 —
+            // 여기서 켜면 사거리 안에서 자리를 잡은 적이 다시 걷기 시작한다.
+            if (state == State.Chase)
+                mover?.ResumeMoving();
+        }
 
         switch (state)
         {
@@ -426,6 +480,51 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             new DamageInfo(gameObject, transform.position));
     }
 
+    /// <summary>
+    /// 살아남은 피격의 반응. <b>휘두르는 동안에는 재생하지 않는다</b>(2026-07-29 결정).
+    ///
+    /// <para>공격 커밋(<see cref="attackRecoverAt"/>)을 끊지 않기로 한 결정이다 —
+    /// 끊게 하면 플레이어가 계속 때려서 적을 <b>영구히 무력화</b>할 수 있고, 그러면
+    /// 교전이 성립하지 않는다. 대신 커밋 로직 자체는 손대지 않으므로 확정된 교전
+    /// 수치(2026-07-28)를 재검증할 필요도 없다.</para>
+    ///
+    /// <para>막는 창을 <see cref="State.Attack"/> <b>전체</b>가 아니라 모션이 재생되는
+    /// 동안으로 좁힌 이유 — 사거리 안에 서서 다음 휘두르기를 기다리는 시간이 공격
+    /// 주기의 대부분이다. 상태 전체를 막으면 <b>코앞의 적이 대부분의 시간 동안
+    /// 무반응</b>이 되어, 이 작업이 없애려던 증상이 그대로 남는다.</para>
+    /// </summary>
+    void OnDamaged(EnemyHealth _, DamageInfo info)
+    {
+        if (IsAttackMotionPlaying)
+            return;
+
+        if (Time.time < nextDamageReactionAt)
+            return;
+
+        float clipLength = enemyAnimator != null ? enemyAnimator.PlayDamage() : 0f;
+        if (clipLength <= 0f)
+        {
+            // 재생할 피격 모션이 없다(캡슐 placeholder 등). 경직도 걸지 않는다 —
+            // 아무 표현 없이 멈춰 서기만 하면 버그로 보인다.
+            nextDamageReactionAt = Time.time + poiseRecoverySeconds;
+            return;
+        }
+
+        hitStunUntil = Time.time + clipLength * hitStunClipRatio;
+        hitStunActive = true;
+
+        // ★ 포이즈는 경직이 <b>끝나는</b> 시각에서부터 잰다. 시작 시각에서 재면
+        // 경직보다 짧은 회복 시간이 허용돼 다시 경직이 걸리고, 그 반복이 곧
+        // 영구 무력화다.
+        nextDamageReactionAt = hitStunUntil + poiseRecoverySeconds;
+
+        // 경직이 풀리자마자 때리지 않는다 — 맞고 바로 반격하면 경직이 없던 것과
+        // 같아 보인다.
+        nextAttackAt = Mathf.Max(nextAttackAt, hitStunUntil);
+
+        mover?.StopMoving();
+    }
+
     void OnDied(EnemyHealth _, DamageInfo info)
     {
         state = State.Dead;
@@ -475,6 +574,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         despawnAt = float.MaxValue;
         impactAt = float.MaxValue;
         attackRecoverAt = 0f;
+        nextDamageReactionAt = 0f;
+        hitStunUntil = 0f;
+        hitStunActive = false;
 
         // Rebind 로 시체 포즈·Dead 파라미터를 지운다. 이게 없으면 부활한 적이 한
         // 프레임 죽은 자세로 서 있다.
