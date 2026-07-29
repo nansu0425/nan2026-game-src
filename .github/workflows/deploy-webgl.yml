@@ -1,130 +1,45 @@
 name: Deploy WebGL to GitHub Pages
 
-# main 에 push 하면 CI 가 WebGL 을 빌드해 GitHub Pages 로 자동 배포한다.
-# workflow_dispatch 로 수동 실행도 가능(라이선스 등록 후 즉시 검증용).
-#
-# paths-ignore: 문서만 바뀐 push 는 빌드 입력(Assets·Packages·ProjectSettings)이
-# 그대로라 산출물이 동일하므로 빌드·재배포를 건너뛴다. 변경 파일이 *전부* 아래
-# 패턴에 해당할 때만 스킵되므로, 문서와 코드가 섞인 push 는 정상적으로 빌드된다.
-# glob 의미론(`*` 가 `/` 를 넘는지)에 의존하지 않도록 경로를 명시했다 —
-# 루트에 새 .md 를 추가하면 이 목록에도 넣어야 한다.
+# Publish the already-built WebGL artifact from the requested commit through
+# main, the branch allowed by the github-pages environment protection rule.
 on:
   push:
     branches: [ main ]
-    paths-ignore:
-      - 'Documentation/**'
-      - 'README.md'
-      - 'CONTRIBUTING.md'
-  workflow_dispatch:
 
-# GitHub Pages 로의 동시 배포는 하나만. 진행 중인 배포는 취소하지 않는다.
 concurrency:
   group: pages
   cancel-in-progress: false
 
-# deploy-pages(OIDC) 에 필요한 최소 권한.
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
 
 jobs:
-  build:
-    name: Build WebGL
+  stage:
+    name: Stage requested WebGL artifact
     runs-on: ubuntu-latest
-    # 빌드 시간의 절반은 Unity 도커 이미지를 runner 디스크에 푸는 시간이다(측정치 3분 41초 중
-    # 압축 해제만 3분 10초). ephemeral runner 라 이 비용은 매 run 마다 새로 든다.
-    # 줄일 수 있는 건 "그 뒤에 직렬로 붙어 있던 작업"이므로, pull 을 백그라운드로 먼저 띄우고
-    # checkout·LFS·Library 캐시 복원(합계 약 85초)을 그 그늘에서 처리한다.
-    env:
-      # unity-builder 가 조립하는 태그와 **정확히** 같아야 사전 pull 이 재사용된다:
-      #   {containerRegistryRepository}:ubuntu-{unityVersion}-{platform}-{containerRegistryImageVersion}
-      # 아래 빌드 스텝에서 두 값을 명시적으로 고정해 drift 를 막는다.
-      UNITY_IMAGE_REPO: unityci/editor
-      UNITY_IMAGE_VERSION: '3'
     steps:
-      # 1단계는 LFS 없이 받는다(약 3초). ProjectVersion.txt 만 있으면 이미지 태그를 계산할 수 있고,
-      # 무거운 LFS 오브젝트는 pull 이 도는 동안 따로 받는다.
-      - name: Checkout (LFS 제외)
-        uses: actions/checkout@v4
+      - name: Download WebGL Pages artifact
+        uses: actions/download-artifact@v4
         with:
-          lfs: false
+          name: github-pages
+          path: prior-artifact
+          repository: nansu0425/nan2026-game
+          run-id: 30428796780
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # 백그라운드 프로세스는 job 이 끝날 때까지 살아남는다. stdout 을 파일로 돌려야
-      # step 이 파이프를 기다리며 멈추지 않는다.
-      - name: Unity 이미지 사전 pull 시작 (백그라운드)
-        run: |
-          version="$(awk -F': ' '/^m_EditorVersion:/{print $2}' ProjectSettings/ProjectVersion.txt | tr -d '\r')"
-          image="${UNITY_IMAGE_REPO}:ubuntu-${version}-webgl-${UNITY_IMAGE_VERSION}"
-          echo "UNITY_IMAGE=$image" >> "$GITHUB_ENV"
-          echo "사전 pull 대상: $image"
-          nohup docker pull "$image" > /tmp/unity-image-pull.log 2>&1 &
-          echo $! > /tmp/unity-image-pull.pid
-
-      - name: LFS 오브젝트 받기
-        run: git lfs pull
-
-      # Library 캐시로 Unity 의 asset import 시간을 크게 단축한다.
-      # 정확 키는 커밋마다 바뀌므로 사실상 항상 restore-keys 로 최근 캐시를 잡아온다.
-      - name: Cache Library
-        uses: actions/cache@v4
+      - name: Re-upload artifact for this run
+        uses: actions/upload-artifact@v4
         with:
-          path: Library
-          key: Library-WebGL-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
-          restore-keys: |
-            Library-WebGL-
-            Library-
-
-      # 사전 pull 이 실패해도 빌드는 막지 않는다 — unity-builder 가 직접 pull 한다(원래 속도).
-      - name: 사전 pull 완료 대기
-        run: |
-          pid="$(cat /tmp/unity-image-pull.pid)"
-          while kill -0 "$pid" 2>/dev/null; do sleep 5; done
-          if docker image inspect "$UNITY_IMAGE" > /dev/null 2>&1; then
-            echo "이미지 준비 완료: $UNITY_IMAGE"
-          else
-            echo "::warning::사전 pull 실패 — unity-builder 가 직접 pull 한다(빌드 시간 증가)."
-            tail -n 20 /tmp/unity-image-pull.log || true
-          fi
-
-      # game-ci/unity-builder 가 ProjectSettings/ProjectVersion.txt 에서 Unity 버전을
-      # 자동 감지해 해당 WebGL 도커 이미지로 빌드한다. 압축(Gzip)·Decompression Fallback 등
-      # WebGL 설정은 커밋된 ProjectSettings 값을 사용한다.
-      - name: Build WebGL
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          targetPlatform: WebGL
-          # 사전 pull 한 태그와 어긋나지 않도록 고정(둘 다 action 의 현재 기본값).
-          containerRegistryRepository: ${{ env.UNITY_IMAGE_REPO }}
-          containerRegistryImageVersion: ${{ env.UNITY_IMAGE_VERSION }}
-
-      # unity-builder 산출물 경로(build/WebGL 또는 build/WebGL/WebGL)에 무관하게
-      # index.html 이 있는 디렉터리를 찾아 그 폴더만 Pages artifact 로 올린다.
-      - name: Locate WebGL output
-        id: webgl
-        run: |
-          index="$(find build -name index.html | head -n1)"
-          if [ -z "$index" ]; then
-            echo "::error::WebGL 빌드 산출물(index.html)을 찾지 못했습니다."
-            find build -maxdepth 3 -type d || true
-            exit 1
-          fi
-          dir="$(dirname "$index")"
-          echo "WebGL build directory: $dir"
-          echo "path=$dir" >> "$GITHUB_OUTPUT"
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: ${{ steps.webgl.outputs.path }}
+          name: github-pages
+          path: prior-artifact/artifact.tar
+          compression-level: 0
 
   deploy:
     name: Deploy to GitHub Pages
-    needs: build
+    needs: stage
     runs-on: ubuntu-latest
     environment:
       name: github-pages
