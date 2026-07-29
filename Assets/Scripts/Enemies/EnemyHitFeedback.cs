@@ -52,16 +52,13 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     [SerializeField] AnimationCurve flashFalloff =
         AnimationCurve.EaseInOut(0f, 1f, 1f, 0f);
 
-    [Tooltip("히트스톱 배율. 0 에 가까울수록 완전히 멎는다")]
-    [SerializeField, Range(0f, 1f)] float hitStopScale = 0.05f;
-
-    [Tooltip("일반 피격의 히트스톱 길이(초). 길면 조작이 끈적해진다")]
-    [SerializeField, Min(0f)] float hitStopSeconds = 0.04f;
-
-    [Tooltip("사망 타격의 히트스톱 길이(초). 마무리 일격은 조금 더 준다")]
-    [SerializeField, Min(0f)] float deathHitStopSeconds = 0.09f;
+    // 히트스톱은 뺐다(2026-07-29 결정 — tesh). Time.timeScale 을 잠깐 낮추는
+    // 방식이라 내 타격마다 게임 전체가 멎는데, 다대일 교전이 기본인 이 게임에서는
+    // 타격이 잦아 끊김이 리듬이 아니라 렉처럼 읽혔다. 타격의 무게는 플래시와
+    // 타격 이펙트(HitImpactVfx)가 맡는다.
 
     EnemyHealth health;
+    Collider bodyCollider;
     Renderer[] renderers;
 
     /// <summary>렌더러별로, 그 셰이더가 선언한 컬러 프로퍼티 ID 목록.</summary>
@@ -80,6 +77,11 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     void Awake()
     {
         health = GetComponent<EnemyHealth>();
+
+        // 타격 이펙트가 튈 방향의 기준. 없어도 동작한다 — 그때는 발밑(transform)이
+        // 기준이 되어 방향이 조금 위로 치우칠 뿐이다.
+        bodyCollider = GetComponent<Collider>();
+
         block = new MaterialPropertyBlock();
         CacheColorProperties();
     }
@@ -146,14 +148,79 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     void OnDamaged(EnemyHealth _, DamageInfo info)
     {
         Flash();
-        HitStopDriver.Request(hitStopScale, hitStopSeconds);
+        PlayImpact(info);
     }
 
+    /// <summary>
+    /// 죽는 타격에도 이펙트를 낸다. <b>치명타에서는 <c>Damaged</c> 가 발행되지
+    /// 않으므로</b>(사망 연출 위에 피격이 겹치는 것을 막는 규칙) 여기서 부르지 않으면
+    /// <b>마지막 한 대만 아무것도 안 튀는</b> 그림이 된다 — 가장 통쾌해야 할 타격이다.
+    /// </summary>
     void OnDied(EnemyHealth _, DamageInfo info)
     {
         Flash();
-        HitStopDriver.Request(hitStopScale, deathHitStopSeconds);
+        PlayImpact(info);
     }
+
+    /// <summary>
+    /// 맞은 자리에서 <b>몸 바깥쪽으로</b> 튀게 한다.
+    ///
+    /// <para>⚠ <b><see cref="DamageInfo.SourcePosition"/> 을 그대로 쓰면 안 된다.</b>
+    /// 그 값은 "맞은 자리"가 아니라 <b>공격의 기준점</b>이다 — 기본 공격은
+    /// <c>bladeTip</c>(칼끝)을 넘기는데 판정은 칼 전체를 훑는 캡슐이라 <b>칼끝이 적을
+    /// 지나쳐 허공에 있을 수 있고</b>, E 스킬은 파동 중심·충격파 원점을 넘기므로
+    /// <b>여러 적이 전부 같은 한 점에서</b> 튄다.</para>
+    ///
+    /// <para>그래서 <b>맞은 쪽이 자기 몸 표면으로 끌어온다</b> —
+    /// <see cref="Collider.ClosestPoint"/> 는 콜라이더 밖의 점을 표면으로,
+    /// 안의 점은 그대로 돌려주므로 두 경우가 한 번에 처리된다. 이 보정은 공격 쪽
+    /// 코드를 건드리지 않는다(플레이어는 트랙 A 소유 — §12-1).</para>
+    ///
+    /// <para>법선은 없으므로 <b>몸 중심 → 표면점</b> 방향을 튀는 방향으로 쓴다.
+    /// 정확히 중심에서 터진 경우에는 방향이 없고,
+    /// <see cref="HitImpactVfx.Play"/> 가 그 경우를 위로 튀는 것으로 처리한다.</para>
+    /// </summary>
+    void PlayImpact(DamageInfo info)
+    {
+        Vector3 center = bodyCollider != null
+            ? bodyCollider.bounds.center
+            : transform.position;
+
+        // 때린 쪽이 접촉점을 넘겼으면 그것이 진실이다. 안 넘긴 경로(적의 공격 등)는
+        // 기준점을 몸 표면으로 끌어와 대신 쓴다.
+        Vector3 hitPoint = info.HasContact
+            ? info.HitPoint
+            : bodyCollider != null
+                ? bodyCollider.ClosestPoint(info.SourcePosition)
+                : info.SourcePosition;
+
+        Vector3 outward = hitPoint - center;
+        if (outward.sqrMagnitude > 0.0001f)
+        {
+            outward.Normalize();
+
+            // 표면에 딱 붙이면 몸에 반쯤 파묻혀 보인다. 바깥으로 살짝 띄운다.
+            hitPoint += outward * SurfaceOffset;
+        }
+
+        // 튀는 방향은 <b>몸 바깥</b>과 <b>칼이 지나간 쪽</b>을 섞는다. 바깥만 쓰면
+        // 어느 공격이든 똑같이 방사형으로 퍼져 벤 방향이 안 보이고, 진행 방향만
+        // 쓰면 스파크가 몸을 파고드는 각도로 나간다.
+        Vector3 spray = info.HasContact
+            ? (outward + info.HitDirection * StrikeDirectionWeight).normalized
+            : outward;
+
+        HitImpactVfx.Play(hitPoint, spray);
+    }
+
+    /// <summary>타격 이펙트를 몸 표면에서 띄우는 거리(m).</summary>
+    const float SurfaceOffset = 0.08f;
+
+    /// <summary>
+    /// 튀는 방향에서 <b>칼이 지나간 방향</b>이 차지하는 비중. 1 이면 바깥 방향과
+    /// 반반이다. 이보다 크게 잡으면 스파크가 몸을 뚫고 들어가는 각도가 된다.
+    /// </summary>
+    const float StrikeDirectionWeight = 0.9f;
 
     void Flash()
     {

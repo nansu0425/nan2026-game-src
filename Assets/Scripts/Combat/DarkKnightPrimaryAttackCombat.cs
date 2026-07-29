@@ -238,11 +238,20 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
                     continue;
 
                 hitEnemies.Add(enemy);
+
+                // 타격 이펙트가 몸에서 튀려면 <b>닿은 자리</b>가 필요하다. 칼끝은
+                // 적을 지나쳐 허공에 있을 수 있으므로, 맞은 콜라이더에서 칼끝에
+                // 가장 가까운 표면점을 뽑아 함께 넘긴다.
+                //
+                // 방향은 표면 법선이 아니라 <b>칼이 지나간 방향</b>이다 — 스파크가
+                // 휘두른 쪽으로 흩어져야 벤 것처럼 보인다.
                 enemy.TakeDamage(
                     damage,
                     new DamageInfo(
                         playerController.gameObject,
-                        bladeTip));
+                        bladeTip,
+                        candidate.ClosestPoint(bladeTip),
+                        currentTip - previousTip));
             }
         }
     }
