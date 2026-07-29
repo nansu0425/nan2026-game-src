@@ -29,7 +29,51 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
         ResetHealth();
     }
 
-    /// <summary>재시작(§8-2) 시 호출한다 — 씬 재로드 없이 상태만 초기화하는 방식.</summary>
+    /// <summary>
+    /// 새 판이 시작될 때 되살아나기 위해 흐름을 구독한다.
+    ///
+    /// <para><b>왜 흐름이 부르지 않고 여기서 구독하는가</b> —
+    /// <see cref="GameFlowController"/> 는 스스로 <i>"시간을 재거나 입력을 읽지 않고
+    /// 전이만 담당한다"</i>를 규약으로 걸어 두었다. 판 초기화는 그 경계 바깥이므로
+    /// <see cref="FlowTimeScaleDriver"/> 와 같은 방식으로 <b>구독하는 쪽</b>이 처리한다.</para>
+    /// </summary>
+    void OnEnable()
+    {
+        if (flow == null)
+            flow = FindFirstObjectByType<GameFlowController>();
+
+        if (flow != null)
+            flow.StageStarted += OnStageStarted;
+    }
+
+    void OnDisable()
+    {
+        if (flow != null)
+            flow.StageStarted -= OnStageStarted;
+    }
+
+    /// <summary>
+    /// <b>새 판일 때만</b> 되살린다(§8-2 의 재시작 초기화).
+    ///
+    /// <para>⚠ <see cref="GameFlowController.StageStarted"/> 는 스테이지 2·3 전환에도
+    /// 온다. 거기서도 되살리면 <b>스테이지를 넘길 때마다 풀피</b>가 되어 판 전체의
+    /// 자원 관리가 사라진다 — 스테이지 1 은 <c>BeginRun</c> 을 거쳐야만 시작되므로
+    /// 그것이 곧 "새 판"의 신호다.</para>
+    /// </summary>
+    void OnStageStarted(int stage)
+    {
+        if (stage <= 1)
+            ResetHealth();
+    }
+
+    /// <summary>
+    /// 재시작(§8-2) 시 호출한다 — 씬 재로드 없이 상태만 초기화하는 방식.
+    ///
+    /// <para><b>이걸 부르지 않으면 조작이 통째로 막힌다.</b>
+    /// <c>WebGLTestPlayerController.IsGameplayInputAllowed</c> 가
+    /// <c>Battle &amp;&amp; !IsDead</c> 이므로, 죽은 채로 새 판이 시작되면 증상이
+    /// <b>"키보드가 안 먹힌다"</b>로 나타난다(2026-07-29 — 실제로 그 버그였다).</para>
+    /// </summary>
     public void ResetHealth()
     {
         Current = maxHealth;
