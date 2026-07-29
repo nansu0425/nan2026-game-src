@@ -17,10 +17,14 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
     const string SwordGlowShaderResourcePath =
         "VFX/GroundImpact/Dark/DarkSwordGlowShell";
 
-    [Header("AS_HK_Combo5 sword pull")]
+    [Header("AS_HK_Combo5 normalized timing")]
     [SerializeField, Min(0)] int skillAttackIndex = 1;
-    [SerializeField, Min(1f)] float skillFrameRate = 30f;
-    [SerializeField, Min(1)] int swordInGroundEndFrame = 20;
+    [SerializeField, Range(0.01f, 0.99f)]
+    float chargeEndNormalized = 20f / 70f;
+    [SerializeField, Range(0.01f, 0.99f)]
+    float swordGlowStartNormalized = 20f / 70f;
+    [SerializeField, Range(0.01f, 1f)]
+    float swordGlowEndNormalized = 36.5f / 70f;
 
     [Header("3D converging ribbons")]
     [SerializeField, Range(4, 32)] int ribbonCount = 20;
@@ -31,7 +35,8 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
     [SerializeField, Min(0.005f)] float outerWidth = 0.03f;
     [SerializeField, Min(0.01f)] float centerWidth = 0.09f;
     [SerializeField, Range(0.05f, 1.5f)] float curveAmount = 0.72f;
-    [SerializeField, Min(0f)] float startTimeSpread = 0.12f;
+    [SerializeField, Range(0f, 0.95f)]
+    float ribbonStartProgressSpread = 0.18f;
 
     [Header("Emissive red")]
     [SerializeField, ColorUsage(true, true)]
@@ -39,7 +44,6 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
     [SerializeField, Range(0.1f, 12f)] float emissionIntensity = 4f;
 
     [Header("Sword convergence glow")]
-    [SerializeField, Min(0.05f)] float swordGlowDuration = 0.55f;
     [SerializeField, Range(0f, 1f)] float swordBaseTintStrength = 0.72f;
     [SerializeField, Range(0f, 12f)] float swordGlowEmissionIntensity = 5f;
     [SerializeField, Min(1f)] float swordGlowZScale = 2f;
@@ -63,13 +67,9 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
     Vector2[] uvs;
     Color[] colors;
     int[] indices;
-    float effectStartTime;
-    float effectDuration;
     bool effectActive;
     bool wasQAttacking;
-    bool swordGlowTriggered;
     bool swordGlowActive;
-    float swordGlowStartTime;
     readonly List<SwordMaterialState> swordMaterialStates = new();
     readonly List<GameObject> swordGlowShellObjects = new();
     readonly List<MeshRenderer> swordGlowShellRenderers = new();
@@ -102,6 +102,39 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
         public Color EmissionColor;
     }
 
+    public float ChargeEndNormalized =>
+        chargeEndNormalized;
+    public float SwordGlowStartNormalized =>
+        swordGlowStartNormalized;
+    public float SwordGlowEndNormalized =>
+        swordGlowEndNormalized;
+    public bool IsChargeEffectActive => effectActive;
+    public bool IsSwordGlowActive => swordGlowActive;
+
+    void OnValidate()
+    {
+        chargeEndNormalized =
+            Mathf.Clamp(
+                chargeEndNormalized,
+                0.01f,
+                0.99f);
+        swordGlowStartNormalized =
+            Mathf.Clamp(
+                swordGlowStartNormalized,
+                0.01f,
+                0.99f);
+        swordGlowEndNormalized =
+            Mathf.Clamp(
+                swordGlowEndNormalized,
+                swordGlowStartNormalized + 0.001f,
+                1f);
+        ribbonStartProgressSpread =
+            Mathf.Clamp(
+                ribbonStartProgressSpread,
+                0f,
+                0.95f);
+    }
+
     void Awake()
     {
         attackSource = GetComponentInParent<MannyMarkerSyncedLocomotion>();
@@ -111,14 +144,27 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
         CreateRuntimeObjects();
     }
 
-    void OnEnable() => StopEffect();
+    void OnEnable()
+    {
+        StopEffect();
+        StopSwordGlow();
+    }
+
+    void OnDisable()
+    {
+        StopEffect();
+        if (swordGlowActive)
+        {
+            swordGlowActive = false;
+            RestoreSwordMaterials();
+        }
+    }
 
     void LateUpdate()
     {
         if (!Application.isPlaying)
             return;
 
-        UpdateSwordGlow();
         if (attackSource == null || ribbonMesh == null)
             return;
 
@@ -126,30 +172,26 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
             attackSource.CurrentAttackIndex == skillAttackIndex;
         if (qAttacking && !wasQAttacking)
         {
-            swordGlowTriggered = false;
+            StopSwordGlow();
             BeginEffect();
         }
 
         if (!qAttacking)
         {
             StopEffect();
+            StopSwordGlow();
             wasQAttacking = false;
             return;
         }
 
-        float elapsed = attackSource.AttackNormalizedTime *
-            attackSource.CurrentAttackDuration;
-        if (elapsed >= effectDuration)
-        {
-            if (!swordGlowTriggered)
-            {
-                swordGlowTriggered = true;
-                TriggerSwordGlow();
-            }
+        float normalizedTime =
+            attackSource.AttackNormalizedTime;
+        if (normalizedTime >= chargeEndNormalized)
             StopEffect();
-        }
         else
-            UpdateRibbonMesh();
+            UpdateRibbonMesh(normalizedTime);
+
+        UpdateSwordGlow(normalizedTime);
 
         wasQAttacking = true;
     }
@@ -208,30 +250,37 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
         }
     }
 
-    void TriggerSwordGlow()
+    void UpdateSwordGlow(float attackNormalizedTime)
     {
-        if (swordMaterialStates.Count == 0)
+        float start = Mathf.Clamp01(
+            swordGlowStartNormalized);
+        float end = Mathf.Clamp(
+            swordGlowEndNormalized,
+            start + 0.001f,
+            1f);
+        if (attackNormalizedTime < start ||
+            attackNormalizedTime >= end)
+        {
+            StopSwordGlow();
             return;
+        }
 
-        swordGlowStartTime = Time.time;
         swordGlowActive = true;
-        ApplySwordGlow(0f);
+        float normalized =
+            Mathf.InverseLerp(
+                start,
+                end,
+                attackNormalizedTime);
+        ApplySwordGlow(normalized);
     }
 
-    void UpdateSwordGlow()
+    void StopSwordGlow()
     {
         if (!swordGlowActive)
             return;
 
-        float normalized = Mathf.Clamp01(
-            (Time.time - swordGlowStartTime) /
-            Mathf.Max(0.05f, swordGlowDuration));
-        ApplySwordGlow(normalized);
-        if (normalized >= 1f)
-        {
-            swordGlowActive = false;
-            RestoreSwordMaterials();
-        }
+        swordGlowActive = false;
+        RestoreSwordMaterials();
     }
 
     void ApplySwordGlow(float normalized)
@@ -466,19 +515,20 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
                     tangent * secondCurve +
                     secondTangent * Random.Range(-curveAmount, curveAmount) * 0.55f,
                 End = end,
-                Delay = Random.Range(0f, startTimeSpread),
+                Delay =
+                    Random.Range(
+                        0f,
+                        ribbonStartProgressSpread),
                 WidthScale = Random.Range(0.78f, 1.22f)
             };
         }
 
-        effectDuration = swordInGroundEndFrame / skillFrameRate;
-        effectStartTime = Time.time;
         effectActive = true;
         ribbonRenderer.enabled = true;
-        UpdateRibbonMesh();
+        UpdateRibbonMesh(0f);
     }
 
-    void UpdateRibbonMesh()
+    void UpdateRibbonMesh(float attackNormalizedTime)
     {
         if (!effectActive || paths == null)
             return;
@@ -489,7 +539,10 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
             : transform.position + Vector3.up * 4f - transform.forward * 6f;
         int segments = Mathf.Clamp(ribbonSegments, 6, 24);
         int rowsPerRibbon = segments + 1;
-        float elapsed = Mathf.Max(0f, Time.time - effectStartTime);
+        float chargeProgress =
+            Mathf.Clamp01(
+                attackNormalizedTime /
+                Mathf.Max(chargeEndNormalized, 0.001f));
         int vertexCount = 0;
         int indexCount = 0;
 
@@ -503,9 +556,13 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
             path.ControlA += endDelta * 0.2f;
             path.ControlB += endDelta * 0.72f;
             path.End = currentEnd;
-            float travelDuration = Mathf.Max(0.02f, effectDuration - path.Delay);
-            float rawHead = Mathf.Clamp01((elapsed - path.Delay) / travelDuration);
-            if (elapsed < path.Delay || rawHead <= 0f)
+            float travelDuration =
+                Mathf.Max(0.02f, 1f - path.Delay);
+            float rawHead =
+                Mathf.Clamp01(
+                    (chargeProgress - path.Delay) /
+                    travelDuration);
+            if (chargeProgress < path.Delay || rawHead <= 0f)
                 continue;
 
             float rawTail = Mathf.Max(0f, rawHead - normalizedTailLength);

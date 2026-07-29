@@ -40,6 +40,12 @@ public static class MannyAttackPlayModeValidator
         2.25763f,
         2.88056f
     };
+    static readonly float[] ExpectedDurations =
+    {
+        1.56f,
+        1.3f,
+        2.4f
+    };
 
     enum ValidationStage
     {
@@ -71,11 +77,16 @@ public static class MannyAttackPlayModeValidator
     static float observedRollCancelNormalizedTime;
     static bool earlyRollRejected;
     static bool directAttackToRollObserved;
+    static bool qCombatHitValidated;
     static bool rollCancelPositionReset;
     static GameObject player;
     static WebGLTestPlayerController playerController;
     static MannyMarkerSyncedLocomotion animationGraph;
+    static DarkKnightPrimaryAttackCombat attackCombat;
     static Transform animationRoot;
+    static Transform qSword;
+    static GameObject qHitTarget;
+    static EnemyHealth qHitTargetHealth;
     static Vector3 attackStartPosition;
     static Vector3 validationOrigin;
     static Quaternion validationRotation;
@@ -163,12 +174,17 @@ public static class MannyAttackPlayModeValidator
         observedRollCancelNormalizedTime = 0f;
         earlyRollRejected = false;
         directAttackToRollObserved = false;
+        qCombatHitValidated = false;
         rollCancelPositionReset = false;
         Results.Clear();
         player = null;
         playerController = null;
         animationGraph = null;
+        attackCombat = null;
         animationRoot = null;
+        qSword = null;
+        qHitTarget = null;
+        qHitTargetHealth = null;
     }
 
     static void Tick()
@@ -254,11 +270,26 @@ public static class MannyAttackPlayModeValidator
                         "root",
                         StringComparison.OrdinalIgnoreCase))
                 : null;
+        attackCombat =
+            animationGraph != null
+                ? animationGraph.GetComponent<
+                    DarkKnightPrimaryAttackCombat>()
+                : null;
+        DarkKnightDarkSlashVfx slashVfx =
+            animationGraph != null
+                ? animationGraph.GetComponent<
+                    DarkKnightDarkSlashVfx>()
+                : null;
+        qSword = slashVfx != null
+            ? slashVfx.SwordTransform
+            : null;
 
         if (player == null ||
             playerController == null ||
             animationGraph == null ||
-            animationRoot == null)
+            animationRoot == null ||
+            attackCombat == null ||
+            qSword == null)
         {
             throw new InvalidOperationException(
                 "The player attack animation graph was not found.");
@@ -285,6 +316,8 @@ public static class MannyAttackPlayModeValidator
     {
         playerController.SetEditorMovementOverride(Vector2.up);
         attackStartPosition = player.transform.position;
+        if (attackIndex == 1)
+            CreateQHitTarget();
         playerController.RequestEditorAttack(attackIndex);
         SetStage(ValidationStage.WaitStart);
     }
@@ -337,6 +370,23 @@ public static class MannyAttackPlayModeValidator
     {
         if (!playerController.IsAttacking)
         {
+            if (attackIndex == 1)
+            {
+                qCombatHitValidated =
+                    qHitTargetHealth != null &&
+                    Mathf.Abs(
+                        qHitTargetHealth.Current -
+                        (100f - attackCombat.QHitDamage)) <= 0.001f;
+                if (!qCombatHitValidated)
+                {
+                    throw new InvalidOperationException(
+                        "Combo5 did not apply exactly one normalized " +
+                        "sword-sweep hit.");
+                }
+
+                DestroyQHitTarget();
+            }
+
             if (maximumActionWeight < 0.95f)
             {
                 throw new InvalidOperationException(
@@ -378,11 +428,13 @@ public static class MannyAttackPlayModeValidator
                     " did not follow its authored root trajectory.");
             }
 
-            if (attackIndex == 0 &&
-                Mathf.Abs(observedAttackDuration - 1.56f) > 0.02f)
+            if (Mathf.Abs(
+                    observedAttackDuration -
+                    ExpectedDurations[attackIndex]) > 0.02f)
             {
                 throw new InvalidOperationException(
-                    "Combo3 did not stop at 65 percent.");
+                    AttackNames[attackIndex] +
+                    " used the wrong playback duration.");
             }
 
             if (maximumRootPositionError > 0.001f ||
@@ -641,21 +693,64 @@ public static class MannyAttackPlayModeValidator
         FinishValidation(0);
     }
 
+    static void CreateQHitTarget()
+    {
+        DestroyQHitTarget();
+        qHitTarget = new GameObject(
+            "Q Sword Sweep Validation Target");
+        qHitTarget.layer = 8;
+        qHitTarget.transform.SetParent(qSword, false);
+        qHitTarget.transform.localPosition =
+            new Vector3(0f, 0f, 0.7f);
+        qHitTarget.transform.localRotation =
+            Quaternion.identity;
+        qHitTarget.transform.localScale =
+            Vector3.one;
+
+        SphereCollider collider =
+            qHitTarget.AddComponent<SphereCollider>();
+        collider.radius = 0.22f;
+        CharacterController characterController =
+            player.GetComponent<CharacterController>();
+        if (characterController != null)
+        {
+            Physics.IgnoreCollision(
+                characterController,
+                collider,
+                true);
+        }
+
+        qHitTargetHealth =
+            qHitTarget.AddComponent<EnemyHealth>();
+        qHitTargetHealth.ResetHealth(100f);
+        Physics.SyncTransforms();
+    }
+
+    static void DestroyQHitTarget()
+    {
+        if (qHitTarget != null)
+            UnityEngine.Object.DestroyImmediate(qHitTarget);
+        qHitTarget = null;
+        qHitTargetHealth = null;
+    }
+
     static void WriteSuccessReport()
     {
         Directory.CreateDirectory("Logs");
         List<string> lines = new()
         {
             "Result=PASS",
-            "ValidationMethod=ThreeFullBodyAttackActionsAndRollCancelV2",
-            "InputMap=LeftMouse:Combo3,Q:Combo5,E:JumpAttack2",
+            "ValidationMethod=ThreeAttackActionsNormalizedQAndRollCancelV3",
+            "InputMap=LeftMouse:Combo3,RightMouse:Combo5,E:JumpAttack2",
             "RootMotionPolicy=RootTransformCurveToCharacterController",
             "MovementPolicy=AuthoredHorizontalRootMotion",
             $"EarlyRollRejected={earlyRollRejected}",
             $"RollCancelStartNormalized=" +
             Format(observedRollCancelNormalizedTime),
             $"DirectAttackToRollObserved=" +
-            directAttackToRollObserved
+            directAttackToRollObserved,
+            $"QCombatHitValidated=" +
+            qCombatHitValidated
         };
         lines.AddRange(Results);
         File.WriteAllLines(ReportPath, lines);
@@ -672,7 +767,7 @@ public static class MannyAttackPlayModeValidator
             new[]
             {
                 "Result=FAIL",
-                "ValidationMethod=ThreeFullBodyAttackActionsAndRollCancelV2",
+                "ValidationMethod=ThreeAttackActionsNormalizedQAndRollCancelV3",
                 $"Exception={exception.GetType().Name}: " +
                 exception.Message
             });
@@ -687,6 +782,8 @@ public static class MannyAttackPlayModeValidator
             playerController.SetEditorAimDirectionOverride(null);
             playerController.SetEditorRunningOverride(null);
         }
+
+        DestroyQHitTarget();
 
         if (File.Exists(RequestPath))
             File.Delete(RequestPath);

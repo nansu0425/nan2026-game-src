@@ -12,6 +12,7 @@ using UnityEngine;
 public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
 {
     const int PrimaryAttackIndex = 0;
+    const int QSkillAttackIndex = 1;
     const int HitBufferSize = 32;
 
     [Header("Primary attack animation frames")]
@@ -24,6 +25,13 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
     [Header("Per-hit damage")]
     [SerializeField, Min(0f)] float firstHitDamage = 12f;
     [SerializeField, Min(0f)] float secondHitDamage = 14f;
+
+    [Header("Q normalized hit window")]
+    [SerializeField, Range(0f, 0.99f)]
+    float qHitStartNormalized = 28f / 70f;
+    [SerializeField, Range(0.01f, 1f)]
+    float qHitEndNormalized = 46f / 70f;
+    [SerializeField, Min(0f)] float qHitDamage = 26f;
 
     [Header("Animated sword hit shape")]
     [SerializeField] string swordObjectName = "DarkKnightSword";
@@ -43,6 +51,8 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
         new(0.1f, 0.8f, 1f, 1f);
     [SerializeField] Color secondHitDebugColor =
         new(1f, 0.32f, 0.08f, 1f);
+    [SerializeField] Color qHitDebugColor =
+        new(1f, 0.04f, 0.04f, 1f);
 
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
     readonly HashSet<EnemyHealth> hitEnemies = new();
@@ -54,12 +64,33 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
     DarkKnightDarkSlashVfx slashVfx;
     Transform sword;
     CombatArcDebugRenderer debugRenderer;
-    bool wasPrimaryAttack;
+    bool wasSupportedAttack;
     float previousAttackElapsed;
+    int previousAttackIndex = -1;
     int activeHitWindow = -1;
     bool hasPreviousBladePose;
     Vector3 previousBladeBase;
     Vector3 previousBladeTip;
+
+    public float QHitStartNormalized =>
+        qHitStartNormalized;
+    public float QHitEndNormalized =>
+        qHitEndNormalized;
+    public float QHitDamage => qHitDamage;
+
+    void OnValidate()
+    {
+        qHitStartNormalized =
+            Mathf.Clamp(
+                qHitStartNormalized,
+                0f,
+                0.99f);
+        qHitEndNormalized =
+            Mathf.Clamp(
+                qHitEndNormalized,
+                qHitStartNormalized + 0.001f,
+                1f);
+    }
 
     void Awake()
     {
@@ -75,19 +106,25 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
             return;
         }
 
-        bool primaryAttack =
+        int attackIndex =
+            attackSource.CurrentAttackIndex;
+        bool supportedAttack =
             attackSource.IsAttacking &&
-            attackSource.CurrentAttackIndex == PrimaryAttackIndex;
-        if (!primaryAttack)
+            (attackIndex == PrimaryAttackIndex ||
+             attackIndex == QSkillAttackIndex);
+        if (!supportedAttack)
         {
             EndAttack();
             return;
         }
 
+        float attackNormalized =
+            attackSource.AttackNormalizedTime;
         float attackElapsed =
-            attackSource.AttackNormalizedTime *
+            attackNormalized *
             attackSource.CurrentAttackDuration;
-        if (!wasPrimaryAttack ||
+        if (!wasSupportedAttack ||
+            attackIndex != previousAttackIndex ||
             attackElapsed + 0.0001f < previousAttackElapsed)
         {
             activeHitWindow = -1;
@@ -96,7 +133,11 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
             ClearDebugSweepTrail();
         }
 
-        int hitWindow = GetHitWindow(attackElapsed);
+        int hitWindow =
+            GetHitWindow(
+                attackIndex,
+                attackElapsed,
+                attackNormalized);
         if (hitWindow != activeHitWindow)
         {
             activeHitWindow = hitWindow;
@@ -118,13 +159,17 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
             Vector3 currentTip =
                 sword.TransformPoint(bladeTipLocalPosition);
             Color debugColor =
-                hitWindow == 0
-                    ? firstHitDebugColor
-                    : secondHitDebugColor;
+                attackIndex == QSkillAttackIndex
+                    ? qHitDebugColor
+                    : hitWindow == 0
+                        ? firstHitDebugColor
+                        : secondHitDebugColor;
             float damage =
-                hitWindow == 0
-                    ? firstHitDamage
-                    : secondHitDamage;
+                attackIndex == QSkillAttackIndex
+                    ? qHitDamage
+                    : hitWindow == 0
+                        ? firstHitDamage
+                        : secondHitDamage;
 
             if (hasPreviousBladePose)
             {
@@ -155,7 +200,8 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
         }
 
         previousAttackElapsed = attackElapsed;
-        wasPrimaryAttack = true;
+        previousAttackIndex = attackIndex;
+        wasSupportedAttack = true;
     }
 
     void OnDisable()
@@ -178,8 +224,20 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
             sword = FindDescendantByName(transform, swordObjectName);
     }
 
-    int GetHitWindow(float attackElapsed)
+    int GetHitWindow(
+        int attackIndex,
+        float attackElapsed,
+        float attackNormalized)
     {
+        if (attackIndex == QSkillAttackIndex)
+        {
+            return
+                attackNormalized >= qHitStartNormalized &&
+                attackNormalized < qHitEndNormalized
+                    ? 0
+                    : -1;
+        }
+
         float frame = attackElapsed * Mathf.Max(attackFrameRate, 1f);
         if (frame >= firstHitStartFrame && frame <= firstHitEndFrame)
             return 0;
@@ -297,8 +355,9 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
 
     void EndAttack()
     {
-        wasPrimaryAttack = false;
+        wasSupportedAttack = false;
         previousAttackElapsed = 0f;
+        previousAttackIndex = -1;
         activeHitWindow = -1;
         hasPreviousBladePose = false;
         hitEnemies.Clear();

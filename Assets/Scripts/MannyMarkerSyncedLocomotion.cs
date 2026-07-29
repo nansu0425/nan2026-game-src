@@ -91,6 +91,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         Array.Empty<AnimationClip>();
     [SerializeField, Range(0.1f, 1f)]
     float combo3PlaybackEndNormalized = 0.65f;
+    [SerializeField, Min(0.1f)]
+    float combo5PlaybackDuration = 1.3f;
     [SerializeField] float fullBodyActionBlendInDuration = 0.06f;
     [SerializeField] float fullBodyActionBlendOutDuration = 0.1f;
     [SerializeField] float attackToRollBlendDuration = 0.08f;
@@ -370,8 +372,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
         activeAttackDuration =
             Mathf.Max(
-                attackClips[activeAttackIndex].length *
-                GetAttackPlaybackEndNormalized(
+                GetAttackPlaybackDuration(
                     activeAttackIndex),
                 0.01f);
         attackElapsed = 0f;
@@ -1204,7 +1205,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 Mathf.Max(activeAttackDuration, 0.01f));
         attackPlayables[activeAttackIndex].SetTime(
             normalizedTime *
-            activeAttackDuration);
+            GetAttackSourceEndTime(activeAttackIndex));
 
         UpdateFullBodyActionWeight(
             attackElapsed,
@@ -1621,6 +1622,29 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 0.1f,
                 1f)
             : 1f;
+    }
+
+    float GetAttackSourceEndTime(int attackIndex)
+    {
+        if (attackClips == null ||
+            attackIndex < 0 ||
+            attackIndex >= attackClips.Length ||
+            attackClips[attackIndex] == null)
+        {
+            return 0.01f;
+        }
+
+        return Mathf.Max(
+            attackClips[attackIndex].length *
+            GetAttackPlaybackEndNormalized(attackIndex),
+            0.01f);
+    }
+
+    float GetAttackPlaybackDuration(int attackIndex)
+    {
+        return attackIndex == 1
+            ? Mathf.Max(0.1f, combo5PlaybackDuration)
+            : GetAttackSourceEndTime(attackIndex);
     }
 
     struct AttackRootMotionState

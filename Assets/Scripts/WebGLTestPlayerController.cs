@@ -1035,7 +1035,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         if (Keyboard.current?.eKey.wasPressedThisFrame == true)
             return 2;
-        if (Keyboard.current?.qKey.wasPressedThisFrame == true)
+        if (Mouse.current?.rightButton.wasPressedThisFrame == true)
             return 1;
         if (Mouse.current?.leftButton.wasPressedThisFrame == true)
             return 0;
@@ -1241,7 +1241,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             labelStyle);
         GUI.Label(
             new Rect(30f, 101f, 290f, 24f),
-            "Attack: LMB Combo3   Q Combo5   E Jump",
+            "Attack: LMB Combo3   RMB Combo5   E Jump",
             labelStyle);
 
         float fps =

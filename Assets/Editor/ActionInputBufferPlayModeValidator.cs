@@ -8,6 +8,7 @@ using UnityEngine.SceneManagement;
 [InitializeOnLoad]
 public static class ActionInputBufferPlayModeValidator
 {
+    // Covers direct action chaining and the normalized one-second Combo5 VFX.
     const string RequestPath =
         "Library/ActionInputBufferValidation.request";
     const string ReportPath =
@@ -49,10 +50,16 @@ public static class ActionInputBufferPlayModeValidator
     static bool rollChainObserved;
     static bool attackEndRollObserved;
     static bool bufferedBasicCancelObserved;
+    static bool qChargeObserved;
+    static bool qChargeStopObserved;
+    static bool qSwordGlowObserved;
+    static bool qSlashObserved;
     static GameObject player;
     static CharacterController characterController;
     static WebGLTestPlayerController playerController;
     static MannyMarkerSyncedLocomotion animationGraph;
+    static DarkKnightQSkillGroundVfx qSkillVfx;
+    static DarkKnightDarkSlashVfx darkSlashVfx;
     static Vector3 validationOrigin;
     static Quaternion validationRotation;
 
@@ -222,10 +229,18 @@ public static class ActionInputBufferPlayModeValidator
             player?.GetComponent<CharacterController>();
         animationGraph =
             playerController?.MarkerSyncedLocomotion;
+        qSkillVfx =
+            animationGraph?.GetComponent<
+                DarkKnightQSkillGroundVfx>();
+        darkSlashVfx =
+            animationGraph?.GetComponent<
+                DarkKnightDarkSlashVfx>();
         if (player == null ||
             playerController == null ||
             characterController == null ||
             animationGraph == null ||
+            qSkillVfx == null ||
+            darkSlashVfx == null ||
             !animationGraph.IsGraphReady)
         {
             throw new InvalidOperationException(
@@ -237,6 +252,10 @@ public static class ActionInputBufferPlayModeValidator
         rollChainObserved = false;
         attackEndRollObserved = false;
         bufferedBasicCancelObserved = false;
+        qChargeObserved = false;
+        qChargeStopObserved = false;
+        qSwordGlowObserved = false;
+        qSlashObserved = false;
         playerController.SetEditorRunningOverride(false);
         ResetPlayer();
         SetStage(ValidationStage.PrepareRollChain);
@@ -337,6 +356,11 @@ public static class ActionInputBufferPlayModeValidator
 
         actionDuration =
             Mathf.Max(0.01f, animationGraph.CurrentAttackDuration);
+        if (Mathf.Abs(actionDuration - 1.3f) > 0.02f)
+        {
+            throw new InvalidOperationException(
+                "Combo5 did not use its 1.3-second playback duration.");
+        }
         SetStage(ValidationStage.WaitAttackBufferPoint);
     }
 
@@ -348,11 +372,51 @@ public static class ActionInputBufferPlayModeValidator
                 "Combo5 ended before its input-buffer window.");
         }
 
+        float normalized =
+            playerController.AttackNormalizedTime;
+        if (normalized <
+                qSkillVfx.ChargeEndNormalized - 0.02f &&
+            qSkillVfx.IsChargeEffectActive)
+        {
+            qChargeObserved = true;
+        }
+        if (normalized >
+                qSkillVfx.ChargeEndNormalized + 0.03f &&
+            !qSkillVfx.IsChargeEffectActive)
+        {
+            qChargeStopObserved = true;
+        }
+        if (normalized >=
+                qSkillVfx.SwordGlowStartNormalized &&
+            normalized <
+                qSkillVfx.SwordGlowEndNormalized &&
+            qSkillVfx.IsSwordGlowActive)
+        {
+            qSwordGlowObserved = true;
+        }
+        if (normalized >=
+                darkSlashVfx.QSlashStartNormalized &&
+            normalized <
+                darkSlashVfx.QSlashEndNormalized &&
+            darkSlashVfx.IsSlashTrailEmitting)
+        {
+            qSlashObserved = true;
+        }
+
         float remaining =
-            (1f - playerController.AttackNormalizedTime) *
+            (1f - normalized) *
             actionDuration;
         if (remaining > BufferLeadSeconds)
             return;
+
+        if (!qChargeObserved ||
+            !qChargeStopObserved ||
+            !qSwordGlowObserved ||
+            !qSlashObserved)
+        {
+            throw new InvalidOperationException(
+                "One or more normalized Combo5 VFX windows were not observed.");
+        }
 
         // A skill and roll arriving together must leave the higher-priority
         // roll in the single action slot.
@@ -516,12 +580,15 @@ public static class ActionInputBufferPlayModeValidator
         string[] lines =
         {
             "Result=PASS",
-            "ValidationMethod=SingleSlotActionInputBufferV1",
+            "ValidationMethod=SingleSlotActionInputBufferAndNormalizedQV2",
             "BufferDurationSeconds=0.2",
             "Priority=Roll>Skill>BasicAttack",
             $"DirectRollChain={rollChainObserved}",
             $"DirectAttackEndToRoll={attackEndRollObserved}",
             $"BufferedBasicCancel={bufferedBasicCancelObserved}",
+            $"QChargeNormalized={qChargeObserved && qChargeStopObserved}",
+            $"QSwordGlowNormalized={qSwordGlowObserved}",
+            $"QSlashNormalized={qSlashObserved}",
             $"ObservedBasicCancelNormalized={lastAttackNormalized:0.000}",
         };
         File.WriteAllLines(ReportPath, lines);
@@ -538,7 +605,7 @@ public static class ActionInputBufferPlayModeValidator
             new[]
             {
                 "Result=FAIL",
-                "ValidationMethod=SingleSlotActionInputBufferV1",
+                "ValidationMethod=SingleSlotActionInputBufferAndNormalizedQV2",
                 $"Exception={exception.GetType().Name}: {exception.Message}",
             });
         Debug.LogException(exception);

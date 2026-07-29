@@ -29,11 +29,12 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     [SerializeField, Min(0)] int secondSlashStartFrame = 30;
     [SerializeField, Min(1)] int secondSlashEndFrame = 34;
 
-    [Header("AS_HK_Combo5 Q slash frames")]
+    [Header("AS_HK_Combo5 Q normalized slash window")]
     [SerializeField, Min(0)] int qAttackIndex = 1;
-    [SerializeField, Min(1f)] float qAttackFrameRate = 30f;
-    [SerializeField, Min(0)] int qSlashStartFrame = 28;
-    [SerializeField, Min(1)] int qSlashEndFrame = 46;
+    [SerializeField, Range(0f, 0.99f)]
+    float qSlashStartNormalized = 28f / 70f;
+    [SerializeField, Range(0.01f, 1f)]
+    float qSlashEndNormalized = 46f / 70f;
 
     [Header("Dark Knight sword")]
     [SerializeField] string swordObjectName = "DarkKnightSword";
@@ -48,6 +49,10 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     [SerializeField, Min(0.005f)] float ribbonSampleInterval =
         1f / 50f;
     [SerializeField, Min(0.02f)] float ribbonTrailLifetime = 0.33f;
+    [SerializeField, Range(0.001f, 0.1f)]
+    float qRibbonSampleIntervalNormalized = 0.02f / (70f / 30f);
+    [SerializeField, Range(0.01f, 1f)]
+    float qRibbonTrailLifetimeNormalized = 0.33f / (70f / 30f);
     [SerializeField, Range(8, 64)] int maximumRibbonParticles = 40;
 
     [Header("Ribbon lifetime shape")]
@@ -77,6 +82,8 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     float previousAttackNormalizedTime;
     float previousAttackElapsedTime;
     float lastSlashEmissionAttackTime;
+    float activeRibbonSampleInterval = 1f / 50f;
+    float activeRibbonTrailLifetime = 0.33f;
     float maximumAcceptedRibbonSampleStep;
     float maximumAcceptedRibbonAngularStep;
     float maximumAdaptiveArcChordDeviation;
@@ -112,6 +119,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         public Vector3 Base;
         public Vector3 Tip;
         public float BirthTime;
+        public float Lifetime;
         public float PathDistance;
         public float RibbonU;
         public int SegmentId;
@@ -157,8 +165,10 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         FrameToAttackTime(secondSlashEndFrame);
     public int PrimaryAttackIndex => primaryAttackIndex;
     public int QAttackIndex => qAttackIndex;
-    public int QSlashStartFrame => qSlashStartFrame;
-    public int QSlashEndFrame => qSlashEndFrame;
+    public float QSlashStartNormalized =>
+        qSlashStartNormalized;
+    public float QSlashEndNormalized =>
+        qSlashEndNormalized;
     public int ActiveRibbonSampleCount => ribbonSampleCount;
     public int ActiveRibbonParticleCount => ribbonSampleCount;
     public int ActiveRibbonVertexCount => ribbonVertexCount;
@@ -181,6 +191,10 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     public float RibbonWidthShrinkStartNormalizedAge =>
         ribbonWidthShrinkStartNormalizedAge;
     public int MaximumRibbonSamples => maximumRibbonParticles;
+    public float QRibbonSampleIntervalNormalized =>
+        qRibbonSampleIntervalNormalized;
+    public float QRibbonTrailLifetimeNormalized =>
+        qRibbonTrailLifetimeNormalized;
     public Mesh RibbonMesh => ribbonMesh;
     public MeshRenderer RibbonMeshRenderer => ribbonMeshRenderer;
     public Transform SwordTransform => sword;
@@ -257,7 +271,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 
         if (attackRestarted)
         {
-            BeginAttack();
+            BeginAttack(attackIndex);
             previousAttackElapsedTime = 0f;
         }
 
@@ -353,9 +367,26 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 secondSlashStartFrame + 1,
                 secondSlashEndFrame);
         qAttackIndex = Mathf.Max(0, qAttackIndex);
-        qAttackFrameRate = Mathf.Max(1f, qAttackFrameRate);
-        qSlashStartFrame = Mathf.Max(0, qSlashStartFrame);
-        qSlashEndFrame = Mathf.Max(qSlashStartFrame + 1, qSlashEndFrame);
+        qSlashStartNormalized =
+            Mathf.Clamp(
+                qSlashStartNormalized,
+                0f,
+                0.99f);
+        qSlashEndNormalized =
+            Mathf.Clamp(
+                qSlashEndNormalized,
+                qSlashStartNormalized + 0.001f,
+                1f);
+        qRibbonSampleIntervalNormalized =
+            Mathf.Clamp(
+                qRibbonSampleIntervalNormalized,
+                0.001f,
+                0.1f);
+        qRibbonTrailLifetimeNormalized =
+            Mathf.Clamp(
+                qRibbonTrailLifetimeNormalized,
+                0.01f,
+                1f);
         primaryRibbonTipScale = Mathf.Max(1f, primaryRibbonTipScale);
         qRibbonTipScale = Mathf.Max(1f, qRibbonTipScale);
         ribbonSampleInterval =
@@ -482,8 +513,24 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         UpdateRibbonMesh(Time.time);
     }
 
-    void BeginAttack()
+    void BeginAttack(int attackIndex)
     {
+        float actionDuration =
+            Mathf.Max(
+                attackSource != null
+                    ? attackSource.CurrentAttackDuration
+                    : 0f,
+                0.01f);
+        activeRibbonSampleInterval =
+            attackIndex == qAttackIndex
+                ? qRibbonSampleIntervalNormalized *
+                  actionDuration
+                : ribbonSampleInterval;
+        activeRibbonTrailLifetime =
+            attackIndex == qAttackIndex
+                ? qRibbonTrailLifetimeNormalized *
+                  actionDuration
+                : ribbonTrailLifetime;
         ribbonSampleAccumulator = 0f;
         lastSlashEmissionAttackTime = 0f;
         maximumAcceptedRibbonSampleStep = 0f;
@@ -509,14 +556,20 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                Mathf.Max(primaryAttackFrameRate, 1f);
     }
 
-    float QFrameToAttackTime(int frame)
-    {
-        return Mathf.Max(frame, 0) /
-               Mathf.Max(qAttackFrameRate, 1f);
-    }
-
-    float QSlashStartTime => QFrameToAttackTime(qSlashStartFrame);
-    float QSlashEndTime => QFrameToAttackTime(qSlashEndFrame);
+    float QSlashStartTime =>
+        qSlashStartNormalized *
+        Mathf.Max(
+            attackSource != null
+                ? attackSource.CurrentAttackDuration
+                : 0f,
+            0.01f);
+    float QSlashEndTime =>
+        qSlashEndNormalized *
+        Mathf.Max(
+            attackSource != null
+                ? attackSource.CurrentAttackDuration
+                : 0f,
+            0.01f);
 
     bool IsInsideSlashWindow(int attackIndex, float attackTime)
     {
@@ -793,7 +846,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             ribbonSampleAccumulator;
         ribbonSampleAccumulator += simulationDelta;
         float interval =
-            Mathf.Max(ribbonSampleInterval, 0.005f);
+            Mathf.Max(activeRibbonSampleInterval, 0.005f);
         int samplesToEmit =
             Mathf.FloorToInt(
                 ribbonSampleAccumulator / interval);
@@ -982,6 +1035,10 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                     Mathf.Max(
                         birthTime,
                         previous.BirthTime + 0.00001f);
+                previous.Lifetime =
+                    Mathf.Max(
+                        activeRibbonTrailLifetime,
+                        0.02f);
                 previous.RibbonU = ribbonU;
                 ribbonSamples[previousIndex] = previous;
             }
@@ -1193,6 +1250,10 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 Base = sampleBase,
                 Tip = sampleTip,
                 BirthTime = birthTime,
+                Lifetime =
+                    Mathf.Max(
+                        activeRibbonTrailLifetime,
+                        0.02f),
                 PathDistance = pathDistance,
                 RibbonU = Mathf.Clamp01(ribbonU),
                 SegmentId = segmentId
@@ -1385,7 +1446,12 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         float normalizedAge =
             Mathf.Clamp01(
                 (currentTime - birthTime) /
-                Mathf.Max(ribbonTrailLifetime, 0.02f));
+                Mathf.Max(
+                    Mathf.Lerp(
+                        from.Lifetime,
+                        to.Lifetime,
+                        interpolation),
+                    0.02f));
         float shrinkInterpolation =
             Mathf.InverseLerp(
                 ribbonWidthShrinkStartNormalizedAge,
@@ -1464,14 +1530,12 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         if (ribbonSamples == null)
             return;
 
-        float lifetime =
-            Mathf.Max(ribbonTrailLifetime, 0.02f);
         while (ribbonSampleCount > 0)
         {
             TrailSample oldest =
                 GetRibbonSample(0);
             if (currentTime - oldest.BirthTime <
-                lifetime)
+                Mathf.Max(oldest.Lifetime, 0.02f))
             {
                 break;
             }
