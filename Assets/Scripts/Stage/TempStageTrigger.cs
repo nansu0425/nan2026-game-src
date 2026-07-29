@@ -1,7 +1,9 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>
-/// 필드에 놓아 두고 <b>플레이어가 밟으면 게임 흐름을 한 칸 움직이는</b> 임시 오브젝트.
+/// 필드에 놓아 두고 <b>플레이어가 밟거나(포탈·위험 지대) 다가가 키를 눌러(전리품)</b>
+/// 게임 흐름을 한 칸 움직이는 임시 오브젝트.
 /// 전리품 · 스테이지 이동 포탈 · 위험 지대 셋을 한 컴포넌트로 처리한다.
 ///
 /// <para><b>전부 임시다.</b> 본 게임에서는 이것들이 각각 다른 것으로 대체된다 —
@@ -19,7 +21,15 @@ public sealed class TempStageTrigger : MonoBehaviour
 {
     public enum TriggerKind
     {
-        /// <summary>밟으면 증강 3택. 끝나면 <b>같은 스테이지</b>로 돌아온다(§5-3).</summary>
+        /// <summary>
+        /// <b>다가가서 키를 누르면</b> 증강 3택. 끝나면 <b>같은 스테이지</b>로
+        /// 돌아온다(§5-3).
+        ///
+        /// <para><b>왜 밟는 것이 아니라 키인가</b>(2026-07-29 결정) — 전투 중 이동
+        /// 경로 위에 놓인 전리품을 <b>지나가다 실수로 먹으면</b> 증강 선택 화면이
+        /// 강제로 열려 교전이 끊긴다. 무엇을 언제 먹을지는 플레이어가 정해야 하고,
+        /// 그래야 "적을 정리하고 나서 먹는다"는 판단이 성립한다.</para>
+        /// </summary>
         Loot,
 
         /// <summary>
@@ -51,11 +61,39 @@ public sealed class TempStageTrigger : MonoBehaviour
     [Tooltip("잠금이 풀렸을 때만 켜지는 겉모습. 출구가 열렸다는 표시다")]
     [SerializeField] GameObject unlockedVisual;
 
+    [Tooltip("전리품을 줍는 키. 전리품에만 쓴다 — 포탈·위험 지대는 밟는 즉시 발동한다")]
+    [SerializeField] Key interactKey = Key.F;
+
     /// <summary>한 번 발동하면 잠근다. 새 판·새 스테이지가 시작될 때 풀린다.</summary>
     bool consumed;
 
     /// <summary>아직 열리지 않았는가. <see cref="startsLocked"/> 가 아니면 늘 false.</summary>
     bool locked;
+
+    /// <summary>
+    /// 플레이어가 마지막으로 범위 안에 있던 시각. <b><c>OnTriggerExit</c> 를 쓰지
+    /// 않는다</b> — 나가는 이벤트는 오브젝트가 꺼지거나 순간이동으로 빠져나갈 때
+    /// 오지 않아 <b>범위 밖인데 프롬프트가 남는다.</b> 접촉을 <c>Stay</c> 로 계속
+    /// 새로 찍고, 일정 시간 갱신이 없으면 나간 것으로 본다.
+    /// </summary>
+    float lastPlayerContactAt = float.NegativeInfinity;
+
+    /// <summary>
+    /// 접촉이 끊긴 것으로 판정하기까지의 유예(초). <c>Stay</c> 는 물리 갱신마다
+    /// 오므로 한두 프레임 빠지는 것은 정상이다.
+    /// </summary>
+    const float ContactMemorySeconds = 0.2f;
+
+    /// <summary>
+    /// 밟는 즉시가 아니라 <b>키를 눌러야</b> 발동하는 종류인가. 전리품만 해당한다 —
+    /// 포탈과 위험 지대는 밟는 것 자체가 그 오브젝트의 의미다.
+    /// </summary>
+    bool RequiresInteractKey => kind == TriggerKind.Loot;
+
+    bool PlayerInRange =>
+        Time.time - lastPlayerContactAt <= ContactMemorySeconds;
+
+    GUIStyle promptStyle;
 
     public TriggerKind Kind => kind;
     public bool Consumed => consumed;
@@ -88,6 +126,7 @@ public sealed class TempStageTrigger : MonoBehaviour
     public void Rearm()
     {
         consumed = false;
+        lastPlayerContactAt = float.NegativeInfinity;
         if (visual != null)
             visual.SetActive(true);
 
@@ -117,17 +156,50 @@ public sealed class TempStageTrigger : MonoBehaviour
 
     void TryFire(Collider other)
     {
-        if (consumed || locked || flow == null)
-            return;
-
-        // 전투 중일 때만 반응한다. 증강 선택 중이거나 결과 화면에서 밟히는 것을
-        // 흐름이 경고로 거절하므로, 여기서 미리 걸러 경고를 만들지 않는다.
-        if (flow.State != GameState.Battle)
+        if (!CanFire)
             return;
 
         if (other.GetComponentInParent<WebGLTestPlayerController>() == null)
             return;
 
+        if (RequiresInteractKey)
+        {
+            // 닿은 것만으로는 발동하지 않는다. 범위 안에 있다는 사실만 기록하고
+            // 실제 발동은 Update 의 키 입력이 한다.
+            lastPlayerContactAt = Time.time;
+            return;
+        }
+
+        Fire();
+    }
+
+    /// <summary>
+    /// 지금 발동할 수 있는 상태인가. <b>전투 중일 때만 반응한다</b> — 증강 선택
+    /// 중이거나 결과 화면에서 밟히는 것을 흐름이 경고로 거절하므로, 여기서 미리
+    /// 걸러 경고를 만들지 않는다.
+    /// </summary>
+    bool CanFire =>
+        !consumed && !locked && flow != null && flow.State == GameState.Battle;
+
+    /// <summary>
+    /// 범위 안에서 키를 누르면 줍는다. <b>물리 이벤트가 아니라 <c>Update</c> 에서
+    /// 읽는 이유</b> — <c>OnTriggerStay</c> 는 물리 갱신 주기로 오므로 거기서
+    /// <c>wasPressedThisFrame</c> 을 보면 <b>프레임에 따라 입력이 씹힌다.</b>
+    /// </summary>
+    void Update()
+    {
+        if (!RequiresInteractKey || !PlayerInRange || !CanFire)
+            return;
+
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard == null || !keyboard[interactKey].wasPressedThisFrame)
+            return;
+
+        Fire();
+    }
+
+    void Fire()
+    {
         consumed = true;
 
         switch (kind)
@@ -146,6 +218,42 @@ public sealed class TempStageTrigger : MonoBehaviour
                 flow.FailRun();
                 break;
         }
+    }
+
+    /// <summary>
+    /// 주울 수 있다는 표시. <b>이게 없으면 전리품이 그냥 안 먹히는 오브젝트로
+    /// 보인다</b> — 자동 획득에서 키 입력으로 바꾸는 순간 필요해지는 것이다.
+    ///
+    /// <para>IMGUI 인 이유는 <see cref="FlowPlaceholderUI"/> 와 같다 — 캔버스·프리팹
+    /// 없이 임시 표시를 붙였다 떼기 위해서다. 본 UI 가 붙으면 이 블록은 지운다.</para>
+    /// </summary>
+    void OnGUI()
+    {
+        if (!RequiresInteractKey || !PlayerInRange || !CanFire)
+            return;
+
+        promptStyle ??= new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            fontSize = 18,
+            fontStyle = FontStyle.Bold,
+            normal = { textColor = new Color(1f, 0.92f, 0.55f) },
+        };
+
+        const float width = 260f;
+        const float height = 40f;
+        Rect box = new(
+            (Screen.width - width) * 0.5f,
+            Screen.height * 0.72f,
+            width,
+            height);
+
+        Color previous = GUI.color;
+        GUI.color = new Color(0.03f, 0.05f, 0.08f, 0.85f);
+        GUI.Box(box, GUIContent.none);
+        GUI.color = previous;
+
+        GUI.Label(box, $"[{interactKey}]  전리품 획득", promptStyle);
     }
 
     /// <summary>
