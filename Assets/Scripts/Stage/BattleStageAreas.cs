@@ -97,6 +97,11 @@ public sealed class BattleStageAreas : MonoBehaviour
     /// 자기 위치를 내부에 따로 들고 있어서, 켜진 채로 <c>transform</c> 만 옮기면 다음
     /// <c>Move()</c> 에서 원래 자리로 되돌린다. 껐다 켜면 그때 현재 transform 위치를 다시
     /// 읽는다.</para>
+    ///
+    /// <para><b>마커 좌표를 그대로 쓰지 않는다.</b> 마커는 <b>지면</b> 좌표(y=0)인데 루트는
+    /// 캡슐 한가운데라, 그대로 넣으면 캡슐 바닥이 −1m 로 가 모델이 바닥에 파묻힌 채
+    /// 시작한다. <see cref="PlayerGroundPlacement"/> 가 그 차이를 흡수한다 — 그쪽 주석에
+    /// 왜 컨트롤러가 아니라 배치하는 쪽을 고치는지 적어 두었다.</para>
     /// </summary>
     void MovePlayerToStart(int index)
     {
@@ -119,7 +124,9 @@ public sealed class BattleStageAreas : MonoBehaviour
         if (controllerWasEnabled)
             controller.enabled = false;
 
-        player.SetPositionAndRotation(start.position, start.rotation);
+        player.SetPositionAndRotation(
+            PlayerGroundPlacement.RootPositionFor(controller, start.position),
+            start.rotation);
 
         if (controllerWasEnabled)
             controller.enabled = true;

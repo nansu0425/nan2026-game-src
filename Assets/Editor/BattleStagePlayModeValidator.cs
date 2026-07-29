@@ -21,6 +21,10 @@ using UnityEngine.SceneManagement;
 /// <item><b>지형이 실제로 통한다</b> — NavMesh 가 네 구역 전부에 이어지고(V5), 사람이
 /// 엄폐물이 만든 <b>좁은 문</b>을 지나 포탈까지 걸어간다(V16). 지형이 평면이 된 뒤로
 /// 동선을 강제하는 것은 높이가 아니라 폭이므로, 통하는지 여부도 거기서 갈린다.</item>
+/// <item><b>플레이어가 지면 위에 서 있다</b>(V6-a-foot · V11-foot) — 배치 좌표가 캡슐
+/// 절반만큼 어긋나면 <b>정지한 시작 순간에만</b> 바닥에 파묻히고, 한 걸음만 걸으면
+/// <see cref="CharacterController"/> 가 밀어내 사라진다. 다른 검사가 전부 통과하는
+/// 이유가 그것이라 <b>움직이기 전에</b> 재는 검사를 따로 둔다.</item>
 /// <item><b>구역마다 적이 준비된다</b>(V7) — 세 구역 각각에서 배치된 적이 초기화까지
 /// 끝나야 한다. <b>2·3 구역이 특히 위험하다</b> — 그 루트는 <c>StageStarted</c> 가
 /// 발행되는 <b>도중</b>에 켜지므로, 매니저가 그때 건 구독으로는 그 호출을 받지 못한다.
@@ -302,6 +306,10 @@ public static class BattleStagePlayModeValidator
             areas.ActiveStage == 1,
             $"ActiveStage={areas.ActiveStage}");
 
+        // 아직 아무것도 옮기지 않은 상태다 — 여기 서 있는 것은 BattleStageAreas.Awake 의
+        // ActivateStage(1) 이 놓은 자리이므로, 이 검사가 곧 <b>게임을 켠 순간</b>의 발 높이다.
+        CheckFootOnGround("V6-a-foot 게임을 켠 순간 플레이어가 지면 위에 서 있다");
+
         flow.StartGame();
         Check(
             "V6-b START → 전투 상태 · 스테이지 1",
@@ -344,10 +352,15 @@ public static class BattleStagePlayModeValidator
             GameFlowController.AugmentPickReason.StageClearReward;
         flow.ConfirmAugment();
 
+        // 마커가 아니라 <b>마커가 뜻하는 루트 자리</b>와 비교한다 — 마커는 지면 좌표이고
+        // 루트는 캡슐 한가운데라, 마커와의 거리를 재면 정상 배치도 캡슐 절반만큼 벌어진다.
         Transform stage2Start = FindPlayerStart(2);
         float startDistance =
             stage2Start != null
-                ? Vector3.Distance(playerTransform.position, stage2Start.position)
+                ? Vector3.Distance(
+                    playerTransform.position,
+                    PlayerGroundPlacement.RootPositionFor(
+                        playerBody, stage2Start.position))
                 : float.MaxValue;
         Check(
             "V11 스테이지 클리어는 다음 구역으로 옮긴다",
@@ -357,6 +370,8 @@ public static class BattleStagePlayModeValidator
             startDistance < 0.001f,
             $"stage={flow.CurrentStage} 구역={areas.ActiveStage} " +
             $"시작점거리={startDistance:0.0000}m");
+
+        CheckFootOnGround("V11-foot 구역 전환 직후에도 지면 위에 서 있다");
 
         Check(
             "V11-b 넘어간 구역만 켜져 있다",
@@ -661,13 +676,13 @@ public static class BattleStagePlayModeValidator
         float gateCenterX = (westInner + eastInner) * 0.5f;
         float thresholdZ = (west.position.z + east.position.z) * 0.5f;
 
-        Vector3 standPoint = new(
-            gateCenterX,
-            playerBody.height * 0.5f + 0.05f,
-            thresholdZ - ThresholdApproachDistance);
+        Vector3 groundPoint = new(
+            gateCenterX, 0f, thresholdZ - ThresholdApproachDistance);
 
         playerBody.enabled = false;
-        playerTransform.SetPositionAndRotation(standPoint, Quaternion.identity);
+        playerTransform.SetPositionAndRotation(
+            PlayerGroundPlacement.RootPositionFor(playerBody, groundPoint),
+            Quaternion.identity);
         playerBody.enabled = true;
     }
 
@@ -1074,8 +1089,42 @@ public static class BattleStagePlayModeValidator
             return;
 
         playerBody.enabled = false;
-        playerTransform.SetPositionAndRotation(start.position, start.rotation);
+        playerTransform.SetPositionAndRotation(
+            PlayerGroundPlacement.RootPositionFor(playerBody, start.position),
+            start.rotation);
         playerBody.enabled = true;
+    }
+
+    /// <summary>
+    /// 캡슐 바닥이 지면 위에 있는가. <b>이 씬은 지면이 전부 y=0 인 평면</b>이므로 기준이
+    /// 하나다.
+    ///
+    /// <para><b>왜 이 검사가 필요한가</b> — 배치 좌표가 캡슐 절반만큼 어긋나 있어도
+    /// 기존 검사는 전부 통과했다. V11 은 "시작점과의 거리 0m"를 보는데 <b>어긋난 채로도
+    /// 0m 이고</b>, 걷기 검사는 <see cref="CharacterController"/> 가 첫 <c>Move()</c> 에서
+    /// 겹침을 밀어내 정상으로 되돌린 뒤에 재기 때문이다. 즉 <b>정지한 시작 순간만</b>
+    /// 틀렸고, 그것을 보는 눈이 하나도 없었다.</para>
+    /// </summary>
+    static void CheckFootOnGround(string label)
+    {
+        if (playerBody == null)
+        {
+            Check(label, false, "CharacterController 를 찾지 못함");
+            return;
+        }
+
+        float bottom = PlayerGroundPlacement.CapsuleBottomY(playerBody);
+
+        // 아래로는 거의 허용하지 않고(파묻힘이 바로 이 검사의 대상이다) 위로는 한 뼘까지
+        // 둔다 — 중력이 흡수하는 범위이고, 여기서 걸리면 그게 오히려 오탐이다.
+        const float sink = -0.02f;
+        const float float_ = 0.20f;
+
+        Check(
+            label,
+            bottom >= sink && bottom <= float_,
+            $"캡슐 바닥 y={bottom:0.000}m (허용 {sink:0.00} ~ {float_:0.00}m), " +
+            $"루트 y={playerTransform.position.y:0.000}m");
     }
 
     /// <summary>

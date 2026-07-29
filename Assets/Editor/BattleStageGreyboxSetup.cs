@@ -1215,6 +1215,10 @@ public static class BattleStageGreyboxSetup
     /// <summary>
     /// 편집 모드에서 씬을 열었을 때도 화면이 말이 되게 플레이어와 카메라를 Stage 1
     /// 시작점에 맞춰 둔다. 런타임에는 <c>BattleStageAreas</c> 와 컨트롤러가 다시 잡는다.
+    ///
+    /// <para><b>마커 좌표를 루트에 그대로 넣지 않는다</b> — 마커는 지면 좌표이고 루트는
+    /// 캡슐 한가운데다. 그대로 넣으면 캐릭터가 허리까지 바닥에 파묻혀 보인다.
+    /// <see cref="PlayerGroundPlacement"/> 참조.</para>
     /// </summary>
     static void PlacePlayerAndCameraAtStart(Scene scene)
     {
@@ -1223,7 +1227,9 @@ public static class BattleStageGreyboxSetup
         if (player == null || start == null)
             return;
 
-        player.transform.SetPositionAndRotation(start.position, start.rotation);
+        Vector3 rootPosition = PlayerGroundPlacement.RootPositionFor(
+            player.GetComponent<CharacterController>(), start.position);
+        player.transform.SetPositionAndRotation(rootPosition, start.rotation);
 
         WebGLTestPlayerController movement =
             player.GetComponent<WebGLTestPlayerController>();
@@ -1236,8 +1242,10 @@ public static class BattleStageGreyboxSetup
         if (offset.sqrMagnitude <= 0.0001f)
             return;
 
+        // 카메라의 주시점은 컨트롤러가 쓰는 것과 같아야 한다 — 루트 + 0.8m
+        // (WebGLTestPlayerController.SnapCamera). 마커가 아니라 루트를 기준으로 잡는다.
         cameraObject.transform.SetPositionAndRotation(
-            start.position + Vector3.up * 0.8f + offset,
+            rootPosition + Vector3.up * 0.8f + offset,
             Quaternion.LookRotation(-offset, Vector3.up));
     }
 
