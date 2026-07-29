@@ -562,6 +562,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         chargeHitApplied = false;
         chargeTimeoutAt = Time.time + ChargeDuration();
 
+        SetChargeBlockerExempt(true);
         mover?.StartCharging(chargeDirection, definition.chargeSpeed);
         enemyAnimator?.PlayCharge();
         HideChargeTelegraph();
@@ -592,8 +593,25 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         EndCharge();
     }
 
+    /// <summary>
+    /// 돌진 중에는 <b>플레이어를 밀어내지 않는다</b>(2026-07-29 결정).
+    ///
+    /// <para>밀리는 것 자체는 타격감이 되지만, 밀리는 방향·거리가 접근 각도와 프레임에
+    /// 따라 매번 달라 <b>맞은 뒤 어디에 서 있을지 예측할 수 없고</b> 벽 쪽에서는 끼여
+    /// 들어간다. 데미지는 우리 판정(<see cref="TryApplyChargeHit"/>)이 주므로 밀어내기는
+    /// 없어도 된다.</para>
+    ///
+    /// <para>⚠ <b>미는 주체는 물리가 아니다.</b> Player × Enemy 레이어 충돌은 원래
+    /// 꺼져 있고, 미는 것은 <c>PlayerEnemyBlocker</c> 다 — 겹침을 <b>플레이어를
+    /// 물러나게 해서</b> 푸는 컴포넌트이며, 그래야 포위 대형이 통과 한 번에 무너지지
+    /// 않는다. 그래서 <c>Physics.IgnoreCollision</c> 으로는 아무것도 바뀌지 않는다.</para>
+    /// </summary>
+    void SetChargeBlockerExempt(bool exempt) =>
+        PlayerBlockerExemptions.Set(bodyCollider, exempt);
+
     void EndCharge()
     {
+        SetChargeBlockerExempt(false);
         mover?.StopCharging();
         enemyAnimator?.StopCharge();
 
@@ -795,6 +813,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         // 예비 동작 중에 죽었으면 오지 않을 돌진의 경로가 지면에 남는다.
         HideChargeTelegraph();
 
+        // 돌진 중에 죽으면 EndCharge 를 타지 않는다. 여기서 안 내리면 시체가
+        // 영영 안 밀리는 콜라이더로 남는다.
+        SetChargeBlockerExempt(false);
+
         // 시체는 때릴 수도 없고 플레이어를 막지도 않는다.
         if (bodyCollider != null)
             bodyCollider.enabled = false;
@@ -843,6 +865,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         chargeRecoverEndsAt = 0f;
         chargeTimeoutAt = 0f;
         chargeHitApplied = false;
+        SetChargeBlockerExempt(false);
         HideChargeTelegraph();
 
         // Rebind 로 시체 포즈·Dead 파라미터를 지운다. 이게 없으면 부활한 적이 한
