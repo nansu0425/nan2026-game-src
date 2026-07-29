@@ -40,6 +40,11 @@ public sealed class EnemyAnimator : MonoBehaviour
     static readonly int DeadParameter = Animator.StringToHash("Dead");
     static readonly int DeathVariantParameter =
         Animator.StringToHash("DeathVariant");
+    static readonly int ChargeWindupParameter =
+        Animator.StringToHash("ChargeWindup");
+    static readonly int ChargingParameter = Animator.StringToHash("Charging");
+    static readonly int ChargeWindupSpeedParameter =
+        Animator.StringToHash("ChargeWindupSpeed");
 
     /// <summary>Speed 파라미터 감쇠 시간. 블렌드가 프레임마다 툭툭 튀지 않게 한다.</summary>
     const float SpeedDampTime = 0.1f;
@@ -54,10 +59,31 @@ public sealed class EnemyAnimator : MonoBehaviour
     /// <summary>피격 클립 길이를 못 구했을 때의 대체값(초).</summary>
     const float FallbackDamageClipLength = 0.6f;
 
+    /// <summary>
+    /// 상체 레이어 weight 를 0↔1 로 옮기는 데 걸리는 시간(초). 즉시 바꾸면 팔이
+    /// 한 프레임에 튀고, 길면 돌진이 끝난 뒤에도 팔을 휘젓는다.
+    /// </summary>
+    const float ChargeLayerBlendSeconds = 0.15f;
+
     float attackClipLength;
     float[] deathClipLengths = Array.Empty<float>();
     float[] damageClipLengths = Array.Empty<float>();
     float attackPlaybackRate = 1f;
+    float chargeWindupClipLength;
+
+    /// <summary>돌진 중 상체를 덮는 레이어 인덱스. 돌진형이 아니면 비어 있다.</summary>
+    int[] chargeUpperLayers = Array.Empty<int>();
+
+    /// <summary>
+    /// 이 적의 컨트롤러가 <b>돌진 파라미터를 갖고 있는가</b>. 없는 컨트롤러에
+    /// <c>SetBool("Charging")</c> 을 부르면 Unity 가 프레임마다
+    /// <c>Parameter 'Hash ...' does not exist</c> 를 뱉는다 — 사망·풀 리셋은
+    /// <b>모든 유형</b>이 타는 경로라 스켈레톤 쪽에서 그대로 터졌다.
+    /// </summary>
+    bool hasChargeParameters;
+
+    /// <summary>상체 레이어가 향하는 weight. 0 이면 내려가는 중이다.</summary>
+    float chargeLayerTargetWeight;
 
     public bool HasAnimator => animator != null;
 
@@ -139,6 +165,44 @@ public sealed class EnemyAnimator : MonoBehaviour
             deathClipLengths[index] =
                 LookUpLength(lengthByName, manifest.DeathClipNames[index]);
         }
+
+        hasChargeParameters = !string.IsNullOrEmpty(manifest.ChargeWindupClipName);
+        if (!hasChargeParameters)
+            return;
+
+        chargeWindupClipLength =
+            LookUpLength(lengthByName, manifest.ChargeWindupClipName);
+        CacheChargeUpperLayers(manifest);
+    }
+
+    /// <summary>
+    /// 상체 레이어를 <b>이름으로</b> 찾는다. 인덱스를 박아 두면 레이어가 하나 늘거나
+    /// 순서가 바뀌는 순간 엉뚱한 레이어의 weight 를 올리는데, 증상이 "가끔 팔이
+    /// 이상하다"라서 원인까지 거리가 멀다.
+    /// </summary>
+    void CacheChargeUpperLayers(EnemyAnimationClipManifest manifest)
+    {
+        IReadOnlyList<string> names = manifest.ChargeUpperLayerNames;
+        if (names.Count == 0)
+            return;
+
+        List<int> layers = new(names.Count);
+        foreach (string name in names)
+        {
+            int index = animator.GetLayerIndex(name);
+            if (index < 0)
+            {
+                Debug.LogWarning(
+                    $"[EnemyAnimator] 상체 레이어 '{name}' 이 컨트롤러에 " +
+                    "없습니다. 셋업 메뉴를 다시 실행하세요.",
+                    this);
+                continue;
+            }
+
+            layers.Add(index);
+        }
+
+        chargeUpperLayers = layers.ToArray();
     }
 
     /// <summary>
@@ -240,12 +304,97 @@ public sealed class EnemyAnimator : MonoBehaviour
         // 전이를 이길 여지가 있다(전이 조건의 Dead == false 와 이중 안전장치).
         animator.ResetTrigger(DamageParameter);
 
+        // 돌진 중에 죽었으면 상체 레이어가 아직 1 이다. 안 내리면 시체가 팔을
+        // 휘두른 채로 넘어간다 — 레이어 weight 는 Dead 전이가 건드리지 않는다.
+        ClearChargeLayersImmediately();
+
         int variant = UnityEngine.Random.Range(0, deathClipLengths.Length);
         animator.SetInteger(DeathVariantParameter, variant);
         animator.SetBool(DeadParameter, true);
 
         float length = deathClipLengths[variant];
         return length > 0f ? length : FallbackDeathClipLength;
+    }
+
+    // ---- 돌진 -------------------------------------------------------------
+
+    /// <summary>
+    /// 돌진 예비 동작. <b>클립을 <paramref name="windupSeconds"/> 에 정확히 맞춰
+    /// 늘리거나 줄인다</b> — 예비 시간이 곧 플레이어가 읽을 시간이므로, 모션이
+    /// 먼저 끝나면 "다 끝난 줄 알았는데 온다"가 되고 늦게 끝나면 "안 왔는데 맞는다"가
+    /// 된다. 둘 다 이 유형을 피할 수 없는 공격으로 만든다.
+    /// </summary>
+    public void PlayChargeWindup(float windupSeconds)
+    {
+        if (animator == null || !hasChargeParameters)
+            return;
+
+        float rate = chargeWindupClipLength > 0f && windupSeconds > 0f
+            ? chargeWindupClipLength / windupSeconds
+            : 1f;
+
+        animator.SetFloat(ChargeWindupSpeedParameter, rate);
+        animator.SetBool(ChargingParameter, false);
+        animator.ResetTrigger(ChargeWindupParameter);
+        animator.SetTrigger(ChargeWindupParameter);
+    }
+
+    /// <summary>
+    /// 돌진 시작. 하체는 로코모션 블렌드가 그대로 달리기를 그리고
+    /// (mover 가 돌진 속도를 <c>Speed</c> 로 공급한다), 여기서는 상체만 덮는다.
+    /// </summary>
+    public void PlayCharge()
+    {
+        if (animator == null || !hasChargeParameters)
+            return;
+
+        animator.SetBool(ChargingParameter, true);
+        chargeLayerTargetWeight = 1f;
+    }
+
+    public void StopCharge()
+    {
+        if (animator == null || !hasChargeParameters)
+            return;
+
+        animator.SetBool(ChargingParameter, false);
+        chargeLayerTargetWeight = 0f;
+    }
+
+    void Update()
+    {
+        if (chargeUpperLayers.Length == 0)
+            return;
+
+        UpdateChargeLayerWeights();
+    }
+
+    void UpdateChargeLayerWeights()
+    {
+        float step = Time.deltaTime / ChargeLayerBlendSeconds;
+
+        foreach (int layer in chargeUpperLayers)
+        {
+            float weight = Mathf.MoveTowards(
+                animator.GetLayerWeight(layer), chargeLayerTargetWeight, step);
+            animator.SetLayerWeight(layer, weight);
+        }
+    }
+
+    /// <summary>
+    /// 상체 레이어를 <b>즉시</b> 내린다. 사망처럼 자세가 통째로 바뀌는 경우에는
+    /// 0.15초의 블렌드조차 <b>시체가 팔을 휘젓는</b> 그림으로 보인다.
+    /// </summary>
+    void ClearChargeLayersImmediately()
+    {
+        chargeLayerTargetWeight = 0f;
+
+        if (animator == null || !hasChargeParameters)
+            return;
+
+        animator.SetBool(ChargingParameter, false);
+        foreach (int layer in chargeUpperLayers)
+            animator.SetLayerWeight(layer, 0f);
     }
 
     /// <summary>
@@ -260,6 +409,11 @@ public sealed class EnemyAnimator : MonoBehaviour
             return;
 
         animator.Rebind();
+
+        // ⚠ Rebind 는 파라미터만 되돌린다 — <b>레이어 weight 는 그대로 남는다.</b>
+        // 돌진 중에 죽은 적이 풀에서 나오면 팔을 휘저으며 부활한다.
+        ClearChargeLayersImmediately();
+
         animator.Update(0f);
     }
 }

@@ -25,6 +25,25 @@ public interface IEnemyMover
     void SetMoveSpeed(float speed);
 
     /// <summary>
+    /// 조향을 끄고 <paramref name="worldDirection"/> 방향으로 <b>직선</b> 돌진한다.
+    /// 방향은 여기서 한 번 받은 것이 전부이며 <b>대상을 따라가지 않는다</b>.
+    ///
+    /// <para><b>왜 목적지가 아니라 방향인가</b> — 목적지를 주면 NavMesh 가 장애물을
+    /// 피해 경로를 <b>곡선으로</b> 만든다. 그러면 예비 동작 동안 지면에 그려 준 직선
+    /// 텔레그래프와 실제 궤적이 어긋나 <b>옆으로 비키는 것이 정답이 아니게 된다</b>.
+    /// 돌진형이 피할 수 있는 공격인 근거가 통째로 무너진다(GAME_DESIGN.md §6-3).</para>
+    ///
+    /// <para>벽은 구현체가 막는다 — 방향은 고정이되 벽을 통과하지는 않는다.</para>
+    /// </summary>
+    void StartCharging(Vector3 worldDirection, float speed);
+
+    /// <summary>
+    /// 돌진을 끝낸다. 멈추기만 하며 추격을 재개하지는 않는다 —
+    /// 후딜(무방비)이 끝난 뒤 <see cref="ResumeMoving"/> 을 부르는 것은 호출자 몫이다.
+    /// </summary>
+    void StopCharging();
+
+    /// <summary>
     /// 지금 실제로 움직이는 평면 속도(m/s). <see cref="EnemyAnimator"/> 가 로코모션
     /// 블렌드에 쓴다 — 목표 속도가 아니라 <b>실제 속도</b>여야 벽에 막혔을 때 제자리
     /// 걸음을 하지 않는다.

@@ -89,7 +89,7 @@ public static class SkeletonKnightEnemySetup
             Material armor = LoadPackMaterial(PackArmorMaterialPath);
             Material sword = LoadPackMaterial(PackSwordMaterialPath);
 
-            SkeletonEnemyControllerBuilder builder = new()
+            EnemyControllerBuilder builder = new()
             {
                 ControllerPath = ControllerPath,
                 LogTag = "SkeletonKnight",
@@ -146,7 +146,7 @@ public static class SkeletonKnightEnemySetup
         Material bone,
         Material armor,
         Material sword,
-        SkeletonEnemyControllerBuilder builder)
+        EnemyControllerBuilder builder)
     {
         GameObject model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
         if (model == null)
@@ -171,9 +171,9 @@ public static class SkeletonKnightEnemySetup
             StripUnusedParts(instance, bone, armor);
             builder.ConfigureVisual(instance);
             AttachWeapon(instance, sword, previewScene);
-            SkeletonEnemySetupShared.ValidateFiniteSkinnedMeshBounds(instance);
+            EnemySetupShared.ValidateFiniteSkinnedMeshBounds(instance);
 
-            SkeletonEnemySetupShared.EnsureParentFolder(VisualPrefabPath);
+            EnemySetupShared.EnsureParentFolder(VisualPrefabPath);
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(
                 instance, VisualPrefabPath, out bool success);
             if (!success || prefab == null)

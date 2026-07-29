@@ -72,7 +72,7 @@ public static class SkeletonCrossbowEnemySetup
     {
         try
         {
-            SkeletonEnemyControllerBuilder builder = new()
+            EnemyControllerBuilder builder = new()
             {
                 ControllerPath = ControllerPath,
                 LogTag = "SkeletonCrossbow",
@@ -108,7 +108,7 @@ public static class SkeletonCrossbowEnemySetup
 
     // ---- Visual 프리팹 -----------------------------------------------------
 
-    static GameObject CreateVisualPrefab(SkeletonEnemyControllerBuilder builder)
+    static GameObject CreateVisualPrefab(EnemyControllerBuilder builder)
     {
         GameObject model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
         if (model == null)
@@ -132,9 +132,9 @@ public static class SkeletonCrossbowEnemySetup
             StripToRecipe(instance);
             builder.ConfigureVisual(instance);
             AttachCrossbow(instance, previewScene);
-            SkeletonEnemySetupShared.ValidateFiniteSkinnedMeshBounds(instance);
+            EnemySetupShared.ValidateFiniteSkinnedMeshBounds(instance);
 
-            SkeletonEnemySetupShared.EnsureParentFolder(VisualPrefabPath);
+            EnemySetupShared.EnsureParentFolder(VisualPrefabPath);
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(
                 instance, VisualPrefabPath, out bool success);
             if (!success || prefab == null)
