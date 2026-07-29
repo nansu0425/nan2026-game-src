@@ -935,8 +935,8 @@ public static class BattleStagePlayModeValidator
             return;
         }
 
-        // 이 씬의 Terrain·단·경사로는 전부 Default(0) 다. 마스크에 Ground(6) 만 있으면
-        // 지면 레이캐스트가 실패해 그을림이 통째로 안 나온다.
+        // 지면·단은 Ground(6) 이지만 경사로·엄폐물·경계는 아직 Default(0) 다. 마스크에
+        // Ground(6) 만 있으면 그 위에서 레이캐스트가 실패해 그을림이 안 나온다.
         int mask = scorch.GroundLayerMask;
         Check(
             "V18-c 그을림 VFX 가 이 씬의 지면 레이어를 본다",

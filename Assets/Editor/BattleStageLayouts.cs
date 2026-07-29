@@ -210,7 +210,11 @@ public static class BattleStageLayouts
         public Cover[] Covers;
         public Ramp[] Ramps;
 
-        /// <summary>구역 사이 이동 경로. 지면 splat 에서 길을 그리는 데 쓴다.</summary>
+        /// <summary>
+        /// 구역 사이 이동 경로. 지면이 Terrain 이던 동안에는 이 선분을 따라 흙길 splat 을
+        /// 칠했지만, 지면이 mesh 가 되면서 <b>그리는 쪽은 사라졌다.</b> 값은 설계 데이터로
+        /// 남겨 둔다 — 어느 구역이 어느 구역과 이어지는지가 레벨 디자인의 전제다.
+        /// </summary>
         public (int From, int To)[] Paths;
 
         public Vector3 PlayerStart;
@@ -232,7 +236,11 @@ public static class BattleStageLayouts
         /// </summary>
         public int EnemyCount => Zones.Length * SpawnPattern.Length;
 
-        /// <summary>이 구역 지면의 바탕 layer 이름. 나머지는 길·마모로 얹는다.</summary>
+        /// <summary>
+        /// 이 구역 지면의 재질 이름 — <c>Grass</c> 또는 <c>Cobblestone</c>.
+        /// <c>BattleStageGreyboxSetup.GroundSurfaceFor</c> 가 텍스처와 밝기로 옮긴다.
+        /// (Terrain 시절 terrain layer 이름이었고, 값은 그대로 이어받았다.)
+        /// </summary>
         public string BaseLayer;
 
         public Vector2 TerrainSize => TerrainMax - TerrainMin;
@@ -260,7 +268,12 @@ public static class BattleStageLayouts
             Title = "성 바깥 진입로",
             TerrainMin = new Vector2(-22f, -41f),
             TerrainMax = new Vector2(22f, 38f),
-            BaseLayer = "Grass",
+
+            // Terrain 이던 동안 이 값은 <b>길 밑에 깔린 바탕</b>이었고, 실제로 화면을 채운
+            // 것은 그 위에 칠한 흙길과 자갈 얼룩이었다. 지면이 mesh 가 되며 재질이 한 장으로
+            // 줄었으므로, 바탕이 아니라 <b>실제로 보이던 쪽</b>인 흙을 고른다 —
+            // Grass(밝기 0.283)를 그대로 쓰면 성 바깥이 디테일 없는 검은 바닥이 된다.
+            BaseLayer = "BrownMud",
 
             // 경계는 사각형이 아니라 다리 목에서 9m 로 좁아지는 폴리곤이다.
             // 시계 반대 방향으로 돌며, 바깥 법선이 카메라 쪽(+X/−Z)이면 자동으로 숨는다.
