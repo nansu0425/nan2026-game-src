@@ -16,9 +16,13 @@ using UnityEngine.SceneManagement;
 /// 옮기기만 한다.</b> 레벨 디자인을 고칠 때 이 파일을 읽을 필요가 없게 하려는 분리다.
 ///
 /// <para><b>세 구역이 서로 다른 맵이다.</b> 스테이지 1 은 성 바깥 진입로(선형), 2 는 성벽
-/// 안뜰(지상 3구역 + 성벽 위 순찰로), 3 은 본성 내부(중정 축의 마디-고리)다. 셋이 같은
-/// MedCastle 에셋 세트를 쓰므로 다운로드 비용은 늘지 않는다 — 자세한 근거는
-/// <see cref="BattleStageLayouts"/> 주석.</para>
+/// 안뜰(지상 4구역), 3 은 본성 내부(ㄱ자 사슬)다. 셋이 같은 MedCastle 에셋 세트를 쓰므로
+/// 다운로드 비용은 늘지 않는다 — 자세한 근거는 <see cref="BattleStageLayouts"/> 주석.</para>
+///
+/// <para><b>세 맵 모두 평면이다.</b> 단(Platform)과 경사로(Ramp)를 만드는 코드는 아래에
+/// 그대로 있지만 레이아웃이 빈 배열을 주므로 아무것도 만들지 않고,
+/// <see cref="PruneChildren"/> 이 옛 오브젝트를 치운다. 평면 전제 자체는
+/// <c>BattleStageLayouts.Validate</c> 규칙 ⑧ 이 지킨다.</para>
 ///
 /// <para><b>지면은 mesh 다 — Terrain 이 아니다.</b> 구역마다 built-in Plane 하나에
 /// <c>MeshCollider</c> 를 달아 깐다(<c>SampleSceneChanpago</c> 의 <c>Ground</c> 와 같은 구성).
@@ -650,8 +654,8 @@ public static class BattleStageGreyboxSetup
     /// (Terrain vs mesh, <see cref="TerrainCollider"/> vs <see cref="MeshCollider"/>)
     /// 저쪽에서 되던 것이 이쪽에서 안 되는 일이 생긴다.
     ///
-    /// <para><b>완전히 평탄하다.</b> 높이차는 전부 단(Platform)과 경사로가 만든다. 지면이
-    /// 울퉁불퉁하면 이동 감각이 나빠지고 NavMesh 도 지저분해진다.</para>
+    /// <para><b>완전히 평탄하고, 이제 이 지면이 밟을 수 있는 유일한 층이다.</b> 단과 경사로를
+    /// 걷어낸 뒤로 높이차는 어디에도 없다 — 공간을 가르는 일은 1.2m 엄폐물이 대신한다.</para>
     ///
     /// <para><b>layer 는 반드시 <c>Ground(6)</c>.</b>
     /// <c>DarkKnightImpactDistortionRendererFeature</c> 의 균열 스텐실 패스가 이 layer 만
@@ -817,6 +821,15 @@ public static class BattleStageGreyboxSetup
                     TerrainTextureFolder + "/T_brown_mud_Color.PNG",
                     TerrainTextureFolder + "/T_brown_mud_Normal.PNG",
                     Color.white);
+
+            case "RockyPath":
+                // 성벽 안뜰(구역 2). 옛 terrain layer 에 없던 재질이라 물려받을
+                // <c>m_DiffuseRemapMax</c> 가 없다. 흙(1.0)과 자갈(0.66) 사이인 0.85 를 쓴다 —
+                // <b>세 구역이 바깥에서 안으로 갈수록 어두워지는 순서</b>가 그대로 유지된다.
+                return new GroundSurface(
+                    TerrainTextureFolder + "/T_RockyPath_2k.png",
+                    TerrainTextureFolder + "/T_RockyPath_normal.png",
+                    new Color(0.85f, 0.85f, 0.85f, 1f));
 
             case "Cobblestone":
                 // 단(Platform)의 M_Dressing_Stone_Cuttable 과 같은 텍스처다. 같은 것을 쓰는
@@ -1202,6 +1215,10 @@ public static class BattleStageGreyboxSetup
     /// <summary>
     /// 편집 모드에서 씬을 열었을 때도 화면이 말이 되게 플레이어와 카메라를 Stage 1
     /// 시작점에 맞춰 둔다. 런타임에는 <c>BattleStageAreas</c> 와 컨트롤러가 다시 잡는다.
+    ///
+    /// <para><b>마커 좌표를 루트에 그대로 넣지 않는다</b> — 마커는 지면 좌표이고 루트는
+    /// 캡슐 한가운데다. 그대로 넣으면 캐릭터가 허리까지 바닥에 파묻혀 보인다.
+    /// <see cref="PlayerGroundPlacement"/> 참조.</para>
     /// </summary>
     static void PlacePlayerAndCameraAtStart(Scene scene)
     {
@@ -1210,7 +1227,9 @@ public static class BattleStageGreyboxSetup
         if (player == null || start == null)
             return;
 
-        player.transform.SetPositionAndRotation(start.position, start.rotation);
+        Vector3 rootPosition = PlayerGroundPlacement.RootPositionFor(
+            player.GetComponent<CharacterController>(), start.position);
+        player.transform.SetPositionAndRotation(rootPosition, start.rotation);
 
         WebGLTestPlayerController movement =
             player.GetComponent<WebGLTestPlayerController>();
@@ -1223,8 +1242,10 @@ public static class BattleStageGreyboxSetup
         if (offset.sqrMagnitude <= 0.0001f)
             return;
 
+        // 카메라의 주시점은 컨트롤러가 쓰는 것과 같아야 한다 — 루트 + 0.8m
+        // (WebGLTestPlayerController.SnapCamera). 마커가 아니라 루트를 기준으로 잡는다.
         cameraObject.transform.SetPositionAndRotation(
-            start.position + Vector3.up * 0.8f + offset,
+            rootPosition + Vector3.up * 0.8f + offset,
             Quaternion.LookRotation(-offset, Vector3.up));
     }
 
