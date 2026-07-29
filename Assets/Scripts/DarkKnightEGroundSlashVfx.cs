@@ -3,9 +3,8 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// Adds a travelling E slash and a progressively revealed, stencil-cut
-/// crevasse. The circular impact remains owned by
-/// DarkKnightGroundScorchVfx.
+/// Adds a travelling E slash and a depth-masked, progressively revealed
+/// crevasse. The circular impact remains owned by DarkKnightGroundScorchVfx.
 /// </summary>
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(540)]
@@ -32,8 +31,8 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
     const string SlashRibbonDetailResourcePath =
         "VFX/SlashTrail/Dark/Textures/T_slash_Ribbon_01";
 
-    const int InteriorRenderQueue = 2005;
-    const int DepthMaskRenderQueue = 1800;
+    const int InteriorRenderQueue = 1998;
+    const int DepthMaskRenderQueue = 1999;
     const int EdgeRenderQueue = 2930;
     const int SlashRenderQueue = 3020;
     const int InteriorVerticesPerRow = 6;
@@ -352,7 +351,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
 
         depthMaskMaterial = new Material(loadedDepthMaskShader)
         {
-            name = "MI_DarkECrevasseStencilMask_Runtime",
+            name = "MI_DarkECrevasseDepthMask_Runtime",
             hideFlags = HideFlags.DontSave,
             renderQueue = DepthMaskRenderQueue
         };
@@ -449,7 +448,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         surfaceMesh.MarkDynamic();
 
         MeshRenderer depthMaskRenderer = CreateMeshObject(
-            "CrevasseStencilCutoutMask",
+            "CrevasseInvisibleDepthMask",
             rootObject.transform,
             surfaceMesh,
             depthMaskMaterial,
@@ -472,7 +471,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         };
         interiorMesh.MarkDynamic();
         MeshRenderer interiorRenderer = CreateMeshObject(
-            "CrevasseLitInterior",
+            "CrevasseRedInterior",
             rootObject.transform,
             interiorMesh,
             interiorMaterial,
@@ -863,9 +862,6 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         instance.StartedAt = Time.time;
         instance.Active = true;
         instance.RootObject.SetActive(true);
-        DarkKnightCrevasseStencilRuntime.SetActive(
-            instance.RootObject,
-            true);
         instance.SlashObject.SetActive(true);
         ApplyCrevasseProperties(instance, 0f, 0f);
         ApplySlashProperties(instance, 1f, 0f);
@@ -1300,55 +1296,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
 
         float minimumNormalY =
             Mathf.Cos(maximumGroundSlope * Mathf.Deg2Rad);
-        return
-            hit.normal.y >= minimumNormalY &&
-            IsRenderableGroundSurface(hit.collider);
-    }
-
-    static bool IsRenderableGroundSurface(Collider collider)
-    {
-        if (collider == null ||
-            !collider.gameObject.activeInHierarchy)
-        {
-            return false;
-        }
-
-        Terrain terrain = collider.GetComponent<Terrain>();
-        if (terrain == null)
-            terrain = collider.GetComponentInParent<Terrain>();
-        if (terrain != null)
-        {
-            return
-                terrain.isActiveAndEnabled &&
-                terrain.drawHeightmap;
-        }
-
-        Renderer renderer = collider.GetComponent<Renderer>();
-        if (renderer == null)
-            renderer = collider.GetComponentInParent<Renderer>();
-        if (renderer == null ||
-            !renderer.enabled ||
-            renderer.forceRenderingOff ||
-            !renderer.gameObject.activeInHierarchy)
-        {
-            return false;
-        }
-
-        Material[] materials = renderer.sharedMaterials;
-        if (materials == null || materials.Length == 0)
-            return false;
-
-        foreach (Material material in materials)
-        {
-            if (material != null &&
-                material.shader != null &&
-                material.shader.isSupported)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return hit.normal.y >= minimumNormalY;
     }
 
     SlashInstance GetAvailableInstance()
@@ -1573,12 +1521,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         if (instance.SlashObject != null)
             instance.SlashObject.SetActive(false);
         if (instance.RootObject != null)
-        {
-            DarkKnightCrevasseStencilRuntime.SetActive(
-                instance.RootObject,
-                false);
             instance.RootObject.SetActive(false);
-        }
     }
 
     void ResetAttackTracking()
@@ -1602,9 +1545,6 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             {
                 if (instance == null)
                     continue;
-                DarkKnightCrevasseStencilRuntime.SetActive(
-                    instance.RootObject,
-                    false);
                 DestroyRuntimeObject(instance.SurfaceMesh);
                 instance.SurfaceMesh = null;
                 DestroyRuntimeObject(instance.InteriorMesh);

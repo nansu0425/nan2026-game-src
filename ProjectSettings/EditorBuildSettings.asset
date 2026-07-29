@@ -8,9 +8,13 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/BattleSceneNanSu.unity
     guid: a02c77c68071e5143a838879251b6f6e
+  - enabled: 1
+    path: Assets/Scenes/SampleSceneChanpago.unity
+    guid: 99c9720ab356a0642a771bea13969a05
   - enabled: 0
     path: Assets/Scenes/EnemyTestSceneTesh.unity
     guid: 9270d734c949d5a409a331f8db4ced42
   m_configObjects:
+    com.unity.input.settings: {fileID: 11400000, guid: c3a9d1161c33a52458eba2a288e06d19, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

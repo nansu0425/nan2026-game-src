@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using Unity.AI.Navigation;
@@ -16,15 +16,27 @@ using UnityEngine.SceneManagement;
 /// 옮기기만 한다.</b> 레벨 디자인을 고칠 때 이 파일을 읽을 필요가 없게 하려는 분리다.
 ///
 /// <para><b>세 구역이 서로 다른 맵이다.</b> 스테이지 1 은 성 바깥 진입로(선형), 2 는 성벽
-/// 안뜰(지상 3구역 + 성벽 위 순찰로), 3 은 본성 내부(중정 축의 마디-고리)다. 셋이 같은
-/// MedCastle 에셋 세트를 쓰므로 다운로드 비용은 늘지 않는다 — 자세한 근거는
-/// <see cref="BattleStageLayouts"/> 주석.</para>
+/// 안뜰(지상 4구역), 3 은 본성 내부(ㄱ자 사슬)다. 셋이 같은 MedCastle 에셋 세트를 쓰므로
+/// 다운로드 비용은 늘지 않는다 — 자세한 근거는 <see cref="BattleStageLayouts"/> 주석.</para>
 ///
-/// <para><b>지면은 Unity Terrain 이다.</b> 바닥 박스를 깔지 않고 구역마다 Terrain 하나를
-/// 두어 MedCastle 의 terrain layer 넷(Grass · BrownMud · RockyPath · Cobblestone)으로 칠한다.
-/// layer 를 <b>정확히 4개로 묶은 이유</b>는 URP 의 <c>TerrainLitAdd.shader</c> 가
-/// <c>_Control(RGBA)</c> 하나로 <c>_Splat0~3</c> 을 제어하기 때문이다 — 5개부터는 지형을 한 번
-/// 더 그리고 height blend 도 깨진다.</para>
+/// <para><b>세 맵 모두 평면이다.</b> 단(Platform)과 경사로(Ramp)를 만드는 코드는 아래에
+/// 그대로 있지만 레이아웃이 빈 배열을 주므로 아무것도 만들지 않고,
+/// <see cref="PruneChildren"/> 이 옛 오브젝트를 치운다. 평면 전제 자체는
+/// <c>BattleStageLayouts.Validate</c> 규칙 ⑧ 이 지킨다.</para>
+///
+/// <para><b>지면은 mesh 다 — Terrain 이 아니다.</b> 구역마다 built-in Plane 하나에
+/// <c>MeshCollider</c> 를 달아 깐다(<c>SampleSceneChanpago</c> 의 <c>Ground</c> 와 같은 구성).
+/// 원래는 Terrain 이었고 4-layer splat 으로 길·마모를 칠했는데, <b>이 지면은 완전히 평탄해서</b>
+/// heightmap · 조각 · LOD · <c>TerrainCollider</c> 를 하나도 쓰지 않았다. 남는 이점이 splat
+/// 페인팅뿐인 데 비해 값은 컸다 — 지면 셰이더를 mesh 용(<c>NAN2026/Lit Crevasse Stencil</c>)과
+/// terrain 용 두 벌로 유지해야 했고(둘이 stencil · ground visibility 규약을 각자 구현했다),
+/// <see cref="DarkKnightEGroundSlashVfx"/> 처럼 지면을 만지는 코드마다 Terrain 분기가 붙었으며,
+/// WebGL 에서 픽셀당 splat 4 + normal 4 샘플과 terrain 전용 키워드 변형을 그냥 냈다.</para>
+///
+/// <para><b>지면 머티리얼은 <c>NAN2026/Lit Crevasse Stencil</c> 이어야 한다.</b> E 스킬의 직선
+/// 균열 절삭은 <see cref="DarkKnightImpactDistortionRendererFeature"/> 가 layer
+/// <c>Ground(6)</c> 만 모아 <c>DarkKnightCrevasseGroundVisibility</c> 패스를 그리는 것으로
+/// 성립한다 — 평범한 URP/Lit 을 물리면 그 패스가 없어 균열이 지면을 파지 못한다.</para>
 ///
 /// <para><b>자동으로 실행되지 않는다.</b> <c>[InitializeOnLoad]</c> 도 postprocessor 도 달지
 /// 않았다 — 아래 메뉴를 사람이 누를 때 또는 batchmode 진입점이 불릴 때만 돈다
@@ -44,8 +56,9 @@ public static class BattleStageGreyboxSetup
     const string NavMeshAssetPath =
         SceneDataFolder + "/NavMesh-BattleSceneNanSu.asset";
     const string MaterialFolder = "Assets/Environment/Materials";
-    const string TerrainLayerFolder =
-        "Assets/Environment/MedCastle/Source/Terrain/TerrainLayers";
+    const string TextureFolder = "Assets/Environment/MedCastle/Source/Textures";
+    const string TerrainTextureFolder =
+        "Assets/Environment/MedCastle/Source/Terrain/Textures";
 
     const string PlayerName = "Basic Character";
     const string CameraName = "Main Camera";
@@ -55,7 +68,7 @@ public static class BattleStageGreyboxSetup
     const string StageAreasName = "Stage Areas";
     const string GameFlowName = "Game Flow";
     const string PlayerStartName = "PlayerStart";
-    const string TerrainObjectName = "Terrain";
+    const string GroundObjectName = "Ground";
     const string ZoneSpawnsName = "ZoneSpawns";
     const string PlacedEnemiesName = "PlacedEnemies";
     const string InteractionsName = "Interactions";
@@ -71,29 +84,29 @@ public static class BattleStageGreyboxSetup
     const float StageSpacing = 500f;
 
     /// <summary>
-    /// terrain layer 순서. <b>세 구역이 같은 순서로 같은 넷을 등록한다</b> — 그래야
-    /// 머티리얼·텍스처가 완전히 공유되고, 스테이지별 차이는 splat 비율만으로 난다.
+    /// built-in Plane 은 한 변이 10m 다. 지면의 <c>localScale</c> 을 구역 크기에서 구할 때 쓴다.
     /// </summary>
-    static readonly string[] TerrainLayerNames =
-        { "Grass", "BrownMud", "RockyPath", "Cobblestone" };
-
-    const int LayerGrass = 0;
-    const int LayerMud = 1;
-    const int LayerRocky = 2;
-    const int LayerCobble = 3;
-
-    const int HeightmapResolution = 129;
-    const int AlphamapResolution = 256;
-
-    /// <summary>Terrain 의 y 스케일. 지금은 완전 평탄이라 쓰이지 않지만 0 일 수 없다.</summary>
-    const float TerrainMaxHeight = 8f;
+    const float PlaneMeshSize = 10f;
 
     /// <summary>
-    /// 옛 정사각 아레나가 남긴 오브젝트들. 구역 형태가 통째로 바뀌었으므로 <b>이 이름
-    /// 목록에 한해서만</b> 지운다 — 새로 만든 것이나 사람이 손으로 추가한 것은 건드리지 않는다.
+    /// 지면 텍스처가 한 번 반복되는 실제 거리(m). 옛 terrain layer 넷이 모두
+    /// <c>m_TileSize = 2</c> 였으므로 같은 값을 쓴다 — 단(Platform)의 돌과 이음매가 맞는다.
+    /// </summary>
+    const float GroundTextureTileSize = 2f;
+
+    /// <summary>
+    /// 옛 정사각 아레나가 남긴 오브젝트들, 그리고 <b>Terrain 시절의 지면</b>. 구역 형태가
+    /// 통째로 바뀌었으므로 <b>이 이름 목록에 한해서만</b> 지운다 — 새로 만든 것이나 사람이
+    /// 손으로 추가한 것은 건드리지 않는다.
+    ///
+    /// <para><c>Terrain</c> 이 여기 있는 이유 — mesh 지면은 이름이 <c>Ground</c> 라
+    /// 이름으로 찾아 재사용하는 방식으로는 옛 <c>Terrain</c> 오브젝트가 지워지지 않는다.
+    /// 남겨 두면 <see cref="TerrainCollider"/> 가 그대로 살아 있어 새 지면과 이중으로
+    /// 밟히고 NavMesh 도 그것까지 굽는다.</para>
     /// </summary>
     static readonly string[] LegacyObjectNames =
     {
+        "Terrain",
         "Floor", "Highground",
         "Wall_Far_West", "Wall_Far_North", "Wall_Near_East", "Wall_Near_South",
         "Curb_Near_East", "Curb_Near_South",
@@ -221,7 +234,6 @@ public static class BattleStageGreyboxSetup
         EnsureSceneEssentials(scene);
 
         GreyboxMaterials materials = EnsureMaterials();
-        TerrainLayer[] layers = LoadTerrainLayers();
 
         GameObject stageAreas = EnsureRoot(scene, StageAreasName);
         stageAreas.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
@@ -243,7 +255,7 @@ public static class BattleStageGreyboxSetup
 
             RemoveLegacyObjects(stageRoot.transform);
 
-            BuildTerrain(stageRoot.transform, layout, layers);
+            BuildGround(stageRoot.transform, layout);
             BuildWalls(stageRoot.transform, layout, materials);
             BuildPlatforms(stageRoot.transform, layout, materials);
             BuildCovers(stageRoot.transform, layout, materials);
@@ -633,191 +645,205 @@ public static class BattleStageGreyboxSetup
         enemy.transform.localScale = Vector3.one;
     }
 
-    // ---- 지면 (Terrain) -----------------------------------------------------
-
-    static TerrainLayer[] LoadTerrainLayers()
-    {
-        TerrainLayer[] layers = new TerrainLayer[TerrainLayerNames.Length];
-        for (int i = 0; i < TerrainLayerNames.Length; i++)
-        {
-            string path = $"{TerrainLayerFolder}/{TerrainLayerNames[i]}.terrainlayer";
-            layers[i] = AssetDatabase.LoadAssetAtPath<TerrainLayer>(path);
-            if (layers[i] == null)
-            {
-                throw new InvalidOperationException(
-                    "terrain layer 를 찾지 못했습니다: " + path);
-            }
-        }
-
-        return layers;
-    }
+    // ---- 지면 ---------------------------------------------------------------
 
     /// <summary>
-    /// 구역마다 Terrain 하나. <b>완전히 평탄하다</b> — 높이차는 전부 단(Platform)과
-    /// 경사로가 만든다. heightmap 은 수직 벽을 표현하지 못하고, 지면이 울퉁불퉁하면
-    /// 이동 감각이 나빠지고 NavMesh 도 지저분해지기 때문이다.
+    /// 구역마다 지면 하나 — built-in Plane 메시 + <see cref="MeshCollider"/> 다.
+    /// <c>SampleSceneChanpago</c> 의 <c>Ground</c> 와 <b>같은 구성</b>인 것이 요점이다.
+    /// 플레이어를 그 씬에서 만들어 이 씬으로 옮길 때, 바닥이 서로 다른 물건이면
+    /// (Terrain vs mesh, <see cref="TerrainCollider"/> vs <see cref="MeshCollider"/>)
+    /// 저쪽에서 되던 것이 이쪽에서 안 되는 일이 생긴다.
+    ///
+    /// <para><b>완전히 평탄하고, 이제 이 지면이 밟을 수 있는 유일한 층이다.</b> 단과 경사로를
+    /// 걷어낸 뒤로 높이차는 어디에도 없다 — 공간을 가르는 일은 1.2m 엄폐물이 대신한다.</para>
+    ///
+    /// <para><b>layer 는 반드시 <c>Ground(6)</c>.</b>
+    /// <c>DarkKnightImpactDistortionRendererFeature</c> 의 균열 스텐실 패스가 이 layer 만
+    /// 모아 그린다 — 다른 layer 에 두면 E 스킬의 직선 균열이 지면을 파지 못한다.</para>
     ///
     /// <para><b>그림자를 만들지 않는다.</b> 평탄한 지면이 드리울 그림자가 없는데 shadow pass
-    /// 에 지형 전체를 한 번 더 그리는 것은 WebGL 에서 순손실이다.</para>
+    /// 에 지면 전체를 한 번 더 그리는 것은 WebGL 에서 순손실이다.</para>
     /// </summary>
-    static void BuildTerrain(
-        Transform root,
-        BattleStageLayouts.Layout layout,
-        TerrainLayer[] layers)
+    static void BuildGround(Transform root, BattleStageLayouts.Layout layout)
     {
-        EnsureFolder(SceneDataFolder);
-        string dataPath = $"{SceneDataFolder}/Terrain-Stage{layout.Index:00}.asset";
+        Vector2 size = layout.TerrainSize;
+        Vector2 center = (layout.TerrainMin + layout.TerrainMax) * 0.5f;
 
-        TerrainData data = AssetDatabase.LoadAssetAtPath<TerrainData>(dataPath);
-        if (data == null)
-        {
-            data = new TerrainData();
-            AssetDatabase.CreateAsset(data, dataPath);
-        }
+        GameObject ground = EnsureChild(root, GroundObjectName);
+        ground.layer = GroundLayer;
+        ground.transform.localPosition = new Vector3(center.x, 0f, center.y);
+        ground.transform.localRotation = Quaternion.identity;
+        ground.transform.localScale = new Vector3(
+            size.x / PlaneMeshSize, 1f, size.y / PlaneMeshSize);
 
-        data.heightmapResolution = HeightmapResolution;
-        data.size = new Vector3(
-            layout.TerrainSize.x, TerrainMaxHeight, layout.TerrainSize.y);
+        Mesh plane = GetPrimitiveMesh(PrimitiveType.Plane);
 
-        // 완전 평탄. 0 을 쓰면 지면이 정확히 오브젝트의 y=0 과 같은 높이가 된다.
-        int heightRes = data.heightmapResolution;
-        float[,] heights = new float[heightRes, heightRes];
-        data.SetHeights(0, 0, heights);
+        MeshFilter filter = EnsureComponent<MeshFilter>(ground);
+        if (filter.sharedMesh != plane)
+            filter.sharedMesh = plane;
 
-        data.terrainLayers = layers;
-        data.alphamapResolution = AlphamapResolution;
-        data.SetAlphamaps(0, 0, PaintSplat(layout));
+        Material material = EnsureGroundMaterial(layout);
+        MeshRenderer renderer = EnsureComponent<MeshRenderer>(ground);
+        if (renderer.sharedMaterial != material)
+            renderer.sharedMaterial = material;
+        renderer.enabled = true;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
 
-        EditorUtility.SetDirty(data);
-
-        GameObject terrainObject = EnsureChild(root, TerrainObjectName);
-        terrainObject.transform.localPosition =
-            new Vector3(layout.TerrainMin.x, 0f, layout.TerrainMin.y);
-        terrainObject.transform.localRotation = Quaternion.identity;
-        terrainObject.transform.localScale = Vector3.one;
-
-        Terrain terrain = EnsureComponent<Terrain>(terrainObject);
-        terrain.terrainData = data;
-        // 머티리얼을 비워 두면 built-in 기본 terrain 셰이더로 떨어져 URP 에서 마젠타로
-        // 그려진다. 우리 머티리얼을 명시적으로 물려 두면 그 사고가 없고, 세 구역이 하나를
-        // 공유하므로 나중에 색조를 손볼 자리도 한 군데로 모인다.
-        terrain.materialTemplate = EnsureTerrainMaterial();
-        terrain.shadowCastingMode = ShadowCastingMode.Off;
-        terrain.drawTreesAndFoliage = false;
-        terrain.detailObjectDistance = 0f;
-        terrain.treeDistance = 0f;
-        // 카메라가 17.5m 거리라 이보다 멀리서 basemap 으로 떨어져도 보이지 않는다.
-        terrain.basemapDistance = 120f;
-        terrain.heightmapPixelError = 5f;
-
-        TerrainCollider collider = EnsureComponent<TerrainCollider>(terrainObject);
-        collider.terrainData = data;
+        // 콜라이더도 같은 Plane 메시다. Plane 은 두께가 없어 아래에서는 통과하지만, 지면
+        // 아래로 갈 일이 없고 SampleSceneChanpago 도 같은 구성이라 차이를 만들지 않는다.
+        MeshCollider collider = EnsureComponent<MeshCollider>(ground);
+        if (collider.sharedMesh != plane)
+            collider.sharedMesh = plane;
+        collider.convex = false;
 
         GameObjectUtility.SetStaticEditorFlags(
-            terrainObject, StaticEditorFlags.ContributeGI);
+            ground,
+            StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic);
     }
 
     /// <summary>
-    /// splat 을 코드로 칠한다. <b>레이아웃만의 결정적 함수</b>라 두 번 돌려도 같은 결과가
-    /// 나오고(규칙 18 ①), 동선이 바뀌면 길도 따라 바뀐다.
+    /// 지면 머티리얼. <b>셰이더는 반드시 <c>NAN2026/Lit Crevasse Stencil</c></b> 이다 —
+    /// 평범한 <c>URP/Lit</c> 에는 <c>DarkKnightCrevasseGroundVisibility</c> 패스와
+    /// <c>Stencil { Ref 128, Comp NotEqual }</c> 가 없어서, layer 가 맞아도 E 스킬의 직선
+    /// 균열이 지면을 파지 못하고 그냥 위에 겹쳐 그려진다.
     ///
-    /// <para>바탕 한 겹 위에 ① 구역을 잇는 <b>길</b>, ② 길 가장자리와 큰 얼룩의 <b>자갈</b>,
-    /// ③ 경계 근처의 <b>가장자리 재질</b>을 얹고 정규화한다. 최종 룩은 브러시로 덧칠해
-    /// 다듬는 것을 전제로 하며, 여기서는 "어디가 길인지 읽히는 상태"까지만 만든다.</para>
+    /// <para><b>스테이지마다 하나씩 두는 이유는 타일링 하나뿐이다.</b> built-in Plane 의 UV 는
+    /// 오브젝트를 아무리 키워도 0~1 이라, 구역이 44×79 · 66×66 · 88×90 으로 크기가 다른 지금
+    /// 머티리얼 하나를 공유하면 텍스처가 구역마다 다르게 늘어난다. 셰이더와 텍스처는 완전히
+    /// 공유하고 <c>_BaseMap</c> 의 tiling 만 구역 크기에서 계산한다.</para>
+    ///
+    /// <para><b>tiling 은 매번 다시 쓰고 색은 만들 때만 쓴다.</b> tiling 은 레이아웃만의
+    /// 결정적 함수라 레벨 디자인이 바뀌면 따라가야 하고, 같은 값을 다시 넣는 것은 diff 를
+    /// 만들지 않는다. 반면 색은 URP 가 import 마다 legacy 별칭 <c>_Color</c> 를
+    /// <c>_BaseColor</c> 에서 다시 계산하므로(gamma 변환이 끼어 미세하게 어긋난다) 매번
+    /// 덮어쓰면 실행할 때마다 diff 가 난다(규칙 18 ①). 색을 바꾸려면 에셋을 지우고 다시 돌린다.</para>
     /// </summary>
-    static float[,,] PaintSplat(BattleStageLayouts.Layout layout)
+    static Material EnsureGroundMaterial(BattleStageLayouts.Layout layout)
     {
-        int resolution = AlphamapResolution;
-        int layerCount = TerrainLayerNames.Length;
-        float[,,] map = new float[resolution, resolution, layerCount];
+        GroundSurface surface = GroundSurfaceFor(layout.BaseLayer);
+        string path = $"{MaterialFolder}/M_Ground_Stage{layout.Index:00}.mat";
 
-        int baseLayer = Array.IndexOf(TerrainLayerNames, layout.BaseLayer);
-        if (baseLayer < 0)
-            baseLayer = LayerGrass;
-        int patchLayer = baseLayer == LayerGrass ? LayerCobble : LayerGrass;
-
-        Vector2 size = layout.TerrainSize;
-        Vector2 min = layout.TerrainMin;
-
-        // 구역을 잇는 경로 선분. 여기서 멀어질수록 길이 옅어진다.
-        List<(Vector2 A, Vector2 B)> segments = new();
-        foreach ((int from, int to) in layout.Paths)
+        Shader shader = Shader.Find(CrevasseCuttableLitShaderName);
+        if (shader == null)
         {
-            if (from < 0 || from >= layout.Zones.Length) continue;
-            if (to < 0 || to >= layout.Zones.Length) continue;
-            segments.Add((layout.Zones[from].Center, layout.Zones[to].Center));
+            throw new InvalidOperationException(
+                CrevasseCuttableLitShaderName + " 셰이더를 찾지 못했습니다.");
         }
 
-        for (int zi = 0; zi < resolution; zi++)
+        Texture2D albedo = AssetDatabase.LoadAssetAtPath<Texture2D>(surface.AlbedoPath);
+        if (albedo == null)
         {
-            float worldZ = min.y + (zi + 0.5f) / resolution * size.y;
-
-            for (int xi = 0; xi < resolution; xi++)
-            {
-                float worldX = min.x + (xi + 0.5f) / resolution * size.x;
-                Vector2 point = new(worldX, worldZ);
-
-                float[] weight = new float[layerCount];
-                weight[baseLayer] = 1f;
-
-                // ① 길 — 경로까지의 거리에 노이즈로 폭을 흔들어 직선으로 보이지 않게 한다.
-                float distance = float.MaxValue;
-                foreach ((Vector2 a, Vector2 b) in segments)
-                    distance = Mathf.Min(distance, DistanceToSegment(point, a, b));
-
-                float wobble =
-                    Mathf.PerlinNoise(worldX * 0.14f + 3.3f, worldZ * 0.14f + 7.7f) - 0.5f;
-                float pathWidth = 2.4f + wobble * 1.8f;
-                const float pathFade = 3.0f;
-                float pathWeight =
-                    Mathf.Clamp01((pathWidth + pathFade - distance) / pathFade);
-                // 제곱해서 가장자리를 빨리 죽인다. 선형이면 길이 번져 맵 전체가 흙이 된다.
-                weight[LayerMud] += pathWeight * pathWeight * 2.2f;
-
-                // ② 자갈 — 길 바로 바깥에 얇게 얹히고, 큰 저주파 얼룩으로 지면을 깬다.
-                float edge = Mathf.Clamp01(
-                    1f - Mathf.Abs(distance - (pathWidth + 1.6f)) / 2.6f);
-                float blob = Mathf.Clamp01(
-                    (Mathf.PerlinNoise(worldX * 0.045f + 31.7f, worldZ * 0.045f + 11.3f)
-                        - 0.60f) * 5f);
-                weight[LayerRocky] += edge * 0.35f + blob * 0.85f;
-
-                // ③ 가장자리 재질 — 경계에 가까울수록, 그리고 노이즈가 허락할 때만.
-                float toEdge = Mathf.Min(
-                    Mathf.Min(worldX - min.x, min.x + size.x - worldX),
-                    Mathf.Min(worldZ - min.y, min.y + size.y - worldZ));
-                float rim = Mathf.Clamp01((9f - toEdge) / 9f);
-                float rimNoise = Mathf.Clamp01(
-                    (Mathf.PerlinNoise(worldX * 0.09f + 17.1f, worldZ * 0.09f + 23.9f)
-                        - 0.42f) * 4f);
-                weight[patchLayer] += rim * rimNoise * 1.6f;
-
-                float total = 0f;
-                for (int i = 0; i < layerCount; i++)
-                    total += weight[i];
-                if (total <= 0.0001f)
-                {
-                    weight[baseLayer] = 1f;
-                    total = 1f;
-                }
-
-                for (int i = 0; i < layerCount; i++)
-                    map[zi, xi, i] = weight[i] / total;
-            }
+            throw new InvalidOperationException(
+                "지면 텍스처를 찾지 못했습니다: " + surface.AlbedoPath);
         }
 
-        return map;
+        Texture2D normal = AssetDatabase.LoadAssetAtPath<Texture2D>(surface.NormalPath);
+
+        Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+        bool created = material == null;
+        if (created)
+        {
+            EnsureFolder(MaterialFolder);
+            material = new Material(shader);
+            AssetDatabase.CreateAsset(material, path);
+        }
+        else if (material.shader != shader)
+        {
+            material.shader = shader;
+        }
+
+        Vector2 tiling = layout.TerrainSize / GroundTextureTileSize;
+
+        material.SetTexture("_BaseMap", albedo);
+        material.SetTextureScale("_BaseMap", tiling);
+        if (normal != null)
+        {
+            material.EnableKeyword("_NORMALMAP");
+            material.SetTexture("_BumpMap", normal);
+            material.SetTextureScale("_BumpMap", tiling);
+        }
+
+        if (created)
+        {
+            material.SetColor("_BaseColor", surface.Tint);
+            material.SetFloat("_Smoothness", 0f);
+            material.SetFloat("_Metallic", 0f);
+        }
+
+        EditorUtility.SetDirty(material);
+        AssetDatabase.SaveAssets();
+        if (created)
+        {
+            // 만든 직후 한 번 다시 import 해 URP 의 별칭 동기화를 이 실행 안에서 끝낸다.
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+        }
+
+        return AssetDatabase.LoadAssetAtPath<Material>(path);
     }
 
-    static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+    /// <summary>
+    /// 지면 바탕 재질 한 벌. 값은 <b>옛 terrain layer 에셋에서 그대로 옮긴 것</b>이다 —
+    /// 텍스처는 같은 파일을 가리키고, tint 는 <c>m_DiffuseRemapMax</c>(Grass 0.283,
+    /// Cobblestone 0.66)를 옮긴 것이라 terrain 시절과 밝기가 같다.
+    /// </summary>
+    readonly struct GroundSurface
     {
-        Vector2 ab = b - a;
-        float lengthSquared = ab.sqrMagnitude;
-        if (lengthSquared <= 0.0001f)
-            return Vector2.Distance(point, a);
+        public GroundSurface(string albedoPath, string normalPath, Color tint)
+        {
+            AlbedoPath = albedoPath;
+            NormalPath = normalPath;
+            Tint = tint;
+        }
 
-        float t = Mathf.Clamp01(Vector2.Dot(point - a, ab) / lengthSquared);
-        return Vector2.Distance(point, a + ab * t);
+        public string AlbedoPath { get; }
+        public string NormalPath { get; }
+        public Color Tint { get; }
+    }
+
+    /// <summary>
+    /// <see cref="BattleStageLayouts.Layout.BaseLayer"/> 이름을 지면 재질로 옮긴다.
+    /// 지금 쓰이는 이름은 <c>Grass</c>(구역 1)와 <c>Cobblestone</c>(구역 2·3) 둘뿐이고,
+    /// 모르는 이름이 오면 <b>조용히 넘어가지 않고 던진다</b> — 오타 하나로 지면이 통째로
+    /// 다른 재질이 되는 것은 눈으로 알아채기 전에 커밋되기 쉽다.
+    /// </summary>
+    static GroundSurface GroundSurfaceFor(string baseLayerName)
+    {
+        switch (baseLayerName)
+        {
+            case "Grass":
+                return new GroundSurface(
+                    TerrainTextureFolder + "/T_Grass_Color.png",
+                    TerrainTextureFolder + "/T_Grass_NormalDX.png",
+                    new Color(0.283f, 0.283f, 0.283f, 1f));
+
+            case "BrownMud":
+                return new GroundSurface(
+                    TerrainTextureFolder + "/T_brown_mud_Color.PNG",
+                    TerrainTextureFolder + "/T_brown_mud_Normal.PNG",
+                    Color.white);
+
+            case "RockyPath":
+                // 성벽 안뜰(구역 2). 옛 terrain layer 에 없던 재질이라 물려받을
+                // <c>m_DiffuseRemapMax</c> 가 없다. 흙(1.0)과 자갈(0.66) 사이인 0.85 를 쓴다 —
+                // <b>세 구역이 바깥에서 안으로 갈수록 어두워지는 순서</b>가 그대로 유지된다.
+                return new GroundSurface(
+                    TerrainTextureFolder + "/T_RockyPath_2k.png",
+                    TerrainTextureFolder + "/T_RockyPath_normal.png",
+                    new Color(0.85f, 0.85f, 0.85f, 1f));
+
+            case "Cobblestone":
+                // 단(Platform)의 M_Dressing_Stone_Cuttable 과 같은 텍스처다. 같은 것을 쓰는
+                // 것이 요점 — 단과 지면이 다른 돌이면 이음매가 눈에 띈다.
+                return new GroundSurface(
+                    TextureFolder + "/T_cobblestone_floor_13_diff_2k.png",
+                    TextureFolder + "/T_cobblestone_floor_13_nor_dx_2k.png",
+                    new Color(0.66f, 0.66f, 0.66f, 1f));
+
+            default:
+                throw new InvalidOperationException(
+                    $"모르는 지면 바탕 재질입니다: {baseLayerName} " +
+                    "(BattleStageLayouts.Layout.BaseLayer)");
+        }
     }
 
     // ---- 밟는 것들 ----------------------------------------------------------
@@ -1189,6 +1215,10 @@ public static class BattleStageGreyboxSetup
     /// <summary>
     /// 편집 모드에서 씬을 열었을 때도 화면이 말이 되게 플레이어와 카메라를 Stage 1
     /// 시작점에 맞춰 둔다. 런타임에는 <c>BattleStageAreas</c> 와 컨트롤러가 다시 잡는다.
+    ///
+    /// <para><b>마커 좌표를 루트에 그대로 넣지 않는다</b> — 마커는 지면 좌표이고 루트는
+    /// 캡슐 한가운데다. 그대로 넣으면 캐릭터가 허리까지 바닥에 파묻혀 보인다.
+    /// <see cref="PlayerGroundPlacement"/> 참조.</para>
     /// </summary>
     static void PlacePlayerAndCameraAtStart(Scene scene)
     {
@@ -1197,7 +1227,9 @@ public static class BattleStageGreyboxSetup
         if (player == null || start == null)
             return;
 
-        player.transform.SetPositionAndRotation(start.position, start.rotation);
+        Vector3 rootPosition = PlayerGroundPlacement.RootPositionFor(
+            player.GetComponent<CharacterController>(), start.position);
+        player.transform.SetPositionAndRotation(rootPosition, start.rotation);
 
         WebGLTestPlayerController movement =
             player.GetComponent<WebGLTestPlayerController>();
@@ -1210,8 +1242,10 @@ public static class BattleStageGreyboxSetup
         if (offset.sqrMagnitude <= 0.0001f)
             return;
 
+        // 카메라의 주시점은 컨트롤러가 쓰는 것과 같아야 한다 — 루트 + 0.8m
+        // (WebGLTestPlayerController.SnapCamera). 마커가 아니라 루트를 기준으로 잡는다.
         cameraObject.transform.SetPositionAndRotation(
-            start.position + Vector3.up * 0.8f + offset,
+            rootPosition + Vector3.up * 0.8f + offset,
             Quaternion.LookRotation(-offset, Vector3.up));
     }
 
@@ -1227,12 +1261,13 @@ public static class BattleStageGreyboxSetup
     ///
     /// <para><b>② 그을림 VFX 가 이 씬의 지면을 보게 한다.</b>
     /// <see cref="DarkKnightGroundScorchVfx"/> 는 지면을 레이캐스트로 찾는데 기본 마스크가
-    /// <c>Ground</c> 뿐이다. 그런데 이 씬의 Terrain · 단 · 경사로는 전부 <c>Default</c> 라
-    /// 레이캐스트가 실패해 <b>E 스킬의 그을림과 충격파가 통째로 안 나온다.</b></para>
+    /// <c>Ground</c> 뿐이다. 지면과 단(Platform)은 <c>Ground(6)</c> 이지만
+    /// <b>경사로 · 엄폐물 · 경계는 아직 <c>Default</c></b> 라, 마스크에 <c>Default</c> 를
+    /// 더하지 않으면 그 위에서 <b>E 스킬의 그을림과 충격파가 안 나온다.</b></para>
     ///
-    /// <para><b>지형을 <c>Ground</c> 로 옮기지 않는 이유</b> — 충돌 매트릭스에서
-    /// <c>Player(7) × Ground(6)</c> 이 꺼져 있는데 적 프리팹이 layer 7 이다. 지형을 옮기면
-    /// 적이 지형과 물리 충돌하지 않게 된다.</para>
+    /// <para><b>경사로까지 <c>Ground</c> 로 옮기지 않는 이유</b> — 충돌 매트릭스에서
+    /// <c>Player(7) × Ground(6)</c> 이 꺼져 있는데 적 프리팹이 layer 7 이다. 옮기면
+    /// 적이 그것과 물리 충돌하지 않게 된다.</para>
     ///
     /// <para><b>프리팹이 아니라 씬 인스턴스에 쓰는 이유</b> — <c>DarkKnightMalePlayerVisual</c>
     /// 은 이 씬만의 것이 아니다. 프리팹을 고치면 <c>SampleSceneChanpago</c> 의 동작까지
@@ -1282,7 +1317,7 @@ public static class BattleStageGreyboxSetup
     /// <para><b>수집 기준을 콜라이더로 둔다.</b> 경계벽 일부는 렌더러를 꺼 뒀으므로 렌더
     /// 메시로 수집하면 그 벽이 NavMesh 에서 빠져 적이 아레나 밖으로 나간다. 콜라이더
     /// 기준이면 플레이어가 부딪히는 것과 적이 피하는 것이 정확히 같아진다. 지면은
-    /// <c>TerrainCollider</c> 로 잡힌다.</para>
+    /// <see cref="MeshCollider"/> 로 잡힌다.</para>
     ///
     /// <para><b>NavMeshData 는 있으면 덮어쓴다.</b> 에셋을 지우고 다시 만들면 GUID 가 새로
     /// 발급돼 씬의 참조가 통째로 바뀐다(규칙 18 ①).</para>
@@ -1821,32 +1856,6 @@ public static class BattleStageGreyboxSetup
             EnsureMaterial("M_Greybox_Loot", new Color(0.20f, 0.85f, 0.95f), emissive: true),
             EnsureMaterial("M_Greybox_Portal", new Color(0.35f, 0.90f, 0.45f), emissive: true),
             EnsureMaterial("M_Greybox_Hazard", new Color(0.85f, 0.15f, 0.15f), emissive: true));
-    }
-
-    /// <summary>
-    /// 세 구역이 공유하는 지면 머티리얼. terrain layer 는 <c>TerrainData</c> 쪽에 있으므로
-    /// 이 머티리얼은 셰이더만 지정하면 되고, 구역마다 따로 만들 이유가 없다.
-    /// </summary>
-    static Material EnsureTerrainMaterial()
-    {
-        const string path = MaterialFolder + "/M_Terrain_MedCastle.mat";
-
-        Material existing = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (existing != null)
-            return existing;
-
-        Shader shader = Shader.Find("Universal Render Pipeline/Terrain/Lit");
-        if (shader == null)
-        {
-            throw new InvalidOperationException(
-                "Universal Render Pipeline/Terrain/Lit 셰이더를 찾지 못했습니다.");
-        }
-
-        EnsureFolder(MaterialFolder);
-        Material material = new(shader);
-        AssetDatabase.CreateAsset(material, path);
-        AssetDatabase.SaveAssets();
-        return AssetDatabase.LoadAssetAtPath<Material>(path);
     }
 
     static Material EnsureMaterial(
