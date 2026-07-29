@@ -15,6 +15,15 @@ using UnityEngine;
 ///
 /// <para><b>모든 좌표는 stage root 로컬</b>이며 원점이 맵 중앙이다. 세 root 는 X 로 500m 씩
 /// 떨어져 있어 서로 절대 보이지 않는다.</para>
+///
+/// <para><b>세 맵 모두 완전한 평면이다.</b> 예전에는 성문 앞 단(2.5m) · 성벽 순찰로(3.5m) ·
+/// 서쪽 상단 뜰(3m)이 있었지만 전부 걷어냈다. 높이차가 하던 일 셋은 평면 수단으로 옮겼다 —
+/// <b>공간 분할</b>은 1.2m 엄폐물이(카메라를 절대 가리지 않는 유일한 높이대라 어디에나 놓을
+/// 수 있다), <b>구역 진입감</b>은 좌우 담이 만드는 <b>문턱</b>이, <b>깊이 진행</b>은 경계
+/// 폴리곤의 폭과 지면 재질(흙 → 거친 돌 → 정돈된 석재)이 맡는다.</para>
+///
+/// <para>이 전제는 <see cref="Validate"/> 의 규칙 ⑧ 이 기계로 지킨다 — 단·경사로가 하나라도
+/// 다시 들어오면 생성이 실패한다.</para>
 /// </summary>
 public static class BattleStageLayouts
 {
@@ -107,11 +116,20 @@ public static class BattleStageLayouts
         public Vector2 Center { get; }
         public Vector2 Size { get; }
 
-        /// <summary>이 구역 바닥의 y. 고지대 구역은 0 이 아니다.</summary>
+        /// <summary>
+        /// 이 구역 바닥의 y. <b>지금은 세 맵 모두 0 이다</b> — 평면 전제를
+        /// <see cref="Validate"/> 규칙 ⑧ 이 강제한다.
+        /// </summary>
         public float Height { get; }
     }
 
-    /// <summary>지면보다 올라간 단. 윗면이 <see cref="Height"/> 다.</summary>
+    /// <summary>
+    /// 지면보다 올라간 단. 윗면이 <see cref="Height"/> 다.
+    ///
+    /// <para><b>지금은 어느 맵도 쓰지 않는다.</b> 타입과 생성 코드를 남겨 둔 것은 높이차를
+    /// 되살릴 여지를 없애지 않으려는 것뿐이고, 데이터가 비어 있는지는
+    /// <see cref="Validate"/> 규칙 ⑧ 이 지킨다.</para>
+    /// </summary>
     public readonly struct Platform
     {
         public Platform(string name, Vector2 center, Vector2 size, float height)
@@ -151,7 +169,9 @@ public static class BattleStageLayouts
         public Vector2 Center { get; }
         public Vector2 Size { get; }
 
-        /// <summary>이 엄폐물이 서 있는 바닥의 y. 고지대 위에 놓으면 0 이 아니다.</summary>
+        /// <summary>
+        /// 이 엄폐물이 서 있는 바닥의 y. <b>지금은 전부 0 이다</b>(<see cref="Validate"/> ⑧).
+        /// </summary>
         public float Ground { get; }
     }
 
@@ -179,6 +199,10 @@ public static class BattleStageLayouts
             zone.Center.y + offset.y * zone.Size.y);
     }
 
+    /// <summary>
+    /// 단을 오르내리는 경사로. <b>지금은 어느 맵도 쓰지 않는다</b> —
+    /// <see cref="Platform"/> 과 같은 이유로 타입만 남겨 두었다.
+    /// </summary>
     public readonly struct Ramp
     {
         public Ramp(string name, Vector3 low, Vector3 high, float width = 5f)
@@ -249,18 +273,26 @@ public static class BattleStageLayouts
     // ---- 스테이지 1 — 성 바깥 진입로 ----------------------------------------
 
     /// <summary>
-    /// <b>선형이라 길을 잃지 않는다 = 튜토리얼.</b> 구역 3개가 남→북 일렬이고 사이를 돌다리와
-    /// 언덕길이 잇는다. 적이 길목에서 일렬로 오므로 지진 파동(스킬 3)의 자리가 자연히 생긴다.
+    /// <b>선형이라 길을 잃지 않는다 = 튜토리얼.</b> 구역 3개가 남→북 일렬이고 사이를 돌다리
+    /// 목과 성문 문턱이 잇는다. 적이 길목에서 일렬로 오므로 지진 파동(스킬 3)의 자리가
+    /// 자연히 생긴다.
     ///
     /// <para>북쪽 끝은 <b>닫힌 성문</b>이다 — <c>SM_Gate</c> 가 9.2m 라 통과용으로 쓰면
     /// 9.8m 이내를 가리지만, 맵 끝에 두고 지나가지 않으면 배경 실루엣으로만 작동한다.</para>
+    ///
+    /// <para><b>성문 앞은 단이 아니라 문턱이다.</b> 예전에는 2.5m 단을 경사로로 올라가며
+    /// "성에 다다랐다"를 만들었는데, 평면이 된 지금은 <b>폭</b>이 그 일을 한다 — 좌우 담이
+    /// <c>z=17</c> 을 막고 가운데 7m 만 열려 있다. 넓은 마당에서 좁은 문으로 빨려 들어가는
+    /// 압축이 곧 진입 연출이고, 열린 폭이 옛 경사로의 폭(7m)과 같아 동선도 그대로다.</para>
     /// </summary>
     static Layout BuildStage1()
     {
         const float ravineFrom = -21f;   // 다리가 걸치는 구간
         const float ravineTo = -7f;
         const float bridgeHalfWidth = 4.5f;
-        const float gateFieldHeight = 2.5f;
+
+        // 성문 문턱이 서는 z. 좌우 담이 여기서 마당을 끊는다.
+        const float gateThresholdZ = 17f;
 
         return new Layout
         {
@@ -310,14 +342,10 @@ public static class BattleStageLayouts
             {
                 new Zone("Zone1_Camp", new Vector2(0f, -28f), new Vector2(26f, 14f)),
                 new Zone("Zone2_OuterYard", new Vector2(0f, 0f), new Vector2(30f, 14f)),
-                new Zone("Zone3_GateField", new Vector2(-2f, 24f), new Vector2(24f, 14f), gateFieldHeight),
+                new Zone("Zone3_GateField", new Vector2(-2f, 24f), new Vector2(24f, 14f)),
             },
 
-            Platforms = new[]
-            {
-                // 성문 앞 단 — 성문이 높은 자리에 있어 마지막에 한 번 올라간다.
-                new Platform("Plat_GateField", new Vector2(-1f, 25f), new Vector2(26f, 16f), gateFieldHeight),
-            },
+            Platforms = System.Array.Empty<Platform>(),
 
             // 야영지의 짐더미와 마당의 낮은 담. 튜토리얼 구역이라 <b>일부러 성기게</b> 둔다 —
             // 첫 30초에 조작을 익혀야 하는데 장애물이 많으면 이동이 답답해진다.
@@ -328,21 +356,25 @@ public static class BattleStageLayouts
                 new Cover("Cover_YardWest", new Vector2(-12f, 3f), new Vector2(3f, 8f)),
                 new Cover("Cover_YardEast", new Vector2(12f, -2f), new Vector2(3f, 7f)),
                 new Cover("Cover_YardNorth", new Vector2(8f, 11f), new Vector2(7f, 2.5f)),
-                new Cover("Cover_GateCrates", new Vector2(6f, 30f), new Vector2(3f, 3f), gateFieldHeight),
+
+                // 성문 문턱 — 옛 단(2.5m)과 경사로를 대신한다. 경계(x −15~13)를 좌우에서
+                // 막고 <b>x −4.5~2.5 의 7m 만 연다.</b> 열린 자리가 옛 경사로가 지나던
+                // 축(x=−1)에 걸쳐 있어 동선이 바뀌지 않는다.
+                new Cover("Cover_GateThresholdWest",
+                    new Vector2(-9.75f, gateThresholdZ), new Vector2(10.5f, 2.5f)),
+                new Cover("Cover_GateThresholdEast",
+                    new Vector2(7.75f, gateThresholdZ), new Vector2(10.5f, 2.5f)),
+
+                new Cover("Cover_GateCrates", new Vector2(6f, 30f), new Vector2(3f, 3f)),
             },
 
-            Ramps = new[]
-            {
-                // 2.5m / tan20° = 6.87m
-                new Ramp("Ramp_GateField",
-                    new Vector3(-1f, 0f, 10.1f), new Vector3(-1f, gateFieldHeight, 17f), 7f),
-            },
+            Ramps = System.Array.Empty<Ramp>(),
 
             Paths = new[] { (0, 1), (1, 2) },
 
             PlayerStart = new Vector3(6f, 0f, -32f),
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 화면 안쪽
-            Portal = new Vector3(-6f, gateFieldHeight, 29f),
+            Portal = new Vector3(-6f, 0f, 29f),
             LootDropCount = 3,
         };
     }
@@ -350,28 +382,34 @@ public static class BattleStageLayouts
     // ---- 스테이지 2 — 성벽 안뜰 ---------------------------------------------
 
     /// <summary>
-    /// <b>여기서 처음 고지대가 등장한다.</b> 지상 구역 셋에 <b>성벽 위 순찰로</b> 하나가
-    /// 얹혀 배치 구역이 넷이 된다. §7-1 의 "스테이지 2 = 사격형 + 엘리트 1"과 대응하며,
-    /// 사격형을 순찰로에 올려 두면 "먼저 올라가 정리할 것인가"라는 판단이 생겨
-    /// <b>도약 강타(스킬 2)의 존재 이유가 증명된다</b>(§7-3).
+    /// <b>배치 구역이 넷으로 늘어나는 첫 맵.</b> 지상 구역 셋에 <b>성벽 아래 초소 회랑</b>
+    /// 하나가 붙는다. §7-1 의 "스테이지 2 = 사격형 + 엘리트 1"과 대응하며, 사격형을 회랑
+    /// 안쪽에 두면 <b>가까이 붙기 전까지 계속 맞는다</b> — 도약 강타(스킬 2)로 거리를 지울
+    /// 것인가, 지상 물량부터 칠 것인가라는 판단이 여기서 생긴다.
     ///
-    /// <para>순찰로는 ㄱ자(서+북)이고 <b>양 끝에 경사로가 하나씩</b> 있어 막다른 길이 아니다.
-    /// 성벽 자체는 5.9m 라 순찰로(3.5m)보다 2.4m 높아 흉벽 역할을 한다 — 실제 성의
-    /// wall-walk 구조와 같다.</para>
+    /// <para><b>순찰로가 있던 자리다.</b> 예전에는 성벽 위 3.5m ㄱ자 순찰로였고 판단의 축이
+    /// <b>높이</b>였는데, 평면이 된 지금은 그 축이 <b>거리</b>로 바뀌었다(§5-6 이 도약 강타를
+    /// "원거리 사격형에게 접근"으로 정의하므로 스킬의 존재 이유는 그대로다). 회랑은 서쪽
+    /// 성벽과 <c>Cover_GuardWalkDivider</c> 사이의 폭 8.25m 통로이고, 담이 z 7~21 만
+    /// 막으므로 <b>남·북 양 끝이 열려</b> 막다른 길이 아니다.</para>
+    ///
+    /// <para><b>우물 광장은 단이 아니라 담이 가른다.</b> 옛 <c>Plat_WellCourt</c> 가 1.2m
+    /// 였는데 그것이 곧 엄폐물 높이라, 좌우에 담 두 장을 세우면 <b>보이는 것도 막는 것도
+    /// 거의 같다</b> — 동서 횡단이 막히고 남북 통로가 열려 광장을 도는 고리가 그대로 남는다.</para>
     /// </summary>
     static Layout BuildStage2()
     {
-        const float rampartHeight = 3.5f;
-        const float wellHeight = 1.2f;
-        const float run = rampartHeight / 0.36397f;   // tan20° = 0.36397 → 9.62m
-
         return new Layout
         {
             Index = 2,
             Title = "성벽 안뜰",
             TerrainMin = new Vector2(-34f, -34f),
             TerrainMax = new Vector2(32f, 32f),
-            BaseLayer = "Cobblestone",
+
+            // 성 바깥의 흙(스테이지 1)과 본성 내부의 정돈된 석재(스테이지 3) 사이에 놓이는
+            // <b>거친 돌</b>이다. 셋이 같은 재질이면 "한 겹 더 들어왔다"가 바닥에서 읽히지
+            // 않는다 — 예전에는 2·3 이 똑같이 Cobblestone 이었다.
+            BaseLayer = "RockyPath",
 
             // 사다리꼴 칠각형 — 성문 쪽(남)이 30m 로 좁고 본성 쪽(북)이 46m 로 넓다.
             // <b>좁아졌다 넓어지는 압축→해방</b>이 진입 연출이 되고, 네 모서리를 대각으로
@@ -393,18 +431,14 @@ public static class BattleStageLayouts
                 new Zone("Zone1_InnerGate", new Vector2(14f, -14f), new Vector2(18f, 16f)),
                 new Zone("Zone2_Stable", new Vector2(14f, 12f), new Vector2(18f, 16f)),
                 new Zone("Zone3_Storehouse", new Vector2(-12f, -12f), new Vector2(18f, 16f)),
-                // 순찰로 서쪽 팔 — 사격형 자리
-                new Zone("Zone4_Rampart", new Vector2(-25.5f, 14f), new Vector2(5f, 20f), rampartHeight),
+                // 서쪽 성벽 아래 초소 회랑 — 사격형 자리. 옛 순찰로가 성벽 위(x −28~−23)에
+                // 걸쳐 있었으므로 <b>지상으로 내리면서 동쪽으로 옮겼다</b> — 그대로 두면 배치
+                // 지점이 벽 안쪽 면에서 0.7m 라 에이전트 반지름(0.5)에 걸려 NavMesh 를
+                // 벗어난다.
+                new Zone("Zone4_GuardWalk", new Vector2(-23f, 14f), new Vector2(6f, 20f)),
             },
 
-            Platforms = new[]
-            {
-                // ㄱ자 순찰로. 서쪽 팔과 북쪽 팔이 모서리에서 만난다.
-                new Platform("Plat_RampartWest", new Vector2(-25.5f, 11f), new Vector2(5f, 30f), rampartHeight),
-                new Platform("Plat_RampartNorth", new Vector2(-12f, 23.5f), new Vector2(32f, 5f), rampartHeight),
-                // 중앙 우물 광장 — 낮은 단이라 가리지 않으면서 동선을 갈라 고리를 만든다.
-                new Platform("Plat_WellCourt", new Vector2(0f, 0f), new Vector2(12f, 12f), wellHeight),
-            },
+            Platforms = System.Array.Empty<Platform>(),
 
             // 마구간·창고의 낮은 담. 구역 셋의 경계를 눈에 보이게 만들되 <b>양 끝을 터 둬</b>
             // 어느 쪽으로도 돌아갈 수 있게 한다(§7-3 "막다른 길 금지"의 지상판).
@@ -415,32 +449,26 @@ public static class BattleStageLayouts
                 new Cover("Cover_StoreRow", new Vector2(-17f, -4f), new Vector2(2.5f, 12f)),
                 new Cover("Cover_StoreCrates", new Vector2(-7f, -19f), new Vector2(10f, 2.5f)),
                 new Cover("Cover_GateBarrels", new Vector2(12f, -22f), new Vector2(3f, 3f)),
-                new Cover("Cover_WellEast", new Vector2(9f, -6f), new Vector2(2.5f, 6f)),
-                new Cover("Cover_WellWest", new Vector2(-9f, 6f), new Vector2(2.5f, 6f)),
+
+                // 우물 광장의 좌우 담 — 옛 1.2m 단을 대신한다. 동서 횡단을 막고 가운데
+                // 9.5m 남북 통로를 남겨, 광장을 <b>돌아 가는</b> 고리 동선이 유지된다.
+                new Cover("Cover_WellCourtEast", new Vector2(6f, 0f), new Vector2(2.5f, 12f)),
+                new Cover("Cover_WellCourtWest", new Vector2(-6f, 0f), new Vector2(2.5f, 12f)),
+
+                // 초소 회랑을 안뜰에서 끊는 담. z 7~21 만 막으므로 남·북 양 끝이 열려 있다.
+                new Cover("Cover_GuardWalkDivider", new Vector2(-18f, 14f), new Vector2(2.5f, 14f)),
             },
 
-            Ramps = new[]
-            {
-                // 서쪽 팔 남단 — 지상에서 올라간다
-                new Ramp("Ramp_RampartSouth",
-                    new Vector3(-25.5f, 0f, -4f - run), new Vector3(-25.5f, rampartHeight, -4f)),
-                // 북쪽 팔 동단 — 반대편 출구
-                new Ramp("Ramp_RampartEast",
-                    new Vector3(4f + run, 0f, 23.5f), new Vector3(4f, rampartHeight, 23.5f)),
-                // 우물 광장 오르내림 (1.2m / tan20° = 3.3m)
-                new Ramp("Ramp_WellSouth",
-                    new Vector3(0f, 0f, -9.3f), new Vector3(0f, wellHeight, -6f), 6f),
-                new Ramp("Ramp_WellNorth",
-                    new Vector3(0f, 0f, 9.3f), new Vector3(0f, wellHeight, 6f), 6f),
-            },
+            Ramps = System.Array.Empty<Ramp>(),
 
             Paths = new[] { (0, 1), (0, 2), (1, 3), (2, 3) },
 
             // 경계에 바짝 붙이면 카메라가 턱만 비추므로 한 걸음 안쪽에서 시작한다.
             PlayerStart = new Vector3(16f, 0f, -17f),
             PlayerStartYaw = 315f,   // 북서를 본다
-            // 포탈을 순찰로 북쪽 팔 서단에 둬 반드시 성벽을 한 번 오르게 만든다.
-            Portal = new Vector3(-25.5f, rampartHeight, 23.5f),
+            // 포탈을 회랑 북단에 둬 <b>맵을 가로질러 서쪽 끝까지</b> 가게 만든다. 옛 순찰로
+            // 포탈이 강제하던 것도 높이가 아니라 이 동선 길이였다.
+            Portal = new Vector3(-23f, 0f, 23f),
             LootDropCount = 3,
         };
     }
@@ -457,15 +485,18 @@ public static class BattleStageLayouts
     /// (<c>Cover_InnerBlock</c>)를 두어 그 위아래로 <b>두 갈래</b>가 생긴다. 다수 적에게 몰릴 때
     /// 빠져나갈 길이 있어야 높이차와 좁은 길이 함정이 아니라 재미가 된다(§7-3).</para>
     ///
-    /// <para>서쪽 팔 전체가 <b>y=+3 의 상단</b>이라 진입로(경사로) 둘을 남쪽 입구에 나란히 둔다.
-    /// 최심부(⑤)가 <b>북서 끝</b>이라 카메라 정반대다 — 32m 짜리 <c>SM_CastleSqareTower</c> 를
-    /// 그 뒤에 세워도 절대 가리지 않고 배경 실루엣이 된다.</para>
+    /// <para><b>서쪽 팔로 꺾어 드는 자리가 이 맵의 문턱이다.</b> 예전에는 그 팔 전체가 y=+3
+    /// 상단이라 경사로 둘로 올라갔는데, 평면이 된 지금은 <c>z=−2</c> 를 좌우 담이 막고
+    /// 가운데 10m 만 열려 있다. 모서리를 돌면서 <b>넓은 회랑에서 좁은 문으로</b> 빨려 드는
+    /// 것이 "본성 안쪽으로 한 겹 더" 를 대신한다.</para>
+    ///
+    /// <para>최심부(⑤)가 <b>북서 끝</b>이라 카메라 정반대다 — 32m 짜리
+    /// <c>SM_CastleSqareTower</c> 를 그 뒤에 세워도 절대 가리지 않고 배경 실루엣이 된다.</para>
     /// </summary>
     static Layout BuildStage3()
     {
-        const float upperHeight = 3f;
-        const float run = upperHeight / 0.36397f;   // 8.24m
-        const float upperEdge = -2f;                // 상단이 시작하는 z
+        // 남쪽 회랑 → 서쪽 뜰 문턱이 서는 z. 옛 상단이 시작하던 자리와 같다.
+        const float innerGateZ = -2f;
 
         return new Layout
         {
@@ -492,16 +523,11 @@ public static class BattleStageLayouts
                 new Zone("Zone1_EntryHall", new Vector2(32f, -17f), new Vector2(16f, 16f)),
                 new Zone("Zone2_SouthCloister", new Vector2(6f, -17f), new Vector2(16f, 16f)),
                 new Zone("Zone3_CornerCourt", new Vector2(-18f, -17f), new Vector2(16f, 16f)),
-                new Zone("Zone4_WestUpper", new Vector2(-18f, 7f), new Vector2(16f, 16f), upperHeight),
-                new Zone("Zone5_KeepPlaza", new Vector2(-18f, 31f), new Vector2(16f, 16f), upperHeight),
+                new Zone("Zone4_WestCourt", new Vector2(-18f, 7f), new Vector2(16f, 16f)),
+                new Zone("Zone5_KeepPlaza", new Vector2(-18f, 31f), new Vector2(16f, 16f)),
             },
 
-            Platforms = new[]
-            {
-                // 서쪽 팔 전체가 상단이다. ④ 와 ⑤ 가 같은 단 위에 있으므로 그 사이에는
-                // 높이 장벽이 없고, 대신 24m 라는 거리가 무리를 갈라 놓는다.
-                new Platform("Plat_WestUpper", new Vector2(-17f, 21f), new Vector2(26f, 46f), upperHeight),
-            },
+            Platforms = System.Array.Empty<Platform>(),
 
             Covers = new[]
             {
@@ -511,25 +537,27 @@ public static class BattleStageLayouts
                 new Cover("Cover_EntryDivider", new Vector2(19f, -21f), new Vector2(2.5f, 14f)),
                 // 모서리 중정의 엄폐
                 new Cover("Cover_CornerBox", new Vector2(-24f, -17f), new Vector2(3f, 3f)),
-                // 고지대 위 엄폐 — 사격형이 숨을 자리
-                new Cover("Cover_UpperBox", new Vector2(-24f, 16f), new Vector2(3f, 5f), upperHeight),
-                new Cover("Cover_KeepStatue", new Vector2(-10f, 26f), new Vector2(3f, 3f), upperHeight),
+
+                // 서쪽 뜰 문턱 — 옛 상단(3m)과 경사로 둘을 대신한다. 서쪽 팔의 폭
+                // (x −30~−4)을 좌우에서 막고 <b>x −23~−13 의 10m 만 연다.</b> 열린 자리를
+                // ③ ↔ ④ 를 잇는 축(x=−18)에 맞춰 동선이 문을 정면으로 지나게 했다.
+                new Cover("Cover_InnerGateWest",
+                    new Vector2(-26.5f, innerGateZ), new Vector2(7f, 2.5f)),
+                new Cover("Cover_InnerGateEast",
+                    new Vector2(-8.5f, innerGateZ), new Vector2(9f, 2.5f)),
+
+                // 서쪽 뜰의 엄폐 — 사격형이 숨을 자리
+                new Cover("Cover_WestBox", new Vector2(-24f, 16f), new Vector2(3f, 5f)),
+                new Cover("Cover_KeepStatue", new Vector2(-10f, 26f), new Vector2(3f, 3f)),
             },
 
-            Ramps = new[]
-            {
-                // 상단 진입로 둘. 나란히 두되 16m 떨어뜨려 한쪽이 막혀도 다른 쪽이 산다.
-                new Ramp("Ramp_UpperWest",
-                    new Vector3(-25f, 0f, upperEdge - run), new Vector3(-25f, upperHeight, upperEdge)),
-                new Ramp("Ramp_UpperEast",
-                    new Vector3(-13f, 0f, upperEdge - run), new Vector3(-13f, upperHeight, upperEdge)),
-            },
+            Ramps = System.Array.Empty<Ramp>(),
 
             Paths = new[] { (0, 1), (1, 2), (2, 3), (3, 4) },
 
             PlayerStart = new Vector3(36f, 0f, -22f),
             PlayerStartYaw = 270f,   // 서(−X)를 본다 = 회랑 안쪽
-            Portal = new Vector3(-24f, upperHeight, 38f),
+            Portal = new Vector3(-24f, 0f, 38f),
             LootDropCount = 4,
         };
     }
@@ -714,6 +742,59 @@ public static class BattleStageLayouts
                     "적이 오르지 못한다.");
             }
         }
+
+        // ⑧ 지형이 평면인가. <b>이것이 지금 세 맵의 전제</b>이고, 깨지면 조용히 깨진다 —
+        //    단 하나를 되살려도 눈에는 그럴듯해 보이지만 그 순간 카메라 오클루전 · 경사로
+        //    진입로 2개 · 검증기의 지형 검사가 <b>전부 평면을 전제한 채로</b> 돌게 된다.
+        //    되돌리려면 이 규칙부터 지우고, 위 ②·④·⑦ 이 다시 일하게 두면 된다.
+        problems.AddRange(ValidatePlanar(layout));
+
+        return problems;
+    }
+
+    /// <summary>
+    /// 평면 전제를 검사한다. 타입(<see cref="Platform"/> · <see cref="Ramp"/>)과 생성 코드는
+    /// <b>일부러 남겨 두었으므로</b> — 되돌릴 여지를 없애지 않으려고 — 데이터가 비어 있는지는
+    /// 이렇게 따로 확인해야 한다.
+    /// </summary>
+    static List<string> ValidatePlanar(Layout layout)
+    {
+        List<string> problems = new();
+
+        if (layout.Platforms.Length > 0)
+        {
+            problems.Add(
+                $"평면 전제 위반: 단(Platform)이 {layout.Platforms.Length}개 있다 " +
+                $"({string.Join(", ", System.Array.ConvertAll(layout.Platforms, p => p.Name))}).");
+        }
+
+        if (layout.Ramps.Length > 0)
+        {
+            problems.Add(
+                $"평면 전제 위반: 경사로(Ramp)가 {layout.Ramps.Length}개 있다 " +
+                $"({string.Join(", ", System.Array.ConvertAll(layout.Ramps, r => r.Name))}).");
+        }
+
+        foreach (Zone zone in layout.Zones)
+        {
+            if (!Mathf.Approximately(zone.Height, 0f))
+                problems.Add($"평면 전제 위반: {zone.Name}.Height = {zone.Height:0.##}m.");
+        }
+
+        if (layout.Covers != null)
+        {
+            foreach (Cover cover in layout.Covers)
+            {
+                if (!Mathf.Approximately(cover.Ground, 0f))
+                    problems.Add($"평면 전제 위반: {cover.Name}.Ground = {cover.Ground:0.##}m.");
+            }
+        }
+
+        if (!Mathf.Approximately(layout.PlayerStart.y, 0f))
+            problems.Add($"평면 전제 위반: PlayerStart.y = {layout.PlayerStart.y:0.##}m.");
+
+        if (!Mathf.Approximately(layout.Portal.y, 0f))
+            problems.Add($"평면 전제 위반: Portal.y = {layout.Portal.y:0.##}m.");
 
         return problems;
     }

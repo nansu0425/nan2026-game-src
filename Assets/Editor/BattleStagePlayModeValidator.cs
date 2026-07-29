@@ -18,8 +18,9 @@ using UnityEngine.SceneManagement;
 /// <item><b>전리품은 옮기지 않는다</b> — 전리품으로 증강을 먹어도 제자리다(§5-3의 두 경로
 /// 중 <c>LootPickup</c>). 이게 이 씬에서 가장 틀리기 쉬운 지점이다.</item>
 /// <item><b>루프 완주</b> — 타이틀에서 시작해 스테이지 3까지 클리어하면 엔딩에 닿는다.</item>
-/// <item><b>지형이 실제로 통한다</b> — NavMesh 가 고지대까지 이어지고, 사람이 경사로를
-/// 걸어 올라간다. 둘 다 통해야 "높이차 있는 아레나"가 성립한다(GAME_DESIGN.md §6-5).</item>
+/// <item><b>지형이 실제로 통한다</b> — NavMesh 가 네 구역 전부에 이어지고(V5), 사람이
+/// 엄폐물이 만든 <b>좁은 문</b>을 지나 포탈까지 걸어간다(V16). 지형이 평면이 된 뒤로
+/// 동선을 강제하는 것은 높이가 아니라 폭이므로, 통하는지 여부도 거기서 갈린다.</item>
 /// <item><b>구역마다 적이 준비된다</b>(V7) — 세 구역 각각에서 배치된 적이 초기화까지
 /// 끝나야 한다. <b>2·3 구역이 특히 위험하다</b> — 그 루트는 <c>StageStarted</c> 가
 /// 발행되는 <b>도중</b>에 켜지므로, 매니저가 그때 건 구독으로는 그 호출을 받지 못한다.
@@ -40,16 +41,15 @@ public static class BattleStagePlayModeValidator
     const string ScenePath = "Assets/Scenes/BattleSceneNanSu.unity";
 
     const int WarmupFrames = 10;
-    const int RampClimbFrameBudget = 600;
 
     /// <summary>목표까지 걸어가는 데 허용하는 프레임. 이동 속도 3m/s 기준 넉넉하게 잡는다.</summary>
     const int WalkFrameBudget = 900;
 
     /// <summary>
-    /// 스테이지 1 성문 앞 단의 윗면은 2.5m 다. 여기까지 올라와야 "경사로로 고지대에
-    /// 도달했다"가 되며, 중간에 걸려 멈추는 것과 구분된다.
+    /// 포탈로 걷기 시작하는 자리를 문턱에서 얼마나 남쪽에 잡을지. 문턱을 <b>지나서</b>
+    /// 걸어야 이 검사가 좁은 문의 통과 가능성을 확인하는 것이 된다.
     /// </summary>
-    const float RampSuccessFootHeight = 2.45f;
+    const float ThresholdApproachDistance = 4f;
 
     /// <summary>스크린샷 해상도. 지형을 눈으로 확인하려는 것이라 크게 잡지 않는다.</summary>
     const int CaptureWidth = 1280;
@@ -66,9 +66,7 @@ public static class BattleStagePlayModeValidator
         SkillCast,
         PrimaryCast,
         GateChecks,
-        RampSetup,
-        RampClimb,
-        HighgroundShotSettle,
+        GateFieldShotSettle,
         WalkToPortal,
         Report,
     }
@@ -86,7 +84,6 @@ public static class BattleStagePlayModeValidator
     static CharacterController playerBody;
     static Transform playerTransform;
     static Transform walkTarget;
-    static float rampBestFootHeight;
 
     /// <summary>포탈로 걸어가는 동안 밟은 전리품 수. 리포트에만 남긴다.</summary>
     static int lootPickedUpWhileWalking;
@@ -178,7 +175,6 @@ public static class BattleStagePlayModeValidator
 
         Results.Clear();
         failed = false;
-        rampBestFootHeight = float.MinValue;
         lootPickedUpWhileWalking = 0;
         skillObserved = false;
         primaryObserved = false;
@@ -253,22 +249,14 @@ public static class BattleStagePlayModeValidator
 
             case Stage.GateChecks:
                 RunGateChecks();
-                EnterStage(Stage.RampSetup);
+                SetUpGateThresholdApproach();
+                EnterStage(Stage.GateFieldShotSettle);
                 break;
 
-            case Stage.RampSetup:
-                SetUpRampClimb();
-                EnterStage(Stage.RampClimb);
-                break;
-
-            case Stage.RampClimb:
-                UpdateRampClimb();
-                break;
-
-            case Stage.HighgroundShotSettle:
+            case Stage.GateFieldShotSettle:
                 if (Time.frameCount - stageStartedFrame >= CaptureSettleFrames)
                 {
-                    CaptureView("Logs/BattleStage_Highground.png");
+                    CaptureView("Logs/BattleStage_GateField.png");
                     BeginWalk(
                         FindInStage(1, "Interactions/StagePortal"),
                         Stage.WalkToPortal);
@@ -278,7 +266,7 @@ public static class BattleStagePlayModeValidator
 
             case Stage.WalkToPortal:
                 UpdateWalk(
-                    "V16 걸어가서 포탈을 밟으면 스테이지가 넘어간다",
+                    "V16 성문 문턱을 지나 포탈을 밟으면 스테이지가 넘어간다",
                     () => flow.State == GameState.AugmentPick &&
                           flow.PendingAugmentReason ==
                           GameFlowController.AugmentPickReason
@@ -422,7 +410,7 @@ public static class BattleStagePlayModeValidator
         flow.Restart();
         CheckEnemiesReady(1, "V7-d");
 
-        // --- V5: NavMesh 가 시작점에서 고지대까지 이어지는가 ---
+        // --- V5: NavMesh 가 시작점에서 네 구역의 배치 지점까지 이어지는가 ---
         RunNavMeshChecks();
         RunPlaceholderUiCheck();
     }
@@ -563,8 +551,9 @@ public static class BattleStagePlayModeValidator
     /// <b>세 구역 전부</b>에 대해 "시작점에서 모든 배치 지점까지 걸어서 닿는가"를 본다.
     ///
     /// <para>구역 하나만 보던 옛 검사를 넓힌 이유는 지형이 셋으로 갈라졌기 때문이다.
-    /// 그리고 이 검사가 <b>고지대 연결을 자동으로 포함</b>한다 — 스테이지 2 의 성벽 순찰로와
-    /// 3 의 상단 뜰이 배치 지점을 갖고 있으므로, 경사로가 끊기면 여기서 바로 드러난다.</para>
+    /// 그리고 이 검사가 <b>엄폐물이 만든 문이 실제로 뚫려 있는지를 자동으로 포함</b>한다 —
+    /// 스테이지 2 의 초소 회랑과 3 의 서쪽 뜰은 문 하나로만 이어지므로, 담을 잘못 늘려
+    /// 그 문이 막히면 여기서 바로 드러난다.</para>
     /// </summary>
     static void RunNavMeshChecks()
     {
@@ -627,77 +616,59 @@ public static class BattleStagePlayModeValidator
             (firstFailure != null ? $" — 첫 실패: {firstFailure}" : ""));
 
         Check(
-            "V5-b 시작점에서 모든 배치 지점까지 경로가 끊기지 않는다 (고지대 포함)",
+            "V5-b 시작점에서 모든 배치 지점까지 경로가 끊기지 않는다 (문턱 너머 포함)",
             unreachable == 0,
             $"닿지 않는 지점 {unreachable}/{total}개" +
             (firstFailure != null ? $" — 첫 실패: {firstFailure}" : ""));
     }
 
     /// <summary>
-    /// 경사로 아래에 플레이어를 세우고 위쪽으로 걷게 한다. 컨트롤러가 이미 갖고 있는
-    /// 에디터 입력 override 를 쓰므로 가짜 입력 장치를 만들 필요가 없다.
+    /// 성문 문턱 <b>바로 남쪽</b>에 플레이어를 세운다. 뒤이은 포탈까지 걷기가 이 좁은 문을
+    /// 지나게 만들려는 것이다.
+    ///
+    /// <para><b>옛 경사로 오르기(V4)를 대신한다.</b> 지형이 평면이 되면서 "걸어서 오를 수
+    /// 있는가"라는 질문이 사라졌고, 그 자리에 남은 질문은 <b>"엄폐물이 만든 좁은 문을 걸어서
+    /// 지날 수 있는가"</b> 다 — 문턱이 지금 이 맵에서 동선을 강제하는 유일한 구조물이고,
+    /// 좌우 담의 폭을 잘못 잡으면 사람이 낀다. 따로 검사를 두지 않고 V16(포탈 밟기)이
+    /// 그것을 겸하게 한 것은, 문을 못 지나면 포탈에 닿지 못해 <b>같은 실패로 나타나기</b>
+    /// 때문이다.</para>
+    ///
+    /// <para>좌표는 <b>문턱 오브젝트에서 유도한다</b> — 레이아웃 숫자를 고쳐 다시 생성해도
+    /// 이 검사가 따라오게 하려는 것이고, 옛 경사로 검사가 경사로 오브젝트에서 유도하던 것과
+    /// 같은 이유다.</para>
     /// </summary>
-    static void SetUpRampClimb()
+    static void SetUpGateThresholdApproach()
     {
         if (playerController == null || playerBody == null)
             return;
 
         areas.ActivateStage(1);
 
-        // 경사로 오브젝트에서 시작 위치와 방향을 유도한다. 아레나 상수를 바꿔 다시
-        // 생성해도 이 검사가 따라오게 하려는 것이다.
-        // 스테이지 1 의 유일한 경사로 — 성문 앞 단(2.5m)으로 오르는 길이다.
-        Transform ramp = FindInStage(1, "Ramps/Ramp_GateField");
-        if (ramp == null)
+        Transform west = FindInStage(1, "Covers/Cover_GateThresholdWest");
+        Transform east = FindInStage(1, "Covers/Cover_GateThresholdEast");
+        if (west == null || east == null)
         {
-            Check("V4 경사로 걸어 오르기", false, "Ramps/Ramp_GateField 를 찾지 못함");
-            Finish();
+            // 문턱이 없으면 그냥 시작점에서 걷는다. 여기서 검사를 실패시키지 않는 이유는
+            // 이 함수가 <b>자리를 잡아 주는 일</b>만 하기 때문이다 — 지형이 실제로 통하는지는
+            // V16 이 판정한다.
+            MovePlayerToStageOneStart();
             return;
         }
 
-        Vector3 climbDirection = ramp.forward;
-        climbDirection.y = 0f;
-        climbDirection.Normalize();
+        // 두 담의 <b>마주 보는 안쪽 면</b> 사이가 열린 문이다.
+        float westInner = west.position.x + west.localScale.x * 0.5f;
+        float eastInner = east.position.x - east.localScale.x * 0.5f;
+        float gateCenterX = (westInner + eastInner) * 0.5f;
+        float thresholdZ = (west.position.z + east.position.z) * 0.5f;
 
-        Vector3 rampLowEnd =
-            ramp.position - ramp.forward * (ramp.localScale.z * 0.5f);
-        Vector3 standPoint =
-            rampLowEnd - climbDirection * 2f +
-            Vector3.up * (playerBody.height * 0.5f + 0.05f);
-        standPoint.y = playerBody.height * 0.5f + 0.05f;
+        Vector3 standPoint = new(
+            gateCenterX,
+            playerBody.height * 0.5f + 0.05f,
+            thresholdZ - ThresholdApproachDistance);
 
         playerBody.enabled = false;
-        playerTransform.position = standPoint;
+        playerTransform.SetPositionAndRotation(standPoint, Quaternion.identity);
         playerBody.enabled = true;
-
-        playerController.SetEditorAimDirectionOverride(climbDirection);
-        playerController.SetEditorRunningOverride(false);
-        playerController.SetEditorMovementOverride(
-            ToLocalInput(climbDirection));
-    }
-
-    static void UpdateRampClimb()
-    {
-        float footHeight = playerTransform.position.y - playerBody.height * 0.5f;
-        rampBestFootHeight = Mathf.Max(rampBestFootHeight, footHeight);
-
-        bool climbed = footHeight >= RampSuccessFootHeight;
-        bool budgetSpent =
-            Time.frameCount - stageStartedFrame >= RampClimbFrameBudget;
-        if (!climbed && !budgetSpent)
-            return;
-
-        playerController.SetEditorMovementOverride(null);
-        playerController.SetEditorAimDirectionOverride(null);
-        playerController.SetEditorRunningOverride(null);
-
-        Check(
-            "V4 경사로를 걸어서 고지대까지 올라간다",
-            climbed,
-            $"도달한 발 높이 {rampBestFootHeight:0.00}m / 목표 " +
-            $"{RampSuccessFootHeight:0.00}m (고지대 2.50m)");
-
-        EnterStage(Stage.HighgroundShotSettle);
     }
 
     // ---- 걸어가서 밟기 -----------------------------------------------------
@@ -867,9 +838,9 @@ public static class BattleStagePlayModeValidator
         if (!primaryCaptured)
             return;
 
-        // 휘두르기가 끝나야 이동 override 가 먹는다. 안 기다리면 다음 단계(경사로
-        // 오르기)가 공격 모션에 묶여 제자리걸음으로 실패한다 — 실제로 발 높이
-        // 0.08m 로 FAIL 했다.
+        // 휘두르기가 끝나야 이동 override 가 먹는다. 안 기다리면 다음 이동 단계가 공격
+        // 모션에 묶여 제자리걸음으로 실패한다 — 옛 경사로 오르기 단계가 실제로 발 높이
+        // 0.08m 로 FAIL 했었다.
         if (playerController.IsAttacking && elapsed < PrimaryMaxWaitSeconds)
             return;
 
@@ -935,7 +906,7 @@ public static class BattleStagePlayModeValidator
             return;
         }
 
-        // 지면·단은 Ground(6) 이지만 경사로·엄폐물·경계는 아직 Default(0) 다. 마스크에
+        // 지면은 Ground(6) 이지만 엄폐물·경계는 아직 Default(0) 다. 마스크에
         // Ground(6) 만 있으면 그 위에서 레이캐스트가 실패해 그을림이 안 나온다.
         int mask = scorch.GroundLayerMask;
         Check(
@@ -978,7 +949,7 @@ public static class BattleStagePlayModeValidator
     /// <b>전멸 판정이 출구로 이어지는가</b>이기 때문이다.</para>
     ///
     /// <para><b>뒤이은 검사들을 위해서도 필요하다.</b> 이 단계가 적을 전부 치우므로
-    /// 경사로 오르기와 포탈까지 걷기가 전투에 방해받지 않는다 — 안 그러면 9마리에게
+    /// 문턱을 지나 포탈까지 걷기가 전투에 방해받지 않는다 — 안 그러면 9마리에게
     /// 둘러싸여 걷지도 못하고, 맞아 죽으면 흐름이 GameOver 로 새어 검사 전체가
     /// 무의미해진다.</para>
     /// </summary>
