@@ -369,30 +369,71 @@ public static class BattleStageDressing
         PruneChildren(root.transform, expected);
         ApplyGreyboxVisibility(stageRoot, plan);
         ApplyGreyboxMaterials(stageRoot);
+        AssertBoundaryCovered(stageRoot, layout);
 
         return plan.Props.Count;
     }
 
     /// <summary>
+    /// <b>경계에 그려지는 greybox 가 하나도 남지 않았는지</b> 확인한다.
+    ///
+    /// <para>이 검사가 이 작업의 핵심이다. 예전에는 "이 변은 성벽으로 덮고 저 변은 두고"를
+    /// 사람이 변마다 골랐고, 고르다 빠뜨린 두 변이 <b>민짜 상자로 노출된 채</b> 생성이
+    /// 성공으로 끝났다. 지금은 둘레를 폴리곤에서 유도하므로 빠뜨릴 수 없지만, 그 전제가
+    /// 깨지는 순간(레이아웃에 변을 늘렸는데 드레싱이 못 따라가는 등) 조용히 회귀하지 않도록
+    /// <b>기계가 확인한다.</b></para>
+    ///
+    /// <para>실패했을 때 무엇을 고쳐야 하는지 알 수 있도록 남은 오브젝트 이름을 그대로 싣는다.</para>
+    /// </summary>
+    static void AssertBoundaryCovered(
+        Transform stageRoot, BattleStageLayouts.Layout layout)
+    {
+        Transform boundary = stageRoot.Find("Boundary");
+        if (boundary == null)
+            return;
+
+        List<string> visible = new();
+        foreach (Transform child in boundary)
+        {
+            foreach (MeshRenderer renderer in child.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (!renderer.enabled)
+                    continue;
+
+                visible.Add(child.name);
+                break;
+            }
+        }
+
+        if (visible.Count == 0)
+            return;
+
+        throw new InvalidOperationException(
+            $"Stage {layout.Index}: 경계 greybox 가 {visible.Count}개 그대로 보인다 " +
+            $"({string.Join(", ", visible)}). 둘레는 성벽·난간이 전부 덮어야 한다 — " +
+            "BattleStageDressingLayouts.AddPerimeter 가 그 변을 건너뛰지 않았는지 확인하라.");
+    }
+
+    /// <summary>
     /// 프리팹으로 덮을 수 없어 <b>계속 보이는 greybox</b> 에 MedCastle 톤을 입힌다.
     ///
-    /// <para>대상은 셋이다 — 단(Platform) · 경사로(Ramp) · 남은 경계(Boundary). 셋 다 크기가
-    /// 레이아웃마다 임의라 고정 크기 프리팹으로 대체할 수 없고, 그렇다고 회색 상자로 두면
-    /// <b>석재 성벽 옆에서 유독 튄다.</b> 그래서 형태는 greybox 그대로 두고 표면만 바꾼다.</para>
+    /// <para>남은 대상은 단(Platform)과 경사로(Ramp) 둘이고, <b>지금은 어느 맵도 쓰지
+    /// 않는다</b>(평면 전제 — <c>BattleStageLayouts.Validate</c> 규칙 ⑧). 되돌릴 여지를
+    /// 없애지 않으려고 코드만 남겨 둔다.</para>
     ///
-    /// <para><b>경사로만 밝은 색을 유지한다.</b> greybox 가 경사로에 주황을 준 이유가
-    /// "올라갈 수 있는 곳을 한눈에 읽게"였는데, 그 정보는 드레싱 뒤에도 필요하다. 같은 돌
-    /// 텍스처를 쓰되 tint 를 밝게 해 <b>재질은 같고 밝기만 다른</b> 상태로 만든다.</para>
+    /// <para><b>경계(Boundary)는 여기서 빠졌다.</b> 예전에는 카메라 쪽 경계의 턱을
+    /// <c>M_Dressing_Stone</c> 으로 칠했는데, Unity 기본 Cube 는 <b>면마다 UV 가 0~1</b> 이라
+    /// tiling 이 고정(6×6)이면 오브젝트 크기에 따라 텍스처 밀도가 통째로 달라진다 —
+    /// 72m 짜리 턱은 한 타일이 12m, 3m 짜리 벽은 0.5m 로 <b>24배</b> 차이가 났고, 그래서
+    /// 긴 것은 무늬 없는 베이지 판때기로 보였다. 게다가 바탕이 cobblestone <b>바닥</b>
+    /// 텍스처라 성벽의 차가운 석재와 색 계열도 어긋났다. 지금은 경계 박스가 하나도
+    /// 그려지지 않으므로(전부 성벽·난간이 덮는다) 칠할 이유 자체가 없다.</para>
     ///
-    /// <para>UV 에 관한 주의: Unity 기본 Cube 는 <b>면마다 UV 가 0~1</b> 이라 오브젝트를 아무리
-    /// 키워도 텍스처가 한 번만 매핑된다. 그래서 tiling 을 크게 줘야 하고, 면의 가로세로 비가
-    /// 다르면 그만큼 늘어난다. 정확히 맞추려면 트리플래너 셰이더가 필요하지만, 단의 <b>윗면만
-    /// 실제로 보이므로</b> 윗면 기준으로 잡고 측면의 왜곡은 감수한다.</para>
+    /// <para>UV 에 관한 주의: 위와 같은 이유로 단의 <b>윗면만 실제로 보이므로</b> 윗면 기준으로
+    /// 잡고 측면의 왜곡은 감수한다.</para>
     /// </summary>
     static void ApplyGreyboxMaterials(Transform stageRoot)
     {
-        Material stone = EnsureTexturedMaterial(
-            "M_Dressing_Stone", new Vector2(6f, 6f), new Color(0.72f, 0.70f, 0.66f, 1f));
         Material cuttableStone = EnsureTexturedMaterial(
             "M_Dressing_Stone_Cuttable",
             new Vector2(6f, 6f),
@@ -402,7 +443,6 @@ public static class BattleStageDressing
             "M_Dressing_Ramp", new Vector2(3f, 3f), new Color(1f, 0.93f, 0.80f, 1f));
 
         SetMaterial(stageRoot.Find("Platforms"), cuttableStone);
-        SetMaterial(stageRoot.Find("Boundary"), stone);
         SetMaterial(stageRoot.Find("Ramps"), ramp);
     }
 

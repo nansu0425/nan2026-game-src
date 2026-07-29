@@ -44,17 +44,51 @@ public static class BattleStageLayouts
     public const float MinZoneSeparation = 24f;
 
     /// <summary>
-    /// 카메라가 플레이어를 가리기 시작하는 기울기.
-    ///
-    /// <para>카메라 offset 이 <c>(9, 12, −9)</c> 로 고정이므로 카메라의 지면 투영은 플레이어의
-    /// 남동쪽 <c>√(81+81) = 12.73m</c> 지점이고 높이는 12m 다. 카메라→플레이어 시선이 남동
-    /// 거리 <c>d</c> 에서 갖는 높이는 <c>12 · d / 12.73 = 0.943 d</c> 이므로, 그보다 높은 것이
-    /// 그 자리에 있으면 플레이어를 덮는다.</para>
+    /// 카메라가 플레이어 기준으로 놓이는 자리. <c>WebGLTestPlayerController.cameraOffset</c> 과
+    /// 같은 값이어야 하고, <b>가림에 관한 모든 수치가 이 하나에서 나온다.</b> 예전에는 여기서
+    /// 유도한 값들이 상수로 흩어져 있어서, 카메라를 건드리면 어디를 같이 고쳐야 하는지가
+    /// 주석에만 남아 있었다.
     /// </summary>
-    public const float OcclusionSlope = 12f / 12.7279f;
+    public static readonly Vector3 CameraOffset = new(9f, 12f, -9f);
 
     /// <summary>카메라가 있는 방향(정규화). 남동 = <c>+X / −Z</c>.</summary>
-    public static readonly Vector2 CameraDirection = new Vector2(1f, -1f).normalized;
+    public static readonly Vector2 CameraDirection =
+        new Vector2(CameraOffset.x, CameraOffset.z).normalized;
+
+    /// <summary>
+    /// 카메라가 플레이어를 가리기 시작하는 기울기.
+    ///
+    /// <para>카메라의 지면 투영은 플레이어의 남동쪽 <c>√(81+81) = 12.73m</c> 지점이고 높이는
+    /// 12m 다. 카메라→플레이어 시선이 <b>카메라 방향으로</b> <c>d</c> 만큼 간 자리에서 갖는
+    /// 높이는 <c>12 · d / 12.73 = 0.943 d</c> 이므로, 그보다 높은 것이 거기 있으면 플레이어를
+    /// 덮는다.</para>
+    ///
+    /// <para><b>이 값은 "남동 대각선 위의 점"에만 맞는다.</b> 축에 나란히 길게 뻗은 벽처럼
+    /// 카메라 방향과 비스듬한 면에는 그대로 쓰면 안 된다 — 시선이 그 면에 닿기까지 실제로는
+    /// 더 멀리 가므로 √2배까지 보수적으로 나온다. 면에 대한 정확한 값은
+    /// <see cref="SightSlopeTowardFace"/> 가 준다.</para>
+    /// </summary>
+    public static readonly float OcclusionSlope =
+        CameraOffset.y / new Vector2(CameraOffset.x, CameraOffset.z).magnitude;
+
+    /// <summary>
+    /// 안쪽 법선이 <paramref name="inward"/> 인 <b>면</b>을 향할 때, 그 면과의 수직 거리 1m 당
+    /// 시선이 올라가는 높이.
+    ///
+    /// <para>시선은 카메라 방향 <see cref="CameraDirection"/> 으로 나아가므로 수직 거리 <c>d</c>
+    /// 인 면에 닿기까지 <c>d / (−n·u)</c> 만큼 간다. 거기서의 높이가
+    /// <c>OcclusionSlope · d / (−n·u)</c> 이므로 기울기는 <c>OcclusionSlope / (−n·u)</c> 다.</para>
+    ///
+    /// <para>0 이하를 돌려주면 <b>그 면은 카메라 반대쪽</b>이라 아무리 높아도 가릴 수 없다.</para>
+    /// </summary>
+    public static float SightSlopeTowardFace(Vector2 inward)
+    {
+        float facing = -Vector2.Dot(inward, CameraDirection);
+        if (facing <= 0.0001f)
+            return 0f;
+
+        return OcclusionSlope / facing;
+    }
 
     /// <summary>
     /// 경사로 각도. <c>CharacterController.slopeLimit</c>(50°)와 NavMesh 기본 에이전트의
@@ -62,40 +96,159 @@ public static class BattleStageLayouts
     /// </summary>
     public const float RampAngleDegrees = 20f;
 
-    /// <summary>경계벽 높이. 카메라 반대편에만 그린다.</summary>
+    /// <summary>경계 greybox 박스의 높이. <b>막기만 하고 그려지지 않는다</b> — 겉모습은 드레싱이 맡는다.</summary>
     public const float WallHeight = 4f;
-
-    /// <summary>카메라 쪽 경계에 덧대는 턱. 바닥 끝이 낭떠러지로 읽히지 않게만 한다.</summary>
-    public const float CurbHeight = 0.5f;
 
     public const float WallThickness = 1f;
 
+    /// <summary>
+    /// 플레이어 중심이 경계선에 다가갈 수 있는 최소 거리.
+    /// <c>CharacterController.radius</c>(0.5) + 경계 박스 두께의 절반(0.5).
+    /// </summary>
+    public const float PlayerMinCenterDistance = WallThickness * 0.5f + 0.5f;
+
+    /// <summary>
+    /// <c>SM_CastleWall</c> 단면에서 <b>가림을 지배하는 지점</b>(Unity 에서 메시 실측).
+    /// 안쪽 면에서 깊이 0.10m 자리가 5.85m 로 가장 높고, 바깥으로 갈수록 낮아진다.
+    /// </summary>
+    public const float CastleWallCrestHeight = 5.85f;
+
+    public const float CastleWallCrestDepth = 0.10f;
+
+    /// <summary>
+    /// <c>SM_CastleWall</c> 한 장이 덮는 길이. pivot 이 <b>+X 끝</b>에 있고 벽이 −X 로 뻗는다.
+    /// </summary>
+    public const float CastleWallLength = 14.23f;
+
+    /// <summary>두께. 회전을 맞추면 <b>저절로 폴리곤 바깥</b>을 향한다.</summary>
+    public const float CastleWallThickness = 4.18f;
+
+    /// <summary>
+    /// 성벽을 세울 최소 변 길이. 이보다 짧은 변에 한 장을 밀어 넣으면 X 스케일이 0.5 아래로
+    /// 떨어져 <b>돌 무늬가 눈에 띄게 찌그러진다.</b> 예전에는 짧은 변을 그냥 greybox 로
+    /// 두었는데 그게 곧 민짜 상자 노출이었으므로, 이제는 <b>레이아웃이 그런 변을 만들지
+    /// 못하게</b> 검증에서 막는다(규칙 ⑨).
+    /// </summary>
+    public const float MinRampartRun = 8f;
+
+    /// <summary>
+    /// 이격에 더하는 여유. <b>0 이다</b> — 그리고 0 인 것이 의도다.
+    ///
+    /// <para>처음에는 0.5 를 넣었다. 플레이어 캡슐이 반지름 0.5 라 중심이 아니라 <b>몸통
+    /// 앞면</b>이 먼저 벽에 가까워지므로, 그만큼 더 물러나면 캡슐 어느 점도 안 잘린다.
+    /// 그런데 그 값으로 세워 보니 <b>벽에서 한참 앞인데 갑자기 멈추는</b> 느낌이 났다 —
+    /// 막는 선이 눈에 안 보이는데 벽까지 4.8m 나 남아 있으니 이유를 알 수가 없다.</para>
+    ///
+    /// <para>그래서 기준을 "한 점도 안 잘린다"에서 <b>"가려지기 시작하는 자리에서 멈춘다"</b>로
+    /// 옮겼다. 0 이면 플레이어 중심이 정확히 <see cref="RampartClearance"/> 에서 멈추고,
+    /// 그 자리에서 발끝과 벽 쪽 옆면 아래쪽(y &lt; 0.6 근처)이 <b>막 잘리기 시작한다.</b>
+    /// 더 다가가면 더 잘리지만 다가갈 수가 없다 — 멈추는 이유가 화면에 보인다.</para>
+    /// </summary>
+    public const float RampartSafetyMargin = 0f;
+
+    /// <summary>
+    /// 이 변의 성벽이 <b>플레이어를 조금도 가리지 않으려면</b> 플레이어에게서 얼마나 떨어져야
+    /// 하는가. 벽 단면의 어느 깊이에서든 시선이 그 높이를 넘어야 하므로
+    /// <c>max(profile(z) − k·z) / k</c> 인데, 실측상 가장 높은 지점이 안쪽 면 바로 뒤
+    /// (깊이 0.10m)라 그 하나가 지배한다.
+    ///
+    /// <para>카메라 반대쪽 변이면 0 이다 — 가릴 수가 없다.</para>
+    /// </summary>
+    public static float RampartClearance(Wall wall)
+    {
+        float slope = SightSlopeTowardFace(-wall.Outward);
+        if (slope <= 0.0001f)
+            return 0f;
+
+        return CastleWallCrestHeight / slope - CastleWallCrestDepth;
+    }
+
+    /// <summary>
+    /// 그래서 이 변의 성벽을 <b>경계선에서 바깥으로 얼마나 밀어야 하는가.</b>
+    ///
+    /// <para><b>낮추는 대신 미는 것이 이 설계의 핵심이다.</b> 벽 높이를 깎으면 둘레가 변마다
+    /// 다른 높이가 되어 "이어진 성벽"이 깨진다. 대신 카메라 쪽 변만 뒤로 물리면 높이는 한
+    /// 종류로 유지되고, 밀어서 생긴 띠는 <b>막는 선(greybox)과 성벽 사이의 드레싱 공간</b>이
+    /// 된다 — 플레이어에게는 "잡동사니에 막혀 못 간다"로 읽힌다.</para>
+    ///
+    /// <para>플레이어 중심이 경계선에서 <see cref="PlayerMinCenterDistance"/> 안으로 못 들어오므로
+    /// 그만큼은 이미 벌어 둔 셈이고, 나머지를 민다.</para>
+    /// </summary>
+    public static float RampartOffset(Wall wall)
+    {
+        float clearance = RampartClearance(wall);
+        if (clearance <= 0f)
+            return 0f;
+
+        return Mathf.Max(
+            0f, clearance - PlayerMinCenterDistance + RampartSafetyMargin);
+    }
+
     // ---- 타입 --------------------------------------------------------------
 
-    public enum WallVisibility
+    /// <summary>
+    /// 이 변을 <b>무엇으로 지을지</b>. greybox 는 어느 쪽이든 같은 박스를 세우지만
+    /// (막는 일은 박스가 한다), 드레싱이 그 위에 올릴 물건이 갈린다.
+    ///
+    /// <para><b>규칙은 하나다 — 성이 두른 곳은 성벽, 낭떠러지 가장자리는 난간.</b>
+    /// 이 구분이 있어야 "구역에 맞는 벽이 이어져 있다"가 성립한다. 예전에는 같은 둘레에
+    /// 성벽 · 돌난간 · 민짜 greybox · 베이지 턱 네 가지가 번갈아 나왔는데, 그건 변마다
+    /// 사람이 손으로 골랐기 때문이고 고를 때 쓴 기준이 코드에 남아 있지 않았다.</para>
+    /// </summary>
+    public enum WallKind
     {
-        /// <summary>바깥 법선이 카메라 쪽이면 숨기고 아니면 그린다.</summary>
-        Auto,
+        /// <summary>
+        /// 성벽(<c>SM_CastleWall</c>). <b>높이를 절대 깎지 않는다</b> — 둘레가 한 종류
+        /// 한 높이로 이어지는 것이 이 구분의 존재 이유다. 카메라 쪽이라 가릴 위험이 있으면
+        /// 낮추는 대신 <see cref="RampartClearance"/> 만큼 바깥으로 민다.
+        /// </summary>
+        Rampart,
 
-        /// <summary>낮아서 가릴 수 없는 것(다리 난간 등)은 양쪽 다 그린다.</summary>
-        Always,
+        /// <summary>
+        /// 돌난간(<c>SM_FenceStoneS</c>). 협곡·다리처럼 <b>벽이 아니라 떨어지는 가장자리</b>인
+        /// 곳에만 쓴다. 1.82m 라 가릴 일이 거의 없어 이격 없이 경계선 위에 그대로 선다.
+        /// </summary>
+        Railing,
     }
 
     public readonly struct Wall
     {
         public Wall(Vector2 a, Vector2 b, float height = WallHeight,
-            WallVisibility visibility = WallVisibility.Auto)
+            WallKind kind = WallKind.Rampart)
         {
             A = a;
             B = b;
             Height = height;
-            Visibility = visibility;
+            Kind = kind;
         }
 
         public Vector2 A { get; }
         public Vector2 B { get; }
+
+        /// <summary>
+        /// 막는 박스의 높이. <b>겉모습과 무관하다</b> — 이 박스는 그려지지 않고, 보이는 것은
+        /// 드레싱이 올리는 성벽·난간이다.
+        /// </summary>
         public float Height { get; }
-        public WallVisibility Visibility { get; }
+
+        public WallKind Kind { get; }
+
+        public float Length => (B - A).magnitude;
+
+        /// <summary>바깥 법선. 폴리곤이 시계 반대 방향이므로 진행 방향을 −90° 돌린 것이다.</summary>
+        public Vector2 Outward
+        {
+            get
+            {
+                Vector2 delta = B - A;
+                float length = delta.magnitude;
+                if (length < 0.0001f)
+                    return Vector2.zero;
+
+                Vector2 direction = delta / length;
+                return new Vector2(direction.y, -direction.x);
+            }
+        }
     }
 
     /// <summary>
@@ -294,12 +447,27 @@ public static class BattleStageLayouts
         // 성문 문턱이 서는 z. 좌우 담이 여기서 마당을 끊는다.
         const float gateThresholdZ = 17f;
 
+        // 마당(폭 34m)에서 성문 앞(폭 28m)으로 좁아지는 구간. 좌우가 여기서 대각으로
+        // 3m 씩 죈다. 문턱(z=17)이 이 구간 안에 있어 <b>좁아지는 도중에 문을 지나게</b> 된다.
+        const float yardNarrowFromZ = 10f;
+        const float yardNarrowToZ = 20f;
+
+        // 문턱이 서는 z 에서의 좌우 경계 x. 대각선 위의 점이라 손으로 적지 않고 보간한다 —
+        // 위 두 상수를 고치면 문턱 담 길이가 따라온다.
+        float narrowT = (gateThresholdZ - yardNarrowFromZ) / (yardNarrowToZ - yardNarrowFromZ);
+        float thresholdEastX = Mathf.Lerp(16f, 13f, narrowT);
+        float thresholdWestX = Mathf.Lerp(-18f, -15f, narrowT);
+
         return new Layout
         {
             Index = 1,
             Title = "성 바깥 진입로",
-            TerrainMin = new Vector2(-22f, -41f),
-            TerrainMax = new Vector2(22f, 38f),
+
+            // 카메라 쪽(남·동) 성벽이 경계선에서 3.79m 밀려 서고 두께가 4.18m 더 나가므로
+            // 그 변 바깥에 8m 가 필요하다. 예전 값(남 5m · 동 6m)으로는 성벽 밑동이 지면을
+            // 벗어나 허공에 뜬다. 검증 규칙 ⑨-b 가 이 계산을 기계로 지킨다.
+            TerrainMin = new Vector2(-23f, -44f),
+            TerrainMax = new Vector2(24f, 38f),
 
             // Terrain 이던 동안 이 값은 <b>길 밑에 깔린 바탕</b>이었고, 실제로 화면을 채운
             // 것은 그 위에 칠한 흙길과 자갈 얼룩이었다. 지면이 mesh 가 되며 재질이 한 장으로
@@ -309,32 +477,54 @@ public static class BattleStageLayouts
 
             // 경계는 사각형이 아니라 다리 목에서 9m 로 좁아지는 폴리곤이다.
             // 시계 반대 방향으로 돌며, 바깥 법선이 카메라 쪽(+X/−Z)이면 자동으로 숨는다.
+            //
+            // <b>마당에서 성문 앞으로 좁아지는 자리는 대각선이다.</b> 예전에는 z=16 에서
+            // 직각으로 3m 씩 꺾였는데, 3m 는 SM_CastleWall 한 장(14.2m)의 5분의 1이라
+            // 성벽을 세우면 돌 무늬가 찌그러지고 안 세우면 <b>민짜 greybox 상자 두 개가
+            // 그대로 노출</b>됐다(실측 — Wall_06 · Wall_10). 대각으로 바꾸면 두 변이 각각
+            // 10.4m · 13.3m 라 성벽이 온전히 서고, 마당 34m → 성문 앞 26m 의 깔때기도
+            // 그대로 남는다. 스테이지 2 가 네 모서리를 대각으로 자른 것과 같은 어휘다.
             Walls = new[]
             {
                 // 남쪽(카메라 뒤) — 야영지 아래
                 new Wall(new Vector2(-15f, -36f), new Vector2(15f, -36f)),
                 // 동쪽 야영지 구간
                 new Wall(new Vector2(15f, -36f), new Vector2(15f, ravineFrom)),
-                // 다리 목으로 좁아지는 어깨
-                new Wall(new Vector2(15f, ravineFrom), new Vector2(bridgeHalfWidth, ravineFrom)),
+
+                // ---- 협곡 구간 — 여기는 성벽이 아니라 난간이다 ----
+                // 다리 목으로 좁아지는 어깨. 아래가 낭떠러지라는 설정이라 벽이 아니라
+                // 가장자리 표시다. 성벽(5.85m)을 세우면 다리 위 플레이어를 덮기도 한다.
+                new Wall(new Vector2(15f, ravineFrom), new Vector2(bridgeHalfWidth, ravineFrom),
+                    WallHeight, WallKind.Railing),
                 // 다리 난간(동) — 1.2m 라 6.4m 밖이면 못 가린다. 양쪽 다 그린다.
                 new Wall(new Vector2(bridgeHalfWidth, ravineFrom), new Vector2(bridgeHalfWidth, ravineTo),
-                    1.2f, WallVisibility.Always),
-                new Wall(new Vector2(bridgeHalfWidth, ravineTo), new Vector2(16f, ravineTo)),
-                // 동쪽 외곽 마당 구간
-                new Wall(new Vector2(16f, ravineTo), new Vector2(16f, 16f)),
-                new Wall(new Vector2(16f, 16f), new Vector2(13f, 16f)),
-                new Wall(new Vector2(13f, 16f), new Vector2(13f, 33f)),
+                    1.2f, WallKind.Railing),
+                // 협곡 북쪽 가장자리(동)
+                new Wall(new Vector2(bridgeHalfWidth, ravineTo), new Vector2(16f, ravineTo),
+                    WallHeight, WallKind.Railing),
+
+                // ---- 동쪽 성벽 — 마당에서 성문 앞까지 ----
+                new Wall(new Vector2(16f, ravineTo), new Vector2(16f, yardNarrowFromZ)),
+                new Wall(new Vector2(16f, yardNarrowFromZ), new Vector2(13f, yardNarrowToZ)),
+                new Wall(new Vector2(13f, yardNarrowToZ), new Vector2(13f, 33f)),
+
                 // 북쪽 — 성문·성벽이 서는 자리
                 new Wall(new Vector2(13f, 33f), new Vector2(-15f, 33f)),
-                // 서쪽으로 돌아 내려온다
-                new Wall(new Vector2(-15f, 33f), new Vector2(-15f, 16f)),
-                new Wall(new Vector2(-15f, 16f), new Vector2(-18f, 16f)),
-                new Wall(new Vector2(-18f, 16f), new Vector2(-18f, ravineTo)),
-                new Wall(new Vector2(-18f, ravineTo), new Vector2(-bridgeHalfWidth, ravineTo)),
+
+                // ---- 서쪽 성벽 — 성문 앞에서 마당까지 (동쪽과 대칭) ----
+                new Wall(new Vector2(-15f, 33f), new Vector2(-15f, yardNarrowToZ)),
+                new Wall(new Vector2(-15f, yardNarrowToZ), new Vector2(-18f, yardNarrowFromZ)),
+                new Wall(new Vector2(-18f, yardNarrowFromZ), new Vector2(-18f, ravineTo)),
+
+                // ---- 협곡 구간(서) ----
+                new Wall(new Vector2(-18f, ravineTo), new Vector2(-bridgeHalfWidth, ravineTo),
+                    WallHeight, WallKind.Railing),
                 new Wall(new Vector2(-bridgeHalfWidth, ravineTo), new Vector2(-bridgeHalfWidth, ravineFrom),
-                    1.2f, WallVisibility.Always),
-                new Wall(new Vector2(-bridgeHalfWidth, ravineFrom), new Vector2(-15f, ravineFrom)),
+                    1.2f, WallKind.Railing),
+                new Wall(new Vector2(-bridgeHalfWidth, ravineFrom), new Vector2(-15f, ravineFrom),
+                    WallHeight, WallKind.Railing),
+
+                // 서쪽 야영지 구간
                 new Wall(new Vector2(-15f, ravineFrom), new Vector2(-15f, -36f)),
             },
 
@@ -357,13 +547,16 @@ public static class BattleStageLayouts
                 new Cover("Cover_YardEast", new Vector2(12f, -2f), new Vector2(3f, 7f)),
                 new Cover("Cover_YardNorth", new Vector2(8f, 11f), new Vector2(7f, 2.5f)),
 
-                // 성문 문턱 — 옛 단(2.5m)과 경사로를 대신한다. 경계(x −15~13)를 좌우에서
-                // 막고 <b>x −4.5~2.5 의 7m 만 연다.</b> 열린 자리가 옛 경사로가 지나던
-                // 축(x=−1)에 걸쳐 있어 동선이 바뀌지 않는다.
+                // 성문 문턱 — 옛 단(2.5m)과 경사로를 대신한다. 그 z 에서의 경계
+                // (좁아지는 대각선 위라 −15.9 ~ 13.9)를 좌우에서 막고 <b>x −4.5~2.5 의
+                // 7m 만 연다.</b> 열린 자리가 옛 경사로가 지나던 축(x=−1)에 걸쳐 있어
+                // 동선이 바뀌지 않는다. 폭은 경계에서 유도하므로 대각선을 고치면 따라온다.
                 new Cover("Cover_GateThresholdWest",
-                    new Vector2(-9.75f, gateThresholdZ), new Vector2(10.5f, 2.5f)),
+                    new Vector2((thresholdWestX - 4.5f) * 0.5f, gateThresholdZ),
+                    new Vector2(-4.5f - thresholdWestX, 2.5f)),
                 new Cover("Cover_GateThresholdEast",
-                    new Vector2(7.75f, gateThresholdZ), new Vector2(10.5f, 2.5f)),
+                    new Vector2((2.5f + thresholdEastX) * 0.5f, gateThresholdZ),
+                    new Vector2(thresholdEastX - 2.5f, 2.5f)),
 
                 new Cover("Cover_GateCrates", new Vector2(6f, 30f), new Vector2(3f, 3f)),
             },
@@ -403,8 +596,11 @@ public static class BattleStageLayouts
         {
             Index = 2,
             Title = "성벽 안뜰",
-            TerrainMin = new Vector2(-34f, -34f),
-            TerrainMax = new Vector2(32f, 32f),
+
+            // 남동 대각 변은 카메라를 정면으로 마주보므로 이격이 가장 크다(5.57m).
+            // 두께까지 9.75m 가 그 방향으로 나간다 — 동쪽·남쪽 여유가 그만큼 필요하다.
+            TerrainMin = new Vector2(-34f, -37f),
+            TerrainMax = new Vector2(35f, 32f),
 
             // 성 바깥의 흙(스테이지 1)과 본성 내부의 정돈된 석재(스테이지 3) 사이에 놓이는
             // <b>거친 돌</b>이다. 셋이 같은 재질이면 "한 겹 더 들어왔다"가 바닥에서 읽히지
@@ -502,8 +698,11 @@ public static class BattleStageLayouts
         {
             Index = 3,
             Title = "본성 내부",
-            TerrainMin = new Vector2(-38f, -38f),
-            TerrainMax = new Vector2(50f, 52f),
+
+            // 남쪽 회랑 벽(z=−30)과 동쪽 벽(x=42)이 카메라 쪽이라 8m 씩 필요하다.
+            // 옛 값은 각각 8m 로 딱 맞아떨어져 여유가 0 이었다.
+            TerrainMin = new Vector2(-38f, -39f),
+            TerrainMax = new Vector2(51f, 52f),
             BaseLayer = "Cobblestone",
 
             // ㄱ자 — 남쪽 팔(z −30~−4)과 서쪽 팔(x −30~−4)이 모서리에서 만난다.
@@ -748,6 +947,61 @@ public static class BattleStageLayouts
         //    진입로 2개 · 검증기의 지형 검사가 <b>전부 평면을 전제한 채로</b> 돌게 된다.
         //    되돌리려면 이 규칙부터 지우고, 위 ②·④·⑦ 이 다시 일하게 두면 된다.
         problems.AddRange(ValidatePlanar(layout));
+
+        // ⑨ 둘레가 성벽 한 종류로 끊김 없이 이어질 수 있는가.
+        problems.AddRange(ValidatePerimeter(layout));
+
+        return problems;
+    }
+
+    /// <summary>
+    /// 둘레를 검사한다. <b>이 규칙이 있기 전에는 "성벽을 못 세우는 변"이 조용히 민짜
+    /// greybox 로 남았다</b> — 스테이지 1 의 3m 꺾임 두 곳이 그렇게 노출돼 있었고, 그것을
+    /// 눈으로 찾기까지 오래 걸렸다. 이제 레이아웃이 그런 변을 만들면 생성이 실패한다.
+    /// </summary>
+    static List<string> ValidatePerimeter(Layout layout)
+    {
+        List<string> problems = new();
+
+        for (int i = 0; i < layout.Walls.Length; i++)
+        {
+            Wall wall = layout.Walls[i];
+            if (wall.Kind != WallKind.Rampart)
+                continue;
+
+            // ⑨-a 성벽 한 장을 넣을 만큼 긴가.
+            if (wall.Length < MinRampartRun)
+            {
+                problems.Add(
+                    $"성벽 변이 너무 짧다: Wall_{i:00} = {wall.Length:0.0}m " +
+                    $"(최소 {MinRampartRun}m). 성벽 한 장이 {CastleWallLength}m 라 " +
+                    "밀어 넣으면 돌 무늬가 찌그러지고, 안 세우면 민짜 greybox 가 그대로 보인다.");
+            }
+
+            // ⑨-b 밀어낸 성벽과 그 두께가 Terrain 안에 들어오는가. 넘치면 성벽 밑동이
+            //     지면 밖으로 나가 <b>허공에 뜬 것으로 보인다</b>(스테이지 1 감시탑에서
+            //     한 번 겪었다). 카메라 반대쪽 변도 두께 4.18m 는 나가므로 같이 본다.
+            float offset = RampartOffset(wall);
+            float needed = offset + CastleWallThickness;
+            Vector2 outward = wall.Outward;
+            Vector2[] ends = { wall.A, wall.B };
+
+            foreach (Vector2 end in ends)
+            {
+                Vector2 far = end + outward * needed;
+                if (far.x < layout.TerrainMin.x || far.x > layout.TerrainMax.x ||
+                    far.y < layout.TerrainMin.y || far.y > layout.TerrainMax.y)
+                {
+                    problems.Add(
+                        $"Terrain 여유 부족: Wall_{i:00} 을 {offset:0.00}m 밀면 성벽 바깥면이 " +
+                        $"({far.x:0.0}, {far.y:0.0}) 까지 가는데 Terrain 이 " +
+                        $"({layout.TerrainMin.x:0.0}~{layout.TerrainMax.x:0.0}, " +
+                        $"{layout.TerrainMin.y:0.0}~{layout.TerrainMax.y:0.0}) 뿐이다. " +
+                        "TerrainMin/Max 를 넓혀라.");
+                    break;
+                }
+            }
+        }
 
         return problems;
     }

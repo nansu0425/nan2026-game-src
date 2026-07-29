@@ -23,19 +23,16 @@ public static class BattleStageDressingLayouts
     /// <summary>
     /// <c>SM_CastleWall</c> 한 장이 덮는 길이. pivot 이 <b>+X 끝</b>에 있고 벽이 −X 로 뻗는다.
     /// 두께 4.18m 는 +Z 로 뻗으므로, 회전을 맞추면 <b>두께가 저절로 맵 바깥을 향한다</b>.
+    ///
+    /// <para>값 자체는 <see cref="BattleStageLayouts"/> 가 갖는다 — 검증 규칙 ⑨ 가 같은 수를
+    /// 알아야 "성벽을 못 세우는 변"을 미리 막을 수 있기 때문이다.</para>
     /// </summary>
-    const float CastleWallLength = 14.2f;
-
-    /// <summary>
-    /// 성벽을 세울 최소 벽 길이. 이보다 짧은 변에 성벽 한 장을 밀어 넣으면 X 스케일이
-    /// 0.2 대로 떨어져 <b>돌 무늬가 눈에 띄게 찌그러진다.</b> 짧은 변은 greybox 를 그대로 둔다.
-    /// </summary>
-    const float MinCastleWallRun = 8f;
+    const float CastleWallLength = BattleStageLayouts.CastleWallLength;
 
     /// <summary>
     /// <c>SM_FenceStoneS</c> 한 장의 길이. 성벽과 달리 pivot 이 <b>−Z 끝</b>이고 +Z 로 뻗는다.
     /// 높이는 1.82m 로 엄폐물 기준(1.2m)보다 높지만, 오클루전 한계가
-    /// <c>1.82 / 0.943 = 1.93m</c> 라 <b>담에서 두 걸음만 떨어지면 가리지 않는다.</b>
+    /// <c>1.82 / 1.333 = 1.37m</c> 라 <b>담에서 한 걸음만 떨어지면 가리지 않는다.</b>
     /// </summary>
     const float StoneFenceLength = 9.15f;
 
@@ -45,17 +42,475 @@ public static class BattleStageDressingLayouts
     /// </summary>
     const float WickerFenceLength = 2.71f;
 
+    /// <summary>
+    /// 맵 안쪽 칸막이가 지면 위로 내놓는 높이. <c>Cover</c> 박스 높이와 <b>같아야</b>
+    /// 콜라이더와 보이는 것이 어긋나지 않는다.
+    /// </summary>
+    const float LowWallReveal = BattleStageLayouts.CoverHeight;
+
     // ---- 진입점 ------------------------------------------------------------
 
     public static DressingPlan Build(BattleStageLayouts.Layout layout)
     {
+        DressingPlan plan;
+
         switch (layout.Index)
         {
-            case 1: return BuildStage1(layout);
-            case 2: return BuildStage2(layout);
-            case 3: return BuildStage3(layout);
+            case 1: plan = BuildStage1(layout); break;
+            case 2: plan = BuildStage2(layout); break;
+            case 3: plan = BuildStage3(layout); break;
             default: return new DressingPlan();
         }
+
+        // 둘레는 <b>스테이지마다 손으로 적지 않는다.</b> 폴리곤에서 유도하므로 레이아웃을
+        // 고치면 성벽이 따라오고, 변 하나를 빠뜨릴 수가 없다 — 예전에 민짜 greybox 가
+        // 노출됐던 원인이 정확히 "변마다 손으로 적었고 두 개를 안 적었다"였다.
+        AddPerimeter(plan, layout);
+        AddInteriorBlockers(plan, layout);
+        AddRampartApron(plan, layout);
+
+        return plan;
+    }
+
+    // ---- 둘레 — 성벽 한 종류로 이어 붙인다 ------------------------------------
+
+    /// <summary>
+    /// 경계 폴리곤을 <b>바깥으로 민 폴리곤</b> 위에 성벽을 두른다.
+    ///
+    /// <para><b>왜 미는가.</b> 카메라가 플레이어의 남동 고정이라 남·동 변에 5.85m 성벽을
+    /// 경계선 위에 세우면 그 근처의 플레이어가 벽 뒤로 사라진다. 예전 해법은 <b>그 변만
+    /// 안 그리고 0.5m 턱으로 때우는 것</b>이었는데, 그래서 둘레가 "성벽 / 안 그림 / 베이지
+    /// 턱"으로 갈렸다. 지금은 반대로 간다 — <b>높이는 한 종류로 두고 벽을 뒤로 물린다.</b>
+    /// 물러난 만큼 생기는 띠는 <see cref="AddRampartApron"/> 가 채우고, 플레이어에게는
+    /// 그 물건들에 막힌 것으로 보인다.</para>
+    ///
+    /// <para><b>모서리는 직선 교점으로 푼다.</b> 변마다 따로 밀면 이격이 다른 이웃 사이에
+    /// 틈이 생기는데, 민 <b>직선끼리 만나게</b> 하면 폴리곤이 닫힌 채로 남는다. 그 결과
+    /// 이격이 0 인 변(카메라 반대쪽)은 이웃이 밀린 만큼 길어질 뿐 끊기지 않는다.</para>
+    /// </summary>
+    static void AddPerimeter(DressingPlan plan, BattleStageLayouts.Layout layout)
+    {
+        Vector2[] corners = BuildOffsetPolygon(layout);
+        int count = layout.Walls.Length;
+
+        for (int i = 0; i < count; i++)
+        {
+            BattleStageLayouts.Wall wall = layout.Walls[i];
+            Vector2 a = corners[i];
+            Vector2 b = corners[(i + 1) % count];
+
+            // 막는 박스는 무조건 숨긴다. 하나라도 남으면 BattleStageDressing 의 마지막
+            // 검사가 실패시킨다 — "둘레가 전부 덮였다"를 사람 눈이 아니라 생성기가 지킨다.
+            plan.HiddenGreybox.Add($"Wall_{i:00}");
+
+            if (wall.Kind == BattleStageLayouts.WallKind.Railing)
+            {
+                // 난간은 <b>밀지 않는다</b>(이격 0). 1.82m 라 경계선 위에 그대로 서도
+                // 거의 가리지 않고, 낭떠러지 가장자리는 물러나 있으면 뜻이 흐려진다.
+                //
+                // 그래도 <b>끝점은 오프셋 폴리곤의 것을 쓴다.</b> 이웃한 성벽이 밀려 나갔으면
+                // 난간이 거기까지 이어져야 링이 닫힌다 — 원래 끝점을 쓰면 모서리에
+                // 이격만큼의 틈이 그대로 벌어진다.
+                AddFenceRun(plan, $"Railing_{i:00}", a, b,
+                    0f, "SM_FenceStoneS", StoneFenceLength);
+                continue;
+            }
+
+            AddRampartRun(plan, $"Rampart_{i:00}", a, b);
+        }
+    }
+
+    /// <summary>
+    /// 변마다 <see cref="BattleStageLayouts.RampartOffset"/> 만큼 바깥으로 민 직선들을 만들고,
+    /// 이웃한 직선의 교점으로 새 꼭짓점을 구한다.
+    /// </summary>
+    static Vector2[] BuildOffsetPolygon(BattleStageLayouts.Layout layout)
+    {
+        int count = layout.Walls.Length;
+        Vector2[] origin = new Vector2[count];
+        Vector2[] direction = new Vector2[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            BattleStageLayouts.Wall wall = layout.Walls[i];
+            float offset = wall.Kind == BattleStageLayouts.WallKind.Rampart
+                ? BattleStageLayouts.RampartOffset(wall)
+                : 0f;
+
+            direction[i] = (wall.B - wall.A).normalized;
+            origin[i] = wall.A + wall.Outward * offset;
+        }
+
+        Vector2[] corners = new Vector2[count];
+        for (int i = 0; i < count; i++)
+        {
+            int previous = (i + count - 1) % count;
+            corners[i] = IntersectLines(
+                origin[previous], direction[previous], origin[i], direction[i]);
+        }
+
+        return corners;
+    }
+
+    /// <summary>
+    /// 두 직선의 교점. <b>거의 평행하면</b> 두 변이 사실상 한 직선이므로 뒤엣것의 시작점을
+    /// 그대로 쓴다 — 그 점이 이미 밀린 직선 위에 있다.
+    /// </summary>
+    static Vector2 IntersectLines(Vector2 p0, Vector2 d0, Vector2 p1, Vector2 d1)
+    {
+        float cross = d0.x * d1.y - d0.y * d1.x;
+        if (Mathf.Abs(cross) < 0.001f)
+            return p1;
+
+        Vector2 delta = p1 - p0;
+        float t = (delta.x * d1.y - delta.y * d1.x) / cross;
+        return p0 + d0 * t;
+    }
+
+    // ---- 성벽 아래 이격 밴드 --------------------------------------------------
+
+    /// <summary>
+    /// 막는 선(greybox)과 밀어낸 성벽 사이의 띠를 채운다.
+    ///
+    /// <para><b>이 띠가 있어야 이격이 말이 된다.</b> 비워 두면 "보이지 않는 벽에 막혔다"가
+    /// 되지만, 잔해와 짐이 쌓여 있으면 <b>그것에 막힌 것으로 읽힌다.</b> 막는 일 자체는
+    /// 여전히 greybox 박스가 한다 — MedCastle 프리팹은 하나가 <c>MeshCollider</c> 를 4~5개
+    /// (LOD 마다) 갖고 있어서 그걸 켜면 물리와 NavMesh 가 다섯 겹으로 잡힌다.</para>
+    ///
+    /// <para><b>높이 상한이 거리에서 자동으로 나온다.</b> 플레이어 중심이 경계선 안쪽
+    /// <see cref="BattleStageLayouts.PlayerMinCenterDistance"/> 까지만 오므로, 경계선에서
+    /// 바깥으로 <c>d</c> 인 자리의 물건은 <c>k · (1.0 + d)</c> 보다 낮아야 한다. 그래서
+    /// <b>성벽에 붙은 것은 높고 안쪽으로 갈수록 낮아지는 쐐기</b>가 저절로 만들어지는데,
+    /// 실제 성벽 아래가 정확히 그렇게 생겼다.</para>
+    /// </summary>
+    static void AddRampartApron(DressingPlan plan, BattleStageLayouts.Layout layout)
+    {
+        for (int i = 0; i < layout.Walls.Length; i++)
+        {
+            BattleStageLayouts.Wall wall = layout.Walls[i];
+            if (wall.Kind != BattleStageLayouts.WallKind.Rampart)
+                continue;
+
+            float offset = BattleStageLayouts.RampartOffset(wall);
+            if (offset < ApronMinWidth)
+                continue;
+
+            float slope = BattleStageLayouts.SightSlopeTowardFace(-wall.Outward);
+            Vector2 direction = (wall.B - wall.A).normalized;
+            Vector2 outward = wall.Outward;
+            float length = wall.Length;
+
+            string prefix = $"Apron_{i:00}";
+
+            // ① 막히는 선 — <b>여기서 멈춘다</b>를 눈에 보이게 하는 줄.
+            //
+            //    이것이 없으면 플레이어는 <b>이유 없이 멈춘 것</b>으로 느낀다. 성벽은
+            //    이격만큼 떨어져 있고 그 사이가 듬성듬성하면 "왜 여기서 막히지"가 되기
+            //    때문이다(실측). 그래서 흩뿌리기와 별도로, 경계선 바로 바깥에 낮은 잔해를
+            //    <b>끊기지 않게</b> 깐다. 깊이 0.25m 자리의 높이 상한이 1.67m 라
+            //    (k·(1.0+0.25)) 아래 목록은 전부 여유 있게 들어간다.
+            string[] kerb =
+            {
+                "SM_Rock9", "SM_TimbersS", "SM_WoodenBoxClosed",
+                "SM_Rock9", "SM_PileOfWoodS1", "SM_crate",
+            };
+            float[] kerbScale = { 0.4f, 1f, 1f, 0.25f, 1f, 1f };
+
+            int kerbCount = Mathf.Max(2, Mathf.RoundToInt(length / KerbSpacing));
+            for (int k = 0; k < kerbCount; k++)
+            {
+                float jitter = Deterministic(prefix + "_kerb", k, 0);
+                float turn = Deterministic(prefix + "_kerb", k, 1);
+                int kind = Mathf.FloorToInt(Deterministic(prefix + "_kerb", k, 2) * kerb.Length);
+                kind = Mathf.Min(kind, kerb.Length - 1);
+
+                float along = (k + 0.15f + jitter * 0.7f) / kerbCount * length;
+                float depth = 0.15f + jitter * 0.35f;
+                Vector2 spot = wall.A + direction * along + outward * depth;
+
+                plan.Props.Add(new PropPlacement(
+                    $"{prefix}_Kerb_{k:00}",
+                    kerb[kind],
+                    new Vector3(spot.x, 0f, spot.y),
+                    turn * 360f,
+                    Vector3.one * kerbScale[kind]));
+            }
+
+            // ② 그 뒤로 성벽까지의 띠 — 깊이에 따라 상한이 커지므로 쐐기가 된다.
+            int columns = Mathf.Max(1, Mathf.RoundToInt(length / ApronColumnSpacing));
+
+            for (int column = 0; column < columns; column++)
+            {
+                for (int row = 0; row < ApronRows; row++)
+                {
+                    int index = column * ApronRows + row;
+
+                    float alongJitter = Deterministic(prefix, index, 0);
+                    float depthJitter = Deterministic(prefix, index, 1);
+                    float turn = Deterministic(prefix, index, 2);
+                    float pick = Deterministic(prefix, index, 3);
+
+                    // 행마다 깊이대를 나눠 겹치지 않게 하고, 그 안에서만 흔든다.
+                    float depth = offset * (row + depthJitter * 0.85f) / ApronRows;
+                    float limit = slope *
+                        (BattleStageLayouts.PlayerMinCenterDistance + depth);
+
+                    (string prefab, float scale) = PickApronProp(limit, pick);
+                    if (prefab == null)
+                        continue;
+
+                    float along = (column + alongJitter) / columns * length;
+                    Vector2 point = wall.A + direction * along + outward * depth;
+
+                    plan.Props.Add(new PropPlacement(
+                        $"{prefix}_{index:00}",
+                        prefab,
+                        new Vector3(point.x, 0f, point.y),
+                        turn * 360f,
+                        Vector3.one * scale));
+                }
+            }
+        }
+    }
+
+    /// <summary>이 띠를 채울 값어치가 있는 최소 폭. 이보다 좁으면 물건이 성벽을 뚫는다.</summary>
+    const float ApronMinWidth = 1.5f;
+
+    /// <summary>
+    /// 띠를 따라 물건 무리를 놓는 간격.
+    ///
+    /// <para><b>3.2m 로 잡았다가 늘렸다.</b> 그 값에서는 세 맵 합쳐 282개가 깔렸는데,
+    /// 화면에서는 성벽 아래가 아니라 <b>나무 잡동사니로 쌓은 바리케이드</b>로 보였다(실측).
+    /// 띠의 일은 "여기서 막힌다"를 말하는 것이지 벽을 가리는 것이 아니다.</para>
+    /// </summary>
+    const float ApronColumnSpacing = 5f;
+
+    /// <summary>한 무리에서 깊이 방향으로 놓는 개수. 이것이 곧 쐐기의 계단 수다.</summary>
+    const int ApronRows = 3;
+
+    /// <summary>
+    /// 막히는 선의 잔해 간격. 흩뿌리기(<see cref="ApronColumnSpacing"/>)보다 촘촘해야
+    /// <b>줄</b>로 읽힌다 — 듬성듬성하면 그냥 굴러다니는 돌이 된다.
+    /// </summary>
+    const float KerbSpacing = 2.2f;
+
+    /// <summary>
+    /// 띠에 놓을 수 있는 것들. <b>높이가 배치를 결정하므로</b> 높은 것부터 적어 두고,
+    /// 상한 아래에서 가장 높은 것 몇 개 중 하나를 고른다 — 낮은 것만 깔리면 띠가
+    /// 밋밋해지고, 높은 것만 깔리면 상한에 걸린다.
+    ///
+    /// <para><b>울타리류는 넣지 않는다.</b> 줄로 이어야 뜻이 사는 것들이라 흩뿌리면
+    /// 조각난 담처럼 보인다. 성벽에 붙는 버트레스는 <see cref="AddRampartRun"/> 가
+    /// 이음매마다 따로 세운다.</para>
+    /// </summary>
+    static readonly (string Prefab, float Height, float Scale)[] ApronProps =
+    {
+        ("SM_StoneBridgeColumns", 3.87f, 1f),
+        ("SM_Shelter", 3.61f, 1f),
+        ("SM_Rock9", 3.20f, 0.9f),
+        ("SM_MedievalLanternBase", 2.72f, 1f),
+        ("SM_Rock9", 2.13f, 0.6f),
+        ("SM_haywagon", 1.76f, 1f),
+        ("SM_BridgeCol", 1.48f, 1f),
+        ("SM_Rock9", 1.42f, 0.4f),
+        ("SM_BarrelClosed", 1.19f, 1f),
+        ("SM_LinenBags", 1.08f, 1f),
+        ("SM_TimbersS", 0.95f, 1f),
+        ("SM_crate", 0.88f, 1f),
+        ("SM_BoxesWithFabricS1", 0.83f, 1f),
+        ("SM_Rock9", 0.71f, 0.2f),
+        ("SM_WoodenBoxClosed", 0.55f, 1f),
+        ("SM_Weed", 0.45f, 1f),
+        ("SM_PileOfWoodS1", 0.35f, 1f),
+        ("SM_WoodenBars", 0.20f, 1f),
+    };
+
+    /// <summary>
+    /// 상한 아래인 것 <b>전부</b> 중에서 고른다.
+    ///
+    /// <para>처음에는 "상한 아래 상위 5개"에서 뽑았는데, 성벽에 붙은 행은 상한이 6.4m 라
+    /// 늘 천막·짐수레·큰 기둥만 걸려 <b>목재 더미가 벽을 가렸다</b>(실측). 전부에서 뽑으면
+    /// 깊은 자리일수록 후보가 많아져 큰 것이 저절로 드물어지고, 얕은 자리에는 낮은 것만
+    /// 남아 쐐기가 유지된다.</para>
+    /// </summary>
+    static (string Prefab, float Scale) PickApronProp(float heightLimit, float pick)
+    {
+        int first = -1;
+        for (int i = 0; i < ApronProps.Length; i++)
+        {
+            if (ApronProps[i].Height <= heightLimit)
+            {
+                first = i;
+                break;
+            }
+        }
+
+        if (first < 0)
+            return (null, 1f);
+
+        int span = ApronProps.Length - first;
+        var chosen = ApronProps[first + Mathf.Min(span - 1, Mathf.FloorToInt(pick * span))];
+        return (chosen.Prefab, chosen.Scale);
+    }
+
+    // ---- 맵 안쪽 칸막이 — 막는 것은 언제나 같은 석벽 ---------------------------
+
+    /// <summary>
+    /// <see cref="BattleStageLayouts.Cover"/> 박스를 <b>돌기둥을 겹쳐 이은 낮은 담</b>으로 덮는다.
+    ///
+    /// <para><b>성벽(<c>SM_CastleWall</c>)을 쓰면 안 된다 — 두 번 틀렸다.</b>
+    /// ① 5.85m 성벽을 4.65m 묻어 위 1.2m 만 내놓았더니, 총안 사이 골이 4.92m 라 지면 위로
+    /// 0.27m 밖에 안 나와 <b>따로 놓인 돌덩이 여러 개</b>로 보였다. ② 그래서 Y 를 0.205 로
+    /// 눌렀더니 이번엔 <b>바닥에 누운 판</b>이 됐다 — 5배로 누르면 총안이 0.2m 로 뭉개지고
+    /// 성벽 통로(윗면)만 넓게 남는데, 43° 위에서 보는 화면은 바로 그 윗면을 본다. 두께를
+    /// 2.5m 에서 0.9m 로 줄여도 마찬가지였다. <b>높이 6m 짜리 물건을 1.2m 로 만들 방법은
+    /// 없다</b>는 것이 결론이다.</para>
+    ///
+    /// <para>그래서 <b>원래 낮은 것</b>을 쓴다. <c>SM_FenceStoneSingleS</c> 는 1.81m 짜리
+    /// 돌기둥 한 짝이라 1.2m 로 만드는 데 0.66배만 누르면 되고, 두께 0.58m 가 높이보다
+    /// 얇아 담으로 읽힌다. 한 짝씩 <b>겹쳐 이으면</b> 돌 쌓은 자국이 남는 낮은 석벽이 된다.
+    /// (<c>SM_FenceStoneS</c> 는 이름이 비슷하지만 돌기둥에 <b>쇠사슬</b>을 건 것이라
+    /// 담이 아니라 출입 통제선으로 보인다 — 예전에 쓰던 것이 이거다.)</para>
+    ///
+    /// <para>콜라이더는 그대로 <c>Cover</c> 박스가 맡는다. 보이는 높이를 박스 높이와
+    /// 정확히 맞췄으므로 눈과 손이 어긋나지 않는다.</para>
+    /// </summary>
+    static void AddLowWall(
+        DressingPlan plan, string prefix, BattleStageLayouts.Cover cover)
+    {
+        bool alongX = cover.Size.x >= cover.Size.y;
+        float runLength = alongX ? cover.Size.x : cover.Size.y;
+
+        Vector2 direction = alongX ? new Vector2(1f, 0f) : new Vector2(0f, 1f);
+
+        // 담류는 pivot 이 길이 방향 가운데이고 +Z 로 뻗는다(성벽과 축이 다르다).
+        float yaw = Mathf.Atan2(direction.x, direction.y) * Mathf.Rad2Deg;
+
+        // 조각을 <b>겹쳐</b> 놓는다. 조각 길이만큼 벌리면 사이가 떠서 담이 아니라
+        // 기둥 여러 개로 읽힌다(실측).
+        float step = StonePostLength * StonePostStretch * StonePostOverlap;
+        int count = Mathf.Max(1, Mathf.RoundToInt(runLength / step));
+        float segment = runLength / count;
+
+        Vector2 start = cover.Center - direction * (runLength * 0.5f);
+
+        for (int i = 0; i < count; i++)
+        {
+            Vector2 point = start + direction * (segment * (i + 0.5f));
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_{i:00}",
+                "SM_FenceStoneSingleS",
+                new Vector3(point.x, cover.Ground, point.y),
+                yaw,
+                new Vector3(
+                    1f,
+                    LowWallReveal / StonePostHeight,
+                    segment / (StonePostLength * StonePostOverlap))));
+        }
+
+        plan.HiddenGreybox.Add(cover.Name);
+    }
+
+    /// <summary><c>SM_FenceStoneSingleS</c> 실측 — 두께 0.58m · 높이 1.81m · 길이 0.80m.</summary>
+    const float StonePostLength = 0.80f;
+
+    const float StonePostHeight = 1.81f;
+
+    /// <summary>
+    /// 조각을 길이 방향으로 늘리는 배수. <b>개수와 모양의 맞교환</b>이다 — 1.0 이면
+    /// 저벽 149.8m 를 조각 300개(23.5만 tris)로 채워 가장 곱지만 WebGL 에 무겁고,
+    /// 4.5 는 돌 무늬가 늘어나 <b>매끈한 들보</b>처럼 보인다(실측). 3.0 이 균형점으로
+    /// 조각 100개 · 7.8만 tris 다.
+    /// </summary>
+    const float StonePostStretch = 3f;
+
+    /// <summary>놓는 간격의 비율. 0.625 면 앞뒤가 37.5% 겹쳐 이음매가 메워진다.</summary>
+    const float StonePostOverlap = 0.625f;
+
+    /// <summary>
+    /// 맵 안의 <c>Cover</c> 를 덮는다. <b>무엇으로 덮을지는 스테이지 코드가 아니라
+    /// 엄폐물의 모양이 정한다</b> — 고를 수 있게 두었더니 같은 기능이 네 가지 어휘로 갈렸고,
+    /// 반대로 전부 석벽으로 통일했더니 <b>뭉툭한 것까지 벽이 되어 바닥에 돌판이 누웠다</b>
+    /// (스테이지 3 <c>Cover_InnerBlock</c> 8×12m 가 12×8×1.2m 짜리 판이 됐다 — 실측).
+    ///
+    /// <para>가르는 기준은 <b>길쭉함</b> 하나다. 긴 쪽이 짧은 쪽의 <see cref="WallAspect"/> 배
+    /// 이상이면 그것은 <b>칸막이</b>라 석벽이 되고, 아니면 <b>덩어리</b>라 짐더미가 된다.
+    /// 사람이 엄폐물마다 고르는 것이 아니므로 레이아웃을 고쳐도 규칙이 따라온다.</para>
+    ///
+    /// <para>어느 쪽이든 <b>막는 일은 여전히 <c>Cover</c> 박스가 한다.</b> 여기서 만드는 것은
+    /// 그 박스를 눈에 보이게 하는 겉모습뿐이다.</para>
+    /// </summary>
+    static void AddInteriorBlockers(
+        DressingPlan plan, BattleStageLayouts.Layout layout)
+    {
+        if (layout.Covers == null)
+            return;
+
+        foreach (BattleStageLayouts.Cover cover in layout.Covers)
+        {
+            string suffix = cover.Name.StartsWith("Cover_")
+                ? cover.Name.Substring("Cover_".Length)
+                : cover.Name;
+
+            float longSide = Mathf.Max(cover.Size.x, cover.Size.y);
+            float shortSide = Mathf.Max(0.01f, Mathf.Min(cover.Size.x, cover.Size.y));
+
+            if (longSide / shortSide >= WallAspect)
+                AddLowWall(plan, "LowWall_" + suffix, cover);
+            else
+                AddCoverPile(plan, "Pile_" + suffix, cover);
+        }
+    }
+
+    /// <summary>
+    /// 칸막이로 볼 길쭉함의 기준. 2.5 로 잡으면 마당 담(3×8) · 우물 광장 담(2.5×12) ·
+    /// 문턱(2.5×11.4)은 석벽이 되고, 짐더미 자리(3×3) · 회랑 덩어리(8×12) ·
+    /// 야영지 수레 자리(4×2.5)는 짐더미가 된다.
+    /// </summary>
+    const float WallAspect = 2.5f;
+
+    /// <summary>
+    /// 뭉툭한 엄폐물을 짐으로 채운다. 넓이에 비례해 개수를 잡되 상한을 둔다 — 8×12m 짜리를
+    /// 밀도대로 채우면 상자 열여섯 개가 들어가 <b>짐이 아니라 벽</b>이 된다.
+    ///
+    /// <para>전부 1.2m 이하라 <c>Cover</c> 높이를 넘지 않는다. 넘으면 눈에 보이는 것과
+    /// 실제로 막히는 높이가 어긋난다.</para>
+    /// </summary>
+    static void AddCoverPile(
+        DressingPlan plan, string prefix, BattleStageLayouts.Cover cover)
+    {
+        string[] kinds =
+        {
+            "SM_crate", "SM_BarrelClosed", "SM_WoodenBoxClosed",
+            "SM_LinenBags", "SM_BoxesWithFabricS1", "SM_TimbersS",
+        };
+
+        // 넓이에 비례하되 위아래를 막는다. 아래는 "덩어리로 안 읽히는 것"을, 위는
+        // <b>수레·천막처럼 그 자리의 성격을 말하는 큰 소품이 이미 서 있는 것</b>을
+        // 감안한 값이다 — 밀도대로 채우면 그 소품이 상자 더미에 파묻힌다.
+        float area = cover.Size.x * cover.Size.y;
+        int count = Mathf.Clamp(Mathf.RoundToInt(area / 5f), 3, 8);
+
+        for (int i = 0; i < count; i++)
+        {
+            float spreadX = Deterministic(prefix, i, 0);
+            float spreadZ = Deterministic(prefix, i, 1);
+            float turn = Deterministic(prefix, i, 2);
+
+            // 가장자리에 딱 붙으면 박스 밖으로 삐져나가므로 한 뼘 안쪽으로만 흩는다.
+            Vector2 offset = new(
+                (spreadX - 0.5f) * Mathf.Max(0f, cover.Size.x - 1f),
+                (spreadZ - 0.5f) * Mathf.Max(0f, cover.Size.y - 1f));
+
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_{i:00}",
+                kinds[i % kinds.Length],
+                new Vector3(
+                    cover.Center.x + offset.x, cover.Ground, cover.Center.y + offset.y),
+                turn * 360f));
+        }
+
+        plan.HiddenGreybox.Add(cover.Name);
     }
 
     // ---- 스테이지 1 — 성 바깥 진입로 ------------------------------------------
@@ -75,22 +530,8 @@ public static class BattleStageDressingLayouts
         //    다리 목의 어깨(변 2·14)는 <b>일부러 제외한다.</b> 길이는 10.5m 로 충분하지만
         //    다리 위 플레이어의 남동 5.2m 지점에 오므로, 5.9m 짜리 성벽을 세우면
         //    시선 높이 4.9m 를 넘어 <b>플레이어를 덮는다.</b> 여기는 greybox 를 그대로 둔다.
-        AddCastleWall(plan, "Wall_North", new Vector2(13f, 33f), new Vector2(-15f, 33f),
-            0f, 1.5f, "Wall_08");
-        AddCastleWall(plan, "Wall_WestUpper", new Vector2(-15f, 33f), new Vector2(-15f, 16f),
-            0f, 1f, "Wall_09");
-        AddCastleWall(plan, "Wall_WestYard", new Vector2(-18f, 16f), new Vector2(-18f, -7f),
-            0f, 1f, "Wall_11");
-        AddCastleWall(plan, "Wall_WestCamp", new Vector2(-15f, -21f), new Vector2(-15f, -36f),
-            0f, 1f, "Wall_15");
-
-        // ①-b 다리 목의 어깨 — 성벽을 못 세우는 자리라 <b>낮은 돌담 + 바위</b>로 처리한다.
-        //     여기가 협곡의 가장자리라는 설정이므로 담 너머에 바위를 쌓아 "이 아래는 낭떠러지"로
-        //     읽히게 한다. 담은 1.82m 라 다리 위 시선을 막지 않는다.
-        AddFenceRun(plan, "Shoulder_East", new Vector2(15f, -21f), new Vector2(4.5f, -21f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Wall_02");
-        AddFenceRun(plan, "Shoulder_West", new Vector2(-4.5f, -21f), new Vector2(-15f, -21f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Wall_14");
+        // 협곡 가장자리의 바위 — 난간 너머에 쌓아 "이 아래는 낭떠러지"로 읽히게 한다.
+        // 난간 자체는 AddPerimeter 가 세운다(레이아웃이 그 변들을 Railing 으로 표시했다).
         AddRockCluster(plan, "Rock_ShoulderEast", new Vector3(11f, 0f, -18.5f), 3);
         AddRockCluster(plan, "Rock_ShoulderWest", new Vector3(-11f, 0f, -18.5f), 3);
 
@@ -112,50 +553,36 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement(
             "Gate_Main", "SM_Gate", new Vector3(-6f, 0f, 30f), 90f));
 
-        // ④ 다리 난간 — 레이아웃이 1.2m 로 잡아 둔 변(Always 로 양쪽 다 그린다)을 돌난간으로
-        //    바꾼다. 돌난간은 1.82m 라 조금 높지만, 다리 한가운데 선 플레이어에게 난간은
-        //    남동 3.2m 지점이고 그 자리의 시선 높이는 3.0m 라 <b>가리지 못한다.</b>
-        AddFenceRun(plan, "Rail_East", new Vector2(4.5f, -21f), new Vector2(4.5f, -7f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Wall_03");
-        AddFenceRun(plan, "Rail_West", new Vector2(-4.5f, -7f), new Vector2(-4.5f, -21f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Wall_13");
-
-        // ⑤ 마당의 낮은 담 — 엄폐물 세 개를 돌담으로 바꾼다. 담은 두께가 0.65m 뿐이라
-        //    3m 짜리 엄폐 박스를 채우지 못하므로, <b>양 끝에 통·상자를 붙여 폭을 메운다.</b>
-        //    콜리전은 그대로 박스이고 담은 그 경계를 눈에 보이게 하는 표시다.
-        AddFenceRun(plan, "Fence_YardWest", new Vector2(-12f, -1f), new Vector2(-12f, 7f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_YardWest");
+        // ④ 마당 담의 <b>옆에</b> 놓는 소품. 막는 일은 AddInteriorLowWalls 가 세운 석벽이
+        //    하고, 이것들은 "여기가 마당이다"만 말한다. 전부 담 바깥 한 뼘에 둔다 —
+        //    담 위에 겹치면 돌 안에 통이 박힌다.
         plan.Props.Add(new PropPlacement("Yard_WestBarrel", "SM_BarrelClosed",
-            new Vector3(-11.6f, 0f, -1.6f)));
+            new Vector3(-11.6f, 0f, -2.2f)));
         plan.Props.Add(new PropPlacement("Yard_WestCrate", "SM_crate",
-            new Vector3(-12.4f, 0f, 7.4f), 22f));
+            new Vector3(-12.4f, 0f, 8f), 22f));
 
-        AddFenceRun(plan, "Fence_YardEast", new Vector2(12f, -5.5f), new Vector2(12f, 1.5f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_YardEast");
         plan.Props.Add(new PropPlacement("Yard_EastCrate", "SM_crate",
-            new Vector3(11.6f, 0f, -5.9f), -15f));
+            new Vector3(11.6f, 0f, -6.5f), -15f));
         plan.Props.Add(new PropPlacement("Yard_EastBox", "SM_WoodenBoxClosed",
-            new Vector3(12.3f, 0f, 1.9f), 35f));
+            new Vector3(12.3f, 0f, 2.5f), 35f));
 
-        AddFenceRun(plan, "Fence_YardNorth", new Vector2(4.5f, 11f), new Vector2(11.5f, 11f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_YardNorth");
         plan.Props.Add(new PropPlacement("Yard_NorthBarrel", "SM_BarrelClosed",
-            new Vector3(4.2f, 0f, 11.4f)));
+            new Vector3(3.6f, 0f, 11.4f)));
 
         // ⑥ 야영지 — 성을 치러 온 쪽의 진영이다. 짐수레 · 장작 · 천막으로 "여기서 자고
         //    있었다"를 말한다. 천막(3.6m)은 구역 중심의 <b>남서</b>에 둔다 — 카메라 반대편이라
         //    아무리 높아도 가리지 않는 유일한 방향이다.
+        // 수레·장작은 엄폐물 <b>위</b>에 둔다 — 뭉툭한 엄폐물은 석벽이 아니라 짐더미로
+        // 덮이므로(AddCoverPile), 그 더미 한가운데 서서 "여기가 야영지"를 말하는 쪽이 맞다.
         plan.Props.Add(new PropPlacement("Camp_Wagon", "SM_haywagon",
             new Vector3(-12f, 0f, -31f), 90f));
-        plan.HiddenGreybox.Add("Cover_CampWagon");
         plan.Props.Add(new PropPlacement("Camp_WagonBarrel", "SM_BarrelClosed",
-            new Vector3(-13.8f, 0f, -29.4f)));
+            new Vector3(-13.8f, 0f, -29f)));
 
         plan.Props.Add(new PropPlacement("Camp_Timbers", "SM_TimbersS",
             new Vector3(8f, 0f, -24f)));
         plan.Props.Add(new PropPlacement("Camp_Wood", "SM_PileOfWoodS1",
             new Vector3(8.2f, 0f, -21.8f), 25f));
-        plan.HiddenGreybox.Add("Cover_CampWood");
 
         plan.Props.Add(new PropPlacement("Camp_Shelter", "SM_Shelter",
             new Vector3(-9f, 0f, -33.5f), 15f));
@@ -166,26 +593,10 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("Camp_Barrel", "SM_BarrelClosed",
             new Vector3(4.2f, 0f, -32.6f)));
 
-        // ⑦ 성문 앞 짐더미 — 3×3 엄폐물이라 통·상자를 모아 채운다.
-        plan.Props.Add(new PropPlacement("Gate_Crate", "SM_crate",
-            new Vector3(5.2f, 0f, 29.4f), 15f));
-        plan.Props.Add(new PropPlacement("Gate_Barrel", "SM_BarrelClosed",
-            new Vector3(6.7f, 0f, 29.1f)));
-        plan.Props.Add(new PropPlacement("Gate_Box", "SM_WoodenBoxClosed",
-            new Vector3(5.6f, 0f, 30.7f), 40f));
-        plan.Props.Add(new PropPlacement("Gate_Bags", "SM_LinenBags",
-            new Vector3(6.9f, 0f, 30.6f), -20f));
-        plan.HiddenGreybox.Add("Cover_GateCrates");
+        // ⑦ 성문 앞 짐더미는 AddCoverPile 이 채운다(3×3 이라 덩어리 판정). 손으로 상자를
+        //    네 개 더 놓았다가 뺐다 — 같은 자리에 두 벌이 겹쳐 열세 개가 됐다.
 
-        // ⑦-b 성문 문턱 — 마당을 끊는 좌우 담(z=17)을 돌담으로 바꾼다. <b>여기가 이 맵의
-        //      진입 연출</b>이라 담을 그냥 두면 greybox 박스 두 개가 길을 막은 것으로 보인다.
-        //      담은 1.82m 로 엄폐물(1.2m)보다 높지만, 문 앞에 선 플레이어에게 이것은 남동
-        //      2m 안쪽이 아니라 <b>좌우로 뻗은 선</b>이라 시선을 덮지 않는다.
-        AddFenceRun(plan, "Threshold_West", new Vector2(-15f, 17f), new Vector2(-4.5f, 17f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_GateThresholdWest");
-        AddFenceRun(plan, "Threshold_East", new Vector2(2.5f, 17f), new Vector2(13f, 17f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_GateThresholdEast");
-
+        // ⑦-b 성문 문턱(z=17)의 좌우 석벽은 AddInteriorBlockers 가 세운다.
         //      문기둥 등불은 <b>서쪽 한 짝만</b> 세운다. 2.72m 라 양쪽에 세우면 문을 지나는
         //      플레이어의 남동 3m 안에 동쪽 것이 들어와 아슬아슬하게 걸리는데(계산 2.97m),
         //      서쪽 것은 카메라 반대편이라 거리와 무관하게 절대 가리지 못한다.
@@ -239,15 +650,8 @@ public static class BattleStageDressingLayouts
     {
         DressingPlan plan = new();
 
-        // ① 성벽 — 보이는 네 변 전부. 서쪽 변은 초소 회랑의 등을 받치므로 특히 중요하다.
-        AddCastleWall(plan, "Wall_North", new Vector2(18f, 26f), new Vector2(-28f, 26f),
-            0f, 1f, "Wall_04");
-        AddCastleWall(plan, "Wall_West", new Vector2(-28f, 26f), new Vector2(-28f, -18f),
-            0f, 1f, "Wall_05");
-        AddCastleWall(plan, "Wall_NorthEast", new Vector2(26f, 12f), new Vector2(18f, 26f),
-            0f, 1f, "Wall_03");
-        AddCastleWall(plan, "Wall_SouthWest", new Vector2(-28f, -18f), new Vector2(-14f, -28f),
-            0f, 1f, "Wall_06");
+        // ① 성벽은 AddPerimeter 가 일곱 변 전부에 두른다 — 남쪽·동쪽처럼 카메라 쪽인 변은
+        //    뒤로 물러나 서고, 물러난 만큼의 띠를 AddRampartApron 이 채운다.
 
         // ② 배경 — 본성. <b>성벽 뒤라 Terrain 을 벗어나도 된다.</b> 성벽(5.9m)이 밑동을
         //    가리므로 지면이 없다는 것이 드러나지 않는다. 스테이지 1 의 감시탑이 떠 보였던
@@ -277,43 +681,27 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement(
             "Well_Trough", "SM_TimbersS", new Vector3(-3.4f, 0f, 0.6f), 70f));
 
-        // ⑤ 마구간(동북) — 나무 울타리로 칸을 나눈다. <c>SM_WickerFence</c> 는 2.21m 라
-        //    엄폐물 기준(1.2m)보다 높으므로 0.62 로 눌러 1.37m 로 맞춘다.
-        AddFenceRun(plan, "Stable_Row", new Vector2(19f, -3f), new Vector2(19f, 7f),
-            0f, "SM_WickerFence", WickerFenceLength, "Cover_StableRow", true, 0.62f);
-        AddFenceRun(plan, "Stable_Pen", new Vector2(-2f, 17f), new Vector2(10f, 17f),
-            0f, "SM_WickerFence", WickerFenceLength, "Cover_StablePen", true, 0.62f);
+        // ⑤ 마구간(동북) — 칸을 나누는 <b>막는 일은 석벽</b>이 하고(AddInteriorLowWalls),
+        //    나무 울타리는 그 옆에 세워 "여기는 짐승 두는 칸"이라고만 말한다. 예전에는
+        //    울타리가 곧 칸막이였는데, 그래서 같은 기능인 우물 광장 담(돌기둥+쇠사슬)과
+        //    창고 담(상자 더미)이 서로 다른 물건이 됐다.
+        AddFenceRun(plan, "Stable_Rail", new Vector2(21.5f, -3f), new Vector2(21.5f, 7f),
+            0f, "SM_WickerFence", WickerFenceLength, null, true, 0.62f);
         plan.Props.Add(new PropPlacement("Stable_Wagon", "SM_haywagon",
             new Vector3(12f, 0f, 8f), 200f));
         plan.Props.Add(new PropPlacement("Stable_Hay", "SM_PileOfWoodS1",
             new Vector3(16.5f, 0f, 14f), 40f));
         plan.Props.Add(new PropPlacement("Stable_Shelter", "SM_Shelter",
-            new Vector3(21f, 0f, 18f), -25f));
+            new Vector3(21f, 0f, 21f), -25f));
 
-        // ⑥ 창고(서남) — 통과 상자. 담 대신 짐을 쌓아 "여기는 물건 두는 곳"으로 읽히게 한다.
-        AddFenceRun(plan, "Store_Row", new Vector2(-17f, -10f), new Vector2(-17f, 2f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_StoreRow");
-        AddCrateCluster(plan, "Store_Crates", new Vector3(-7f, 0f, -19f), 6, 4.5f);
-        plan.HiddenGreybox.Add("Cover_StoreCrates");
+        // ⑥ 창고(서남) — 석벽 옆에 짐을 쌓아 "여기는 물건 두는 곳"으로 읽히게 한다.
+        AddCrateCluster(plan, "Store_Crates", new Vector3(-7f, 0f, -15.5f), 5, 3f);
         plan.Props.Add(new PropPlacement("Store_Timbers", "SM_TimbersS",
             new Vector3(-20f, 0f, -14f), 15f));
         plan.Props.Add(new PropPlacement("Store_Bags", "SM_LinenBags",
-            new Vector3(-14f, 0f, -20f), -40f));
+            new Vector3(-14f, 0f, -21.5f), -40f));
 
-        // ⑦ 남은 엄폐물 — 성문 안쪽 통과 우물 광장 좌우.
-        AddCrateCluster(plan, "Gate_Barrels", new Vector3(12f, 0f, -22f), 4, 1.4f);
-        plan.HiddenGreybox.Add("Cover_GateBarrels");
-
-        //    우물 광장의 좌우 담 — 옛 단(1.2m)을 대신하는 엄폐물이라 <b>돌담으로 덮어야</b>
-        //    광장을 두른 낮은 담으로 읽힌다. 그냥 두면 greybox 박스 두 장이 된다.
-        AddFenceRun(plan, "Well_FenceEast", new Vector2(6f, -6f), new Vector2(6f, 6f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_WellCourtEast");
-        AddFenceRun(plan, "Well_FenceWest", new Vector2(-6f, 6f), new Vector2(-6f, -6f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_WellCourtWest");
-
-        //    초소 회랑을 안뜰에서 끊는 담.
-        AddFenceRun(plan, "GuardWalk_Fence", new Vector2(-18f, 7f), new Vector2(-18f, 21f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_GuardWalkDivider");
+        // ⑦ 성문 안쪽 통은 AddCoverPile 이 채운다(3×3 덩어리).
 
         // ⑧ 등불 — 초소 회랑에 둘, 지상 동선에 둘. 회랑은 사격형이 서는 자리라
         //    <b>거기가 밝아야 그쪽을 먼저 칠지 고를 이유가 생긴다.</b>
@@ -350,13 +738,7 @@ public static class BattleStageDressingLayouts
     {
         DressingPlan plan = new();
 
-        // ① 성벽 — 남쪽 회랑의 북벽 · 북쪽 끝 · 서쪽 74m.
-        AddCastleWall(plan, "Wall_Cloister", new Vector2(42f, -4f), new Vector2(-4f, -4f),
-            0f, 1f, "Wall_02");
-        AddCastleWall(plan, "Wall_North", new Vector2(-4f, 44f), new Vector2(-30f, 44f),
-            0f, 1f, "Wall_04");
-        AddCastleWall(plan, "Wall_West", new Vector2(-30f, 44f), new Vector2(-30f, -30f),
-            0f, 1f, "Wall_05");
+        // ① 성벽은 AddPerimeter 가 ㄱ자 여섯 변 전부에 두른다.
 
         // ② 배경 — 본성과 큰 탑. 전부 성벽 뒤라 밑동이 가려진다.
         plan.Props.Add(new PropPlacement(
@@ -372,49 +754,37 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement(
             "Gate_Keep", "SM_Gate", new Vector3(-24f, 0f, 39.5f), 180f));
 
-        // ③-b 서쪽 뜰 문턱(z=−2) — 옛 상단 경사로 둘을 대신하는 좁은 문이다. 좌우 담을
-        //      돌담으로 덮고 문기둥 등불로 <b>여기가 문</b>이라고 말한다.
-        //
-        //      <b>여기에는 <c>SM_Gate</c> 를 쓰지 않는다.</b> 9.2m 짜리라 지나간 직후
-        //      남동 9.8m 동안 플레이어를 덮는데(스테이지 1 ③ 의 계산), 성문과 달리 이
-        //      문턱은 <b>지나가는 문</b>이라 그 시간이 그대로 발생한다. 등불(2.72m)은 문을
-        //      지나는 순간에도 남동 3.3m 지점이라 시선 높이 3.13m 아래에 들어온다.
-        AddFenceRun(plan, "InnerGate_West", new Vector2(-30f, -2f), new Vector2(-23f, -2f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_InnerGateWest");
-        AddFenceRun(plan, "InnerGate_East", new Vector2(-13f, -2f), new Vector2(-4f, -2f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_InnerGateEast");
+        // ③-b 서쪽 뜰 문턱(z=−2)의 좌우 석벽은 AddInteriorLowWalls 가 세운다. 여기에
+        //      <c>SM_Gate</c> 를 쓰지 않는 이유는 그대로다 — 9.2m 짜리라 지나간 직후
+        //      남동 9.8m 동안 플레이어를 덮는데, 성문과 달리 이 문턱은 <b>지나가는 문</b>이라
+        //      그 시간이 그대로 발생한다. 등불(2.72m)은 문을 지나는 순간에도 시선 아래다.
 
-        // ④ 남쪽 회랑을 두 갈래로 가르는 덩어리 — 이 맵의 유일한 고리다. 8×12m 라 프리팹
-        //    하나로는 안 채워지고, <b>성벽으로 두르면 두께 4.18m 가 밖으로 나가</b> 위아래
-        //    통로를 2m 로 좁혀 버린다(계산). 그래서 천막 세 채를 모아 "막힌 구역"으로 만든다.
+        // ④ 남쪽 회랑을 두 갈래로 가르는 덩어리 — 이 맵의 유일한 고리다. 8×12m 라
+        //    <b>길쭉하지 않아 석벽이 아니라 짐더미</b>로 덮인다(AddCoverPile). 천막 두 채를
+        //    그 안에 세워 "막힌 구역"의 뼈대를 만든다 — 상자만으로는 8×12 가 안 채워진다.
         plan.Props.Add(new PropPlacement("Block_Shelter1", "SM_Shelter",
             new Vector3(-6f, 0f, -22f), 10f));
         plan.Props.Add(new PropPlacement("Block_Shelter2", "SM_Shelter",
             new Vector3(-6.5f, 0f, -15f), 195f));
         plan.Props.Add(new PropPlacement("Block_Timbers", "SM_TimbersS",
             new Vector3(-3f, 0f, -18.5f), 5f));
-        AddCrateCluster(plan, "Block_Crates", new Vector3(-8.5f, 0f, -18.5f), 4, 2.2f);
-        plan.HiddenGreybox.Add("Cover_InnerBlock");
 
-        // ⑤ 입구 ↔ 회랑 칸막이 — 북쪽에 폭 10m 문을 남겨 둔 벽이다.
-        AddFenceRun(plan, "Entry_Divider", new Vector2(19f, -28f), new Vector2(19f, -14f),
-            0f, "SM_WickerFence", WickerFenceLength, "Cover_EntryDivider", true, 0.62f);
+        // ⑤ 입구 ↔ 회랑 칸막이 — 석벽 옆에 나무 울타리를 덧대 "임시로 막아 둔 곳"으로.
+        AddFenceRun(plan, "Entry_Rail", new Vector2(20.8f, -28f), new Vector2(20.8f, -14f),
+            0f, "SM_WickerFence", WickerFenceLength, null, true, 0.62f);
 
-        // ⑥ 나머지 엄폐물.
-        AddCrateCluster(plan, "Corner_Boxes", new Vector3(-24f, 0f, -17f), 4, 1.4f);
-        plan.HiddenGreybox.Add("Cover_CornerBox");
-
-        AddCrateCluster(plan, "West_Boxes", new Vector3(-24f, 0f, 16f), 5, 1.8f);
-        plan.HiddenGreybox.Add("Cover_WestBox");
+        // ⑥ 모서리 중정·서쪽 뜰의 엄폐물은 AddCoverPile 이 채운다(둘 다 덩어리 판정).
 
         // 동상 — <b>축소를 되돌려 원본 크기로 세운다.</b> 0.55 로 줄였던 것은 3m 단 위에
         // 올린 총 높이 10.75m 가 최심부 광장의 시선 높이 8.68m 를 넘었기 때문이고, 그때
         // 통과한 실루엣 높이가 <b>7.65m</b>였다. 단이 사라진 지금 원본 7.75m 가 그 값과
         // 사실상 같으므로 줄일 이유가 없어졌다 — 오히려 최심부의 유일한 큰 단품이라
         // 작아진 채로 두면 광장이 허전해진다.
+        //
+        // Cover_KeepStatue 는 3×3 덩어리라 짐더미로 덮이고, 동상은 그 한가운데 선다 —
+        // 최심부 광장의 유일한 큰 단품이라 자리를 비켜 두면 광장이 허전해진다.
         plan.Props.Add(new PropPlacement("Keep_Statue", "SM_Statue7",
             new Vector3(-10f, 0f, 26f), 200f));
-        plan.HiddenGreybox.Add("Cover_KeepStatue");
 
         // ⑦ 서쪽 뜰 문턱의 문기둥 — 열린 폭(x −23~−13)의 양 끝을 밝혀 <b>지나갈 자리</b>를
         //    가리킨다. 옛 경사로 초입을 밝히던 등불 둘이 그대로 이 자리로 옮겨 왔다.
@@ -472,25 +842,27 @@ public static class BattleStageDressingLayouts
     ///
     /// <para>길이가 <see cref="CastleWallLength"/> 의 배수가 아니면 X 스케일로 흡수한다 —
     /// 벽을 잘라 낼 수는 없고, 남기면 이음매에 틈이 보이기 때문이다.</para>
+    ///
+    /// <para><b>Y 스케일은 언제나 1 이다.</b> 예전에는 스테이지 1 북쪽 벽만 1.5 로 키워
+    /// 8.8m 로 세웠는데, 그 한 장 때문에 둘레 높이가 두 종류가 됐다. 목적지를 크게 보이게
+    /// 하는 일은 <b>뒤에 세운 탑들</b>이 이미 하고 있으므로 벽은 한 높이로 둔다.</para>
+    ///
+    /// <para><b>짧으면 조용히 건너뛰지 않고 던진다.</b> 예전에는 건너뛰었고, 그래서 3m 짜리
+    /// 변 두 개가 민짜 greybox 로 남아 있는데도 생성은 성공으로 끝났다. 레이아웃 검증
+    /// (규칙 ⑨-a)이 먼저 잡지만, 모서리를 밀다가 짧아지는 경우는 여기서만 드러난다.</para>
     /// </summary>
-    /// <param name="heightScale">
-    /// Y 스케일. 단(Platform) 위에 서는 벽은 지면에 세우면 위로 나오는 부분이 짧아져
-    /// 성벽으로 안 읽히므로, 그만큼 키운다.
-    /// </param>
-    /// <param name="greyboxName">이 성벽이 대신 그려 주는 greybox 벽의 이름.</param>
-    static void AddCastleWall(
-        DressingPlan plan,
-        string prefix,
-        Vector2 a,
-        Vector2 b,
-        float groundY,
-        float heightScale,
-        string greyboxName)
+    static void AddRampartRun(DressingPlan plan, string prefix, Vector2 a, Vector2 b)
     {
         Vector2 delta = b - a;
         float length = delta.magnitude;
-        if (length < MinCastleWallRun)
-            return;
+        if (length < BattleStageLayouts.MinRampartRun)
+        {
+            throw new System.InvalidOperationException(
+                $"{prefix}: 밀어낸 뒤 길이가 {length:0.0}m 로 " +
+                $"최소 {BattleStageLayouts.MinRampartRun}m 아래다. " +
+                "이웃 변의 이격 차가 너무 커서 모서리가 변을 잡아먹었다 — " +
+                "BattleStageLayouts 의 폴리곤을 고쳐라.");
+        }
 
         Vector2 direction = delta / length;
         float yaw = Mathf.Atan2(direction.y, -direction.x) * Mathf.Rad2Deg;
@@ -499,18 +871,31 @@ public static class BattleStageDressingLayouts
         float segment = length / count;
         float scaleX = segment / CastleWallLength;
 
+        Vector2 inward = -new Vector2(direction.y, -direction.x);
+
         for (int i = 0; i < count; i++)
         {
             Vector2 point = a + direction * (segment * i);
             plan.Props.Add(new PropPlacement(
                 $"{prefix}_{i:00}",
                 "SM_CastleWall",
-                new Vector3(point.x, groundY, point.y),
+                new Vector3(point.x, 0f, point.y),
                 yaw,
-                new Vector3(scaleX, heightScale, 1f)));
-        }
+                new Vector3(scaleX, 1f, 1f)));
 
-        plan.HiddenGreybox.Add(greyboxName);
+            // 이음매마다 버트레스를 세워 <b>판이 이어 붙은 자리를 가린다.</b> 같은 팩의
+            // 성벽 부속이라 재질이 어긋나지 않고, 일정 간격으로 서면 긴 벽이 길이로
+            // 읽힌다. 4.94m 라 이격을 지킨 자리에서는 절대 가리지 못한다(계산).
+            if (i == 0)
+                continue;
+
+            Vector2 seam = point + inward * 0.5f;
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_Support_{i:00}",
+                "SM_CastleWallSupport",
+                new Vector3(seam.x, 0f, seam.y),
+                yaw + 90f));
+        }
     }
 
     /// <summary>
