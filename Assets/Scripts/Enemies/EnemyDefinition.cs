@@ -18,16 +18,19 @@ using UnityEngine;
 [CreateAssetMenu(menuName = "NAN2026/Enemy Definition", fileName = "Enemy_")]
 public sealed class EnemyDefinition : ScriptableObject
 {
-    /// <summary>§6-3 의 3유형. 지금은 <see cref="Chaser"/> 만 구현돼 있다.</summary>
+    /// <summary>§6-3 의 3유형. 셋 다 구현돼 있다.</summary>
     public enum Archetype
     {
         /// <summary>추격형 — 플레이어에게 접근해 근접 공격. 물량 담당.</summary>
         Chaser,
 
-        /// <summary>사격형 — 일정 거리를 유지하며 투사체 발사. (미구현 — 자리만)</summary>
+        /// <summary>사격형 — 일정 거리를 유지하며 투사체 발사.</summary>
         Shooter,
 
-        /// <summary>돌진형 — 예비 동작 후 직선 돌진. (미구현 — 자리만)</summary>
+        /// <summary>
+        /// 돌진형 — 예비 동작 후 직선 돌진. 쿨다운 중에는 추격형처럼 근접 공격한다
+        /// (그러지 않으면 코앞의 플레이어를 두고 3초간 가만히 서 있는다).
+        /// </summary>
         Charger,
     }
 
@@ -64,8 +67,31 @@ public sealed class EnemyDefinition : ScriptableObject
     [Tooltip("화살 비행 속도(m/s). 느릴수록 옆걸음으로 피하기 쉽다")]
     [Min(1f)] public float projectileSpeed = 12f;
 
-    [Header("Charger 전용 — 자리만 (미구현)")]
-    [Tooltip("돌진 전 예비 동작 시간(초). 회피 유도가 이 유형의 존재 이유다(§6-3)")]
+    [Header("Charger 전용")]
+    [Tooltip("이 거리 안에 대상이 들어오면 돌진을 건다. attackRange 보다 충분히 " +
+             "멀어야 의미가 있다 — 붙고 나서 걸면 피할 거리가 없다. aggroRange(8) " +
+             "안이어야 추격이 시작된 뒤에 걸린다")]
+    [Min(0.1f)] public float chargeTriggerRange = 7f;
+
+    [Tooltip("돌진 전 예비 동작 시간(초). 회피 유도가 이 유형의 존재 이유다(§6-3) — " +
+             "이 시간이 곧 플레이어가 '읽고 비킬' 시간이다")]
     [Min(0f)] public float chargeWindupSeconds = 0.8f;
+
     [Min(0f)] public float chargeSpeed = 12f;
+
+    [Tooltip("한 번의 돌진으로 나아가는 거리(m). 트리거 거리보다 길어야 대상을 " +
+             "지나쳐 간다 — 딱 맞으면 대상 앞에 정확히 멈춰 서서 후딜을 얻어맞는다")]
+    [Min(0.1f)] public float chargeDistance = 9f;
+
+    [Tooltip("돌진에 스치는 판정 폭(m). 넓으면 옆으로 비켜도 맞아 회피가 무의미해지고, " +
+             "좁으면 정면으로 서 있어도 지나쳐 간다")]
+    [Min(0.1f)] public float chargeWidth = 1.4f;
+
+    [Tooltip("돌진이 끝난 뒤 무방비로 서 있는 시간(초). 이것이 플레이어의 반격 창이다 — " +
+             "0 이면 피해도 얻는 것이 없어 비킬 이유가 사라진다")]
+    [Min(0f)] public float chargeRecoverSeconds = 1f;
+
+    [Tooltip("돌진과 돌진 사이의 최소 간격(초). §6-3 의 '간헐적' — 계속 돌진하면 " +
+             "붙어서 때릴 틈이 없다")]
+    [Min(0f)] public float chargeCooldownSeconds = 3f;
 }

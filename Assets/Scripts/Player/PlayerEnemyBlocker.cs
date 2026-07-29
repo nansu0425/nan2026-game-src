@@ -118,6 +118,11 @@ public sealed class PlayerEnemyBlocker : MonoBehaviour
             if (blocker == null)
                 continue;
 
+            // 예외를 요청한 콜라이더는 이번 프레임에 없는 것으로 친다 — 무엇이 왜
+            // 예외인지는 여기서 알지 않는다(PlayerBlockerExemptions 참조).
+            if (PlayerBlockerExemptions.Contains(blocker))
+                continue;
+
             Vector3 delta = position - blocker.transform.position;
             delta.y = 0f;
 

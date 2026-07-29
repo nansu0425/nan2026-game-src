@@ -282,9 +282,16 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
             if (enemy == null || !waveHitEnemies.Add(enemy))
                 continue;
 
+            // 광역기는 모든 적에게 같은 기준점(파동 중심)을 넘긴다 — 그대로 두면
+            // 여러 마리를 때려도 타격 이펙트가 전부 한 점에서 튄다. 각자 맞은
+            // 자리와, 파동이 나아간 방향을 함께 넘긴다.
             enemy.TakeDamage(
                 waveDamage,
-                new DamageInfo(playerController.gameObject, center));
+                new DamageInfo(
+                    playerController.gameObject,
+                    center,
+                    candidate.ClosestPoint(center),
+                    rotation * Vector3.forward));
         }
     }
 
@@ -350,9 +357,16 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
                 continue;
 
             shockwaveHitEnemies.Add(enemy);
+
+            // 충격파는 원점에서 바깥으로 퍼지므로 그 방향이 곧 타격 방향이다.
+            // offset 은 위에서 이미 원점 → 표면점으로 구해 둔 것을 재사용한다.
             enemy.TakeDamage(
                 shockwaveDamage,
-                new DamageInfo(playerController.gameObject, impactOrigin));
+                new DamageInfo(
+                    playerController.gameObject,
+                    impactOrigin,
+                    candidate.ClosestPoint(impactOrigin),
+                    offset));
         }
     }
 

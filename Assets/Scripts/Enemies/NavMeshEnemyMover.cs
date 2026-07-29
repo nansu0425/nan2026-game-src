@@ -52,6 +52,15 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     float ringAngleOffset;
     bool warnedOffNavMesh;
 
+    /// <summary>
+    /// 돌진 중인가. <see cref="moving"/> 과 <b>별개의 축</b>이다 — 돌진은 에이전트의
+    /// 조향을 끈 채 우리가 직접 변위를 넣는 이동이라, 조향이 켜진 평소 이동과 같은
+    /// 플래그로 다룰 수 없다.
+    /// </summary>
+    bool charging;
+    Vector3 chargeDirection;
+    float chargeSpeed;
+
     /// <summary>이만큼(도) 넘게 각도가 바뀌어야 즉시 재탐색한다.</summary>
     const float RepathAngleThreshold = 12f;
 
@@ -110,6 +119,14 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
 
     void Update()
     {
+        // 돌진은 대상과 무관하게 끝까지 간다 — 아래의 target 검사보다 먼저 와야 하고,
+        // isStopped 재강제(조향 복구)에 걸려도 안 된다.
+        if (charging)
+        {
+            UpdateCharge();
+            return;
+        }
+
         if (target == null)
             return;
 
@@ -190,6 +207,11 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     {
         moving = false;
 
+        // 돌진도 함께 끊는다. 사망이 이 경로를 타는데, 여기서 안 끊으면
+        // 시체가 초속 12m 로 계속 미끄러진다.
+        charging = false;
+        chargeSpeed = 0f;
+
         if (!agent.isOnNavMesh)
             return;
 
@@ -210,10 +232,81 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         agent.speed = speed;
     }
 
+    /// <summary>
+    /// 조향을 끄고 직접 변위를 넣는 모드로 들어간다.
+    ///
+    /// <para><b><see cref="NavMeshAgent.Move"/> 를 쓰는 이유</b> — transform 을 직접
+    /// 옮기면 에이전트와 어긋나고, 목적지를 주면 경로가 곡선이 된다. <c>Move</c> 는
+    /// 우리가 준 변위를 <b>NavMesh 면으로 투영</b>해 주므로 방향은 우리 것이면서
+    /// 벽·낭떠러지는 Unity 가 막아 준다.</para>
+    /// </summary>
+    public void StartCharging(Vector3 worldDirection, float speed)
+    {
+        Vector3 flat = worldDirection;
+        flat.y = 0f;
+
+        if (flat.sqrMagnitude <= 0.0001f)
+        {
+            Debug.LogWarning(
+                "[Enemy] 돌진 방향이 비어 있습니다. 돌진을 시작하지 않습니다.", this);
+            return;
+        }
+
+        chargeDirection = flat.normalized;
+        chargeSpeed = Mathf.Max(0f, speed);
+        charging = true;
+
+        // 조향이 우리 변위와 싸우지 않도록 완전히 끈다. moving 을 내리는 것은
+        // Update 최상단 분기가 돌진을 먼저 처리하므로 형식적이지만, 돌진이 끝난 뒤
+        // ResumeMoving 을 부르지 않으면 안 움직인다는 사실을 상태로 남겨 둔다.
+        moving = false;
+
+        if (!agent.isOnNavMesh)
+            return;
+
+        agent.isStopped = true;
+        agent.velocity = Vector3.zero;
+    }
+
+    void UpdateCharge()
+    {
+        if (!agent.isOnNavMesh)
+        {
+            WarnOffNavMeshOnce();
+            return;
+        }
+
+        agent.Move(chargeDirection * (chargeSpeed * Time.deltaTime));
+    }
+
+    public void StopCharging()
+    {
+        if (!charging)
+            return;
+
+        charging = false;
+        chargeSpeed = 0f;
+
+        if (agent.isOnNavMesh)
+            agent.velocity = Vector3.zero;
+
+        // 돌진으로 위치가 크게 바뀌었다. 다음 갱신 주기를 기다리면 지나쳐 온 자리를
+        // 향해 한 박자 되돌아가는 것처럼 보인다.
+        nextRepathAt = 0f;
+    }
+
+    /// <summary>
+    /// <b>돌진 중에는 <see cref="NavMeshAgent.velocity"/> 를 읽으면 안 된다</b> —
+    /// <see cref="NavMeshAgent.Move"/> 는 이 값을 갱신하지 않으므로 0 이 나오고,
+    /// 로코모션 블렌드가 0 을 받아 <b>초속 12m 로 날아가는 적이 Idle 포즈</b>가 된다.
+    /// </summary>
     public float CurrentPlanarSpeed
     {
         get
         {
+            if (charging)
+                return chargeSpeed;
+
             if (!agent.isOnNavMesh)
                 return 0f;
 
@@ -272,7 +365,9 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
 
         agent.Warp(position);
 
-        // 풀 재사용 직후 이전 판의 경로·타이밍이 남지 않게 한다.
+        // 풀 재사용 직후 이전 판의 돌진·경로·타이밍이 남지 않게 한다.
+        charging = false;
+        chargeSpeed = 0f;
         nextRepathAt = Time.time +
             repathInterval * (instanceIndex % 7) / 7f;
         warnedOffNavMesh = false;

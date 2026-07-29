@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// 컨트롤러가 어떤 클립을 어느 변형 인덱스에 넣었는지 <b>명시로</b> 적어 둔 목록.
-/// 셋업(<c>SkeletonEnemyControllerBuilder</c>)이 컨트롤러를 만들면서 같은 값으로
+/// 셋업(<c>EnemyControllerBuilder</c>)이 컨트롤러를 만들면서 같은 값으로
 /// 채우고, 런타임의 <see cref="EnemyAnimator"/> 가 클립 길이를 캐시할 때 읽는다.
 ///
 /// <para><b>왜 있는가 — 이름 규칙을 걷어내기 위해서다.</b> 예전에는 런타임이
@@ -34,9 +34,20 @@ public sealed class EnemyAnimationClipManifest : MonoBehaviour
     [Tooltip("사망 변형. 순서가 곧 DeathVariant 값이다")]
     [SerializeField] string[] deathClipNames = Array.Empty<string>();
 
+    [Tooltip("돌진 예비 동작 클립(돌진형만). 런타임이 이 길이로 재생 배율을 계산해 " +
+             "예비 모션을 chargeWindupSeconds 에 정확히 맞춘다")]
+    [SerializeField] string chargeWindupClipName;
+
+    [Tooltip("돌진 중 상체를 덮는 레이어 이름(돌진형만). 런타임이 이름으로 레이어 " +
+             "인덱스를 찾아 weight 를 올린다 — 인덱스를 박으면 레이어가 하나 늘 때 " +
+             "조용히 엉뚱한 레이어를 켠다")]
+    [SerializeField] string[] chargeUpperLayerNames = Array.Empty<string>();
+
     public string AttackClipName => attackClipName;
     public IReadOnlyList<string> DamageClipNames => damageClipNames;
     public IReadOnlyList<string> DeathClipNames => deathClipNames;
+    public string ChargeWindupClipName => chargeWindupClipName;
+    public IReadOnlyList<string> ChargeUpperLayerNames => chargeUpperLayerNames;
 
 #if UNITY_EDITOR
     /// <summary>
@@ -44,11 +55,17 @@ public sealed class EnemyAnimationClipManifest : MonoBehaviour
     /// 손으로 맞추는 인스펙터 필드가 아니라 이 경로로만 쓴다.
     /// </summary>
     public void EditorWrite(
-        string attackClip, string[] damageClips, string[] deathClips)
+        string attackClip,
+        string[] damageClips,
+        string[] deathClips,
+        string chargeWindupClip,
+        string[] chargeUpperLayers)
     {
         attackClipName = attackClip;
         damageClipNames = damageClips ?? Array.Empty<string>();
         deathClipNames = deathClips ?? Array.Empty<string>();
+        chargeWindupClipName = chargeWindupClip;
+        chargeUpperLayerNames = chargeUpperLayers ?? Array.Empty<string>();
     }
 #endif
 }

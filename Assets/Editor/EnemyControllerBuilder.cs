@@ -1,13 +1,17 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 
 /// <summary>
-/// 스켈레톤 계열 적의 AnimatorController 를 만든다. 유형(근접·사격)이 다른 것은
-/// <b>공격 클립 하나</b>뿐이고 로코모션·피격·사망 구조는 같으므로, 그 차이만
+/// 적의 AnimatorController 를 만든다. 유형(근접·사격·돌진)이 다른 것은 <b>공격 클립
+/// 하나</b>와 돌진 레이어의 유무뿐이고 로코모션·피격·사망 구조는 같으므로, 그 차이만
 /// 필드로 받고 나머지는 여기서 한 번만 정의한다.
+///
+/// <para><b>스켈레톤 전용이 아니다</b> — 돌진형(BookHeadMonster)이 같은 구조를 쓰면서
+/// 이름에서 <c>Skeleton</c> 을 뗐다(2026-07-29). 클립 검색 루트만 유형별로 다르다.</para>
 ///
 /// <para><b>클립 이름을 런타임이 해석하지 않는다.</b> 여기서 넣은 목록을 그대로
 /// <see cref="EnemyAnimationClipManifest"/> 에 적어 Visual 프리팹에 붙이므로
@@ -19,7 +23,7 @@ using UnityEngine;
 /// <c>Speed</c> · <c>AttackSpeed</c> · <c>Attack</c> · <c>Damage</c> ·
 /// <c>DamageVariant</c> · <c>Dead</c> · <c>DeathVariant</c>.</para>
 /// </summary>
-public sealed class SkeletonEnemyControllerBuilder
+public sealed class EnemyControllerBuilder
 {
     /// <summary>
     /// 클립을 찾는 폴더. <b>Human 팩이 반드시 들어간다</b> — 사격 클립뿐 아니라
@@ -79,13 +83,69 @@ public sealed class SkeletonEnemyControllerBuilder
     /// </summary>
     public string WalkClipName = "Skeleton@Walk01 - Forward";
 
+    /// <summary>
+    /// 달리기 클립. <b>돌진형에만 필요하다</b> — 돌진 속도(12m/s)가 <c>Speed</c> 로
+    /// 들어오는데 블렌드 트리의 마지막 임계값이 걷기×1.8(≈2.3m/s)이면, 초속 12m 로
+    /// 날아가는 적이 <b>빠른 걸음</b>을 걷는다. 비우면 걷기까지만 만든다.
+    /// </summary>
+    public string RunClipName;
+
+    /// <summary>달리기 클립의 재생 배율. 클립 원속도보다 빠르게 돌려 보폭을 맞춘다.</summary>
+    public float RunPlaybackRate = 1.6f;
+
+    /// <summary>
+    /// 달리기가 <b>완전히</b> 나오는 속도(m/s). 돌진 속도를 그대로 넣는다 — 그래야
+    /// 돌진 중에 정확히 달리기가 된다.
+    /// </summary>
+    public float RunThresholdSpeed = 12f;
+
     /// <summary>유형이 갈리는 유일한 클립.</summary>
     public string AttackClipName;
 
     public string[] DamageClipNames = DefaultDamageClipNames;
     public string[] DeathClipNames = DefaultDeathClipNames;
 
+    /// <summary>
+    /// 돌진 예비 동작 클립. <b>비우면 돌진 관련 파라미터·상태·레이어가 통째로
+    /// 생기지 않는다</b> — 추격형·사격형 컨트롤러에 쓰지 않는 구조가 남지 않게.
+    /// </summary>
+    public string ChargeWindupClipName;
+
+    /// <summary>
+    /// 돌진 중 <b>상체에만</b> 얹는 레이어들. 하체(달리기)는 Base Layer 의 로코모션
+    /// 블렌드가 그대로 그린다 — 돌진 속도가 <c>Speed</c> 로 들어오므로 별도 상태가
+    /// 필요 없다.
+    ///
+    /// <para>양팔을 각각 다른 레이어로 두는 것은 <b>미러 클립</b>을 쓰기 위해서다.
+    /// 한 팔짜리 클립 하나로 양팔을 만들면 신규 에셋이 0 이다.</para>
+    /// </summary>
+    public ChargeUpperLayerSetting[] ChargeUpperLayers =
+        Array.Empty<ChargeUpperLayerSetting>();
+
+    /// <summary>상체 레이어 하나의 설정.</summary>
+    public struct ChargeUpperLayerSetting
+    {
+        public string Name;
+        public string MaskPath;
+        public string ClipName;
+
+        /// <summary>
+        /// 재생 시작 위상(0~1). 양팔이 정확히 같은 위상으로 움직이면 로봇처럼
+        /// 보이므로 한쪽을 어긋나게 한다.
+        /// </summary>
+        public float CycleOffset;
+
+        /// <summary>
+        /// 재생 배율. <b>1 이면 한 번 휘젓다가 돌진이 끝난다</b> — 클립(1.33초)이
+        /// 돌진(0.75초)보다 길기 때문이다. 배율을 올려야 짧은 돌진 동안 팔이 여러 번
+        /// 오간다. 0 이하면 1 로 본다.
+        /// </summary>
+        public float PlaybackRate;
+    }
+
     AnimatorController controller;
+
+    bool HasCharge => !string.IsNullOrEmpty(ChargeWindupClipName);
 
     /// <summary>
     /// 컨트롤러의 <b>내용만 갈아끼운다 — 에셋 파일과 GUID 는 유지한다.</b>
@@ -102,7 +162,7 @@ public sealed class SkeletonEnemyControllerBuilder
     public AnimatorController Build()
     {
         ValidateSettings();
-        SkeletonEnemySetupShared.EnsureParentFolder(ControllerPath);
+        EnemySetupShared.EnsureParentFolder(ControllerPath);
 
         controller =
             AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
@@ -142,6 +202,18 @@ public sealed class SkeletonEnemyControllerBuilder
         controller.AddParameter(
             "DeathVariant", AnimatorControllerParameterType.Int);
 
+        if (HasCharge)
+        {
+            controller.AddParameter(
+                "ChargeWindup", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter(
+                "Charging", AnimatorControllerParameterType.Bool);
+            controller.AddParameter(
+                "ChargeWindupSpeed", AnimatorControllerParameterType.Float);
+        }
+
+        // 레이어 0 을 이름으로 잡지 않고 인덱스로 잡는다 — 새로 만든 컨트롤러의
+        // 기본 레이어 이름은 Unity 가 정하고, 재빌드 경로에서만 우리가 붙인다.
         AnimatorStateMachine machine = controller.layers[0].stateMachine;
 
         AnimatorState locomotion = CreateLocomotionState(machine);
@@ -156,6 +228,12 @@ public sealed class SkeletonEnemyControllerBuilder
         CreateDeathStates(machine);
         CreateDamageStates(machine, locomotion, attack);
 
+        if (HasCharge)
+        {
+            CreateChargeWindupState(machine, locomotion);
+            CreateChargeUpperLayers();
+        }
+
         EditorUtility.SetDirty(controller);
         return controller;
     }
@@ -169,9 +247,21 @@ public sealed class SkeletonEnemyControllerBuilder
         if (DeathClipNames == null || DeathClipNames.Length == 0)
             throw new InvalidOperationException("DeathClipNames 가 비었습니다.");
 
-        // 상태 이름을 클립 이름으로 쓰므로 중복은 상태 충돌이 된다.
+        // 상체 레이어만 있고 예비 클립이 없으면 레이어가 통째로 생기지 않는다.
+        // 조용히 빠지면 "돌진하는데 팔이 안 움직인다"로만 보인다.
+        if (!HasCharge && ChargeUpperLayers.Length > 0)
+        {
+            throw new InvalidOperationException(
+                "ChargeUpperLayers 를 지정했으나 ChargeWindupClipName 이 비었습니다.");
+        }
+
+        // 상태 이름을 클립 이름으로 쓰므로 중복은 상태 충돌이 된다. 돌진 예비도
+        // Base Layer 의 상태이므로 함께 센다(상체 클립은 별도 레이어라 무관하다).
         string[] all = DeathClipNames
             .Concat(DamageClipNames ?? Array.Empty<string>())
+            .Concat(HasCharge
+                ? new[] { ChargeWindupClipName }
+                : Array.Empty<string>())
             .ToArray();
         string duplicate = all
             .GroupBy(n => n, StringComparer.Ordinal)
@@ -184,7 +274,7 @@ public sealed class SkeletonEnemyControllerBuilder
     }
 
     AnimationClip Clip(string clipName) =>
-        SkeletonEnemySetupShared.FindRequiredClip(clipName, ClipSearchRoots);
+        EnemySetupShared.FindRequiredClip(clipName, ClipSearchRoots);
 
     /// <summary>
     /// Idle 과 Walk 를 <c>Speed</c>(m/s)로 섞는다. 같은 걷기 클립을 배율 1 과
@@ -215,7 +305,7 @@ public sealed class SkeletonEnemyControllerBuilder
         };
         AssetDatabase.AddObjectToAsset(tree, controller);
 
-        tree.children = new[]
+        List<ChildMotion> children = new()
         {
             new ChildMotion { motion = idle, threshold = 0f, timeScale = 1f },
             new ChildMotion
@@ -229,6 +319,22 @@ public sealed class SkeletonEnemyControllerBuilder
                 timeScale = MaxWalkPlaybackRate,
             },
         };
+
+        if (!string.IsNullOrEmpty(RunClipName))
+        {
+            // 임계값이 오름차순이 아니면 블렌드 트리가 조용히 뒤엉킨다.
+            float runThreshold = Mathf.Max(
+                RunThresholdSpeed, walkSpeed * MaxWalkPlaybackRate + 0.01f);
+
+            children.Add(new ChildMotion
+            {
+                motion = Clip(RunClipName),
+                threshold = runThreshold,
+                timeScale = RunPlaybackRate,
+            });
+        }
+
+        tree.children = children.ToArray();
 
         state.motion = tree;
 
@@ -353,6 +459,108 @@ public sealed class SkeletonEnemyControllerBuilder
         }
     }
 
+    // ---- 돌진 -------------------------------------------------------------
+
+    /// <summary>
+    /// 예비 동작 상태. 재생 배율을 상수로 박지 않고 <c>ChargeWindupSpeed</c>
+    /// 파라미터로 받는 이유는 다른 곳과 같다 — <b>데이터가 애니메이션을 지배</b>한다.
+    /// 런타임이 <c>클립 길이 / EnemyDefinition.chargeWindupSeconds</c> 를 넣으므로,
+    /// 예비 시간을 밸런스로 조정해도 모션이 <b>정확히 그 길이에 맞춰</b> 따라온다
+    /// (2.0배를 손으로 박아 두면 0.8초를 건드리는 순간 어긋난다).
+    /// </summary>
+    void CreateChargeWindupState(
+        AnimatorStateMachine machine, AnimatorState locomotion)
+    {
+        AnimatorState windup = machine.AddState("ChargeWindup");
+        windup.motion = Clip(ChargeWindupClipName);
+        windup.speedParameterActive = true;
+        windup.speedParameter = "ChargeWindupSpeed";
+
+        AnimatorStateTransition enter = machine.AddAnyStateTransition(windup);
+        enter.hasExitTime = false;
+        enter.duration = 0.1f;
+        enter.canTransitionToSelf = false;
+        enter.AddCondition(AnimatorConditionMode.If, 0f, "ChargeWindup");
+        enter.AddCondition(AnimatorConditionMode.IfNot, 0f, "Dead");
+
+        // 돌진이 시작되면 하체는 로코모션으로 돌아간다 — 그때 Speed 에 돌진 속도가
+        // 들어오므로 블렌드 트리가 알아서 달리기를 그린다. 상체는 별도 레이어가 덮는다.
+        AnimatorStateTransition toLocomotion = windup.AddTransition(locomotion);
+        toLocomotion.hasExitTime = false;
+        toLocomotion.duration = 0.08f;
+        toLocomotion.AddCondition(AnimatorConditionMode.If, 0f, "Charging");
+
+        // 돌진이 취소되는 경로(방향을 못 잡아 후딜로 빠지는 경우)의 안전장치.
+        // 이게 없으면 예비 자세로 굳는다.
+        AnimatorStateTransition fallback = windup.AddTransition(locomotion);
+        fallback.hasExitTime = true;
+        fallback.exitTime = 0.98f;
+        fallback.duration = 0.15f;
+    }
+
+    /// <summary>
+    /// 상체 레이어. <b>기본 weight 는 0 이고 런타임이 올린다</b>
+    /// (<see cref="EnemyAnimator"/>) — 마스크가 걸린 Override 레이어는 weight 가 1 인
+    /// 동안 <c>Empty</c> 상태에서도 해당 본을 <b>bind pose 로 덮어쓴다</b>. 즉 weight 를
+    /// 1 로 두면 평소 걸을 때 팔이 뻣뻣하게 굳는다.
+    ///
+    /// <para><c>AddLayer(string)</c> 오버로드와 달리 <see cref="AnimatorControllerLayer"/>
+    /// 를 직접 만들 때는 <b>상태 머신을 손수 만들어 에셋에 붙여야 한다</b> — 안 하면
+    /// 레이어의 상태 머신이 null 인 채로 저장돼 컨트롤러가 깨진다.</para>
+    /// </summary>
+    void CreateChargeUpperLayers()
+    {
+        foreach (ChargeUpperLayerSetting setting in ChargeUpperLayers)
+        {
+            AvatarMask mask =
+                AssetDatabase.LoadAssetAtPath<AvatarMask>(setting.MaskPath);
+            if (mask == null)
+            {
+                throw new InvalidOperationException(
+                    $"아바타 마스크 '{setting.MaskPath}' 를 찾지 못했습니다.");
+            }
+
+            AnimatorStateMachine machine = new()
+            {
+                name = setting.Name,
+                hideFlags = HideFlags.HideInHierarchy,
+            };
+            AssetDatabase.AddObjectToAsset(machine, controller);
+
+            // 빈 상태를 기본으로 둔다. 상태를 하나만 두고 weight 로만 껐다 켜면
+            // 다음 돌진이 클립 중간부터 시작한다.
+            AnimatorState empty = machine.AddState("Empty");
+            machine.defaultState = empty;
+
+            AnimatorState swing = machine.AddState(setting.ClipName);
+            swing.motion = Clip(setting.ClipName);
+            swing.cycleOffset = setting.CycleOffset;
+            swing.speed = setting.PlaybackRate > 0f ? setting.PlaybackRate : 1f;
+
+            // 전이 시간은 0 이다. 팔이 켜지고 꺼지는 부드러움은 레이어 weight 를
+            // 런타임에서 올리고 내리는 쪽이 맡는다 — 여기서 크로스페이드하면
+            // bind pose(Empty)와 섞여 팔이 한 번 튄다.
+            AnimatorStateTransition enter = empty.AddTransition(swing);
+            enter.hasExitTime = false;
+            enter.duration = 0f;
+            enter.AddCondition(AnimatorConditionMode.If, 0f, "Charging");
+
+            AnimatorStateTransition exit = swing.AddTransition(empty);
+            exit.hasExitTime = false;
+            exit.duration = 0f;
+            exit.AddCondition(AnimatorConditionMode.IfNot, 0f, "Charging");
+
+            controller.AddLayer(new AnimatorControllerLayer
+            {
+                name = setting.Name,
+                stateMachine = machine,
+                avatarMask = mask,
+                blendingMode = AnimatorLayerBlendingMode.Override,
+                defaultWeight = 0f,
+            });
+        }
+    }
+
     /// <summary>
     /// Visual 프리팹에 Animator 설정과 클립 매니페스트를 함께 써넣는다.
     /// <b>컨트롤러를 만든 코드가 매니페스트도 쓴다</b> — 둘이 갈라지면 런타임의 클립
@@ -388,6 +596,8 @@ public sealed class SkeletonEnemyControllerBuilder
         manifest.EditorWrite(
             AttackClipName,
             (string[])(DamageClipNames ?? Array.Empty<string>()).Clone(),
-            (string[])DeathClipNames.Clone());
+            (string[])DeathClipNames.Clone(),
+            HasCharge ? ChargeWindupClipName : null,
+            ChargeUpperLayers.Select(layer => layer.Name).ToArray());
     }
 }

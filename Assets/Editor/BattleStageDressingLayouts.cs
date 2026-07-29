@@ -70,8 +70,6 @@ public static class BattleStageDressingLayouts
     {
         DressingPlan plan = new();
 
-        const float gateFieldHeight = 2.5f;
-
         // ① 성벽 — 보이는 변 중 긴 것에만 세운다.
         //
         //    다리 목의 어깨(변 2·14)는 <b>일부러 제외한다.</b> 길이는 10.5m 로 충분하지만
@@ -112,7 +110,7 @@ public static class BattleStageDressingLayouts
         //    여기는 맵의 북쪽 끝이고 플레이어가 그 앞에서 다음 구역으로 넘어가므로
         //    <b>가릴 시간이 없다.</b> 문을 지나 들어간다는 그림이 그대로 전환 연출이 된다.
         plan.Props.Add(new PropPlacement(
-            "Gate_Main", "SM_Gate", new Vector3(-6f, gateFieldHeight, 30f), 90f));
+            "Gate_Main", "SM_Gate", new Vector3(-6f, 0f, 30f), 90f));
 
         // ④ 다리 난간 — 레이아웃이 1.2m 로 잡아 둔 변(Always 로 양쪽 다 그린다)을 돌난간으로
         //    바꾼다. 돌난간은 1.82m 라 조금 높지만, 다리 한가운데 선 플레이어에게 난간은
@@ -170,14 +168,29 @@ public static class BattleStageDressingLayouts
 
         // ⑦ 성문 앞 짐더미 — 3×3 엄폐물이라 통·상자를 모아 채운다.
         plan.Props.Add(new PropPlacement("Gate_Crate", "SM_crate",
-            new Vector3(5.2f, gateFieldHeight, 29.4f), 15f));
+            new Vector3(5.2f, 0f, 29.4f), 15f));
         plan.Props.Add(new PropPlacement("Gate_Barrel", "SM_BarrelClosed",
-            new Vector3(6.7f, gateFieldHeight, 29.1f)));
+            new Vector3(6.7f, 0f, 29.1f)));
         plan.Props.Add(new PropPlacement("Gate_Box", "SM_WoodenBoxClosed",
-            new Vector3(5.6f, gateFieldHeight, 30.7f), 40f));
+            new Vector3(5.6f, 0f, 30.7f), 40f));
         plan.Props.Add(new PropPlacement("Gate_Bags", "SM_LinenBags",
-            new Vector3(6.9f, gateFieldHeight, 30.6f), -20f));
+            new Vector3(6.9f, 0f, 30.6f), -20f));
         plan.HiddenGreybox.Add("Cover_GateCrates");
+
+        // ⑦-b 성문 문턱 — 마당을 끊는 좌우 담(z=17)을 돌담으로 바꾼다. <b>여기가 이 맵의
+        //      진입 연출</b>이라 담을 그냥 두면 greybox 박스 두 개가 길을 막은 것으로 보인다.
+        //      담은 1.82m 로 엄폐물(1.2m)보다 높지만, 문 앞에 선 플레이어에게 이것은 남동
+        //      2m 안쪽이 아니라 <b>좌우로 뻗은 선</b>이라 시선을 덮지 않는다.
+        AddFenceRun(plan, "Threshold_West", new Vector2(-15f, 17f), new Vector2(-4.5f, 17f),
+            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_GateThresholdWest");
+        AddFenceRun(plan, "Threshold_East", new Vector2(2.5f, 17f), new Vector2(13f, 17f),
+            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_GateThresholdEast");
+
+        //      문기둥 등불은 <b>서쪽 한 짝만</b> 세운다. 2.72m 라 양쪽에 세우면 문을 지나는
+        //      플레이어의 남동 3m 안에 동쪽 것이 들어와 아슬아슬하게 걸리는데(계산 2.97m),
+        //      서쪽 것은 카메라 반대편이라 거리와 무관하게 절대 가리지 못한다.
+        plan.Props.Add(new PropPlacement("Threshold_Lantern", "SM_MedievalLanternBase",
+            new Vector3(-4.2f, 0f, 17f)));
 
         // ⑧ 등불 — <b>이 팩에서 빛을 내는 유일한 프리팹</b>이다
         //    (<c>SM_MedievalLanternBase</c> 안에 Point Light 가 들어 있다). 원본 씬의 온기는
@@ -191,7 +204,7 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("Lantern_Camp", "SM_MedievalLanternBase",
             new Vector3(-5.5f, 0f, -30.5f)));
         plan.Props.Add(new PropPlacement("Lantern_Gate", "SM_MedievalLanternBase",
-            new Vector3(-9.5f, gateFieldHeight, 28.5f)));
+            new Vector3(-9.5f, 0f, 28.5f)));
 
         // ⑨ 자연물 — 성 <b>바깥</b>이라 여기만 나무가 자란다(안뜰·본성은 포장된 땅이다).
         //    나무는 8.2m 로 높으므로 전부 서쪽 경계 바깥에 세운다. 캐노피가 성벽을 넘어
@@ -217,18 +230,16 @@ public static class BattleStageDressingLayouts
     /// 자연물에서 <b>사람이 쓰는 것</b>(마구간 · 창고 · 우물)으로 바뀐다. 스테이지 1 과의 이
     /// 대비가 "안으로 한 겹 들어왔다"를 말한다.
     ///
-    /// <para><b>성벽이 순찰로의 흉벽이 된다.</b> 레이아웃의 순찰로가 y=3.5 이고 성벽이 5.9m 라
-    /// 지면에 그냥 세우면 순찰로 위로 <b>2.4m</b> 가 남는다 — 사람 가슴 높이의 흉벽이고,
-    /// 실제 성의 wall-walk 와 같은 구조다. 스케일을 건드릴 필요가 없다.</para>
+    /// <para><b>성벽이 온전히 5.9m 로 선다.</b> 예전에는 이 벽이 y=3.5 순찰로의 흉벽 노릇을
+    /// 해서 위로 2.4m 만 나왔는데, 순찰로를 걷어낸 지금은 <b>지면에서 5.9m 가 통째로</b>
+    /// 보인다 — 안뜰이 더 깊이 둘러싸인 것으로 읽히므로 오히려 이 구역의 성격에 맞는다.
+    /// 스케일은 여전히 건드리지 않는다.</para>
     /// </summary>
     static DressingPlan BuildStage2(BattleStageLayouts.Layout layout)
     {
         DressingPlan plan = new();
 
-        const float rampart = 3.5f;
-        const float wellCourt = 1.2f;
-
-        // ① 성벽 — 보이는 네 변 전부. 순찰로가 서쪽·북쪽 팔이라 그 두 변이 특히 중요하다.
+        // ① 성벽 — 보이는 네 변 전부. 서쪽 변은 초소 회랑의 등을 받치므로 특히 중요하다.
         AddCastleWall(plan, "Wall_North", new Vector2(18f, 26f), new Vector2(-28f, 26f),
             0f, 1f, "Wall_04");
         AddCastleWall(plan, "Wall_West", new Vector2(-28f, 26f), new Vector2(-28f, -18f),
@@ -255,16 +266,16 @@ public static class BattleStageDressingLayouts
         //    경계의 구조물은 <b>카메라와 플레이어 사이</b>에 들어와 화면 아래 절반을 먹었다(실측).
         //    레이아웃이 이 변의 greybox 벽을 아예 안 그리는 것과 같은 이유다.
 
-        // ④ 우물 광장 — 중앙의 낮은 단(1.2m)이 동선을 갈라 고리를 만드는 자리다. 우물을
-        //    <b>정중앙에서 북으로 비켜</b> 놓는다. 정중앙이면 광장 북서에 선 플레이어의
-        //    남동 4m 에 2.67m 짜리가 오는데, 그 자리의 시선 높이가 3.8m 라 단(1.2m) 위의
-        //    우물 꼭대기(3.87m)가 아슬아슬하게 걸린다.
+        // ④ 우물 광장 — 좌우 담이 동선을 갈라 고리를 만드는 자리다. 우물은 <b>정중앙에서
+        //    북으로 비켜</b> 놓은 자리를 그대로 둔다. 단(1.2m)이 없어져 우물 꼭대기가
+        //    3.87m → 2.67m 로 내려왔으므로 옛 오클루전 여유가 그만큼 늘었을 뿐이고,
+        //    비켜 놓은 배치 자체는 광장 한가운데를 비워 두는 편이 나아서 유지한다.
         plan.Props.Add(new PropPlacement(
-            "Well_Center", "SM_Well1", new Vector3(-1f, wellCourt, 2.5f), 25f));
+            "Well_Center", "SM_Well1", new Vector3(-1f, 0f, 2.5f), 25f));
         plan.Props.Add(new PropPlacement(
-            "Well_Bucket", "SM_BarrelClosed", new Vector3(1.6f, wellCourt, 1.4f)));
+            "Well_Bucket", "SM_BarrelClosed", new Vector3(1.6f, 0f, 1.4f)));
         plan.Props.Add(new PropPlacement(
-            "Well_Trough", "SM_TimbersS", new Vector3(-3.4f, wellCourt, 0.6f), 70f));
+            "Well_Trough", "SM_TimbersS", new Vector3(-3.4f, 0f, 0.6f), 70f));
 
         // ⑤ 마구간(동북) — 나무 울타리로 칸을 나눈다. <c>SM_WickerFence</c> 는 2.21m 라
         //    엄폐물 기준(1.2m)보다 높으므로 0.62 로 눌러 1.37m 로 맞춘다.
@@ -292,19 +303,26 @@ public static class BattleStageDressingLayouts
         // ⑦ 남은 엄폐물 — 성문 안쪽 통과 우물 광장 좌우.
         AddCrateCluster(plan, "Gate_Barrels", new Vector3(12f, 0f, -22f), 4, 1.4f);
         plan.HiddenGreybox.Add("Cover_GateBarrels");
-        AddFenceRun(plan, "Well_FenceEast", new Vector2(9f, -9f), new Vector2(9f, -3f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_WellEast");
-        AddFenceRun(plan, "Well_FenceWest", new Vector2(-9f, 3f), new Vector2(-9f, 9f),
-            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_WellWest");
 
-        // ⑧ 등불 — 순찰로 위에 둘, 지상 동선에 둘. 순찰로는 사격형이 서는 자리라
-        //    <b>거기가 밝아야 위를 올려다볼 이유가 생긴다.</b>
-        plan.Props.Add(new PropPlacement("Lantern_RampartSouth", "SM_MedievalLanternBase",
-            new Vector3(-23.6f, rampart, 0f)));
-        plan.Props.Add(new PropPlacement("Lantern_RampartCorner", "SM_MedievalLanternBase",
-            new Vector3(-23.6f, rampart, 22f)));
+        //    우물 광장의 좌우 담 — 옛 단(1.2m)을 대신하는 엄폐물이라 <b>돌담으로 덮어야</b>
+        //    광장을 두른 낮은 담으로 읽힌다. 그냥 두면 greybox 박스 두 장이 된다.
+        AddFenceRun(plan, "Well_FenceEast", new Vector2(6f, -6f), new Vector2(6f, 6f),
+            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_WellCourtEast");
+        AddFenceRun(plan, "Well_FenceWest", new Vector2(-6f, 6f), new Vector2(-6f, -6f),
+            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_WellCourtWest");
+
+        //    초소 회랑을 안뜰에서 끊는 담.
+        AddFenceRun(plan, "GuardWalk_Fence", new Vector2(-18f, 7f), new Vector2(-18f, 21f),
+            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_GuardWalkDivider");
+
+        // ⑧ 등불 — 초소 회랑에 둘, 지상 동선에 둘. 회랑은 사격형이 서는 자리라
+        //    <b>거기가 밝아야 그쪽을 먼저 칠지 고를 이유가 생긴다.</b>
+        plan.Props.Add(new PropPlacement("Lantern_GuardWalkSouth", "SM_MedievalLanternBase",
+            new Vector3(-26f, 0f, 4f)));
+        plan.Props.Add(new PropPlacement("Lantern_GuardWalkNorth", "SM_MedievalLanternBase",
+            new Vector3(-26f, 0f, 22f)));
         plan.Props.Add(new PropPlacement("Lantern_Well", "SM_MedievalLanternBase",
-            new Vector3(4.5f, wellCourt, -3.5f)));
+            new Vector3(3.2f, 0f, -4f)));
         plan.Props.Add(new PropPlacement("Lantern_Gate", "SM_MedievalLanternBase",
             new Vector3(18f, 0f, -24f)));
         plan.Props.Add(new PropPlacement("Lantern_Stable", "SM_MedievalLanternBase",
@@ -332,8 +350,6 @@ public static class BattleStageDressingLayouts
     {
         DressingPlan plan = new();
 
-        const float upper = 3f;
-
         // ① 성벽 — 남쪽 회랑의 북벽 · 북쪽 끝 · 서쪽 74m.
         AddCastleWall(plan, "Wall_Cloister", new Vector2(42f, -4f), new Vector2(-4f, -4f),
             0f, 1f, "Wall_02");
@@ -354,7 +370,19 @@ public static class BattleStageDressingLayouts
 
         // ③ 본성 문 — 포탈이 선 자리. 여기를 지나면 게임이 끝난다.
         plan.Props.Add(new PropPlacement(
-            "Gate_Keep", "SM_Gate", new Vector3(-24f, upper, 39.5f), 180f));
+            "Gate_Keep", "SM_Gate", new Vector3(-24f, 0f, 39.5f), 180f));
+
+        // ③-b 서쪽 뜰 문턱(z=−2) — 옛 상단 경사로 둘을 대신하는 좁은 문이다. 좌우 담을
+        //      돌담으로 덮고 문기둥 등불로 <b>여기가 문</b>이라고 말한다.
+        //
+        //      <b>여기에는 <c>SM_Gate</c> 를 쓰지 않는다.</b> 9.2m 짜리라 지나간 직후
+        //      남동 9.8m 동안 플레이어를 덮는데(스테이지 1 ③ 의 계산), 성문과 달리 이
+        //      문턱은 <b>지나가는 문</b>이라 그 시간이 그대로 발생한다. 등불(2.72m)은 문을
+        //      지나는 순간에도 남동 3.3m 지점이라 시선 높이 3.13m 아래에 들어온다.
+        AddFenceRun(plan, "InnerGate_West", new Vector2(-30f, -2f), new Vector2(-23f, -2f),
+            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_InnerGateWest");
+        AddFenceRun(plan, "InnerGate_East", new Vector2(-13f, -2f), new Vector2(-4f, -2f),
+            0f, "SM_FenceStoneS", StoneFenceLength, "Cover_InnerGateEast");
 
         // ④ 남쪽 회랑을 두 갈래로 가르는 덩어리 — 이 맵의 유일한 고리다. 8×12m 라 프리팹
         //    하나로는 안 채워지고, <b>성벽으로 두르면 두께 4.18m 가 밖으로 나가</b> 위아래
@@ -376,27 +404,30 @@ public static class BattleStageDressingLayouts
         AddCrateCluster(plan, "Corner_Boxes", new Vector3(-24f, 0f, -17f), 4, 1.4f);
         plan.HiddenGreybox.Add("Cover_CornerBox");
 
-        AddCrateCluster(plan, "Upper_Boxes", new Vector3(-24f, upper, 16f), 5, 1.8f);
-        plan.HiddenGreybox.Add("Cover_UpperBox");
+        AddCrateCluster(plan, "West_Boxes", new Vector3(-24f, 0f, 16f), 5, 1.8f);
+        plan.HiddenGreybox.Add("Cover_WestBox");
 
-        // 동상 — <b>0.55 로 줄인다.</b> 원본 크기 7.75m 를 3m 단 위에 올리면 총 10.75m 인데,
-        // 최심부 광장에서 이것이 남동 9.2m 지점이라 그 자리의 시선 높이 8.68m 를 넘어
-        // <b>플레이어를 덮는다</b>(계산). 줄이면 7.65m 로 시선 아래에 들어온다.
+        // 동상 — <b>축소를 되돌려 원본 크기로 세운다.</b> 0.55 로 줄였던 것은 3m 단 위에
+        // 올린 총 높이 10.75m 가 최심부 광장의 시선 높이 8.68m 를 넘었기 때문이고, 그때
+        // 통과한 실루엣 높이가 <b>7.65m</b>였다. 단이 사라진 지금 원본 7.75m 가 그 값과
+        // 사실상 같으므로 줄일 이유가 없어졌다 — 오히려 최심부의 유일한 큰 단품이라
+        // 작아진 채로 두면 광장이 허전해진다.
         plan.Props.Add(new PropPlacement("Keep_Statue", "SM_Statue7",
-            new Vector3(-10f, upper, 26f), 200f, new Vector3(0.55f, 0.55f, 0.55f)));
+            new Vector3(-10f, 0f, 26f), 200f));
         plan.HiddenGreybox.Add("Cover_KeepStatue");
 
-        // ⑦ 상단 진입로 — 경사로 둘의 초입에 등불을 세워 <b>올라가는 길이라는 것</b>을 밝힌다.
-        plan.Props.Add(new PropPlacement("Lantern_RampWest", "SM_MedievalLanternBase",
-            new Vector3(-28f, 0f, -3f)));
-        plan.Props.Add(new PropPlacement("Lantern_RampEast", "SM_MedievalLanternBase",
-            new Vector3(-9.5f, 0f, -3f)));
+        // ⑦ 서쪽 뜰 문턱의 문기둥 — 열린 폭(x −23~−13)의 양 끝을 밝혀 <b>지나갈 자리</b>를
+        //    가리킨다. 옛 경사로 초입을 밝히던 등불 둘이 그대로 이 자리로 옮겨 왔다.
+        plan.Props.Add(new PropPlacement("Lantern_InnerGateWest", "SM_MedievalLanternBase",
+            new Vector3(-22.7f, 0f, -2f)));
+        plan.Props.Add(new PropPlacement("Lantern_InnerGateEast", "SM_MedievalLanternBase",
+            new Vector3(-13.3f, 0f, -2f)));
         plan.Props.Add(new PropPlacement("Lantern_Entry", "SM_MedievalLanternBase",
             new Vector3(33f, 0f, -8f)));
         plan.Props.Add(new PropPlacement("Lantern_Cloister", "SM_MedievalLanternBase",
             new Vector3(8f, 0f, -7f)));
         plan.Props.Add(new PropPlacement("Lantern_Plaza", "SM_MedievalLanternBase",
-            new Vector3(-13f, upper, 33f)));
+            new Vector3(-13f, 0f, 33f)));
 
         // ⑦-b 회랑의 기둥 열 — <b>"회랑"이라는 이름값을 하는 유일한 요소다.</b> 프롭을 아껴
         //     격을 만들려던 의도가 실제로는 <b>포장 바닥만 남은 빈 마당</b>이 됐다(실측).
@@ -422,7 +453,7 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("Banner_Cloister2", "SM_Banner4",
             new Vector3(10f, 0f, -5.2f), 180f));
         plan.Props.Add(new PropPlacement("Banner_West", "SM_Banner4",
-            new Vector3(-29f, upper, 30f), 90f));
+            new Vector3(-29f, 0f, 30f), 90f));
 
         AddRockCluster(plan, "Rock_Corner", new Vector3(-26f, 0f, -26f), 2);
 

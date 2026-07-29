@@ -156,7 +156,13 @@ public static class BattleStageDressing
         Debug.Log("NAN2026_BATTLE_STAGE_ATMOSPHERE: PASS - 분위기만 적용했습니다.");
     }
 
-    static void Apply()
+    /// <summary>
+    /// <b><see cref="BattleStageGreyboxSetup"/> 가 greybox 를 다시 만든 직후에도 부른다.</b>
+    /// greybox 생성은 자기가 만든 박스의 렌더러를 전부 켜므로 <b>드레싱이 꺼 둔 것까지 되살린다</b> —
+    /// 그래서 둘은 사실상 한 파이프라인이고, 사람이 순서를 기억해야만 성립하는 구조를 없앤다.
+    /// 자세한 사정은 <see cref="ApplyGreyboxVisibility"/> 주석.
+    /// </summary>
+    public static void Apply()
     {
         Scene scene = OpenBattleScene();
         ApplyAtmosphere(scene);
@@ -501,8 +507,14 @@ public static class BattleStageDressing
     /// 이쪽은 머티리얼 교체로 처리한다.</para>
     ///
     /// <para><see cref="BattleStageGreyboxSetup"/> 의 <c>EnsureBox</c> 가 렌더러를 항상 켜므로,
-    /// <b>Generate Greybox 를 돌린 뒤에는 이 드레싱도 다시 돌려야 한다.</b> 반대로 배치를
+    /// <b>Generate Greybox 를 돌리면 여기서 꺼 둔 것이 전부 되살아난다.</b> 반대로 배치를
     /// 물렸을 때 꺼진 채 남은 박스를 되살리는 것도 Generate Greybox 의 몫이다.</para>
+    ///
+    /// <para><b>그래서 <see cref="BattleStageGreyboxSetup.Generate"/> 가 끝에서 이 드레싱을
+    /// 이어 돌린다.</b> 예전에는 "greybox 를 돌렸으면 드레싱도 돌려라"를 사람이 기억해야 했고,
+    /// 실제로 커밋 <c>788475d</c> 에서 놓쳤다 — 시작 좌표만 고치려고 greybox 를 다시 돌린
+    /// 결과로 <b>박스 38개가 되살아나 성벽·엄폐물 프리팹 앞을 민짜 면으로 가렸다.</b>
+    /// 씬 파일의 꺼진 렌더러 수가 50/74 에서 12/74 로 떨어진 것이 그 흔적이다.</para>
     /// </summary>
     static void ApplyGreyboxVisibility(Transform stageRoot, DressingPlan plan)
     {
