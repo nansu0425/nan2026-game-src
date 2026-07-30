@@ -470,6 +470,20 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         if (PlanarDistanceToTarget() > definition.aggroRange)
             return;
 
+        BeginAggro();
+    }
+
+    /// <summary>
+    /// 대기 → 추격 전이(어그로). <b>두 경로가 공유한다</b> — 인식 반경 진입
+    /// (<see cref="UpdateIdle"/>)과 <b>피격</b>(<see cref="OnDamaged"/>). 어느 쪽이든
+    /// 이 순간이 "플레이어를 인식한" 시점이므로 <see cref="Aggroed"/> 를 발행한다
+    /// (발견 발성). 대상이 없으면(초기화 전) 아무 일도 하지 않는다.
+    /// </summary>
+    void BeginAggro()
+    {
+        if (target == null)
+            return;
+
         mover?.StartChasing(target);
         state = State.Chase;
         Aggroed?.Invoke(this);
@@ -916,6 +930,12 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     void OnDamaged(EnemyHealth _, DamageInfo info)
     {
+        // 어그로 범위 밖이어도 맞으면 즉시 추격을 건다 — 원거리·기습으로 때렸는데
+        // 적이 가만히 서 있으면 이상하다. 대기 상태에서만 (이미 교전 중이면 무의미).
+        // 경직 판정보다 먼저 — 경직이 쿨다운이거나 CC 중이어도 어그로는 걸려야 한다.
+        if (state == State.Idle)
+            BeginAggro();
+
         if (IsCrowdControlStunned)
             return;
 

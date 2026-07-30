@@ -261,6 +261,15 @@ public sealed class EnemyAnimator : MonoBehaviour
         if (animator == null)
             return;
 
+        // ★ 공격 속도를 트리거 직전에 다시 건다. AttackSpeed 파라미터의 컨트롤러
+        // 기본값이 0(멈춤)이라, 풀 리셋의 <see cref="ResetForPool"/> Rebind 가 이 값을
+        // 0 으로 되돌린다. <see cref="SetAttackInterval"/> 이 재설정하지만 —
+        // <b>WebGL(IL2CPP)에서는 Rebind 직후의 그 SetFloat 가 유실</b>돼, 재시작 후
+        // 공격 상태가 speed 0 으로 진입해 얼어붙는다(그 뒤 상태 머신 전체가 멈춘다 —
+        // 죽는 모션만 any-state 전이라 살아난다). 공격하는 순간에 걸면 확실하다.
+        // <see cref="attackPlaybackRate"/> 는 C# 필드라 Rebind 에 안 지워지고 항상
+        // 유효하다(기본 1).
+        animator.SetFloat(AttackSpeedParameter, attackPlaybackRate);
         animator.ResetTrigger(AttackParameter);
         animator.SetTrigger(AttackParameter);
     }
