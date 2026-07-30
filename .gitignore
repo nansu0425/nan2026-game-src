@@ -72,6 +72,9 @@ crashlytics-build.properties
 
 # Local documentation drafts, captures, and scratch artifacts
 /Documentation/
+!/Documentation/
+/Documentation/*
+!/Documentation/CHARACTER_CLASSES.md
 /pic/
 /tmp/
 *.[Mm][Pp]4
