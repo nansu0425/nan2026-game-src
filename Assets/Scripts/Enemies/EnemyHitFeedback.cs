@@ -148,7 +148,7 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     void OnDamaged(EnemyHealth _, DamageInfo info)
     {
         Flash();
-        PlayImpact(info);
+        PlayImpact(info, largeGroundBlood: false);
     }
 
     /// <summary>
@@ -159,7 +159,7 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     void OnDied(EnemyHealth _, DamageInfo info)
     {
         Flash();
-        PlayImpact(info);
+        PlayImpact(info, largeGroundBlood: true);
     }
 
     /// <summary>
@@ -180,7 +180,7 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     /// 정확히 중심에서 터진 경우에는 방향이 없고,
     /// <see cref="HitImpactVfx.Play"/> 가 그 경우를 위로 튀는 것으로 처리한다.</para>
     /// </summary>
-    void PlayImpact(DamageInfo info)
+    void PlayImpact(DamageInfo info, bool largeGroundBlood)
     {
         Vector3 center = bodyCollider != null
             ? bodyCollider.bounds.center
@@ -210,7 +210,7 @@ public sealed class EnemyHitFeedback : MonoBehaviour
             ? (outward + info.HitDirection * StrikeDirectionWeight).normalized
             : outward;
 
-        HitImpactVfx.Play(hitPoint, spray);
+        HitImpactVfx.Play(hitPoint, spray, largeGroundBlood);
     }
 
     /// <summary>타격 이펙트를 몸 표면에서 띄우는 거리(m).</summary>

@@ -32,6 +32,13 @@ public sealed class HitImpactVfx : MonoBehaviour, IPoolable
     /// </summary>
     const float ReleaseMargin = 0.1f;
 
+    /// <summary>
+    /// 수평 타격에서도 피가 바닥에 바로 묻히지 않고 짧게 솟은 뒤
+    /// 중력으로 떨어지게 만드는 위쪽 방향 성분.
+    /// </summary>
+    const float UpwardSprayBias = 0.22f;
+    const float BloodDecalDelay = 0.5f;
+
     static HitImpactVfx prefabCache;
     static bool prefabMissingLogged;
     static ObjectPool<HitImpactVfx> pool;
@@ -47,6 +54,10 @@ public sealed class HitImpactVfx : MonoBehaviour, IPoolable
     ParticleSystem[] allSystems;
 
     float releaseAt;
+    float bloodDecalAt;
+    bool bloodDecalPending;
+    bool largeBloodDecal;
+    Vector3 bloodDecalDirection;
 
     void Awake()
     {
@@ -59,17 +70,32 @@ public sealed class HitImpactVfx : MonoBehaviour, IPoolable
     /// 방향이 비어 있으면 위로 튄다 — 정확히 겹친 타격(내부에서 터진 판정)에서
     /// 방향을 정할 수 없는 경우다.
     /// </summary>
-    public static void Play(Vector3 position, Vector3 direction)
+    public static void Play(
+        Vector3 position,
+        Vector3 direction,
+        bool largeGroundBlood = false)
     {
         if (!TryGetPool(out ObjectPool<HitImpactVfx> impactPool))
             return;
 
-        direction.y = 0f;
-        Quaternion rotation = direction.sqrMagnitude > 0.0001f
-            ? Quaternion.LookRotation(direction.normalized, Vector3.up)
-            : Quaternion.LookRotation(Vector3.up, Vector3.forward);
+        Vector3 groundBloodDirection = direction;
+        Quaternion rotation;
+        if (direction.sqrMagnitude > 0.0001f)
+        {
+            direction.Normalize();
+            direction.y = Mathf.Max(0f, direction.y) + UpwardSprayBias;
+            rotation = Quaternion.LookRotation(direction.normalized, Vector3.up);
+        }
+        else
+        {
+            rotation = Quaternion.LookRotation(Vector3.up, Vector3.forward);
+        }
 
-        impactPool.Get(position, rotation);
+        HitImpactVfx instance = impactPool.Get(position, rotation);
+        instance.bloodDecalDirection = groundBloodDirection;
+        instance.largeBloodDecal = largeGroundBlood;
+        instance.bloodDecalAt = Time.time + BloodDecalDelay;
+        instance.bloodDecalPending = true;
     }
 
     static bool TryGetPool(out ObjectPool<HitImpactVfx> impactPool)
@@ -121,6 +147,15 @@ public sealed class HitImpactVfx : MonoBehaviour, IPoolable
 
     void Update()
     {
+        if (bloodDecalPending && Time.time >= bloodDecalAt)
+        {
+            bloodDecalPending = false;
+            BloodDecalVfx.Play(
+                transform.position,
+                bloodDecalDirection,
+                largeBloodDecal);
+        }
+
         // 파티클의 IsAlive 를 매 프레임 묻지 않는다 — 재생 길이는 프리팹이 정해
         // 두므로 시각 하나로 충분하고, 히트스톱으로 timeScale 이 줄면 파티클도
         // 함께 느려지므로 같은 시간축(스케일된 시간)으로 재는 것이 맞다.
@@ -139,6 +174,11 @@ public sealed class HitImpactVfx : MonoBehaviour, IPoolable
             particles = GetComponent<ParticleSystem>();
             allSystems = GetComponentsInChildren<ParticleSystem>(true);
         }
+
+        bloodDecalPending = false;
+        bloodDecalAt = 0f;
+        largeBloodDecal = false;
+        bloodDecalDirection = default;
 
         // 재사용 인스턴스에 이전 판의 입자가 남아 있으면 새 타격 자리에서 그것들이
         // 함께 튄다(EnemyProjectile 의 trail.Clear() 와 같은 함정).
@@ -159,6 +199,9 @@ public sealed class HitImpactVfx : MonoBehaviour, IPoolable
 
     public void OnReturnedToPool()
     {
+        bloodDecalPending = false;
+        bloodDecalAt = 0f;
+
         if (particles != null)
             particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
     }
