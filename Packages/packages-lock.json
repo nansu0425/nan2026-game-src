@@ -15,7 +15,7 @@
         "com.unity.nuget.newtonsoft-json": "3.0.2",
         "com.unity.test-framework": "1.1.31"
       },
-      "hash": "bd72241ab91c664176091789c9408d676783abec"
+      "hash": "fc70dda75da27f97e9a012e77b6de86af40c044c"
     },
     "com.unity.ai.navigation": {
       "version": "2.0.13",
