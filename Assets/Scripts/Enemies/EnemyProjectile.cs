@@ -56,6 +56,18 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
     ObjectPool<EnemyProjectile> owningPool;
     TrailRenderer trail;
 
+    /// <summary>
+    /// 명중음의 출처. <b>쏜 적을 기억해 두는 것</b>이지 그 적에게서 소리가 나는 것은
+    /// 아니다 — 어떤 클립을 쓸지가 적의 정의에 있어서다(석궁 화살과 마법 탄이 같은
+    /// 소리를 낼 이유가 없다).
+    ///
+    /// <para>날아가는 동안 <b>쏜 적이 죽어 풀로 돌아갈 수 있다</b>. 그래도 이
+    /// 참조는 살아 있다(풀 반환은 비활성화지 파괴가 아니다) — 그리고
+    /// <see cref="EnemyAudio.PlayArrowImpact"/> 는 <see cref="SfxPlayer"/> 에
+    /// 넘기기만 하므로 비활성 오브젝트에서도 소리가 난다.</para>
+    /// </summary>
+    EnemyAudio shooterAudio;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
     {
@@ -103,6 +115,9 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
         projectile.target = target;
         projectile.targetDamageable = targetDamageable;
         projectile.instigator = instigator;
+        projectile.shooterAudio = instigator != null
+            ? instigator.GetComponent<EnemyAudio>()
+            : null;
     }
 
     void Update()
@@ -125,6 +140,7 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
             // 벽에 닿은 자리에서 사라진다. 잔상(TrailRenderer)이 벽면에서 끝나야
             // 관통한 것처럼 보이지 않는다.
             transform.position = hit.point;
+            PlayImpactSfx(hitTarget: false);
             Despawn();
             return;
         }
@@ -137,12 +153,21 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
         {
             targetDamageable?.TakeDamage(
                 damage, new DamageInfo(instigator, transform.position));
+            PlayImpactSfx(hitTarget: true);
             Despawn();
             return;
         }
 
+        // 사거리 끝에서 사라질 때는 소리를 내지 않는다 — 아무 데도 닿지 않고 허공에서
+        // 힘이 다한 것이라 부딪히는 소리가 날 자리가 없다.
         if (traveled >= maxRange)
             Despawn();
+    }
+
+    void PlayImpactSfx(bool hitTarget)
+    {
+        if (shooterAudio != null)
+            shooterAudio.PlayArrowImpact(transform.position, hitTarget);
     }
 
     /// <summary>

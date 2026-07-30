@@ -124,6 +124,35 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     public event Action<EnemyController> Despawned;
 
+    /// <summary>
+    /// 대기 중이던 적이 <b>플레이어를 인식해 추격을 시작하는 순간</b> 1회 발행.
+    /// 어그로 포효(발견 발성)가 여기 붙는다. <see cref="State.Idle"/> → 추격 전이에서만
+    /// 나가므로, 이미 쫓는 중에는 다시 울지 않는다.
+    /// </summary>
+    public event Action<EnemyController> Aggroed;
+
+    /// <summary>
+    /// 근접 공격 <b>모션이 시작될 때</b> 발행. 타격이 아니라 휘두르기 시작이다 —
+    /// 스윙 소리가 맞는 순간에 나면 회피할 시간이 없다.
+    /// </summary>
+    public event Action<EnemyController> AttackStarted;
+
+    /// <summary>화살이 떠나는 순간 발행(사격형).</summary>
+    public event Action<EnemyController> ProjectileFired;
+
+    /// <summary>돌진 예비 동작에 들어갈 때 발행(돌진형).</summary>
+    public event Action<EnemyController> ChargeWindupStarted;
+
+    /// <summary>
+    /// 예비가 끝나고 <b>실제 돌진(질주)이 시작되는 순간</b> 발행(돌진형). 팔 휘젓는
+    /// 소리가 여기 붙는다 — 예비의 포효(<see cref="ChargeWindupStarted"/>)와는 다른
+    /// 시점이다.
+    /// </summary>
+    public event Action<EnemyController> ChargeStarted;
+
+    /// <summary>돌진이 대상에 적중한 순간 발행(돌진형). 빗나가면 안 나간다.</summary>
+    public event Action<EnemyController> ChargeHit;
+
     public EnemyDefinition Definition => definition;
     public EnemyHealth Health { get; private set; }
 
@@ -278,6 +307,11 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         if (!TryGetComponent<EnemyHitFeedback>(out _))
             gameObject.AddComponent<EnemyHitFeedback>();
 
+        // 효과음. 여기서 붙이므로 위 이벤트들의 구독이 <b>이 Awake 안에서</b>
+        // 끝난다 — 첫 프레임의 공격도 놓치지 않는다.
+        if (!TryGetComponent<EnemyAudio>(out _))
+            gameObject.AddComponent<EnemyAudio>();
+
         // 없어도 동작한다 — 캡슐 placeholder(대조군)는 애니메이션이 없다.
         enemyAnimator = GetComponent<EnemyAnimator>();
 
@@ -407,6 +441,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         mover?.StartChasing(target);
         state = State.Chase;
+        Aggroed?.Invoke(this);
     }
 
     /// <summary>
@@ -475,6 +510,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         nextAttackAt = Time.time + definition.attackInterval;
         enemyAnimator?.PlayAttack();
+
+        // 사격형도 여기를 지난다 — 이 이벤트는 "때린다"가 아니라 "공격 모션을
+        // 시작했다"다. 구독자(EnemyAudio)가 유형을 보고 스윙인지 조준인지 가른다.
+        AttackStarted?.Invoke(this);
         attackRecoverAt = Time.time +
             (enemyAnimator != null ? enemyAnimator.AttackDuration : 0f);
 
@@ -519,6 +558,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         attackRecoverAt = chargeWindupEndsAt + ChargeDuration();
 
         enemyAnimator?.PlayChargeWindup(definition.chargeWindupSeconds);
+        ChargeWindupStarted?.Invoke(this);
         state = State.ChargeWindup;
         return true;
     }
@@ -566,6 +606,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         mover?.StartCharging(chargeDirection, definition.chargeSpeed);
         enemyAnimator?.PlayCharge();
         HideChargeTelegraph();
+        ChargeStarted?.Invoke(this);
         state = State.Charging;
     }
 
@@ -655,6 +696,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         targetDamageable?.TakeDamage(
             definition.attackDamage,
             new DamageInfo(gameObject, transform.position));
+
+        ChargeHit?.Invoke(this);
     }
 
     /// <summary>
@@ -733,6 +776,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             target,
             targetDamageable,
             gameObject);
+
+        ProjectileFired?.Invoke(this);
     }
 
     /// <summary>
