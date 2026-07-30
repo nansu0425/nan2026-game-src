@@ -120,6 +120,9 @@ public static class BattleStageDressing
     [MenuItem("Tools/NAN2026/Battle Stage/Apply MedCastle Dressing")]
     public static void ApplyFromMenu() => Run(Apply, true);
 
+    [MenuItem("Tools/NAN2026/Battle Stage/Apply MedCastle Dressing (Force overwrite)")]
+    public static void ApplyForceFromMenu() => Run(ApplyForce, true);
+
     [MenuItem("Tools/NAN2026/Battle Stage/Apply Atmosphere Only")]
     public static void ApplyAtmosphereFromMenu() => Run(ApplyAtmosphereOnly, true);
 
@@ -165,6 +168,31 @@ public static class BattleStageDressing
     public static void Apply()
     {
         Scene scene = OpenBattleScene();
+        BattleStageSceneDiff.GuardBeforeOverwrite(scene, "Apply MedCastle Dressing");
+        ApplyToScene(scene);
+    }
+
+    /// <summary>
+    /// <see cref="BattleStageGreyboxSetup"/> 이 greybox 를 다시 만든 직후 이어 부르는 진입점.
+    /// <b>손편집 가드를 건너뛴다</b> — Generate 상단에서 이미 가드했고, 그 뒤 지형을 데이터대로
+    /// 다시 썼으므로 여기서 또 검사하면 (아직 안 입힌) 프롭이 낡았다고 오탐한다.
+    /// </summary>
+    public static void ApplyFromGenerate()
+    {
+        ApplyToScene(OpenBattleScene());
+    }
+
+    /// <summary>
+    /// 손편집 가드를 건너뛰고 강제로 드레싱을 다시 입힌다. 백포트를 마쳤거나 씬의 손편집을
+    /// <b>버릴</b> 작정일 때 쓴다. 자세한 사정은 <see cref="BattleStageSceneDiff.GuardBeforeOverwrite"/>.
+    /// </summary>
+    static void ApplyForce()
+    {
+        ApplyToScene(OpenBattleScene());
+    }
+
+    static void ApplyToScene(Scene scene)
+    {
         ApplyAtmosphere(scene);
 
         GameObject stageAreas = FindRoot(scene, StageAreasName);
@@ -190,6 +218,9 @@ public static class BattleStageDressing
 
         AssetDatabase.SaveAssets();
         SaveScene(scene);
+
+        // 방금 만든 상태를 baseline 으로 굳힌다 — 다음 생성이 손편집과 이 상태를 구분하는 기준.
+        BattleStageSceneDiff.CaptureBaseline(scene);
 
         Debug.Log(
             "NAN2026_BATTLE_STAGE_DRESSING: PASS - " +
