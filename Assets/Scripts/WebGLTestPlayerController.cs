@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Serialization;
@@ -25,6 +26,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     [SerializeField] float attackInputBufferDuration = 0.2f;
     [SerializeField, Range(0f, 1f)]
     float basicAttackRollCancelStartNormalized = 0.72f;
+
+    [Header("Roar")]
+    [SerializeField, Min(0)] int roarEffectFrame = 60;
 
     [Header("Mouse Aim")]
     [SerializeField] float maxUpperBodyAimYaw = 75f;
@@ -86,6 +90,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     bool locomotionMoving;
     bool isRolling;
     bool isAttacking;
+    bool isRoaring;
+    bool roarEffectPending;
     bool runDirectionAllowed;
     bool running;
     bool attackRootMotionHitSide;
@@ -101,6 +107,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     Vector3? editorAimDirectionOverride;
     bool? editorRunningOverride;
     bool editorRollRequested;
+    bool editorRoarRequested;
     int editorAttackRequested = -1;
 #endif
 
@@ -142,6 +149,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
           CollisionFlags.Below) != 0);
     public bool IsRolling => isRolling;
     public bool IsAttacking => isAttacking;
+    public bool IsRoaring => isRoaring;
     public bool IsInvulnerable => isRolling;
     public bool IsBasicAttackRollCancelWindowOpen =>
         isAttacking &&
@@ -156,6 +164,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public float AttackNormalizedTime =>
         isAttacking && markerSyncedLocomotion != null
             ? markerSyncedLocomotion.AttackNormalizedTime
+            : 0f;
+    public float RoarNormalizedTime =>
+        isRoaring && markerSyncedLocomotion != null
+            ? markerSyncedLocomotion.RoarNormalizedTime
             : 0f;
     public Vector3 CurrentRollDirection => rollDirection;
     public Vector3 RequestedAttackRootMotionTotal =>
@@ -176,6 +188,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         markerSyncedLocomotion;
     public bool HasBufferedAction =>
         IsBufferedActionValid();
+    public int RoarPerformedCount { get; private set; }
+    public event Action RoarPerformed;
 
     public void AssignCamera(Transform cameraTransform)
     {
@@ -200,6 +214,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         ClearBufferedAction();
 #if UNITY_EDITOR
         editorRollRequested = false;
+        editorRoarRequested = false;
         editorAttackRequested = -1;
 #endif
     }
@@ -223,6 +238,11 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public void RequestEditorRoll()
     {
         editorRollRequested = true;
+    }
+
+    public void RequestEditorRoar()
+    {
+        editorRoarRequested = true;
     }
 
     public void RequestEditorAttack(int attackIndex)
@@ -275,6 +295,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         markerSyncedLocomotion?.ClearProceduralBodyInput();
         isRolling = false;
         isAttacking = false;
+        isRoaring = false;
+        roarEffectPending = false;
         activeAttackIndex = -1;
         ClearBufferedActionInput();
         bufferedAttackRootMotionDelta = Vector3.zero;
@@ -328,8 +350,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             GetCameraRelativeDirection(input);
         bool hasMoveInput =
             desiredMoveDirection.sqrMagnitude > 0.001f;
-        if (!isRolling && !isAttacking && hasMoveInput)
+        if (!isRolling &&
+            !isAttacking &&
+            !isRoaring &&
+            hasMoveInput)
+        {
             lastWASDDirection = desiredMoveDirection.normalized;
+        }
 
         bool runRequested =
             gameplayInputAllowed && ReadRunningInput();
@@ -338,6 +365,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         running =
             !isRolling &&
             !isAttacking &&
+            !isRoaring &&
             hasMoveInput &&
             runRequested &&
             runDirectionAllowed;
@@ -357,6 +385,12 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         {
             FinishAttack();
         }
+        if (isRoaring &&
+            (markerSyncedLocomotion == null ||
+             !markerSyncedLocomotion.IsRoaring))
+        {
+            FinishRoar();
+        }
 
         rollCooldownRemaining = Mathf.Max(
             0f,
@@ -365,6 +399,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         if (gameplayInputAllowed)
         {
+            if (ReadRoarPressed())
+                TryPerformRoar();
+
             int requestedAttackIndex = ReadAttackPressed();
             if (requestedAttackIndex >= 0)
                 BufferAttackInput(requestedAttackIndex);
@@ -379,7 +416,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             ClearBufferedActionInput();
         }
 
-        if (isRolling || isAttacking)
+        if (isRolling || isAttacking || isRoaring)
             running = false;
 
         float rollDistanceThisFrame = 0f;
@@ -404,7 +441,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 rollInverseDeltaTime;
             locomotionMoving = false;
         }
-        else if (isAttacking)
+        else if (isAttacking || isRoaring)
         {
             planarVelocity = Vector3.zero;
             locomotionMoving = false;
@@ -431,7 +468,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         Vector3 planarDisplacement =
             isRolling
                 ? rollDirection * rollDistanceThisFrame
-                : isAttacking
+                : isAttacking || isRoaring
                     ? Vector3.zero
                     : planarVelocity * Time.deltaTime;
         planarDisplacement += attackRootMotionDelta;
@@ -464,7 +501,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         {
             lastMovementDirection = rollDirection;
         }
-        else if (!isAttacking)
+        else if (!isAttacking && !isRoaring)
         {
             UpdateLocomotionStateAndFacing(
                 actualPlanarVelocity,
@@ -475,13 +512,15 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         UpdateAnimation(
             isRolling
                 ? targetPlanarVelocity
-                : isAttacking
+                : isAttacking || isRoaring
                     ? Vector3.zero
                     : actualPlanarVelocity,
             isRolling
                 ? hasMoveInput
                 : !isAttacking &&
+                  !isRoaring &&
                   locomotionMoving);
+        TryTriggerRoarEffect();
 
         bool actionFinished = false;
         if (isRolling && rollElapsed >= activeRollDuration)
@@ -496,6 +535,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             FinishAttack();
             actionFinished = true;
         }
+        if (isRoaring &&
+            markerSyncedLocomotion != null &&
+            !markerSyncedLocomotion.IsRoaring)
+        {
+            FinishRoar();
+            actionFinished = true;
+        }
 
         if (actionFinished && gameplayInputAllowed)
             TryConsumeBufferedAction();
@@ -504,6 +550,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     bool TryStartRoll(Vector3 currentWASDDirection)
     {
         if (isAttacking ||
+            isRoaring ||
             rollCooldownRemaining > 0f ||
             !HasGroundContact ||
             markerSyncedLocomotion == null)
@@ -616,6 +663,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     {
         if (isRolling ||
             isAttacking ||
+            isRoaring ||
             !HasGroundContact ||
             markerSyncedLocomotion == null ||
             !markerSyncedLocomotion.TryPlayAttack(
@@ -637,6 +685,54 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         planarVelocity = Vector3.zero;
         actualPlanarVelocity = Vector3.zero;
         return true;
+    }
+
+    bool TryPerformRoar()
+    {
+        if (isRolling ||
+            isAttacking ||
+            isRoaring ||
+            !HasGroundContact ||
+            markerSyncedLocomotion == null ||
+            !markerSyncedLocomotion.TryPlayRoar(out _))
+        {
+            return false;
+        }
+
+        FaceAttackDirection();
+        isRoaring = true;
+        locomotionMoving = false;
+        running = false;
+        planarVelocity = Vector3.zero;
+        actualPlanarVelocity = Vector3.zero;
+        bufferedAttackRootMotionDelta = Vector3.zero;
+        roarEffectPending = true;
+        return true;
+    }
+
+    void TryTriggerRoarEffect()
+    {
+        if (!isRoaring ||
+            !roarEffectPending ||
+            markerSyncedLocomotion == null)
+        {
+            return;
+        }
+
+        float effectNormalizedTime =
+            Mathf.Clamp01(
+                Mathf.Max(0, roarEffectFrame) /
+                (float)markerSyncedLocomotion
+                    .RoarPlaybackEndFrame);
+        if (markerSyncedLocomotion.RoarNormalizedTime + 0.0001f <
+            effectNormalizedTime)
+        {
+            return;
+        }
+
+        roarEffectPending = false;
+        RoarPerformedCount++;
+        RoarPerformed?.Invoke();
     }
 
     void BufferAttackInput(int attackIndex)
@@ -710,7 +806,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                         TryCancelBasicAttackIntoRoll(
                             bufferedRollDirection);
                 }
-                else if (!isRolling)
+                else if (!isRolling && !isRoaring)
                 {
                     consumed =
                         TryStartRoll(
@@ -719,7 +815,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 break;
 
             case BufferedActionType.Attack:
-                if (!isRolling && !isAttacking)
+                if (!isRolling && !isAttacking && !isRoaring)
                     consumed = TryStartAttack(bufferedAttackIndex);
                 break;
         }
@@ -772,6 +868,18 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         markerSyncedLocomotion?.CancelFullBodyAction();
         isAttacking = false;
         activeAttackIndex = -1;
+        locomotionMoving = false;
+        running = false;
+        planarVelocity = Vector3.zero;
+        actualPlanarVelocity = Vector3.zero;
+        bufferedAttackRootMotionDelta = Vector3.zero;
+    }
+
+    void FinishRoar()
+    {
+        markerSyncedLocomotion?.CancelFullBodyAction();
+        isRoaring = false;
+        roarEffectPending = false;
         locomotionMoving = false;
         running = false;
         planarVelocity = Vector3.zero;
@@ -1043,6 +1151,20 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         return -1;
     }
 
+    bool ReadRoarPressed()
+    {
+#if UNITY_EDITOR
+        if (editorRoarRequested)
+        {
+            editorRoarRequested = false;
+            return true;
+        }
+#endif
+
+        return
+            Keyboard.current?.qKey.wasPressedThisFrame == true;
+    }
+
     bool ReadRollPressed()
     {
 #if UNITY_EDITOR
@@ -1218,7 +1340,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         EnsureGuiStyles();
 
         const float panelWidth = 330f;
-        const float panelHeight = 151f;
+        const float panelHeight = 174f;
         Rect panel = new(16f, 16f, panelWidth, panelHeight);
 
         Color previousColor = GUI.color;
@@ -1241,7 +1363,11 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             labelStyle);
         GUI.Label(
             new Rect(30f, 101f, 290f, 24f),
-            "Attack: LMB Combo3   RMB Combo5   E Jump",
+            "Attack: LMB Combo3   RMB Combo5",
+            labelStyle);
+        GUI.Label(
+            new Rect(30f, 124f, 290f, 24f),
+            "Skill: Q Roar   E Jump",
             labelStyle);
 
         float fps =
@@ -1253,7 +1379,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             $"{fps:0} FPS   Quality: " +
             $"{QualitySettings.names[QualitySettings.GetQualityLevel()]}";
         GUI.Label(
-            new Rect(30f, 124f, 290f, 24f),
+            new Rect(30f, 147f, 290f, 24f),
             status,
             labelStyle);
     }

@@ -3,8 +3,8 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// Q(AS_HK_Combo5) 초반에 공중의 붉은 리본들이 움직이는 3D 검의 중앙으로
-/// 빨려 들어가는 charge-up 효과를 그린다.
+/// AS_HK_Combo5 우클릭 초반에 공중의 붉은 리본들이 검으로
+/// 빨려 들어가고, 이어서 검이 붉게 발광하는 연출을 그린다.
 /// </summary>
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(521)]
@@ -17,7 +17,7 @@ public sealed class DarkKnightQSkillGroundVfx : MonoBehaviour
     const string SwordGlowShaderResourcePath =
         "VFX/GroundImpact/Dark/DarkSwordGlowShell";
 
-    [Header("AS_HK_Combo5 normalized timing")]
+    [Header("AS_HK_Combo5 right-click timing")]
     [SerializeField, Min(0)] int skillAttackIndex = 1;
     [SerializeField, Range(0.01f, 0.99f)]
     float chargeEndNormalized = 20f / 70f;

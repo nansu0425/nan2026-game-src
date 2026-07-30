@@ -29,7 +29,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     [SerializeField, Min(0)] int secondSlashStartFrame = 30;
     [SerializeField, Min(1)] int secondSlashEndFrame = 34;
 
-    [Header("AS_HK_Combo5 Q normalized slash window")]
+    [Header("AS_HK_Combo5 right-click normalized slash window")]
     [SerializeField, Min(0)] int qAttackIndex = 1;
     [SerializeField, Range(0f, 0.99f)]
     float qSlashStartNormalized = 28f / 70f;
@@ -521,16 +521,18 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                     ? attackSource.CurrentAttackDuration
                     : 0f,
                 0.01f);
-        activeRibbonSampleInterval =
-            attackIndex == qAttackIndex
-                ? qRibbonSampleIntervalNormalized *
-                  actionDuration
-                : ribbonSampleInterval;
-        activeRibbonTrailLifetime =
-            attackIndex == qAttackIndex
-                ? qRibbonTrailLifetimeNormalized *
-                  actionDuration
-                : ribbonTrailLifetime;
+        if (attackIndex == qAttackIndex)
+        {
+            activeRibbonSampleInterval =
+                qRibbonSampleIntervalNormalized * actionDuration;
+            activeRibbonTrailLifetime =
+                qRibbonTrailLifetimeNormalized * actionDuration;
+        }
+        else
+        {
+            activeRibbonSampleInterval = ribbonSampleInterval;
+            activeRibbonTrailLifetime = ribbonTrailLifetime;
+        }
         ribbonSampleAccumulator = 0f;
         lastSlashEmissionAttackTime = 0f;
         maximumAcceptedRibbonSampleStep = 0f;
@@ -570,7 +572,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 ? attackSource.CurrentAttackDuration
                 : 0f,
             0.01f);
-
     bool IsInsideSlashWindow(int attackIndex, float attackTime)
     {
         if (attackIndex == qAttackIndex)
@@ -578,7 +579,6 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             return attackTime >= QSlashStartTime &&
                    attackTime < QSlashEndTime;
         }
-
         return
             (attackTime >= FirstSlashStartTime &&
              attackTime < FirstSlashEndTime) ||

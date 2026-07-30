@@ -126,6 +126,12 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     public EnemyDefinition Definition => definition;
     public EnemyHealth Health { get; private set; }
+    public bool IsCrowdControlStunned =>
+        Time.time < crowdControlStunUntil;
+    public float CrowdControlStunRemaining =>
+        Mathf.Max(0f, crowdControlStunUntil - Time.time);
+    public int CrowdControlStunAppliedCount =>
+        crowdControlStunAppliedCount;
 
     /// <summary>
     /// 지금 <b>교전 중인</b>(추격·공격) 대상. 대기 중이거나 살아 있지 않으면
@@ -177,6 +183,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     bool hitStunActive;
 
     bool IsHitStunned => Time.time < hitStunUntil;
+    float crowdControlStunUntil;
+    bool crowdControlStunActive;
+    int crowdControlStunAppliedCount;
 
     CombatArcDebugRenderer attackDebugRenderer;
 
@@ -325,6 +334,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         mover?.SetAvoidancePriority(ChasingAvoidancePriority);
         mover?.Warp(transform.position);
         enemyAnimator?.SetAttackInterval(definition.attackInterval);
+        ClearCrowdControlStun(false);
+        crowdControlStunAppliedCount = 0;
         state = State.Idle;
     }
 
@@ -339,6 +350,17 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             UpdateDead();
             return;
         }
+
+        // 타깃이 없어도 스턴 종료 처리는 반드시 탄다. 이 순서가 뒤집히면 풀에서
+        // 대기하는 적에게 걸린 스턴의 Animator.speed 가 영구히 0으로 남는다.
+        if (IsCrowdControlStunned)
+        {
+            HideAttackHitboxDebug();
+            return;
+        }
+
+        if (crowdControlStunActive)
+            ClearCrowdControlStun(true);
 
         if (target == null)
             return;
@@ -765,8 +787,75 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// 주기의 대부분이다. 상태 전체를 막으면 <b>코앞의 적이 대부분의 시간 동안
     /// 무반응</b>이 되어, 이 작업이 없애려던 증상이 그대로 남는다.</para>
     /// </summary>
+    /// <summary>
+    /// 데미지 없이 이동·공격·돌진을 취소하는 짧은 군중제어 스턴.
+    /// 같은 스턴이 다시 들어오면 남은 시간보다 길 때만 연장한다.
+    /// </summary>
+    public bool ApplyCrowdControlStun(float duration)
+    {
+        ResolveComponents();
+        duration = Mathf.Max(0f, duration);
+        if (duration <= 0f ||
+            Health == null ||
+            Health.IsDead ||
+            state == State.Dead)
+        {
+            return false;
+        }
+
+        bool wasStunned = IsCrowdControlStunned;
+        crowdControlStunUntil = Mathf.Max(
+            crowdControlStunUntil,
+            Time.time + duration);
+        crowdControlStunActive = true;
+        nextAttackAt = Mathf.Max(
+            nextAttackAt,
+            crowdControlStunUntil + 0.1f);
+
+        // 이미 예약된 근접 타격·투사체 발사와 돌진을 모두 취소한다.
+        impactAt = float.MaxValue;
+        attackRecoverAt = 0f;
+        chargeWindupEndsAt = 0f;
+        chargeRecoverEndsAt = 0f;
+        chargeTimeoutAt = 0f;
+        HideAttackHitboxDebug();
+        HideChargeTelegraph();
+        SetChargeBlockerExempt(false);
+        mover?.StopCharging();
+        enemyAnimator?.StopCharge();
+
+        state = target != null ? State.Chase : State.Idle;
+        mover?.SetAvoidancePriority(ChasingAvoidancePriority);
+        mover?.StopMoving();
+
+        if (!wasStunned)
+        {
+            crowdControlStunAppliedCount++;
+            enemyAnimator?.SetCrowdControlStunned(true);
+        }
+
+        return true;
+    }
+
+    void ClearCrowdControlStun(bool resumeMovement)
+    {
+        crowdControlStunUntil = 0f;
+        crowdControlStunActive = false;
+        enemyAnimator?.SetCrowdControlStunned(false);
+
+        if (resumeMovement &&
+            target != null &&
+            state == State.Chase)
+        {
+            mover?.ResumeMoving();
+        }
+    }
+
     void OnDamaged(EnemyHealth _, DamageInfo info)
     {
+        if (IsCrowdControlStunned)
+            return;
+
         if (IsAttackMotionPlaying)
             return;
 
@@ -800,6 +889,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     void OnDied(EnemyHealth _, DamageInfo info)
     {
         state = State.Dead;
+        ClearCrowdControlStun(false);
 
         // 시체는 포위 슬롯을 점유하지 않고(EnemySeparation 은 Target 유무를 본다),
         // 예약된 타격도 무효다.
@@ -856,6 +946,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         nextDamageReactionAt = 0f;
         hitStunUntil = 0f;
         hitStunActive = false;
+        crowdControlStunUntil = 0f;
+        crowdControlStunActive = false;
+        crowdControlStunAppliedCount = 0;
+        enemyAnimator?.SetCrowdControlStunned(false);
 
         // 돌진 — 스테이지 재시작이 이 경로를 탄다. 쿨다운이 남아 있으면 부활한
         // 적이 첫 접근에서 돌진을 걸지 않고, 명중 표시가 남아 있으면 다음 돌진이
@@ -875,6 +969,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     public void OnReturnedToPool()
     {
+        ClearCrowdControlStun(false);
         target = null;
         targetDamageable = null;
         state = State.Dead;

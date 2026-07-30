@@ -184,6 +184,18 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField, Range(0f, 0.15f)]
     float impactDistortionStrength = 0.065f;
 
+    [Header("Q roar shockwave distortion")]
+    [SerializeField] bool enableRoarImpactDistortion = true;
+    [SerializeField, Min(0f)] float roarImpactDistortionDelay;
+    [SerializeField, Min(0.05f)]
+    float roarImpactDistortionDuration = 0.82f;
+    [SerializeField, Min(0.1f)]
+    float roarImpactDistortionMaximumRadius = 5f;
+    [SerializeField, Range(0.01f, 0.4f)]
+    float roarImpactDistortionRingWidth = 0.22f;
+    [SerializeField, Range(0f, 0.15f)]
+    float roarImpactDistortionStrength = 0.07f;
+
     [Header("Impact screen flash")]
     [SerializeField] bool enableScreenFlash;
     [SerializeField] Color screenFlashColor =
@@ -278,8 +290,15 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     float currentImpactDistortionMaximumScreenRadius;
     float impactDistortionSeed;
     int impactDistortionPulseCount;
+    int roarImpactDistortionPulseCount;
+    float activeImpactDistortionDelay;
+    float activeImpactDistortionDuration;
+    float activeImpactDistortionMaximumRadius;
+    float activeImpactDistortionRingWidth;
+    float activeImpactDistortionStrength;
     bool impactDistortionPending;
     bool impactDistortionActive;
+    bool activeImpactDistortionIsRoar;
 
     sealed class ScorchInstance
     {
@@ -472,6 +491,50 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         impactDistortionRingWidth;
     public float ImpactDistortionStrength =>
         impactDistortionStrength;
+    public int RoarImpactDistortionPulseCount =>
+        roarImpactDistortionPulseCount;
+    public bool IsRoarImpactDistortionActive =>
+        activeImpactDistortionIsRoar &&
+        (impactDistortionPending || impactDistortionActive);
+    public float RoarImpactDistortionDuration =>
+        roarImpactDistortionDuration;
+    public float RoarImpactDistortionMaximumRadius =>
+        roarImpactDistortionMaximumRadius;
+    public float RoarImpactDistortionStrength =>
+        roarImpactDistortionStrength;
+    /// <summary>
+    /// Q 왜곡 셰이더가 현재 화면에 그리는 링과 같은 월드 반지름을 돌려준다.
+    /// 카메라 밖에 있어 렌더 패스가 생략돼도 파면의 시간은 계속 진행한다.
+    /// </summary>
+    public bool TryGetActiveRoarImpactWave(
+        out Vector3 worldOrigin,
+        out float worldRadius,
+        out float progress)
+    {
+        worldOrigin = impactFrameWorldPosition;
+        worldRadius = 0f;
+        progress = 0f;
+        if (!activeImpactDistortionIsRoar)
+            return false;
+
+        float age = Time.unscaledTime - impactDistortionPulseStartTime;
+        float delay = Mathf.Max(0f, activeImpactDistortionDelay);
+        float duration = Mathf.Max(
+            activeImpactDistortionDuration,
+            0.001f);
+        if (age < 0f || age > delay + duration)
+            return false;
+
+        progress = Mathf.Clamp01((age - delay) / duration);
+        float easedProgress =
+            Mathf.SmoothStep(0f, 1f, progress);
+
+        // DarkImpactShockwaveDistortion.shader 의 ringRadius 식과 동일하다.
+        worldRadius =
+            activeImpactDistortionMaximumRadius *
+            Mathf.Lerp(0.035f, 1.035f, easedProgress);
+        return true;
+    }
     public bool IsImpactDistortionRendererFeatureAvailable =>
         DarkKnightImpactDistortionRendererFeature.IsAvailable;
     public int ImpactDistortionRenderedFrameCount =>
@@ -481,6 +544,10 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     {
         if (GetComponent<DarkKnightQSkillGroundVfx>() == null)
             gameObject.AddComponent<DarkKnightQSkillGroundVfx>();
+        if (GetComponent<DarkKnightRoarVfx>() == null)
+            gameObject.AddComponent<DarkKnightRoarVfx>();
+        if (GetComponent<DarkKnightRoarCombat>() == null)
+            gameObject.AddComponent<DarkKnightRoarCombat>();
         ResolveDependencies();
     }
 
@@ -665,6 +732,22 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 impactDistortionStrength,
                 0f,
                 0.15f);
+        roarImpactDistortionDelay =
+            Mathf.Max(0f, roarImpactDistortionDelay);
+        roarImpactDistortionDuration =
+            Mathf.Max(0.05f, roarImpactDistortionDuration);
+        roarImpactDistortionMaximumRadius =
+            Mathf.Max(0.1f, roarImpactDistortionMaximumRadius);
+        roarImpactDistortionRingWidth =
+            Mathf.Clamp(
+                roarImpactDistortionRingWidth,
+                0.01f,
+                0.4f);
+        roarImpactDistortionStrength =
+            Mathf.Clamp(
+                roarImpactDistortionStrength,
+                0f,
+                0.15f);
         screenFlashPeakOpacity =
             Mathf.Clamp(screenFlashPeakOpacity, 0f, 0.6f);
         screenFlashAttackDuration =
@@ -757,7 +840,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         Texture2D noiseTexture = Resources.Load<Texture2D>(
             TextureResourceRoot + NoiseTextureName);
         bool hasDistortionResources =
-            !enableImpactDistortion ||
+            (!enableImpactDistortion &&
+             !enableRoarImpactDistortion) ||
             HasVefectsImpactDistortionAssets;
         if (shader == null ||
             radialShader == null ||
@@ -1821,6 +1905,55 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
 
     void PlayImpactDistortion(float currentTime)
     {
+        PlayImpactDistortion(
+            currentTime,
+            impactDistortionDelay,
+            impactDistortionDuration,
+            impactDistortionMaximumRadius,
+            impactDistortionRingWidth,
+            impactDistortionStrength,
+            false);
+    }
+
+    public bool PlayRoarImpactDistortion(Vector3 worldPosition)
+    {
+        if (!Application.isPlaying ||
+            !enableRoarImpactDistortion ||
+            !HasVefectsImpactDistortionAssets)
+        {
+            return false;
+        }
+
+        if (!runtimeReady)
+        {
+            ResolveDependencies();
+            EnsureRuntimeObjects();
+        }
+        if (!runtimeReady)
+            return false;
+
+        impactFrameWorldPosition = worldPosition;
+        lastImpactFrameUsedSwordContact = false;
+        PlayImpactDistortion(
+            Time.unscaledTime,
+            roarImpactDistortionDelay,
+            roarImpactDistortionDuration,
+            roarImpactDistortionMaximumRadius,
+            roarImpactDistortionRingWidth,
+            roarImpactDistortionStrength,
+            true);
+        return impactDistortionPending || impactDistortionActive;
+    }
+
+    void PlayImpactDistortion(
+        float currentTime,
+        float delay,
+        float duration,
+        float maximumRadius,
+        float ringWidth,
+        float strength,
+        bool isRoar)
+    {
         if (!HasVefectsImpactDistortionAssets)
             return;
 
@@ -1828,10 +1961,21 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         UpdateImpactFrameViewportCenter();
         DarkKnightImpactDistortionRuntime.Clear(this);
         impactDistortionPulseCount++;
+        if (isRoar)
+            roarImpactDistortionPulseCount++;
         impactDistortionPulseStartTime = currentTime;
         impactDistortionSeed = Mathf.Repeat(
             impactDistortionPulseCount * 0.6180339f,
             1f);
+        activeImpactDistortionDelay = Mathf.Max(0f, delay);
+        activeImpactDistortionDuration = Mathf.Max(0.05f, duration);
+        activeImpactDistortionMaximumRadius =
+            Mathf.Max(0.1f, maximumRadius);
+        activeImpactDistortionRingWidth =
+            Mathf.Clamp(ringWidth, 0.01f, 0.4f);
+        activeImpactDistortionStrength =
+            Mathf.Clamp(strength, 0f, 0.15f);
+        activeImpactDistortionIsRoar = isRoar;
         currentImpactDistortionProgress = 0f;
         currentImpactDistortionOpacity = 0f;
         currentImpactDistortionMaximumScreenRadius = 0f;
@@ -1850,7 +1994,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         float age = Mathf.Max(
             0f,
             currentTime - impactDistortionPulseStartTime);
-        if (age < impactDistortionDelay)
+        if (age < activeImpactDistortionDelay)
         {
             currentImpactDistortionProgress = 0f;
             currentImpactDistortionOpacity = 0f;
@@ -1861,8 +2005,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         }
 
         float progress = Mathf.Clamp01(
-            (age - impactDistortionDelay) /
-            Mathf.Max(impactDistortionDuration, 0.001f));
+            (age - activeImpactDistortionDelay) /
+            Mathf.Max(activeImpactDistortionDuration, 0.001f));
         if (progress >= 1f)
         {
             StopImpactDistortion();
@@ -1897,7 +2041,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 0.5f *
                 Mathf.Deg2Rad);
         float maximumScreenRadius =
-            impactDistortionMaximumRadius /
+            activeImpactDistortionMaximumRadius /
             Mathf.Max(2f * projectedHalfHeight, 0.001f);
         maximumScreenRadius = Mathf.Clamp(
             maximumScreenRadius,
@@ -1942,8 +2086,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 Progress = progress,
                 Opacity = 1f,
                 MaximumRadius = maximumScreenRadius,
-                RingWidth = impactDistortionRingWidth,
-                Strength = impactDistortionStrength,
+                RingWidth = activeImpactDistortionRingWidth,
+                Strength = activeImpactDistortionStrength,
                 Seed = impactDistortionSeed,
                 BaseTexture =
                     vefectsDistortionBaseTexture,

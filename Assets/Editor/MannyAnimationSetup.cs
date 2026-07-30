@@ -266,6 +266,8 @@ public static class MannyAnimationSetup
         AttackAnimationFolder + "/AS_HK_Combo5.fbx",
         AttackAnimationFolder + "/AS_HK_JumpAttack2.fbx"
     };
+    const string RoarClipPath =
+        AttackAnimationFolder + "/Roar_Combo1Hands.anim";
     static readonly string[] RollClipPaths =
     {
         GeneratedRollFolder + "/Roll_Combat_F_0_InPlace.anim",
@@ -348,7 +350,8 @@ public static class MannyAnimationSetup
     static bool AttackSetupRequiresUpdate()
     {
         if (!AttackSourcePaths.All(path =>
-                LoadAnimationClip(path) != null))
+                LoadAnimationClip(path) != null) ||
+            LoadAnimationClip(RoarClipPath) == null)
         {
             return false;
         }
@@ -362,10 +365,15 @@ public static class MannyAnimationSetup
                 .ToArray();
         if (attackClips.Any(clip => clip == null))
             return true;
+        AnimationClip roarClip =
+            LoadAnimationClip(RoarClipPath);
+        if (roarClip == null)
+            return true;
 
-        if (!PrefabUsesAttackClips(
+        if (!PrefabUsesFullBodyActionClips(
                 PrefabPath,
-                attackClips))
+                attackClips,
+                roarClip))
         {
             return true;
         }
@@ -373,14 +381,16 @@ public static class MannyAnimationSetup
         return
             AssetDatabase.LoadAssetAtPath<GameObject>(
                 DarkKnightPrefabPath) != null &&
-            !PrefabUsesAttackClips(
+            !PrefabUsesFullBodyActionClips(
                 DarkKnightPrefabPath,
-                attackClips);
+                attackClips,
+                roarClip);
     }
 
-    static bool PrefabUsesAttackClips(
+    static bool PrefabUsesFullBodyActionClips(
         string prefabPath,
-        AnimationClip[] expectedClips)
+        AnimationClip[] expectedAttackClips,
+        AnimationClip expectedRoarClip)
     {
         GameObject prefab =
             AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
@@ -393,13 +403,14 @@ public static class MannyAnimationSetup
                 ? locomotion.AttackClips
                 : null;
         return configuredClips != null &&
-               configuredClips.Length == expectedClips.Length &&
+               configuredClips.Length == expectedAttackClips.Length &&
                configuredClips
                    .Zip(
-                       expectedClips,
+                       expectedAttackClips,
                        (configured, expected) =>
                            configured == expected)
-                   .All(matches => matches);
+                   .All(matches => matches) &&
+               locomotion.RoarClip == expectedRoarClip;
     }
 
     [MenuItem("Tools/Nan2026/Setup Manny Animation Test")]
@@ -531,16 +542,25 @@ public static class MannyAnimationSetup
                 throw new InvalidOperationException(
                     "All three HandsomeKatana attack clips are required.");
             }
+            AnimationClip roarClip =
+                LoadAnimationClip(RoarClipPath);
+            if (roarClip == null)
+            {
+                throw new InvalidOperationException(
+                    "The generated Dark Knight roar clip is required.");
+            }
             GameObject visualPrefab = CreateVisualPrefab(
                 animatorController,
                 locomotionSyncProfile,
                 rollClips,
                 attackClips,
+                roarClip,
                 material01,
                 material02);
             ConfigureExistingVisualAttacks(
                 DarkKnightPrefabPath,
-                attackClips);
+                attackClips,
+                roarClip);
 
             // 씬과 빌드 설정은 팀 공유 파일이므로 자동 실행에서는 건드리지 않는다.
             // 메뉴로 명시적으로 실행했을 때만 반영한다(→ Setup 의 주석).
@@ -587,6 +607,7 @@ public static class MannyAnimationSetup
                    LoadAnimationClip(path) != null) &&
                AttackSourcePaths.All(path =>
                    LoadAnimationClip(path) != null) &&
+               LoadAnimationClip(RoarClipPath) != null &&
                RollClipPaths.All(path =>
                    LoadAnimationClip(path) != null);
     }
@@ -1346,10 +1367,14 @@ public static class MannyAnimationSetup
 
     static void ConfigureExistingVisualAttacks(
         string prefabPath,
-        AnimationClip[] attackClips)
+        AnimationClip[] attackClips,
+        AnimationClip roarClip)
     {
         if (AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath) == null ||
-            PrefabUsesAttackClips(prefabPath, attackClips))
+            PrefabUsesFullBodyActionClips(
+                prefabPath,
+                attackClips,
+                roarClip))
         {
             return;
         }
@@ -1369,7 +1394,8 @@ public static class MannyAnimationSetup
             locomotion.Configure(
                 locomotion.SyncProfile,
                 locomotion.RollClips,
-                attackClips);
+                attackClips,
+                roarClip);
             EditorUtility.SetDirty(locomotion);
             PrefabUtility.SaveAsPrefabAsset(
                 contents,
@@ -1386,6 +1412,7 @@ public static class MannyAnimationSetup
         MannyLocomotionSyncProfile locomotionSyncProfile,
         AnimationClip[] rollClips,
         AnimationClip[] attackClips,
+        AnimationClip roarClip,
         Material material01,
         Material material02)
     {
@@ -1415,7 +1442,8 @@ public static class MannyAnimationSetup
         markerSyncedLocomotion.Configure(
             locomotionSyncProfile,
             rollClips,
-            attackClips);
+            attackClips,
+            roarClip);
         EditorUtility.SetDirty(markerSyncedLocomotion);
 
         foreach (SkinnedMeshRenderer renderer in
