@@ -332,6 +332,13 @@ public static class BattleStageDressing
             AssetDatabase.CreateAsset(profile, VolumeProfilePath);
         }
 
+        // <b>널 항목을 먼저 걷어낸다.</b> 서브에셋으로 붙이지 않고 저장된 예전 프로필에는
+        // 갈 곳 없는 참조가 <c>{fileID: 0}</c> 로 남아 있다(이 파일에 4개 있었다). 그대로 두면
+        // 아래 TryGet 이 널을 훑고, 고친 뒤에도 빈 슬롯이 계속 따라다닌다.
+        int removed = profile.components.RemoveAll(component => component == null);
+        if (removed > 0)
+            EditorUtility.SetDirty(profile);
+
         // Bloom — 원본은 threshold 0.36 · intensity 2.78 이지만 <b>그대로 쓰면 화면이 탄다</b>(실측).
         //
         // 원본에서 그 값이 성립한 이유는 번질 대상이 <b>횃불 불꽃</b>이었기 때문이다. 우리 씬에서
@@ -378,15 +385,57 @@ public static class BattleStageDressing
         SetParam(tonemapping.mode, TonemappingMode.ACES);
 
         EditorUtility.SetDirty(profile);
+
+        // 서브에셋 추가는 저장해야 파일에 들어간다 — 여기서 끝내지 않으면 "고쳤는데 다음 실행에
+        // 또 널"이 된다.
+        AssetDatabase.SaveAssets();
         return profile;
     }
 
+    /// <summary>
+    /// override 를 가져오거나 만든다. <b>만든 것을 반드시 프로필 파일의 서브에셋으로 붙인다</b>
+    /// (<see cref="AssetDatabase.AddObjectToAsset(UnityEngine.Object, UnityEngine.Object)"/>).
+    ///
+    /// <para><b>이게 빠져 있어서 색보정이 최초 커밋(<c>b9446e4</c>)부터 한 번도 적용되지
+    /// 않았다.</b> <see cref="VolumeProfile.Add{T}"/> 는 <c>ScriptableObject</c> 를 메모리에
+    /// 만들어 <c>components</c> 에 넣을 뿐 <b>에셋 파일에 넣지는 않는다.</b> 그래서 저장하면
+    /// 참조가 갈 곳이 없어 <c>{fileID: 0}</c>(널)로 직렬화되고, 도메인 리로드 뒤 프로필은
+    /// <b>널 4개짜리 빈 껍데기</b>가 된다 — 카메라의 <c>renderPostProcessing</c> 도
+    /// <c>volumeLayerMask</c> 도 멀쩡한데 실릴 내용물만 없는 상태였다(실측).</para>
+    ///
+    /// <para>기존 것이 파일에 안 붙어 있으면 지금 붙인다 — 그 상태로 저장된 프로필을 다시
+    /// 돌렸을 때 스스로 복구되게 한다. <b>붙었는지는 <see cref="AssetDatabase.GetAssetPath"/> 가
+    /// 비었는지로 본다.</b> <c>IsSubAsset</c> 은 못 쓴다 — 아래에서 다는 <c>HideInInspector</c>
+    /// 때문에 <b>제대로 붙은 것에도 False</b> 를 돌려주고(실측), 그걸 믿으면 매 실행 재부착을
+    /// 시도해 멱등성이 깨진다(규칙 18 ①).</para>
+    /// </summary>
     static T EnsureOverride<T>(VolumeProfile profile) where T : VolumeComponent
     {
         if (profile.TryGet(out T existing))
+        {
+            if (existing != null && string.IsNullOrEmpty(AssetDatabase.GetAssetPath(existing)))
+                AttachToProfileAsset(existing, profile);
             return existing;
+        }
 
-        return profile.Add<T>(true);
+        T created = profile.Add<T>(true);
+        AttachToProfileAsset(created, profile);
+        return created;
+    }
+
+    /// <summary>
+    /// <see cref="VolumeComponent"/> 를 프로필 에셋의 서브에셋으로 붙인다. hideFlags 는 URP 의
+    /// <c>VolumeProfileFactory</c> 와 같게 둬서, 프로젝트 창에서 프로필을 펼쳤을 때 손으로 만든
+    /// 프로필과 같은 모양이 되게 한다.
+    /// </summary>
+    static void AttachToProfileAsset(VolumeComponent component, VolumeProfile profile)
+    {
+        if (component == null || !AssetDatabase.Contains(profile))
+            return;
+
+        component.name = component.GetType().Name;
+        component.hideFlags = HideFlags.HideInInspector | HideFlags.HideInHierarchy;
+        AssetDatabase.AddObjectToAsset(component, profile);
     }
 
     /// <summary>
