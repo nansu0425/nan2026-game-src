@@ -214,7 +214,7 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     }
 
     /// <summary>타격 이펙트를 몸 표면에서 띄우는 거리(m).</summary>
-    const float SurfaceOffset = 0.08f;
+    const float SurfaceOffset = 0.14f;
 
     /// <summary>
     /// 튀는 방향에서 <b>칼이 지나간 방향</b>이 차지하는 비중. 1 이면 바깥 방향과

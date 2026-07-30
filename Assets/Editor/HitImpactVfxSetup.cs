@@ -22,9 +22,15 @@ public static class HitImpactVfxSetup
     const string MaterialPath = Root + "M_HitImpact.mat";
     const string FlareMaterialPath = Root + "M_HitImpactFlare.mat";
     const string RingMaterialPath = Root + "M_HitImpactRing.mat";
+    const string BurstMaterialPath = Root + "M_HitImpactBurst.mat";
+    const string BloodMaterialPath = Root + "M_BloodImpact.mat";
     const string PrefabPath = Root + "HitImpact.prefab";
     const string TexturePath = Root + "T_Spark.png";
+    const string BurstTexturePath = Root + "Textures/T_HitImpactBurst.png";
+    const string BloodTexturePath = Root + "Textures/T_BloodImpact.png";
     const string FlareShaderName = "NAN2026/VFX/HitImpactFlare";
+    const string SpriteShaderName = "NAN2026/VFX/HitImpactSprite";
+    static bool autoBuildQueued;
 
     /// <summary>
     /// 스파크 텍스처 한 변의 픽셀 수. 화면에서 10픽셀 안팎으로 그려지는 점이라
@@ -46,7 +52,7 @@ public static class HitImpactVfxSetup
     /// 점은 채도가 높을수록 어두워 보인다. 코어를 주황 쪽으로 들어 올려야 어두운 맵
     /// 위에서 <b>불꽃</b>으로 읽힌다.</para>
     /// </summary>
-    static readonly Color SparkColor = new(7f, 1.1f, 0.15f, 1f);
+    static readonly Color SparkColor = new(8f, 0.18f, 0.018f, 1f);
 
     /// <summary>
     /// 스파크 수. <b>적을수록 좋다</b> — 동시 40마리(§6-5)가 서로 때리는 상황에서
@@ -54,6 +60,34 @@ public static class HitImpactVfxSetup
     /// 19개(플래시 1 + 스파크 12 + 잔불 6)가 이 이펙트의 전체 예산이다.
     /// </summary>
     const int SparkCount = 12;
+
+    [InitializeOnLoadMethod]
+    static void QueueReferenceStyleUpgrade()
+    {
+        if (autoBuildQueued)
+            return;
+
+        autoBuildQueued = true;
+        EditorApplication.delayCall += () =>
+        {
+            GameObject prefab =
+                AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+            Material burstMaterial =
+                AssetDatabase.LoadAssetAtPath<Material>(BurstMaterialPath);
+            if (prefab != null &&
+                prefab.transform.Find("ImpactBurst") != null &&
+                prefab.transform.Find("BloodSplash") != null &&
+                burstMaterial != null &&
+                burstMaterial.HasProperty("_PaletteStrength") &&
+                burstMaterial.GetFloat("_Opacity") > 0.98f &&
+                burstMaterial.GetColor("_HighlightColor").b < 0.1f)
+            {
+                return;
+            }
+
+            Run();
+        };
+    }
 
     [MenuItem("NAN2026/VFX/타격 이펙트 생성")]
     public static void Run()
@@ -70,11 +104,22 @@ public static class HitImpactVfxSetup
             // 코어·링은 텍스처가 아니라 절차적 셰이더다 — 검기와 같은 방법.
             Material flareMaterial =
                 CreateFlareMaterial(FlareMaterialPath, ringMode: 0f);
-            Material ringMaterial =
-                CreateFlareMaterial(RingMaterialPath, ringMode: 1f);
+
+            Texture2D burstTexture = ConfigureVfxTexture(BurstTexturePath);
+            Texture2D bloodTexture = ConfigureVfxTexture(BloodTexturePath);
+            Material burstMaterial =
+                CreateSpriteMaterial(
+                    BurstMaterialPath, burstTexture, softBurst: true);
+            Material bloodMaterial =
+                CreateSpriteMaterial(
+                    BloodMaterialPath, bloodTexture, softBurst: false);
 
             GameObject prefab =
-                CreatePrefab(sparkMaterial, flareMaterial, ringMaterial);
+                CreatePrefab(
+                    sparkMaterial,
+                    flareMaterial,
+                    burstMaterial,
+                    bloodMaterial);
 
             AssetDatabase.SaveAssets();
             Selection.activeObject = prefab;
@@ -177,6 +222,80 @@ public static class HitImpactVfxSetup
         return material;
     }
 
+    static Texture2D ConfigureVfxTexture(string path)
+    {
+        if (!System.IO.File.Exists(path))
+            throw new System.IO.FileNotFoundException(
+                $"Hit impact texture is missing: {path}");
+
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+        TextureImporter importer =
+            AssetImporter.GetAtPath(path) as TextureImporter;
+        if (importer != null)
+        {
+            importer.textureType = TextureImporterType.Default;
+            importer.alphaSource = TextureImporterAlphaSource.FromInput;
+            importer.alphaIsTransparency = true;
+            importer.sRGBTexture = true;
+            importer.mipmapEnabled = false;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.maxTextureSize = 512;
+            importer.textureCompression = TextureImporterCompression.Compressed;
+            importer.compressionQuality = 70;
+            importer.SaveAndReimport();
+        }
+
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    static Material CreateSpriteMaterial(
+        string path, Texture2D texture, bool softBurst)
+    {
+        Shader shader = Shader.Find(SpriteShaderName);
+        if (shader == null)
+        {
+            throw new InvalidOperationException(
+                $"{SpriteShaderName} shader was not found.");
+        }
+
+        Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (material == null)
+        {
+            material = new Material(shader);
+            AssetDatabase.CreateAsset(material, path);
+        }
+        else
+        {
+            material.shader = shader;
+        }
+
+        material.SetTexture("_BaseMap", texture);
+        material.SetColor("_BaseColor", Color.white);
+        material.SetFloat("_Opacity", 1f);
+        material.SetFloat("_PaletteStrength", softBurst ? 1f : 0f);
+        material.SetColor(
+            "_ShadowColor",
+            softBurst
+                ? new Color(
+                    0.00672698f,
+                    0f,
+                    0.125f,
+                    1f)
+                : Color.white);
+        material.SetColor(
+            "_HighlightColor",
+            softBurst
+                ? new Color(8f, 0.18f, 0.018f, 1f)
+                : Color.white);
+        material.SetFloat("_LumaAlpha", softBurst ? 0.28f : 0f);
+        material.SetFloat("_RadialFade", softBurst ? 0.16f : 0f);
+        material.SetFloat("_RadialFadeStart", 0.56f);
+        material.renderQueue = 3000;
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
     /// <summary>
     /// 가산 합성 Unlit. <b>URP/Particles/Unlit 을 쓴다</b> — 파티클 전용 셰이더라야
     /// 파티클 시스템이 넘기는 정점 색(수명에 따른 색·알파)이 반영된다.
@@ -242,7 +361,10 @@ public static class HitImpactVfxSetup
     /// <para>전부 합쳐 입자 20개 — 동시 40마리 교전(§6-5)에서도 예산 안이다.</para>
     /// </summary>
     static GameObject CreatePrefab(
-        Material sparkMaterial, Material flareMaterial, Material ringMaterial)
+        Material sparkMaterial,
+        Material flareMaterial,
+        Material burstMaterial,
+        Material bloodMaterial)
     {
         GameObject root = new("HitImpact");
         try
@@ -257,12 +379,33 @@ public static class HitImpactVfxSetup
             // 점은 그냥 깜빡임이지만 선은 방향이 읽힌다.
             sparkRenderer.renderMode = ParticleSystemRenderMode.Stretch;
             sparkRenderer.velocityScale = 0.08f;
-            sparkRenderer.lengthScale = 2.5f;
+            sparkRenderer.lengthScale = 2.8f;
             ApplyCommonRendererSettings(sparkRenderer, sparkMaterial);
 
-            ConfigureFlash(CreateChild(root, "Flash", flareMaterial));
-            ConfigureRing(CreateChild(root, "Ring", ringMaterial));
-            ConfigureEmbers(CreateChild(root, "Embers", sparkMaterial));
+            ParticleSystem flash =
+                CreateChild(root, "CoreFlash", flareMaterial);
+            ConfigureFlash(flash);
+            SetSortingOrder(flash, 114);
+
+            ParticleSystem burst =
+                CreateChild(root, "ImpactBurst", burstMaterial);
+            ConfigureImpactBurst(burst);
+            SetSortingOrder(burst, 102);
+
+            ParticleSystem bloodSplash =
+                CreateChild(root, "BloodSplash", bloodMaterial);
+            ConfigureBloodSplash(bloodSplash);
+            SetSortingOrder(bloodSplash, 96);
+
+            ParticleSystem bloodDrops =
+                CreateChild(root, "BloodDrops", sparkMaterial);
+            ConfigureBloodDrops(bloodDrops);
+            ParticleSystemRenderer bloodDropRenderer =
+                bloodDrops.GetComponent<ParticleSystemRenderer>();
+            bloodDropRenderer.renderMode = ParticleSystemRenderMode.Stretch;
+            bloodDropRenderer.velocityScale = 0.05f;
+            bloodDropRenderer.lengthScale = 1.4f;
+            bloodDropRenderer.sortingOrder = 108;
 
             root.AddComponent<HitImpactVfx>();
 
@@ -301,6 +444,12 @@ public static class HitImpactVfxSetup
             UnityEngine.Rendering.ShadowCastingMode.Off;
         renderer.receiveShadows = false;
         renderer.sortingOrder = 100;
+    }
+
+    static void SetSortingOrder(ParticleSystem particles, int sortingOrder)
+    {
+        particles.GetComponent<ParticleSystemRenderer>().sortingOrder =
+            sortingOrder;
     }
 
     /// <summary>
@@ -354,16 +503,16 @@ public static class HitImpactVfxSetup
 
         // 스파이크 별의 형태가 한 프레임이라도 눈에 남으려면 0.08초로는 짧다 —
         // 0.11초면 60fps 에서 6~7프레임, "무슨 모양이었는지"까지 남는다.
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.11f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.095f);
         main.startSpeed = new ParticleSystem.MinMaxCurve(0f);
 
         // 스파이크는 얇아서 실제 면적이 쿼드보다 훨씬 작다 — 점 텍스처 시절보다
         // 크게 잡아야 같은 존재감이 나온다.
-        main.startSize = new ParticleSystem.MinMaxCurve(0.85f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.8f);
         main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
 
         // 검기 코어와 같은 계열의 가장 뜨거운 지점. 흰 코어는 셰이더가 만든다.
-        main.startColor = new Color(8f, 1.2f, 0.2f, 1f);
+        main.startColor = new Color(10f, 0.22f, 0.025f, 1f);
 
         ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
         size.enabled = true;
@@ -378,6 +527,131 @@ public static class HitImpactVfxSetup
             new[]
             {
                 new GradientAlphaKey(1f, 0f),
+                new GradientAlphaKey(0f, 1f),
+            });
+        color.color = new ParticleSystem.MinMaxGradient(fade);
+    }
+
+    static void ConfigureImpactBurst(ParticleSystem particles)
+    {
+        ConfigureOneShotBase(particles, 1);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.16f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0f);
+        main.startSize = new ParticleSystem.MinMaxCurve(1.48f, 1.76f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            -8f * Mathf.Deg2Rad,
+            8f * Mathf.Deg2Rad);
+        main.startColor = new Color(1f, 1f, 1f, 0.92f);
+
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 0.42f, 0f, 8f),
+                new Keyframe(0.22f, 1f, 1f, 0f),
+                new Keyframe(1f, 1.16f, 0f, 0f)));
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        Gradient fade = new();
+        fade.SetKeys(
+            new[] { new GradientColorKey(Color.white, 0f) },
+            new[]
+            {
+                new GradientAlphaKey(1f, 0f),
+                new GradientAlphaKey(0.75f, 0.5f),
+                new GradientAlphaKey(0f, 1f),
+            });
+        color.color = new ParticleSystem.MinMaxGradient(fade);
+    }
+
+    static void ConfigureBloodSplash(ParticleSystem particles)
+    {
+        ConfigureOneShotBase(particles, 1);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.startDelay = new ParticleSystem.MinMaxCurve(0.035f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.24f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0f);
+        main.startSize = new ParticleSystem.MinMaxCurve(1.08f, 1.3f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            -12f * Mathf.Deg2Rad,
+            12f * Mathf.Deg2Rad);
+        main.startColor = new Color(1f, 0.78f, 0.82f, 0.78f);
+
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 0.58f, 0f, 7f),
+                new Keyframe(0.22f, 1f, 0.5f, 0f),
+                new Keyframe(1f, 1.06f, 0f, 0f)));
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        Gradient fade = new();
+        fade.SetKeys(
+            new[] { new GradientColorKey(Color.white, 0f) },
+            new[]
+            {
+                new GradientAlphaKey(0.82f, 0f),
+                new GradientAlphaKey(0.62f, 0.6f),
+                new GradientAlphaKey(0f, 1f),
+            });
+        color.color = new ParticleSystem.MinMaxGradient(fade);
+    }
+
+    static void ConfigureBloodDrops(ParticleSystem particles)
+    {
+        ConfigureOneShotBase(particles, 7);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.startDelay = new ParticleSystem.MinMaxCurve(0.035f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.34f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 3.8f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.14f);
+        main.startColor = new Color(3.5f, 0.06f, 0.03f, 0.95f);
+        main.gravityModifier = new ParticleSystem.MinMaxCurve(0.85f);
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 34f;
+        shape.radius = 0.035f;
+        shape.rotation = new Vector3(-12f, 0f, 0f);
+
+        ParticleSystem.VelocityOverLifetimeModule velocity =
+            particles.velocityOverLifetime;
+        velocity.enabled = true;
+        velocity.space = ParticleSystemSimulationSpace.World;
+        velocity.speedModifier = new ParticleSystem.MinMaxCurve(
+            1f, AnimationCurve.EaseInOut(0f, 1f, 1f, 0.2f));
+
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f, AnimationCurve.EaseInOut(0f, 1f, 1f, 0.28f));
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        Gradient fade = new();
+        fade.SetKeys(
+            new[]
+            {
+                new GradientColorKey(new Color(1f, 0.22f, 0.1f), 0f),
+                new GradientColorKey(new Color(0.55f, 0.015f, 0.01f), 1f),
+            },
+            new[]
+            {
+                new GradientAlphaKey(1f, 0f),
+                new GradientAlphaKey(0.85f, 0.55f),
                 new GradientAlphaKey(0f, 1f),
             });
         color.color = new ParticleSystem.MinMaxGradient(fade);
@@ -489,12 +763,12 @@ public static class HitImpactVfxSetup
 
         // 수명이 짧아야 타격의 "순간"으로 읽힌다. 여운은 잔불(Embers) 레이어의
         // 몫이다 — 여기가 길어지면 두 레이어가 섞여 둘 다 흐려진다.
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.12f, 0.26f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(3.5f, 7f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.14f, 0.3f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(4f, 8f);
 
         // ⚠ 쿼터뷰 카메라(높이 13.9m·거리 17m·FOV 45)에서 <b>1m 는 약 39픽셀</b>이다.
         // 처음에 0.05~0.11 로 잡았더니 스파크가 2~4픽셀이라 화면에서 사실상 안 보였다.
-        main.startSize = new ParticleSystem.MinMaxCurve(0.09f, 0.18f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.11f, 0.21f);
         main.startColor = SparkColor;
         main.gravityModifier = new ParticleSystem.MinMaxCurve(1.1f);
 
