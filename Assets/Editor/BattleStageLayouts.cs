@@ -777,8 +777,9 @@ public static class BattleStageLayouts
         }
 
         /// <summary>
-        /// 이 구역 지면의 재질 이름 — <c>Grass</c> 또는 <c>Cobblestone</c>.
-        /// <c>BattleStageGreyboxSetup.GroundSurfaceFor</c> 가 텍스처와 밝기로 옮긴다.
+        /// 이 구역 지면의 재질 이름 — <c>Grass</c>·<c>BrownMud</c>·<c>RockyPath</c>·
+        /// <c>Cobblestone</c>. <c>BattleStageGreyboxSetup.GroundSurfaceFor</c> 가 텍스처와
+        /// 밝기로 옮긴다 — 거기 없는 이름을 쓰면 던진다.
         /// (Terrain 시절 terrain layer 이름이었고, 값은 그대로 이어받았다.)
         /// </summary>
         public string BaseLayer;
@@ -1046,10 +1047,15 @@ public static class BattleStageLayouts
             TerrainMin = new Vector2(-34f, -37f),
             TerrainMax = new Vector2(35f, 32f),
 
-            // 성 바깥의 흙(스테이지 1)과 본성 내부의 정돈된 석재(스테이지 3) 사이에 놓이는
-            // <b>거친 돌</b>이다. 셋이 같은 재질이면 "한 겹 더 들어왔다"가 바닥에서 읽히지
-            // 않는다 — 예전에는 2·3 이 똑같이 Cobblestone 이었다.
-            BaseLayer = "RockyPath",
+            // <b>성벽 안쪽은 포장된 안뜰이다.</b> 성벽·건물이 전부 석재인데 바닥만 흙이면
+            // (예전 <c>RockyPath</c>) 성 안에 들어왔다는 것이 바닥에서 부정된다 — 성벽과
+            // 같은 계열의 돌을 깔아야 실제 성의 안뜰처럼 읽힌다.
+            //
+            // <b>스테이지 3 과 지금 같은 재질인 것은 의도된 임시다.</b> 예전에는 "셋이 같은
+            // 재질이면 한 겹 더 들어왔다가 안 읽힌다"를 이유로 2 를 흙 계열로 벌려 두었는데,
+            // 그 구분은 앞으로 <b>3 을 실외 뜰에서 성 내부(실내)로 바꾸는 것</b>이 맡는다.
+            // 바닥 재질로 억지로 벌리면 2 가 안뜰답지 않아지므로 그 대가를 치르지 않는다.
+            BaseLayer = "CourtyardStone",
 
             // 사다리꼴 칠각형 — 성문 쪽(남)이 30m 로 좁고 본성 쪽(북)이 46m 로 넓다.
             // <b>좁아졌다 넓어지는 압축→해방</b>이 진입 연출이 되고, 네 모서리를 대각으로
