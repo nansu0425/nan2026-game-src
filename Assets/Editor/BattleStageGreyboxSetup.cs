@@ -117,6 +117,37 @@ public static class BattleStageGreyboxSetup
     const float GroundTextureTileSize = 2f;
 
     /// <summary>
+    /// <b>detiled(비반복) 지면 텍스처</b> 한 장이 덮는 거리(m). 이 크기의 텍스처를 맵에 몇 번만
+    /// 깔아(62/40≈1.6 · 82/40≈2.1 회) "정사각 타일 반복" 인상을 없앤다.
+    ///
+    /// <para><b>왜 이 방식인가</b> — 단일 tiling 텍스처는 원리상 같은 무늬가 반복된다. detail
+    /// normal(표면 요철)은 조명만 건드려 알베도 반복을 못 가렸고(2026-07-31 실측), 매크로 밝기
+    /// 변화도 반복 자체는 남았다. 그래서 <b>소스(mud)를 타일마다 다른 위상으로 섞어 하나의 큰
+    /// 비반복 텍스처로 구워</b>(<see cref="EnsureDetiledGroundTextures"/>) 반복을 근본에서 없앤다.
+    /// 커버가 클수록 반복은 줄지만 텍셀 밀도가 낮아진다 — 40m 는 2048² 에서 ~51px/m 로, 어두운
+    /// 쿼터뷰 흙바닥에 충분하다.</para>
+    /// </summary>
+    const float DetiledBigCoverMeters = 40f;
+
+    /// <summary>
+    /// detiled 텍스처 <b>안에서</b> 소스(mud)가 반복되는 횟수(=타일 격자 한 변). 소스 한 장이
+    /// 최종 화면에서 <c>DetiledBigCoverMeters / DetiledInternalRepeat</c> m 마다 나오므로, 40/16 =
+    /// 2.5m 로 옛 2m 와 비슷한 디테일 밀도를 유지한다. 타일마다 위상을 무작위로 섞어 격자를 깬다.
+    /// <b>정수여야</b> 텍스처가 이음매 없이 tileable 하다.
+    /// </summary>
+    const int DetiledInternalRepeat = 16;
+
+    const int DetiledAlbedoSize = 2048;
+
+    /// <summary>
+    /// normal 은 albedo 의 절반(512²)로 굽는다. 어두운 쿼터뷰에서 relief 는 거의 안 드러나므로
+    /// 해상도를 낮춰 <b>빌드 크기를 아낀다</b>(웹 예산) — albedo(반복 제거의 핵심)만 2048² 로 둔다.
+    /// </summary>
+    const int DetiledNormalSize = 512;
+    const string DetiledAlbedoPath = MaterialFolder + "/T_Ground_Stage1_Detiled.png";
+    const string DetiledNormalPath = MaterialFolder + "/T_Ground_Stage1_Detiled_Normal.png";
+
+    /// <summary>
     /// 옛 정사각 아레나가 남긴 오브젝트들, 그리고 <b>Terrain 시절의 지면</b>. 구역 형태가
     /// 통째로 바뀌었으므로 <b>이 이름 목록에 한해서만</b> 지운다 — 새로 만든 것이나 사람이
     /// 손으로 추가한 것은 건드리지 않는다.
@@ -778,6 +809,19 @@ public static class BattleStageGreyboxSetup
 
         Texture2D normal = AssetDatabase.LoadAssetAtPath<Texture2D>(surface.NormalPath);
 
+        // detiled — 소스(mud)를 타일마다 다른 위상으로 섞은 큰 비반복 텍스처로 갈아끼운다.
+        // 없으면 한 번 굽는다(멱등·결정적). 이후엔 이 baked 텍스처가 _BaseMap/_BumpMap 이 되고,
+        // 맵에는 40m 크기로 ~1.6×2.1 회만 깔린다(아래 tiling).
+        if (surface.Detiled)
+        {
+            (string bakedAlbedo, string bakedNormal) =
+                EnsureDetiledGroundTextures(surface.AlbedoPath, surface.NormalPath);
+            Texture2D da = AssetDatabase.LoadAssetAtPath<Texture2D>(bakedAlbedo);
+            if (da != null) albedo = da;
+            Texture2D dn = AssetDatabase.LoadAssetAtPath<Texture2D>(bakedNormal);
+            if (dn != null) normal = dn;
+        }
+
         Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
         bool created = material == null;
         if (created)
@@ -791,7 +835,10 @@ public static class BattleStageGreyboxSetup
             material.shader = shader;
         }
 
-        Vector2 tiling = layout.TerrainSize / GroundTextureTileSize;
+        // detiled 는 큰 비반복 텍스처라 40m 크기로 몇 번만 깐다. 그 외는 소스 타일 크기대로.
+        Vector2 tiling = surface.Detiled
+            ? layout.TerrainSize / DetiledBigCoverMeters
+            : layout.TerrainSize / surface.BaseTileSize;
 
         material.SetTexture("_BaseMap", albedo);
         material.SetTextureScale("_BaseMap", tiling);
@@ -801,6 +848,13 @@ public static class BattleStageGreyboxSetup
             material.SetTexture("_BumpMap", normal);
             material.SetTextureScale("_BumpMap", tiling);
         }
+
+        // detail(MULX2) 은 쓰지 않는다 — 반복은 detiled 베이킹이 근본에서 없앤다. 텍스처 참조를
+        // <b>명시적으로 비운다</b> — 남겨 두면 URP 머티리얼 검증이 assigned 텍스처를 보고 키워드를
+        // 다시 켜고(실측), 옛 매크로 노이즈에 대한 dangling 참조도 남는다.
+        material.SetTexture("_DetailAlbedoMap", null);
+        material.SetTexture("_DetailNormalMap", null);
+        material.DisableKeyword("_DETAIL_MULX2");
 
         if (created)
         {
@@ -821,22 +875,267 @@ public static class BattleStageGreyboxSetup
     }
 
     /// <summary>
+    /// <b>detiled(비반복) 지면 텍스처</b>(albedo·normal)를 굽는다 — 없을 때만(멱등·결정적).
+    /// 소스(mud)를 <see cref="DetiledInternalRepeat"/>² 타일 격자로 나눠 <b>타일마다 무작위
+    /// 위상으로</b> 샘플하고 이웃 타일과 부드럽게 섞는다(텍스처 bombing). 같은 무늬가 규칙적으로
+    /// 반복되지 않아 큰 텍스처 한 장이 사실상 비반복이 되고, 40m 크기로 몇 번만 깔면 top-down
+    /// 에서도 격자가 사라진다.
+    ///
+    /// <para><b>소스는 PNG 바이트에서 직접 읽는다.</b> 노멀맵으로 import 된 텍스처를
+    /// <c>GetPixels</c> 하면 플랫폼별 인코딩(DXT5nm swizzle)이라 값이 어긋난다.
+    /// <see cref="ImageConversion.LoadImage"/> 로 파일을 열면 저작 당시의 RGB 를 그대로 얻는다.</para>
+    ///
+    /// <para>구운 뒤 importer 를 맞춘다 — albedo 는 sRGB, normal 은 NormalMap 타입. 그래야
+    /// 셰이더가 각각 올바로 디코드한다.</para>
+    /// </summary>
+    static (string albedoPath, string normalPath) EnsureDetiledGroundTextures(
+        string srcAlbedoPath, string srcNormalPath)
+    {
+        if (File.Exists(DetiledAlbedoPath) && File.Exists(DetiledNormalPath))
+            return (DetiledAlbedoPath, DetiledNormalPath);
+
+        EnsureFolder(MaterialFolder);
+
+        Color[] srcAlbedo = LoadPngPixels(srcAlbedoPath, out int aw, out int ah);
+        Color[] srcNormal = LoadPngPixels(srcNormalPath, out int nw, out int nh);
+
+        BakeDetiled(srcAlbedo, aw, ah, DetiledAlbedoSize, false, DetiledAlbedoPath);
+        BakeDetiled(srcNormal, nw, nh, DetiledNormalSize, true, DetiledNormalPath);
+
+        AssetDatabase.ImportAsset(DetiledAlbedoPath, ImportAssetOptions.ForceUpdate);
+        AssetDatabase.ImportAsset(DetiledNormalPath, ImportAssetOptions.ForceUpdate);
+
+        TextureImporter impA = (TextureImporter)AssetImporter.GetAtPath(DetiledAlbedoPath);
+        if (impA != null)
+        {
+            impA.textureType = TextureImporterType.Default;
+            impA.sRGBTexture = true;
+            impA.wrapMode = TextureWrapMode.Repeat;
+            impA.SaveAndReimport();
+        }
+
+        TextureImporter impN = (TextureImporter)AssetImporter.GetAtPath(DetiledNormalPath);
+        if (impN != null)
+        {
+            impN.textureType = TextureImporterType.NormalMap;
+            impN.wrapMode = TextureWrapMode.Repeat;
+            impN.SaveAndReimport();
+        }
+
+        return (DetiledAlbedoPath, DetiledNormalPath);
+    }
+
+    /// <summary>PNG 파일을 열어 <b>저작 당시의 RGB 픽셀</b>을 그대로 읽는다(import 인코딩 우회).</summary>
+    static Color[] LoadPngPixels(string assetPath, out int width, out int height)
+    {
+        byte[] bytes = File.ReadAllBytes(assetPath);
+        Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+        ImageConversion.LoadImage(tex, bytes);
+        Color[] pixels = tex.GetPixels();
+        width = tex.width;
+        height = tex.height;
+        UnityEngine.Object.DestroyImmediate(tex);
+        return pixels;
+    }
+
+    /// <summary>
+    /// 텍스처 bombing 으로 <paramref name="outSize"/>² 비반복 텍스처를 굽는다. 소스를
+    /// <see cref="DetiledInternalRepeat"/> 타일로 나누고, 각 출력 픽셀에서 이웃 네 타일을 각자의
+    /// 무작위 위상으로 샘플해 부드러운 가중치로 섞는다. 격자값은 고정 해시라 결정적이다.
+    ///
+    /// <para><paramref name="isNormal"/> 이면 탄젠트 노멀(±)로 풀어 가중 합 후 정규화한다 —
+    /// RGB 를 그냥 섞으면 노멀 길이가 틀어져 조명이 어긋난다.</para>
+    /// </summary>
+    static void BakeDetiled(
+        Color[] src, int sw, int sh, int outSize, bool isNormal, string outPath)
+    {
+        int f = DetiledInternalRepeat;
+        Color[] outPx = new Color[outSize * outSize];
+
+        for (int py = 0; py < outSize; py++)
+        {
+            float v = (py + 0.5f) / outSize;
+            for (int px = 0; px < outSize; px++)
+            {
+                float u = (px + 0.5f) / outSize;
+
+                float pfx = u * f;
+                float pfy = v * f;
+                int ix = Mathf.FloorToInt(pfx);
+                int iy = Mathf.FloorToInt(pfy);
+                float fx = pfx - ix;
+                float fy = pfy - iy;
+
+                float rSum = 0f, gSum = 0f, bSum = 0f;
+                float nx = 0f, ny = 0f, nz = 0f;
+                float wSum = 0f;
+
+                for (int dy = 0; dy < 2; dy++)
+                {
+                    for (int dx = 0; dx < 2; dx++)
+                    {
+                        int cwx = (((ix + dx) % f) + f) % f;
+                        int cwy = (((iy + dy) % f) + f) % f;
+
+                        // 이 타일만의 <b>위상(offset) + 방향(D4)</b>. 위상만 흔들면 소스의 특징적
+                        // 얼룩이 늘 같은 방향으로 나와 "같은 얼룩 반복"으로 읽힌다(2026-07-31 실측).
+                        // 방향(90° 회전·플립 8 종)까지 섞으면 얼룩이 여러 방향으로 흩어진다. D4 는
+                        // 정수 행렬이라 격자를 보존 → 큰 텍스처가 이음매 없이 tileable 하다.
+                        int orient = Mathf.Min(7, (int)(NoiseHash01(cwx, cwy, 4) * 8f));
+                        D4Matrix(orient, out int ma, out int mb, out int mc, out int md);
+                        float su = ma * pfx + mb * pfy + NoiseHash01(cwx, cwy, 1);
+                        float sv = mc * pfx + md * pfy + NoiseHash01(cwy, cwx, 2);
+                        Color c = SampleBilinearWrapped(src, sw, sh, su, sv);
+
+                        float wx = dx == 1 ? fx : 1f - fx;
+                        float wy = dy == 1 ? fy : 1f - fy;
+                        float w = SmoothStep01(wx) * SmoothStep01(wy);
+                        w = w * w + 1e-5f;   // 한 타일을 더 지배시켜 ghosting 을 줄인다
+
+                        if (isNormal)
+                        {
+                            // 샘플 좌표를 M 으로 돌렸으니 접선 성분(x,y)도 같은 M 으로 돌려야
+                            // 조명이 albedo 와 어긋나지 않는다. z 는 그대로.
+                            float tnx = c.r * 2f - 1f;
+                            float tny = c.g * 2f - 1f;
+                            nx += (ma * tnx + mb * tny) * w;
+                            ny += (mc * tnx + md * tny) * w;
+                            nz += (c.b * 2f - 1f) * w;
+                        }
+                        else
+                        {
+                            // 타일마다 밝기를 ±10% 흔들어 얼룩이 값까지 똑같아 보이지 않게 한다.
+                            float bj = 1f + (NoiseHash01(cwx, cwy, 3) - 0.5f) * 0.20f;
+                            rSum += c.r * bj * w;
+                            gSum += c.g * bj * w;
+                            bSum += c.b * bj * w;
+                        }
+                        wSum += w;
+                    }
+                }
+
+                Color outC;
+                if (isNormal)
+                {
+                    Vector3 n = new Vector3(nx, ny, nz);
+                    n = n.sqrMagnitude > 1e-8f ? n.normalized : new Vector3(0f, 0f, 1f);
+                    outC = new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
+                }
+                else
+                {
+                    float inv = 1f / wSum;
+                    outC = new Color(rSum * inv, gSum * inv, bSum * inv, 1f);
+                }
+                outPx[py * outSize + px] = outC;
+            }
+        }
+
+        Texture2D tex = new Texture2D(outSize, outSize, TextureFormat.RGBA32, false);
+        tex.SetPixels(outPx);
+        tex.Apply(false, false);
+        File.WriteAllBytes(outPath, tex.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(tex);
+    }
+
+    /// <summary>0..1 UV 를 wrap 해 소스에서 bilinear 로 색을 읽는다.</summary>
+    static Color SampleBilinearWrapped(Color[] src, int w, int h, float u, float v)
+    {
+        u -= Mathf.Floor(u);
+        v -= Mathf.Floor(v);
+        float x = u * w - 0.5f;
+        float y = v * h - 0.5f;
+        int x0 = Mathf.FloorToInt(x);
+        int y0 = Mathf.FloorToInt(y);
+        float tx = x - x0;
+        float ty = y - y0;
+        int x1 = (((x0 + 1) % w) + w) % w;
+        int y1 = (((y0 + 1) % h) + h) % h;
+        x0 = ((x0 % w) + w) % w;
+        y0 = ((y0 % h) + h) % h;
+
+        Color c00 = src[y0 * w + x0];
+        Color c10 = src[y0 * w + x1];
+        Color c01 = src[y1 * w + x0];
+        Color c11 = src[y1 * w + x1];
+        return Color.Lerp(Color.Lerp(c00, c10, tx), Color.Lerp(c01, c11, tx), ty);
+    }
+
+    /// <summary>
+    /// D4(정사각형 대칭군) 8 종 중 <paramref name="o"/> 번째의 2×2 정수 행렬(회전·플립). 성분이
+    /// 정수라 격자를 보존해 <see cref="BakeDetiled"/> 의 큰 텍스처가 이음매 없이 tileable 하다 —
+    /// 임의 각도 회전은 이 성질을 깨 40m 마다 이음매가 생긴다.
+    /// </summary>
+    static void D4Matrix(int o, out int a, out int b, out int c, out int d)
+    {
+        switch (o)
+        {
+            default: a = 1; b = 0; c = 0; d = 1; break;    // identity
+            case 1: a = 0; b = -1; c = 1; d = 0; break;    // rot90
+            case 2: a = -1; b = 0; c = 0; d = -1; break;   // rot180
+            case 3: a = 0; b = 1; c = -1; d = 0; break;    // rot270
+            case 4: a = -1; b = 0; c = 0; d = 1; break;    // flip X
+            case 5: a = 1; b = 0; c = 0; d = -1; break;    // flip Y
+            case 6: a = 0; b = 1; c = 1; d = 0; break;     // transpose
+            case 7: a = 0; b = -1; c = -1; d = 0; break;   // anti-transpose
+        }
+    }
+
+    static float SmoothStep01(float t)
+    {
+        return t * t * (3f - 2f * t);
+    }
+
+    static float NoiseHash01(int x, int y, int cells)
+    {
+        unchecked
+        {
+            int h = 17;
+            h = h * 31 + x;
+            h = h * 31 + y;
+            h = h * 31 + cells;
+            h ^= h >> 13;
+            h *= unchecked((int)0x5bd1e995);
+            h ^= h >> 15;
+            return (h & 0x7fffffff) / (float)int.MaxValue;
+        }
+    }
+
+    /// <summary>
     /// 지면 바탕 재질 한 벌. 값은 <b>옛 terrain layer 에셋에서 그대로 옮긴 것</b>이다 —
     /// 텍스처는 같은 파일을 가리키고, tint 는 <c>m_DiffuseRemapMax</c>(Grass 0.283,
     /// Cobblestone 0.66)를 옮긴 것이라 terrain 시절과 밝기가 같다.
     /// </summary>
     readonly struct GroundSurface
     {
-        public GroundSurface(string albedoPath, string normalPath, Color tint)
+        public GroundSurface(
+            string albedoPath, string normalPath, Color tint,
+            float baseTileSize = GroundTextureTileSize, bool detiled = false)
         {
             AlbedoPath = albedoPath;
             NormalPath = normalPath;
             Tint = tint;
+            BaseTileSize = baseTileSize;
+            Detiled = detiled;
         }
 
         public string AlbedoPath { get; }
         public string NormalPath { get; }
         public Color Tint { get; }
+
+        /// <summary>
+        /// 베이스 텍스처가 한 번 반복되는 거리(m). 기본 2m 는 단(Platform)의 돌과 이음매를 맞춘
+        /// 값이다. <b><see cref="Detiled"/> 인 구역에는 쓰이지 않는다</b> — 거기 tiling 은
+        /// <see cref="DetiledBigCoverMeters"/> 가 정한다.
+        /// </summary>
+        public float BaseTileSize { get; }
+
+        /// <summary>
+        /// detiled 스위치. 켜면 소스를 타일마다 위상을 섞어 <b>큰 비반복 텍스처로 구워</b>
+        /// (<see cref="EnsureDetiledGroundTextures"/>) 정사각 격자 반복을 근본에서 없앤다.
+        /// <b>흙바닥(Stage 1)에만 켠다</b> — 평탄한 mesh 지면이 반복돼 보이는 문제가 거기서 가장
+        /// 심하고, 단·경사로가 없어 큰 타일이 이음매를 깨뜨릴 상대도 없다.
+        /// </summary>
+        public bool Detiled { get; }
     }
 
     /// <summary>
@@ -856,10 +1155,13 @@ public static class BattleStageGreyboxSetup
                     new Color(0.283f, 0.283f, 0.283f, 1f));
 
             case "BrownMud":
+                // 흙바닥은 detiled — 소스(mud)를 타일마다 위상을 섞어 큰 비반복 텍스처로 구워
+                // (파이프라인 생성) 정사각 격자 반복을 근본에서 없앤다. tiling 은 detiled 가 정한다.
                 return new GroundSurface(
                     TerrainTextureFolder + "/T_brown_mud_Color.PNG",
                     TerrainTextureFolder + "/T_brown_mud_Normal.PNG",
-                    Color.white);
+                    Color.white,
+                    detiled: true);
 
             case "RockyPath":
                 // 성벽 안뜰(구역 2). 옛 terrain layer 에 없던 재질이라 물려받을

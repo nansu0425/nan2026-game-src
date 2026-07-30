@@ -74,6 +74,12 @@ public static class BattleStageDressingLayouts
         AddInteriorBlockers(plan, layout);
         AddRampartApron(plan, layout);
 
+        // 바닥 클러터 — <b>Stage 1 흙바닥에만.</b> 반복 타일을 프롭 스캐터로 가린다(PoE 2 와
+        // 원본 씬의 공통 기법). <b>둘레까지 다 채운 뒤</b> 부르는 것이 요점이다 — 그래야
+        // <see cref="AddGroundLitter"/> 가 성벽·apron·기존 프롭 자리를 전부 알고 겹침을 피한다.
+        if (layout.Index == 1)
+            AddGroundLitter(plan, layout, bodies);
+
         return plan;
     }
 
@@ -1751,6 +1757,160 @@ public static class BattleStageDressingLayouts
                 center + offset,
                 turn * 360f));
         }
+    }
+
+    // ---- 바닥 클러터 -------------------------------------------------------
+
+    /// <summary>
+    /// 흙바닥(Stage 1) 위에 작은 자연물을 <b>넓게 흩뿌린다.</b> 단일 텍스처가 31×41 로 반복돼
+    /// 격자처럼 보이던 것을, 지면을 덮는 불규칙한 클러터로 가린다 — PoE 2 와 원본
+    /// <c>MedievalCastle.unity</c>(바위만 361개 스캐터)가 공통으로 쓰는, <b>"타일 반복 은폐의
+    /// 가장 큰 기여"</b> 기법이다. 지면 머티리얼(Tier B)이 표면 질감을 거들고 이쪽이 격자 자체를
+    /// 가린다.
+    ///
+    /// <para><b>순수 시각이다.</b> <see cref="BattleStageDressing"/> 의 <c>EnsureProp</c> 가
+    /// 콜라이더를 벗기므로 NavMesh·충돌·게임플레이에 영향이 없다. 오클루전도 문제되지 않는다 —
+    /// 전부 0.6m 이하라(프리팹 native 치수 실측) 어떤 각도에서도 카메라를 가리지 못한다.</para>
+    ///
+    /// <para><b>난수를 쓰지 않는다.</b> <see cref="Deterministic"/> 해시로 자리·종류·크기·회전을
+    /// 정하므로 재실행이 diff 를 만들지 않는다(규칙 18 ①).</para>
+    ///
+    /// <para><b>지터드 그리드.</b> 균일 격자의 셀마다 흔들림을 줘 뭉치지 않으면서 고르게 덮는다.
+    /// 각 후보는 세 가드를 지난다 — ① 협곡 void 밴드(다리 아래 낭떠러지 연출과 충돌 방지)
+    /// ② 성벽 몸통 안(<see cref="InsideAnyWall"/>) ③ 이미 놓인 프롭 밑동 0.9m 안(겹침 방지).
+    /// 통과한 자리에만 놓는다. 밀도·자리는 상수로 튜닝한다.</para>
+    /// </summary>
+    static void AddGroundLitter(
+        DressingPlan plan, BattleStageLayouts.Layout layout, List<Corridor> bodies)
+    {
+        // 협곡 — <b><see cref="BuildStage1"/> 의 ravineFrom(-21)/ravineTo(-7) 와 같은 값이어야
+        // 한다.</b> 이 밴드는 다리만 걸치는 낭떠러지라, 클러터가 그 위에 떠 있으면 "이 아래는
+        // 절벽" 연출이 깨진다. 여유 1m 씩 넓혀 가장자리도 비운다.
+        const float RavineMinZ = -22f;
+        const float RavineMaxZ = -6f;
+
+        const float EdgeInset = 6f;      // terrain 가장자리에서 안으로 — 둘레 성벽·능선·apron 을 피한다
+        const float Step = 4f;           // 격자 간격 — 작을수록 촘촘. 밀도의 주 손잡이
+        const float Jitter = 1.6f;       // 셀 안 흔들림(±). Step/2 미만이라 이웃 셀과 안 넘나든다
+        const float PropKeepout = 0.9f;  // 기존 프롭 밑동에서 최소 거리
+
+        // 겹침 검사용 자리 스냅샷. 이 시점에 plan.Props 는 완성돼 있다(Build 가 둘레까지 채운 뒤 부름).
+        var occupied = new List<Vector2>(plan.Props.Count);
+        foreach (PropPlacement p in plan.Props)
+            occupied.Add(new Vector2(p.Position.x, p.Position.z));
+
+        float minX = layout.TerrainMin.x + EdgeInset;
+        float maxX = layout.TerrainMax.x - EdgeInset;
+        float minZ = layout.TerrainMin.y + EdgeInset;
+        float maxZ = layout.TerrainMax.y - EdgeInset;
+
+        int cols = Mathf.Max(1, Mathf.FloorToInt((maxX - minX) / Step));
+        int rows = Mathf.Max(1, Mathf.FloorToInt((maxZ - minZ) / Step));
+
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                int cell = r * cols + c;
+
+                float x = minX + (c + 0.5f) * Step
+                    + (Deterministic("GroundLitter", cell, 0) - 0.5f) * 2f * Jitter;
+                float z = minZ + (r + 0.5f) * Step
+                    + (Deterministic("GroundLitter", cell, 1) - 0.5f) * 2f * Jitter;
+
+                // ① 협곡 밴드
+                if (z > RavineMinZ && z < RavineMaxZ)
+                    continue;
+
+                var point = new Vector2(x, z);
+
+                // ② 성벽 몸통 안
+                if (InsideAnyWall(bodies, point, 0.5f))
+                    continue;
+
+                // ③ 기존 프롭 밑동 겹침
+                bool tooClose = false;
+                foreach (Vector2 e in occupied)
+                {
+                    if ((e - point).sqrMagnitude < PropKeepout * PropKeepout)
+                    {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose)
+                    continue;
+
+                // 통과 — 종류·크기·회전을 해시로 뽑는다.
+                LitterKind kind = LitterKinds[LitterWeightedIndex[Mathf.Min(
+                    LitterWeightedIndex.Length - 1,
+                    Mathf.FloorToInt(Deterministic("GroundLitter", cell, 2)
+                        * LitterWeightedIndex.Length))]];
+
+                float scale = Mathf.Lerp(
+                    kind.ScaleMin, kind.ScaleMax, Deterministic("GroundLitter", cell, 3));
+                float yaw = Deterministic("GroundLitter", cell, 4) * 360f;
+
+                plan.Props.Add(new PropPlacement(
+                    $"Litter_{cell:000}",
+                    kind.Prefab,
+                    new Vector3(x, 0f, z),
+                    yaw,
+                    new Vector3(scale, scale, scale)));
+            }
+        }
+    }
+
+    readonly struct LitterKind
+    {
+        public LitterKind(string prefab, float scaleMin, float scaleMax, int weight)
+        {
+            Prefab = prefab;
+            ScaleMin = scaleMin;
+            ScaleMax = scaleMax;
+            Weight = weight;
+        }
+
+        public string Prefab { get; }
+        public float ScaleMin { get; }
+        public float ScaleMax { get; }
+        public int Weight { get; }
+    }
+
+    /// <summary>
+    /// 바닥 클러터 종류와 크기 범위. 크기는 프리팹 native 치수(Unity 실측)에서 역산했다 —
+    /// 자갈 <c>SM_StoneSmall1</c> 은 0.13m 라 크게(×1~3), 잡초·목재는 이미 커서 작게 준다.
+    /// 무게는 흔한 것(자갈·풀)을 높여 <b>자갈·잡초 바탕에 잔가지·목재 잔해가 드문드문</b> 섞인
+    /// 흙길 느낌이 나게 한다. 큰 <c>SM_TimbersS</c>(3.85m·높이 0.95m)는 뺐다 — 클러터로는 너무
+    /// 크고, 배경 구조 프롭으로 따로 쓰인다.
+    /// </summary>
+    static readonly LitterKind[] LitterKinds =
+    {
+        new LitterKind("SM_StoneSmall1", 1.0f, 3.0f, 6),
+        new LitterKind("SM_Grass22", 0.5f, 1.1f, 6),
+        new LitterKind("SM_Weed", 0.35f, 0.6f, 4),
+        new LitterKind("SM_BranchesSmall1", 0.7f, 1.3f, 2),
+        new LitterKind("SM_BranchesSmall2", 0.7f, 1.3f, 2),
+        new LitterKind("SM_BranchesSmall4", 0.7f, 1.3f, 2),
+        new LitterKind("SM_WoodFromWall", 0.5f, 0.9f, 1),
+        new LitterKind("SM_PileOfWoodS1", 0.5f, 0.8f, 1),
+        new LitterKind("SM_Rock9", 0.10f, 0.20f, 1),
+    };
+
+    /// <summary>
+    /// 가중 추첨용 — <see cref="LitterKinds"/> 를 무게만큼 펼친 인덱스 배열.
+    /// <b>선언 순서상 <c>LitterKinds</c> 뒤에 와야 한다</b>(static 필드는 위에서 아래로 초기화되고
+    /// 이 값이 <c>LitterKinds</c> 를 읽는다).
+    /// </summary>
+    static readonly int[] LitterWeightedIndex = BuildLitterWeightedIndex();
+
+    static int[] BuildLitterWeightedIndex()
+    {
+        var list = new List<int>();
+        for (int i = 0; i < LitterKinds.Length; i++)
+            for (int w = 0; w < LitterKinds[i].Weight; w++)
+                list.Add(i);
+        return list.ToArray();
     }
 
     /// <summary>
