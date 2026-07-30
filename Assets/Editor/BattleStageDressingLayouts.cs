@@ -74,6 +74,12 @@ public static class BattleStageDressingLayouts
         AddInteriorBlockers(plan, layout);
         AddRampartApron(plan, layout);
 
+        // 바닥 클러터 — <b>Stage 1 흙바닥에만.</b> 반복 타일을 프롭 스캐터로 가린다(PoE 2 와
+        // 원본 씬의 공통 기법). <b>둘레까지 다 채운 뒤</b> 부르는 것이 요점이다 — 그래야
+        // <see cref="AddGroundLitter"/> 가 성벽·apron·기존 프롭 자리를 전부 알고 겹침을 피한다.
+        if (layout.Index == 1)
+            AddGroundLitter(plan, layout, bodies);
+
         return plan;
     }
 
@@ -842,13 +848,13 @@ public static class BattleStageDressingLayouts
         //    절차 생성이라, 둘의 형식이 다른 것은 의도된 것이다.
         plan.Props.Add(new PropPlacement(
             "Rock_ShoulderWest_00", "SM_Rock9",
-            new Vector3(-8.45f, 0f, -12.79f), 177.552f, new Vector3(0.726f, 0.654f, 0.726f)));
+            new Vector3(-9.89f, 0f, -12.06f), 177.552f, new Vector3(0.726f, 0.654f, 0.726f)));
         plan.Props.Add(new PropPlacement(
             "Rock_ShoulderWest_01", "SM_Rock9",
-            new Vector3(-7.81f, 0f, -18.41f), 59.594f, new Vector3(0.759f, 0.683f, 0.759f)));
+            new Vector3(-9.28f, 0f, -17.08f), 59.594f, new Vector3(0.759f, 0.683f, 0.759f)));
         plan.Props.Add(new PropPlacement(
             "Rock_ShoulderWest_02", "SM_Rock9",
-            new Vector3(-10.62f, 0f, -14.52f), 6.446f, new Vector3(0.707f, 0.637f, 0.707f)));
+            new Vector3(-12.51f, 0f, -14.52f), 6.446f, new Vector3(0.707f, 0.637f, 0.707f)));
 
         // ② 배경 실루엣 — 전부 북쪽·서쪽 끝. 카메라 반대편이라 높이 제한이 없다.
         //
@@ -945,25 +951,98 @@ public static class BattleStageDressingLayouts
         //    네 개 더 놓았다가 뺐다 — 같은 자리에 두 벌이 겹쳐 열세 개가 됐다.
 
         // ⑦-b 성문 문턱(z=17)의 좌우 석벽은 AddInteriorBlockers 가 세운다.
-        //      문기둥 등불은 <b>서쪽 한 짝만</b> 세운다. 2.72m 라 양쪽에 세우면 문을 지나는
-        //      플레이어의 남동 3m 안에 동쪽 것이 들어와 아슬아슬하게 걸리는데(계산 2.97m),
-        //      서쪽 것은 카메라 반대편이라 거리와 무관하게 절대 가리지 못한다.
-        plan.Props.Add(new PropPlacement("Threshold_Lantern", "SM_MedievalLanternBase",
+        //      문기둥 등불은 <b>양쪽에 세운다.</b> 예전에는 서쪽 한 짝만 두었는데, 2.72m 라
+        //      양쪽에 세우면 문을 지나는 플레이어의 남동 3m 안에 동쪽 것이 들어와 아슬아슬하게
+        //      걸린다는 계산(2.97m) 때문이었다. <b>씬에서 눈으로 확인하고 동쪽을 되살렸다</b> —
+        //      실제로 놓아 보니 문을 지나는 순간에만 스치고 시야를 끊지 않으며, 한 짝만 있을 때
+        //      문이 한쪽으로 기울어 보이던 것이 더 문제였다. 계산이 잡아내지 못한 차이다.
+        plan.Props.Add(new PropPlacement("Threshold_LanternWest", "SM_MedievalLanternBase",
             new Vector3(-4.2f, 0f, 17f)));
+        plan.Props.Add(new PropPlacement("Threshold_LanternEast", "SM_MedievalLanternBase",
+            new Vector3(1.87f, 0f, 17f)));
 
-        // ⑧ 등불 — <b>이 팩에서 빛을 내는 유일한 프리팹</b>이다
-        //    (<c>SM_MedievalLanternBase</c> 안에 Point Light 가 들어 있다). 원본 씬의 온기는
-        //    횃불 163개에서 나왔는데 그건 built-in 셰이더라 반입되지 않았으므로, 등불을
-        //    <b>동선의 마디</b>(다리 양 끝 · 성문 · 야영지)에만 놓아 적은 수로 그 몫을 흉내 낸다.
+        // ⑧ 등불 — <b>동선의 마디</b>(다리 양 끝 · 성문)를 맡는다.
         //    2.72m 라 남동 2.9m 밖이면 가리지 않으므로 길 가장자리에 세운다.
-        plan.Props.Add(new PropPlacement("Lantern_BridgeSouth", "SM_MedievalLanternBase",
+        //
+        //    <b>다리 등불은 좌우 한 쌍씩이다</b>(씬에서 손으로 잡아 백포트). 한쪽만 있을 때는
+        //    빛이 길 한 편에서만 와 다리가 비스듬히 잘려 보였는데, 짝을 채우니 길이 축을 따라
+        //    똑바로 읽힌다. 그래서 이름도 <c>...East</c>/<c>...West</c> 짝으로 맞췄다.
+        //
+        //    <b>야영지 등불은 화로로 갈아탔다</b> — 같은 자리를 ⑧-b 의 <c>Brazier_01</c>·
+        //    <c>Brazier_02</c> 가 맡는다. 야영지에는 등불보다 불을 피운 자리가 맞다.
+        //
+        //    <b>예전에는 이것이 이 팩에서 빛을 내는 유일한 프리팹이었다.</b> 원본 씬의 온기는
+        //    횃불 163개에서 나왔지만 그 불꽃 VFX 가 built-in 셰이더라 반입에서 제외됐고, 그래서
+        //    등불 몇 개로 그 몫을 흉내 내야 했다. <b>지금은 횃불도 쓴다</b> — 불꽃을 URP 로
+        //    이식해 제약을 풀었다(asset-ledger 의 Fire VFX 행). 등불이 못 닿는 어둠은 아래
+        //    ⑧-b·⑧-c 가 채운다.
+        plan.Props.Add(new PropPlacement("Lantern_BridgeSouthEast", "SM_MedievalLanternBase",
             new Vector3(5.6f, 0f, -20f)));
-        plan.Props.Add(new PropPlacement("Lantern_BridgeNorth", "SM_MedievalLanternBase",
+        plan.Props.Add(new PropPlacement("Lantern_BridgeSouthWest", "SM_MedievalLanternBase",
+            new Vector3(-5.05f, 0f, -20f)));
+        plan.Props.Add(new PropPlacement("Lantern_BridgeNorthEast", "SM_MedievalLanternBase",
             new Vector3(5.6f, 0f, -8f)));
-        plan.Props.Add(new PropPlacement("Lantern_Camp", "SM_MedievalLanternBase",
-            new Vector3(-5.5f, 0f, -30.5f)));
+        plan.Props.Add(new PropPlacement("Lantern_BridgeNorthWest", "SM_MedievalLanternBase",
+            new Vector3(-5.45f, 0f, -8f)));
         plan.Props.Add(new PropPlacement("Lantern_Gate", "SM_MedievalLanternBase",
             new Vector3(-9.5f, 0f, 28.5f)));
+
+        // ⑧-b 화로(바닥) — <b>격자에 정렬해서 놓는다.</b> 자리를 눈대중으로 흩뿌리면 "막 놓인"
+        //      느낌이 나므로, 스테이지 원점 기준 <b>12m 격자</b>를 깔고 그 격자점 중에서만
+        //      고른다. 격자에 맞아 있으니 규칙적으로 읽히고, 좌표가 12의 배수라 나중에
+        //      손으로 옮길 때도 기준이 남는다.
+        //
+        //      고르는 조건은 <b>"어두운 곳"</b>이다 — 기존 광원에서 10m 이상(반경 12m 의 바깥),
+        //      전투 지점에서 24m 안쪽(플레이어가 지나지 않는 구석을 빼려고), 적 스폰 자리에서
+        //      4.5m 이상, 기존 프롭·엄폐물에서 2m 이상. 그래서 이미 밝은 데 겹쳐 몰리지 않는다.
+        //
+        //      <b>격자가 잡아 준 자리는 하나뿐이었다</b> — 프롭이 199개로 빽빽해 격자점이 거의
+        //      다 막혔다(실측). 그래서 <b>나머지 다섯은 씬에서 손으로 잡아 백포트했다</b>.
+        //      손으로 정한 자리는 격자 대신 <b>길 축의 좌우 대칭</b>을 규칙으로 삼는다 —
+        //      x ≈ ∓8 로 짝을 지어 z 세 줄(−28.4 · −1.4 · +9.5)에 놓여, 다리에서 성문으로
+        //      올라가는 동선을 <b>양쪽에서 사다리처럼</b> 밝힌다. 야영지 줄(z −28.4)은 원래
+        //      <c>Lantern_Camp</c> 가 혼자 맡던 자리다.
+        plan.Props.Add(new PropPlacement("Brazier_01", "SM_bowlwfire",
+            new Vector3(-7.13f, 0f, -28.43f)));
+        plan.Props.Add(new PropPlacement("Brazier_02", "SM_bowlwfire",
+            new Vector3(7.84f, 0f, -28.43f)));
+        plan.Props.Add(new PropPlacement("Brazier_03", "SM_bowlwfire",
+            new Vector3(-8.12f, 0f, -1.39f)));
+        plan.Props.Add(new PropPlacement("Brazier_04", "SM_bowlwfire",
+            new Vector3(7.58f, 0f, -1.34f)));
+        plan.Props.Add(new PropPlacement("Brazier_05", "SM_bowlwfire",
+            new Vector3(-8.12f, 0f, 9.87f)));
+        plan.Props.Add(new PropPlacement("Brazier_06", "SM_bowlwfire",
+            new Vector3(7.58f, 0f, 9.07f)));
+
+        // ⑧-c 벽 횃불 — <b>성벽 모듈이 곧 리듬이다.</b> <c>SM_CastleWall</c> 한 장이 14.23m 라
+        //      벽마다 하나씩 붙이면 자동으로 <b>14m 등간격</b>이 되고, 광원 반경 12m 와 맞물려
+        //      벽면이 고르게 밝아진다. 간격을 따로 정할 필요가 없다는 것이 요점이다 — 벽이
+        //      옮겨지면 횃불도 같이 옮겨진다.
+        //
+        //      벽 두께 4.18m 의 절반 + 0.18m 만큼 <b>안쪽으로 물려</b> 벽면에 얹고, 회전은
+        //      벽에서 안쪽을 보게 맞춘다. 높이 2.6m 는 벽(5.9m)의 중간 아래다.
+        //
+        //      <b>배경으로 보이는 변에만 붙인다.</b> 카메라가 남동(offset 9, −9)에서 보므로
+        //      중심 기준 <c>z &gt; x</c> 인 변이 화면 뒤쪽이고 그 벽면이 화면에 담긴다. 남동쪽
+        //      변은 화면 앞을 가리는 쪽이라 greybox 렌더러도 꺼 두는 곳이므로, 거기 붙이면
+        //      보이지 않는 것에 광원을 쓰는 셈이 된다. 기존 광원과 8m 안쪽인 벽은 건너뛴다.
+        //      <b>여섯 자리 중 셋과 높이 하나는 씬에서 손으로 정했다</b>(백포트). 성문 벽
+        //      (z 26.9)의 두 짝은 <b>3.78m</b> 로 나머지(2.6m)보다 높다 — 그 벽이 문 위로
+        //      더 솟아 있어 같은 높이면 문틀에 묻혔다. 높이가 벽마다 다를 수 있다는 뜻이라
+        //      <see cref="PropPlacement"/> 의 y 를 자리마다 따로 적는다.
+        plan.Props.Add(new PropPlacement("WallTorch_01", "SM_CastleTorch1",
+            new Vector3(14.95f, 2.6f, 18.98f), 180f));
+        plan.Props.Add(new PropPlacement("WallTorch_02", "SM_CastleTorch1",
+            new Vector3(-12.8f, 2.6f, 19.3f), 107f));
+        plan.Props.Add(new PropPlacement("WallTorch_03", "SM_CastleTorch1",
+            new Vector3(-8.98f, 3.78f, 26.86f), 180f));
+        plan.Props.Add(new PropPlacement("WallTorch_04", "SM_CastleTorch1",
+            new Vector3(-3.41f, 3.78f, 26.86f), 180f));
+        plan.Props.Add(new PropPlacement("WallTorch_05", "SM_CastleTorch1",
+            new Vector3(0.6f, 2.6f, 30.7f), 180f));
+        plan.Props.Add(new PropPlacement("WallTorch_06", "SM_CastleTorch1",
+            new Vector3(14.95f, 2.6f, 30.7f), 180f));
 
         // ⑨ 자연물 — 성 <b>바깥</b>이라 여기만 나무가 자란다(안뜰·본성은 포장된 땅이다).
         //    나무는 8.2m 로 높으므로 전부 서쪽 경계 바깥에 세운다. 캐노피가 성벽을 넘어
@@ -1079,6 +1158,46 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("Lantern_Stable", "SM_MedievalLanternBase",
             new Vector3(13f, 0f, 15f)));
 
+        // ⑧-b 화로(바닥) — 배치 규칙은 Stage 1 의 ⑧-b 와 같다(12m 격자 · 어두운 격자점만).
+        //      이 구역은 창고 쪽(x −12 열)이 통째로 어두웠다 — 기존 등불이 회랑(x −26)과
+        //      동쪽 동선에 몰려 있어 <b>가운데 서쪽이 비어 있었다</b>(최근접 광원 15~17m).
+        //      격자가 그 빈 열을 그대로 집어냈다.
+        //
+        //      <b>다섯은 씬에서 손으로 더했다</b>(백포트). 격자가 놓친 것은 <b>안뜰의 결</b>이다 —
+        //      손으로 놓인 자리를 보면 z −10.4 가로줄(x −11 · 0.4 · 12.5)과 x 12.5 세로줄
+        //      (z −10.4 · 0 · 10.6)이 ㄱ자로 만나, 마구간 쪽 통행선을 <b>따라가며</b> 밝힌다.
+        //      격자는 "빈 곳"을 찾을 뿐 이런 동선의 방향은 모른다.
+        plan.Props.Add(new PropPlacement("Brazier_01", "SM_bowlwfire",
+            new Vector3(0f, 0f, -24f)));
+        plan.Props.Add(new PropPlacement("Brazier_02", "SM_bowlwfire",
+            new Vector3(-10.97f, 0f, -10.44f)));
+        plan.Props.Add(new PropPlacement("Brazier_03", "SM_bowlwfire",
+            new Vector3(0.4f, 0f, -10.44f)));
+        plan.Props.Add(new PropPlacement("Brazier_04", "SM_bowlwfire",
+            new Vector3(12.54f, 0f, -10.44f)));
+        plan.Props.Add(new PropPlacement("Brazier_05", "SM_bowlwfire",
+            new Vector3(12.54f, 0f, -0.01f)));
+        plan.Props.Add(new PropPlacement("Brazier_06", "SM_bowlwfire",
+            new Vector3(-12f, 0f, 0f)));
+        plan.Props.Add(new PropPlacement("Brazier_07", "SM_bowlwfire",
+            new Vector3(12.54f, 0f, 10.64f)));
+        plan.Props.Add(new PropPlacement("Brazier_08", "SM_bowlwfire",
+            new Vector3(-12f, 0f, 12f)));
+        plan.Props.Add(new PropPlacement("Brazier_09", "SM_bowlwfire",
+            new Vector3(0f, 0f, 12f)));
+
+        // ⑧-c 벽 횃불 — 규칙은 Stage 1 의 ⑧-c 와 같다(벽마다 하나 · 배경 변만 · 기존 광원 8m 밖).
+        //      북쪽 성벽(z 26) 세 장이 나란히 걸려 <b>등간격 세 점</b>이 만들어진다. 서쪽
+        //      성벽(x −28)은 초소 회랑 등불이 이미 밝히고 있어 세 장 모두 건너뛰었다.
+        plan.Props.Add(new PropPlacement("WallTorch_01", "SM_CastleTorch1",
+            new Vector3(18.6f, 2.6f, 23.7f), 180f));
+        plan.Props.Add(new PropPlacement("WallTorch_02", "SM_CastleTorch1",
+            new Vector3(3.1f, 2.6f, 23.7f), 180f));
+        plan.Props.Add(new PropPlacement("WallTorch_03", "SM_CastleTorch1",
+            new Vector3(-12.5f, 2.6f, 23.7f), 180f));
+        plan.Props.Add(new PropPlacement("WallTorch_04", "SM_CastleTorch1",
+            new Vector3(-26.7f, 2.6f, -16.2f), 36f));
+
         // ⑨ 자연물 — 성 안이라 <b>거의 없다.</b> 구석에 잡초와 깨진 돌만 둔다.
         AddRockCluster(plan, "Rock_SouthWest", new Vector3(-24f, 0f, -24f), 2, bodies);
         AddRockCluster(plan, "Rock_NorthEast", new Vector3(23f, 0f, 21f), 2, bodies);
@@ -1162,6 +1281,41 @@ public static class BattleStageDressingLayouts
             new Vector3(8f, 0f, -7f)));
         plan.Props.Add(new PropPlacement("Lantern_Plaza", "SM_MedievalLanternBase",
             new Vector3(-13f, 0f, 33f)));
+
+        // ⑧-b 화로(바닥) — 규칙은 Stage 1 의 ⑧-b 와 같다. 이 구역은 <b>가장 넓어서</b>
+        //      (x −31~43 · z −66~57) 등불 다섯이 닿지 않는 곳이 많았고, 격자 오프셋을
+        //      (6, 7) 로 두었을 때 빈 자리가 가장 많이 잡혔다 — 프롭 247개를 피해야 하므로
+        //      오프셋도 후보 수로 골랐다.
+        plan.Props.Add(new PropPlacement("Brazier_01", "SM_bowlwfire",
+            new Vector3(-18f, 0f, -41f)));
+        plan.Props.Add(new PropPlacement("Brazier_02", "SM_bowlwfire",
+            new Vector3(6f, 0f, -41f)));
+        plan.Props.Add(new PropPlacement("Brazier_03", "SM_bowlwfire",
+            new Vector3(6f, 0f, 7f)));
+        plan.Props.Add(new PropPlacement("Brazier_04", "SM_bowlwfire",
+            new Vector3(-18f, 0f, 19f)));
+        plan.Props.Add(new PropPlacement("Brazier_05", "SM_bowlwfire",
+            new Vector3(6f, 0f, 31f)));
+
+        // ⑧-c 벽 횃불 — 규칙은 Stage 1 의 ⑧-c 와 같다. 서쪽 성벽(x −30)이 다섯 장 이어져
+        //      <b>가장 긴 등간격 열</b>이 여기서 나온다(z 44 → −18, 약 15m 간격 네 점).
+        //      회랑 벽(x −0.7)의 두 장이 안뜰 쪽을 밝혀 <b>깊이 방향의 리듬</b>을 더한다.
+        plan.Props.Add(new PropPlacement("WallTorch_01", "SM_CastleTorch1",
+            new Vector3(1.6f, 2.6f, 12f), 90f));
+        plan.Props.Add(new PropPlacement("WallTorch_02", "SM_CastleTorch1",
+            new Vector3(1.6f, 2.6f, 28f), 90f));
+        plan.Props.Add(new PropPlacement("WallTorch_03", "SM_CastleTorch1",
+            new Vector3(-0.7f, 2.6f, 41.7f), 180f));
+        plan.Props.Add(new PropPlacement("WallTorch_04", "SM_CastleTorch1",
+            new Vector3(-15.4f, 2.6f, 41.7f), 180f));
+        plan.Props.Add(new PropPlacement("WallTorch_05", "SM_CastleTorch1",
+            new Vector3(-27.7f, 2.6f, 44f), 90f));
+        plan.Props.Add(new PropPlacement("WallTorch_06", "SM_CastleTorch1",
+            new Vector3(-27.7f, 2.6f, 28.5f), 90f));
+        plan.Props.Add(new PropPlacement("WallTorch_07", "SM_CastleTorch1",
+            new Vector3(-27.7f, 2.6f, 13.1f), 90f));
+        plan.Props.Add(new PropPlacement("WallTorch_08", "SM_CastleTorch1",
+            new Vector3(-27.7f, 2.6f, -17.8f), 90f));
 
         // ⑦-b 회랑의 기둥 열 — <b>"회랑"이라는 이름값을 하는 유일한 요소다.</b> 프롭을 아껴
         //     격을 만들려던 의도가 실제로는 <b>포장 바닥만 남은 빈 마당</b>이 됐다(실측).
@@ -1603,6 +1757,160 @@ public static class BattleStageDressingLayouts
                 center + offset,
                 turn * 360f));
         }
+    }
+
+    // ---- 바닥 클러터 -------------------------------------------------------
+
+    /// <summary>
+    /// 흙바닥(Stage 1) 위에 작은 자연물을 <b>넓게 흩뿌린다.</b> 단일 텍스처가 31×41 로 반복돼
+    /// 격자처럼 보이던 것을, 지면을 덮는 불규칙한 클러터로 가린다 — PoE 2 와 원본
+    /// <c>MedievalCastle.unity</c>(바위만 361개 스캐터)가 공통으로 쓰는, <b>"타일 반복 은폐의
+    /// 가장 큰 기여"</b> 기법이다. 지면 머티리얼(Tier B)이 표면 질감을 거들고 이쪽이 격자 자체를
+    /// 가린다.
+    ///
+    /// <para><b>순수 시각이다.</b> <see cref="BattleStageDressing"/> 의 <c>EnsureProp</c> 가
+    /// 콜라이더를 벗기므로 NavMesh·충돌·게임플레이에 영향이 없다. 오클루전도 문제되지 않는다 —
+    /// 전부 0.6m 이하라(프리팹 native 치수 실측) 어떤 각도에서도 카메라를 가리지 못한다.</para>
+    ///
+    /// <para><b>난수를 쓰지 않는다.</b> <see cref="Deterministic"/> 해시로 자리·종류·크기·회전을
+    /// 정하므로 재실행이 diff 를 만들지 않는다(규칙 18 ①).</para>
+    ///
+    /// <para><b>지터드 그리드.</b> 균일 격자의 셀마다 흔들림을 줘 뭉치지 않으면서 고르게 덮는다.
+    /// 각 후보는 세 가드를 지난다 — ① 협곡 void 밴드(다리 아래 낭떠러지 연출과 충돌 방지)
+    /// ② 성벽 몸통 안(<see cref="InsideAnyWall"/>) ③ 이미 놓인 프롭 밑동 0.9m 안(겹침 방지).
+    /// 통과한 자리에만 놓는다. 밀도·자리는 상수로 튜닝한다.</para>
+    /// </summary>
+    static void AddGroundLitter(
+        DressingPlan plan, BattleStageLayouts.Layout layout, List<Corridor> bodies)
+    {
+        // 협곡 — <b><see cref="BuildStage1"/> 의 ravineFrom(-21)/ravineTo(-7) 와 같은 값이어야
+        // 한다.</b> 이 밴드는 다리만 걸치는 낭떠러지라, 클러터가 그 위에 떠 있으면 "이 아래는
+        // 절벽" 연출이 깨진다. 여유 1m 씩 넓혀 가장자리도 비운다.
+        const float RavineMinZ = -22f;
+        const float RavineMaxZ = -6f;
+
+        const float EdgeInset = 6f;      // terrain 가장자리에서 안으로 — 둘레 성벽·능선·apron 을 피한다
+        const float Step = 4f;           // 격자 간격 — 작을수록 촘촘. 밀도의 주 손잡이
+        const float Jitter = 1.6f;       // 셀 안 흔들림(±). Step/2 미만이라 이웃 셀과 안 넘나든다
+        const float PropKeepout = 0.9f;  // 기존 프롭 밑동에서 최소 거리
+
+        // 겹침 검사용 자리 스냅샷. 이 시점에 plan.Props 는 완성돼 있다(Build 가 둘레까지 채운 뒤 부름).
+        var occupied = new List<Vector2>(plan.Props.Count);
+        foreach (PropPlacement p in plan.Props)
+            occupied.Add(new Vector2(p.Position.x, p.Position.z));
+
+        float minX = layout.TerrainMin.x + EdgeInset;
+        float maxX = layout.TerrainMax.x - EdgeInset;
+        float minZ = layout.TerrainMin.y + EdgeInset;
+        float maxZ = layout.TerrainMax.y - EdgeInset;
+
+        int cols = Mathf.Max(1, Mathf.FloorToInt((maxX - minX) / Step));
+        int rows = Mathf.Max(1, Mathf.FloorToInt((maxZ - minZ) / Step));
+
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                int cell = r * cols + c;
+
+                float x = minX + (c + 0.5f) * Step
+                    + (Deterministic("GroundLitter", cell, 0) - 0.5f) * 2f * Jitter;
+                float z = minZ + (r + 0.5f) * Step
+                    + (Deterministic("GroundLitter", cell, 1) - 0.5f) * 2f * Jitter;
+
+                // ① 협곡 밴드
+                if (z > RavineMinZ && z < RavineMaxZ)
+                    continue;
+
+                var point = new Vector2(x, z);
+
+                // ② 성벽 몸통 안
+                if (InsideAnyWall(bodies, point, 0.5f))
+                    continue;
+
+                // ③ 기존 프롭 밑동 겹침
+                bool tooClose = false;
+                foreach (Vector2 e in occupied)
+                {
+                    if ((e - point).sqrMagnitude < PropKeepout * PropKeepout)
+                    {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose)
+                    continue;
+
+                // 통과 — 종류·크기·회전을 해시로 뽑는다.
+                LitterKind kind = LitterKinds[LitterWeightedIndex[Mathf.Min(
+                    LitterWeightedIndex.Length - 1,
+                    Mathf.FloorToInt(Deterministic("GroundLitter", cell, 2)
+                        * LitterWeightedIndex.Length))]];
+
+                float scale = Mathf.Lerp(
+                    kind.ScaleMin, kind.ScaleMax, Deterministic("GroundLitter", cell, 3));
+                float yaw = Deterministic("GroundLitter", cell, 4) * 360f;
+
+                plan.Props.Add(new PropPlacement(
+                    $"Litter_{cell:000}",
+                    kind.Prefab,
+                    new Vector3(x, 0f, z),
+                    yaw,
+                    new Vector3(scale, scale, scale)));
+            }
+        }
+    }
+
+    readonly struct LitterKind
+    {
+        public LitterKind(string prefab, float scaleMin, float scaleMax, int weight)
+        {
+            Prefab = prefab;
+            ScaleMin = scaleMin;
+            ScaleMax = scaleMax;
+            Weight = weight;
+        }
+
+        public string Prefab { get; }
+        public float ScaleMin { get; }
+        public float ScaleMax { get; }
+        public int Weight { get; }
+    }
+
+    /// <summary>
+    /// 바닥 클러터 종류와 크기 범위. 크기는 프리팹 native 치수(Unity 실측)에서 역산했다 —
+    /// 자갈 <c>SM_StoneSmall1</c> 은 0.13m 라 크게(×1~3), 잡초·목재는 이미 커서 작게 준다.
+    /// 무게는 흔한 것(자갈·풀)을 높여 <b>자갈·잡초 바탕에 잔가지·목재 잔해가 드문드문</b> 섞인
+    /// 흙길 느낌이 나게 한다. 큰 <c>SM_TimbersS</c>(3.85m·높이 0.95m)는 뺐다 — 클러터로는 너무
+    /// 크고, 배경 구조 프롭으로 따로 쓰인다.
+    /// </summary>
+    static readonly LitterKind[] LitterKinds =
+    {
+        new LitterKind("SM_StoneSmall1", 1.0f, 3.0f, 6),
+        new LitterKind("SM_Grass22", 0.5f, 1.1f, 6),
+        new LitterKind("SM_Weed", 0.35f, 0.6f, 4),
+        new LitterKind("SM_BranchesSmall1", 0.7f, 1.3f, 2),
+        new LitterKind("SM_BranchesSmall2", 0.7f, 1.3f, 2),
+        new LitterKind("SM_BranchesSmall4", 0.7f, 1.3f, 2),
+        new LitterKind("SM_WoodFromWall", 0.5f, 0.9f, 1),
+        new LitterKind("SM_PileOfWoodS1", 0.5f, 0.8f, 1),
+        new LitterKind("SM_Rock9", 0.10f, 0.20f, 1),
+    };
+
+    /// <summary>
+    /// 가중 추첨용 — <see cref="LitterKinds"/> 를 무게만큼 펼친 인덱스 배열.
+    /// <b>선언 순서상 <c>LitterKinds</c> 뒤에 와야 한다</b>(static 필드는 위에서 아래로 초기화되고
+    /// 이 값이 <c>LitterKinds</c> 를 읽는다).
+    /// </summary>
+    static readonly int[] LitterWeightedIndex = BuildLitterWeightedIndex();
+
+    static int[] BuildLitterWeightedIndex()
+    {
+        var list = new List<int>();
+        for (int i = 0; i < LitterKinds.Length; i++)
+            for (int w = 0; w < LitterKinds[i].Weight; w++)
+                list.Add(i);
+        return list.ToArray();
     }
 
     /// <summary>

@@ -76,38 +76,60 @@ public static class BattleStageDressing
     /// <para>그래서 시작을 카메라 거리(17.5m) 밖으로 밀어 <b>플레이어와 적은 안개가 전혀
     /// 닿지 않게</b> 하고, 끝은 카메라 far clip(200m)보다 <b>멀리</b> 둔다. 이렇게 하면 화면에
     /// 들어오는 가장 먼 것(약 100m)이 37% 정도만 잠겨 <b>거리감은 생기되 형태는 남는다.</b></para>
+    ///
+    /// <para>시작을 30 에서 20 으로 당긴 것은 음산함을 위해서다 — 카메라 거리(17.5m)보다는
+    /// 여전히 멀어 <b>플레이어·적은 그대로 안개 밖</b>이지만, 중경부터 옅게 잠기기 시작해
+    /// 화면 안쪽과 바깥의 거리감이 커진다.</para>
     /// </summary>
-    const float FogStart = 30f;
+    const float FogStart = 20f;
 
     const float FogEnd = 220f;
 
     /// <summary>
-    /// ambient 삼색. 원본은 Skybox 모드(<c>m_AmbientMode: 0</c>)라 이 값들이 쓰이지 않았지만,
-    /// 씬 파일에 <b>원본 제작자가 적어 둔 값</b>이 그대로 남아 있어 그것을 근사에 쓴다.
-    /// </summary>
-    static readonly Color AmbientSky = new(0.212f, 0.227f, 0.259f, 1f);
-    static readonly Color AmbientEquator = new(0.114f, 0.125f, 0.133f, 1f);
-    static readonly Color AmbientGround = new(0.047f, 0.043f, 0.035f, 1f);
-
-    /// <summary>
-    /// ambient 배율. <b>원본의 1.15 를 그대로 쓰면 화면이 게임으로 못 쓸 만큼 어둡다</b>(실측).
+    /// ambient 삼색. 출발점은 원본이 씬 파일에 적어 둔 값이지만(원본은 Skybox 모드라 실제로
+    /// 쓰이지는 않았다) <b>거기서 파랑 쪽으로 밀었다.</b>
     ///
-    /// <para>원본이 그 값으로도 밝았던 이유는 두 가지인데 <b>우리에게는 둘 다 없다</b> —
-    /// ① ambient 가 Skybox 모드라 실제 광원이 134MB HDR 이었고(반입 불가),
-    /// ② 강도 15~51 짜리 point light 가 횃불·불그릇 형태로 <b>247개</b> 깔려 국소 조명을
-    /// 담당했다(<c>SM_CastleTorch1</c> 163 + <c>SM_bowlwfire</c> 84). 우리는 등불 몇 개가
-    /// 전부다. 그래서 전역 밝기로 그 몫을 메운다.</para>
+    /// <para>다크 판타지 화면은 <b>밝기만 낮춰서는 나오지 않는다 — 음영의 색이 결정한다.</b>
+    /// 원본 값(0.212, 0.227, 0.259)을 그대로 쓰면 지면 텍스처인 붉은 갈색 cobblestone 이
+    /// ambient 를 이겨 <b>그늘까지 따뜻한 갈색</b>이 되고, 그러면 등불의 주황과 색이 겹쳐
+    /// 대비가 서지 않는다 — 어두워지기만 하고 음산해지지는 않았다(실측). 파랑을 섞으면
+    /// "찬 그늘 · 따뜻한 불빛"의 두 색이 갈라져 화면에 깊이가 생긴다.</para>
     /// </summary>
-    const float AmbientIntensity = 2.6f;
-
-    /// <summary>원본 태양. 황금빛이라 차가운 ambient 와 만나 "찬 그늘 · 따뜻한 빛"이 된다.</summary>
-    static readonly Color SunColor = new(0.764151f, 0.623470f, 0.457770f, 1f);
+    static readonly Color AmbientSky = new(0.150f, 0.185f, 0.265f, 1f);
+    static readonly Color AmbientEquator = new(0.088f, 0.105f, 0.140f, 1f);
+    static readonly Color AmbientGround = new(0.040f, 0.042f, 0.050f, 1f);
 
     /// <summary>
-    /// 원본은 1.0 이지만 <see cref="AmbientIntensity"/> 와 같은 이유로 올린다. 색은 원본
-    /// 그대로 두므로 <b>색조는 원본이고 노출만 다르다.</b>
+    /// ambient 배율. <b>2.6 에서 내렸다.</b>
+    ///
+    /// <para>2.6 은 원본의 1.15 로는 화면이 게임으로 못 쓸 만큼 어두워서 <b>전역 밝기로
+    /// 메운</b> 값이었다. 대가가 컸다 — ambient 가 그만큼 세면 <b>그림자가 아예 생기지 않아</b>
+    /// 화면이 한낮처럼 평평했다. 원본이 1.15 로 버틴 힘은 두 가지였고 우리에겐 둘 다 없다 —
+    /// ① ambient 가 Skybox 모드라 실제 광원이 134MB HDR 이었고(반입 불가),
+    /// ② 강도 15~51 짜리 point light 가 횃불·불그릇으로 <b>247개</b> 깔려 국소 조명을
+    /// 담당했다(<c>SM_CastleTorch1</c> 163 + <c>SM_bowlwfire</c> 84).</para>
+    ///
+    /// <para>그래서 이제 <b>전역을 내리고 국소를 올린다</b> — 씬의 등불 19개 세기를 두 배로
+    /// 키워(<see cref="LanternIntensity"/>) 그 몫을 넘겼다. 1.5 는 "등불에서 먼 적도 실루엣으로
+    /// 읽히는" 하한이다. 더 내리면 <b>구석의 적이 안 보인다</b>(실측 — 1.15 에서 화면 중앙
+    /// 아래 적이 어둠에 묻혔다).</para>
     /// </summary>
-    const float SunIntensity = 2f;
+    const float AmbientIntensity = 1.5f;
+
+    /// <summary>
+    /// 태양. <b>원본의 황금빛(0.76, 0.62, 0.46)에서 창백한 청색으로 바꿨다.</b>
+    ///
+    /// <para>원본은 낮의 성채라 황금빛이 맞았지만 우리가 노리는 화면은 <b>해가 없는 시간</b>이다.
+    /// 전역광이 따뜻하면 등불도 따뜻해 <b>둘이 구분되지 않는다.</b> 전역을 달빛으로 식히면
+    /// 불빛이 화면에서 <b>유일한 온기</b>가 되어 등불 하나하나가 산다.</para>
+    /// </summary>
+    static readonly Color SunColor = new(0.62f, 0.66f, 0.80f, 1f);
+
+    /// <summary>
+    /// 원본은 1.0. <see cref="AmbientIntensity"/> 와 같은 이유로 조금 올리되 <b>예전 2.0 에서는
+    /// 내렸다</b> — 그 값은 전역을 밝히려던 것이고, 지금은 밝기를 등불이 담당한다.
+    /// </summary>
+    const float SunIntensity = 1.35f;
 
     /// <summary>원본 <c>m_Strength</c>. 그림자를 절반만 넣어 어두운 곳도 형태가 읽힌다.</summary>
     const float SunShadowStrength = 0.502f;
@@ -310,6 +332,13 @@ public static class BattleStageDressing
             AssetDatabase.CreateAsset(profile, VolumeProfilePath);
         }
 
+        // <b>널 항목을 먼저 걷어낸다.</b> 서브에셋으로 붙이지 않고 저장된 예전 프로필에는
+        // 갈 곳 없는 참조가 <c>{fileID: 0}</c> 로 남아 있다(이 파일에 4개 있었다). 그대로 두면
+        // 아래 TryGet 이 널을 훑고, 고친 뒤에도 빈 슬롯이 계속 따라다닌다.
+        int removed = profile.components.RemoveAll(component => component == null);
+        if (removed > 0)
+            EditorUtility.SetDirty(profile);
+
         // Bloom — 원본은 threshold 0.36 · intensity 2.78 이지만 <b>그대로 쓰면 화면이 탄다</b>(실측).
         //
         // 원본에서 그 값이 성립한 이유는 번질 대상이 <b>횃불 불꽃</b>이었기 때문이다. 우리 씬에서
@@ -319,42 +348,94 @@ public static class BattleStageDressing
         // 면이 아니라 점으로 번진다.
         Bloom bloom = EnsureOverride<Bloom>(profile);
         SetParam(bloom.threshold, 0.95f);
-        SetParam(bloom.intensity, 1.1f);
+        SetParam(bloom.intensity, 1.4f);
         SetParam(bloom.scatter, 0.7f);
         SetParam(bloom.highQualityFiltering, true);
 
         Vignette vignette = EnsureOverride<Vignette>(profile);
         SetParam(vignette.smoothness, 0.171f);
 
-        // Vignette — 화면 가장자리를 눌러 쿼터뷰의 시선을 가운데로 모은다. 원본보다 약하게
-        // 잡는다 — 우리 화면은 이미 어둡고, 여기서 더 누르면 <b>구석의 적이 안 보인다.</b>
-        SetParam(vignette.intensity, 0.26f);
+        // Vignette — 화면 가장자리를 눌러 쿼터뷰의 시선을 가운데로 모은다. 0.26 에서 올려
+        // 원본(0.384)과 거의 같게 두었다 — 눌린 네 귀퉁이가 화면을 "들여다보는" 느낌을 만들고
+        // 이것이 다크 판타지 화면의 큰 몫이다. 구석의 적 가시성은 이 값보다 노출·ambient 가
+        // 지배하므로, 그쪽을 플레이 가능선에 맞춘 지금은 여기서 눌러도 안전하다.
+        SetParam(vignette.intensity, 0.38f);
 
-        // ColorAdjustments — 살짝 푸른 필터가 태양의 황금빛과 대비를 만든다("차가운 그늘 ·
-        // 따뜻한 빛").
+        // ColorAdjustments — 다크 판타지 톤을 만드는 네 값이 여기 모여 있다.
         //
         // <b>노출이 최종 밝기를 지배한다.</b> ambient 와 태양을 1.5배씩 올리고도 화면이 그대로여서
         // 재 보니, 같은 실행에서 노출을 0.7 → 0.35 로 내려 <b>이득을 그대로 상쇄</b>하고 있었다
         // (2^−0.35 ≈ 0.78). ACES tonemapping 이 중간 밝기를 강하게 눌러 광원 세기만으로는
-        // 잘 안 올라오므로, 밝기 조정은 이 값으로 한다.
+        // 잘 안 올라오므로, 밝기 조정은 이 값으로 한다. 1.15 에서 0.95 로 내렸다 — 이 한 값이
+        // 화면 전체를 "한낮"에서 "해가 진 뒤"로 옮긴다.
+        //
+        // <b>contrast 와 saturation 이 나머지를 한다.</b> 노출만 내리면 화면이 어두워지되
+        // <b>그냥 흐려지고</b>, 참고한 Path of Exile 2 화면의 특징인 "거의 검은 그림자 ↔ 밝은
+        // 불빛"의 punchy 한 대비가 나지 않는다. contrast 를 올려 그 간격을 벌리고, saturation 을
+        // 내려 지면의 붉은 갈색을 탈색해 grim 한 톤으로 만든다. colorFilter 도 원본보다 파랑을
+        // 더 실어 창백한 전역광을 돕는다.
         ColorAdjustments color = EnsureOverride<ColorAdjustments>(profile);
-        SetParam(color.postExposure, 1.15f);
-        SetParam(color.colorFilter, new Color(0.835445f, 0.825472f, 1f, 1f));
+        SetParam(color.postExposure, 0.95f);
+        SetParam(color.contrast, 24f);
+        SetParam(color.saturation, -22f);
+        SetParam(color.colorFilter, new Color(0.72f, 0.80f, 1f, 1f));
 
         // Tonemapping — ACES. 원본과 같고 기존 프로필과도 같다.
         Tonemapping tonemapping = EnsureOverride<Tonemapping>(profile);
         SetParam(tonemapping.mode, TonemappingMode.ACES);
 
         EditorUtility.SetDirty(profile);
+
+        // 서브에셋 추가는 저장해야 파일에 들어간다 — 여기서 끝내지 않으면 "고쳤는데 다음 실행에
+        // 또 널"이 된다.
+        AssetDatabase.SaveAssets();
         return profile;
     }
 
+    /// <summary>
+    /// override 를 가져오거나 만든다. <b>만든 것을 반드시 프로필 파일의 서브에셋으로 붙인다</b>
+    /// (<see cref="AssetDatabase.AddObjectToAsset(UnityEngine.Object, UnityEngine.Object)"/>).
+    ///
+    /// <para><b>이게 빠져 있어서 색보정이 최초 커밋(<c>b9446e4</c>)부터 한 번도 적용되지
+    /// 않았다.</b> <see cref="VolumeProfile.Add{T}"/> 는 <c>ScriptableObject</c> 를 메모리에
+    /// 만들어 <c>components</c> 에 넣을 뿐 <b>에셋 파일에 넣지는 않는다.</b> 그래서 저장하면
+    /// 참조가 갈 곳이 없어 <c>{fileID: 0}</c>(널)로 직렬화되고, 도메인 리로드 뒤 프로필은
+    /// <b>널 4개짜리 빈 껍데기</b>가 된다 — 카메라의 <c>renderPostProcessing</c> 도
+    /// <c>volumeLayerMask</c> 도 멀쩡한데 실릴 내용물만 없는 상태였다(실측).</para>
+    ///
+    /// <para>기존 것이 파일에 안 붙어 있으면 지금 붙인다 — 그 상태로 저장된 프로필을 다시
+    /// 돌렸을 때 스스로 복구되게 한다. <b>붙었는지는 <see cref="AssetDatabase.GetAssetPath"/> 가
+    /// 비었는지로 본다.</b> <c>IsSubAsset</c> 은 못 쓴다 — 아래에서 다는 <c>HideInInspector</c>
+    /// 때문에 <b>제대로 붙은 것에도 False</b> 를 돌려주고(실측), 그걸 믿으면 매 실행 재부착을
+    /// 시도해 멱등성이 깨진다(규칙 18 ①).</para>
+    /// </summary>
     static T EnsureOverride<T>(VolumeProfile profile) where T : VolumeComponent
     {
         if (profile.TryGet(out T existing))
+        {
+            if (existing != null && string.IsNullOrEmpty(AssetDatabase.GetAssetPath(existing)))
+                AttachToProfileAsset(existing, profile);
             return existing;
+        }
 
-        return profile.Add<T>(true);
+        T created = profile.Add<T>(true);
+        AttachToProfileAsset(created, profile);
+        return created;
+    }
+
+    /// <summary>
+    /// <see cref="VolumeComponent"/> 를 프로필 에셋의 서브에셋으로 붙인다. hideFlags 는 URP 의
+    /// <c>VolumeProfileFactory</c> 와 같게 둬서, 프로젝트 창에서 프로필을 펼쳤을 때 손으로 만든
+    /// 프로필과 같은 모양이 되게 한다.
+    /// </summary>
+    static void AttachToProfileAsset(VolumeComponent component, VolumeProfile profile)
+    {
+        if (component == null || !AssetDatabase.Contains(profile))
+            return;
+
+        component.name = component.GetType().Name;
+        component.hideFlags = HideFlags.HideInInspector | HideFlags.HideInHierarchy;
+        AssetDatabase.AddObjectToAsset(component, profile);
     }
 
     /// <summary>
@@ -655,6 +736,10 @@ public static class BattleStageDressing
 
         StripColliders(instance);
         ConfigureLights(instance);
+        EnsureFlames(instance);
+
+        // 불꽃보다 <b>뒤에</b> 둔다 — 이 호출은 지정한 오브젝트에만 적용되므로 방금 심은
+        // 불꽃(자식)은 static 플래그를 받지 않는다. 파티클은 매 프레임 움직이므로 그래야 맞다.
         GameObjectUtility.SetStaticEditorFlags(instance, StaticEditorFlags.BatchingStatic);
     }
 
@@ -676,7 +761,12 @@ public static class BattleStageDressing
     {
         foreach (Light light in instance.GetComponentsInChildren<Light>(true))
         {
-            if (light.type != LightType.Point)
+            // <b>Spot 도 함께 받는다.</b> 지금 씬의 광원은 전부 Point 다 —
+            // <c>SM_CastleTorch1</c> 의 광원은 오브젝트 <b>이름</b>이 "Spot Light" 인데
+            // 타입은 Point 이므로(확인) 이름만 보면 오판한다. 종류를 넓게 받는 이유는
+            // 이 메서드의 핵심인 <b>그림자 끄기</b>가 종류 때문에 건너뛰어지면 shadow atlas 가
+            // 조용히 넘치기 때문이다(아래 참조). 놓쳐서 비싼 쪽으로 실패하지 않게 한다.
+            if (light.type != LightType.Point && light.type != LightType.Spot)
                 continue;
 
             bool changed = false;
@@ -699,13 +789,155 @@ public static class BattleStageDressing
                 changed = true;
             }
 
+            if (light.color != LanternColor)
+            {
+                light.color = LanternColor;
+                changed = true;
+            }
+
             if (changed)
                 EditorUtility.SetDirty(light);
         }
     }
 
-    const float LanternIntensity = 7f;
-    const float LanternRange = 10f;
+    /// <summary>
+    /// 등불 세기. <b>7 에서 두 배로 올렸다.</b> <see cref="AmbientIntensity"/> 를 2.6 → 1.5 로
+    /// 내리며 전역 조명이 하던 몫을 이쪽으로 넘긴 것이다 — 그래야 밝기 총량은 지키면서
+    /// <b>"어두운 바닥에 불빛 웅덩이"</b> 라는 대비가 생긴다. 원본이 횃불에 15~51 을 쓴 것을
+    /// 감안하면 여전히 아래쪽이다.
+    /// </summary>
+    const float LanternIntensity = 14f;
+
+    const float LanternRange = 12f;
+
+    /// <summary>
+    /// 등불 색. <b>값을 여기에 고정하는 것이 목적이고, 색을 바꾸는 것이 아니다</b> —
+    /// <c>SM_MedievalLanternBase</c> 의 기본값이 이미 거의 같은 주황
+    /// (0.972, 0.506, 0.289)이다(확인).
+    ///
+    /// <para>그래도 명시하는 이유는 <b>이 씬의 분위기가 이 색에 의존하기 때문</b>이다. 창백한
+    /// 전역광(<see cref="SunColor"/>) 아래서 온기가 있는 지점은 등불뿐이라, 프리팹이 갱신되며
+    /// 색이 중립으로 바뀌면 화면 의도가 조용히 무너진다. 광원을 품은 프롭이 늘어날 때
+    /// <b>종류마다 색이 갈리지 않게</b> 묶는 역할도 한다.</para>
+    /// </summary>
+    static readonly Color LanternColor = new(1f, 0.62f, 0.30f, 1f);
+
+    /// <summary>
+    /// 광원 자리에 <b>불꽃을 심는다.</b>
+    ///
+    /// <para><b>왜 필요한가.</b> MedCastle 의 등불 프리팹은 <c>Light</c> 만 갖고 있고
+    /// <b>불꽃도 emissive 도 없다</b>(확인 — <c>MI_MedievalLanterns</c> 의 <c>_EmissionColor</c>
+    /// 가 0이고 파티클도 0개). 그래서 반입 직후의 씬은 <b>빛은 나오는데 그 출처가 화면에
+    /// 보이지 않는</b> 상태였다. 어두운 화면에서 이것은 특히 눈에 걸린다 — 광원이 밝을수록
+    /// "왜 여기가 밝은가"가 설명되지 않는다.</para>
+    ///
+    /// <para><b>불꽃은 원본 팩의 <c>LargeFlames</c> 를 URP 로 이식해 쓴다.</b> 그 팩의 파티클
+    /// 머티리얼은 built-in 셰이더라 URP 에서 깨지고, 그래서 처음 반입 때 횃불 계열이 통째로
+    /// 제외됐다(asset-ledger MedCastle 행). 셰이더를 <c>URP/Particles/Unlit</c> 로 바꾸고
+    /// blend·flipbook·emission 설정을 옮기면 그대로 살아난다.</para>
+    ///
+    /// <para><b>광원의 자식으로 붙인다.</b> 불꽃이 있어야 할 자리는 정의상 광원이 있는 자리이고,
+    /// 프리팹마다 그 높이가 다르다(등불은 2.4m). 좌표를 데이터에 또 적으면 프리팹이 바뀔 때
+    /// 어긋나므로 <b>광원을 기준으로 삼아</b> 그 문제를 없앤다.</para>
+    ///
+    /// <para><b>프리팹 에셋은 건드리지 않는다</b> — 씬 인스턴스에만 자식을 추가한다(규칙 5).
+    /// 이름으로 찾아 없을 때만 만들므로 재실행이 diff 를 만들지 않는다(규칙 18 ①).</para>
+    /// </summary>
+    static void EnsureFlames(GameObject instance)
+    {
+        // <b>이미 불을 갖고 있는 프롭에는 심지 않는다.</b> 횃불·불그릇 계열은 프리팹이
+        // <c>LargeFlames</c> 를 nested 로 물고 있고, <b>불꽃 크기가 프롭에 맞게 조정돼 있다</b>
+        // (확인 — 횃불 0.27m · 불그릇 0.83m). 그것을 모르고 광원마다 심으면 <b>불꽃이 두 겹</b>이
+        // 되고, 게다가 등불용으로 맞춘 <see cref="FlameScale"/> 이 그 조정을 덮어써 크기까지
+        // 어긋난다. 여기서 하는 일은 <b>불이 없는 광원에 불을 주는 것</b>뿐이다.
+        if (instance.GetComponentInChildren<ParticleSystem>(true) != null)
+        {
+            ConfigureFlameParticles(instance);
+            return;
+        }
+
+        foreach (Light light in instance.GetComponentsInChildren<Light>(true))
+        {
+            // 태양(Directional)에는 붙일 것이 없다. Spot 까지 받는 것은 방어적 선택이며
+            // 지금 씬의 광원은 전부 Point 다(<see cref="ConfigureLights"/> 주석 참조).
+            if (light.type != LightType.Point && light.type != LightType.Spot)
+                continue;
+
+            Transform parent = light.transform;
+            Transform existing = parent.Find(FlameChildName);
+            GameObject flame = existing != null ? existing.gameObject : null;
+
+            if (flame == null)
+            {
+                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(FlamePrefabPath);
+                if (prefab == null)
+                    throw new InvalidOperationException("불꽃 프리팹을 찾지 못했습니다: " + FlamePrefabPath);
+
+                flame = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+                if (flame == null)
+                    throw new InvalidOperationException("불꽃 인스턴스를 만들지 못했습니다.");
+
+                flame.name = FlameChildName;
+            }
+
+            flame.transform.localPosition = Vector3.zero;
+            flame.transform.localRotation = Quaternion.identity;
+            flame.transform.localScale = Vector3.one * FlameScale;
+
+            ConfigureFlameParticles(flame);
+        }
+    }
+
+    /// <summary>
+    /// 불꽃 파티클을 이 씬 규모에 맞춘다. <b>인스턴스에서만 고친다</b>(규칙 5).
+    ///
+    /// <para><b>불씨 방출량을 줄이는 것이 요점이다.</b> 원본은 초당 60개를 뿜는데 수명이 3초라
+    /// 하나당 180개가 상주한다. 이 씬의 광원 수를 곱하면 수천 개가 되고, WebGL 에서 그것은
+    /// 불씨 하나가 화면에 기여하는 몫에 비해 명백히 과하다. 원본이 그래도 됐던 이유는
+    /// 데모 씬의 불그릇이 <b>화면을 채우는 주역</b>이었기 때문이고, 우리 등불은 배경이다.</para>
+    /// </summary>
+    static void ConfigureFlameParticles(GameObject flame)
+    {
+        foreach (ParticleSystem system in flame.GetComponentsInChildren<ParticleSystem>(true))
+        {
+            if (system.gameObject.name != EmberSystemName)
+                continue;
+
+            ParticleSystem.EmissionModule emission = system.emission;
+            if (Mathf.Approximately(emission.rateOverTime.constant, FlameEmberRate))
+                continue;
+
+            emission.rateOverTime = FlameEmberRate;
+            EditorUtility.SetDirty(system);
+        }
+    }
+
+    const string FlamePrefabPath =
+        "Assets/Environment/MedCastle/Source/Fire VFX/Prefabs/LargeFlames.prefab";
+
+    /// <summary>광원 자식으로 심는 불꽃의 이름. <b>멱등 재사용의 열쇠다.</b></summary>
+    const string FlameChildName = "Flame";
+
+    /// <summary>
+    /// 불꽃 크기. 원본 파티클의 <c>startSize</c> 가 3(=3m)이라 <b>데모의 큰 불그릇 기준</b>이다.
+    ///
+    /// <para><b>물리적으로 맞는 값과 화면에 보이는 값이 어긋난다.</b> 등불 mesh 는
+    /// 0.19 × 2.17 × 0.19m 라 랜턴 폭이 <b>19cm</b> 이고, 거기 맞는 불꽃(약 0.15m)은 쿼터뷰
+    /// 25.7m 거리에서 <b>4px</b> 라 화면에 사실상 존재하지 않는다. 처음 넣은 0.1(=0.3m,
+    /// 7.5px)도 같은 이유로 보이지 않았다(실측 — 붙였는데 화면이 그대로였다).</para>
+    ///
+    /// <para>그래서 <b>가시성을 택했다</b> — 0.22(=0.66m, 약 16px)면 랜턴보다 크지만 화면에서
+    /// 불이 타는 것으로 읽힌다. 쿼터뷰에서 작은 광원은 이 절충을 피할 수 없다. 반대로
+    /// <b>불그릇·화로처럼 원래 큰 불은 이 값을 쓰지 말아야 한다</b> — 그쪽은 프롭 자체가 커서
+    /// 물리적 크기와 가시성이 어긋나지 않는다.</para>
+    /// </summary>
+    const float FlameScale = 0.22f;
+
+    /// <summary>불씨 방출량(초당). 원본 60 에서 낮춘 값 — 근거는 <see cref="ConfigureFlameParticles"/>.</summary>
+    const float FlameEmberRate = 8f;
+
+    /// <summary>불꽃 프리팹 안에서 <b>불씨</b>를 담당하는 파티클의 이름.</summary>
+    const string EmberSystemName = "FireEmbers";
 
     /// <summary>
     /// 인스턴스의 콜라이더를 전부 끈다.
