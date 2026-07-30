@@ -69,3 +69,9 @@ crashlytics-build.properties
 # 각자 원하는 도구를 로컬에서 쓰되, 공유 규약은 CONTRIBUTING.md 를 따른다.
 .claude/
 .codex/
+
+# Local documentation drafts, captures, and scratch artifacts
+/Documentation/
+/pic/
+/tmp/
+*.[Mm][Pp]4
