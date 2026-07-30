@@ -3,20 +3,26 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// 적 사망 지점의 바닥에 오래 남는 피 얼룩을 배치한다.
+/// 일반 피격과 적 사망 지점의 바닥에 오래 남는 피 얼룩을 배치한다.
 /// URP Decal Projector 대신 공유 Quad와 MaterialPropertyBlock을 사용해
 /// WebGL에서도 추가 Renderer Feature 없이 동작한다.
 /// </summary>
 public sealed class BloodDecalVfx : MonoBehaviour
 {
     const string ShaderResourcePath = "VFX/BloodDecal/BloodDecal";
-    const string AtlasResourcePath =
+    const string SmallAtlasResourcePath =
         "VFX/BloodDecal/Textures/T_BloodDecalAtlas";
+    const string LargeAtlasResourcePath =
+        "VFX/BloodDecal/Textures/T_BloodDecalLargeAtlas";
 
-    const int AtlasColumns = 4;
-    const int AtlasRows = 4;
-    const int PrimaryVariantCount = 12;
+    const int SmallAtlasColumns = 4;
+    const int SmallAtlasRows = 4;
+    const int SmallAtlasPrimaryVariantCount = 12;
     const int AccentVariantCount = 4;
+    const int LargeAtlasColumns = 2;
+    const int LargeAtlasRows = 2;
+    const int LargeVariantCount = 4;
+    const int LargeDirectionalVariantStart = 2;
     const int MaxDecals = 32;
 
     const float RayStartHeight = 1.5f;
@@ -39,14 +45,16 @@ public sealed class BloodDecalVfx : MonoBehaviour
     static bool missingAssetLogged;
 
     readonly List<DecalSlot> slots = new(MaxDecals);
-    readonly int[] primaryShuffleBag = new int[PrimaryVariantCount];
+    readonly int[] largeShuffleBag = new int[LargeVariantCount];
     readonly int[] accentShuffleBag = new int[AccentVariantCount];
 
     Material sharedMaterial;
     Mesh sharedQuad;
+    Texture2D smallAtlas;
+    Texture2D largeAtlas;
     int groundMask;
     int nextSlot;
-    int primaryShuffleCursor = PrimaryVariantCount;
+    int largeShuffleCursor = LargeVariantCount;
     int accentShuffleCursor = AccentVariantCount;
 
     sealed class DecalSlot
@@ -61,8 +69,8 @@ public sealed class BloodDecalVfx : MonoBehaviour
     }
 
     /// <summary>
-    /// 사망 위치 아래의 바닥을 찾아 피 웅덩이를 생성한다.
-    /// <paramref name="hitDirection"/>은 방향성 아틀라스가 선택됐을 때만 사용한다.
+    /// 피격 위치 아래의 바닥을 찾아 작은 얼룩 또는 큰 피 웅덩이를 생성한다.
+    /// <paramref name="hitDirection"/>은 방향성 변형의 회전에 사용한다.
     /// </summary>
     public static void Play(
         Vector3 hitPosition,
@@ -92,15 +100,20 @@ public sealed class BloodDecalVfx : MonoBehaviour
             return instance;
 
         Shader shader = Resources.Load<Shader>(ShaderResourcePath);
-        Texture2D atlas = Resources.Load<Texture2D>(AtlasResourcePath);
-        if (shader == null || atlas == null)
+        Texture2D loadedSmallAtlas =
+            Resources.Load<Texture2D>(SmallAtlasResourcePath);
+        Texture2D loadedLargeAtlas =
+            Resources.Load<Texture2D>(LargeAtlasResourcePath);
+        if (shader == null ||
+            loadedSmallAtlas == null ||
+            loadedLargeAtlas == null)
         {
             if (!missingAssetLogged)
             {
                 missingAssetLogged = true;
                 Debug.LogWarning(
                     "[BloodDecalVfx] BloodDecal shader 또는 " +
-                    "T_BloodDecalAtlas를 Resources에서 찾지 못했습니다.");
+                    "피 데칼 아틀라스를 Resources에서 찾지 못했습니다.");
             }
 
             return null;
@@ -109,18 +122,23 @@ public sealed class BloodDecalVfx : MonoBehaviour
         GameObject root = new("BloodDecalVfxPool");
         DontDestroyOnLoad(root);
         instance = root.AddComponent<BloodDecalVfx>();
-        instance.Initialize(shader, atlas);
+        instance.Initialize(shader, loadedSmallAtlas, loadedLargeAtlas);
         return instance;
     }
 
-    void Initialize(Shader shader, Texture2D atlas)
+    void Initialize(
+        Shader shader,
+        Texture2D loadedSmallAtlas,
+        Texture2D loadedLargeAtlas)
     {
+        smallAtlas = loadedSmallAtlas;
+        largeAtlas = loadedLargeAtlas;
         sharedMaterial = new Material(shader)
         {
             name = "M_BloodDecal_Runtime",
             hideFlags = HideFlags.DontSave,
         };
-        sharedMaterial.SetTexture(BaseMapId, atlas);
+        sharedMaterial.SetTexture(BaseMapId, smallAtlas);
         sharedMaterial.SetColor(
             DarkColorId,
             new Color(0.12f, 0.0004f, 0.0002f, 1f));
@@ -180,10 +198,9 @@ public sealed class BloodDecalVfx : MonoBehaviour
         if (!TryFindGround(deathPosition, out RaycastHit ground))
             return;
 
-        int primaryVariant = NextPrimaryVariant();
+        int primaryVariant = NextLargeVariant();
         bool directional =
-            primaryVariant >= AtlasColumns * 2 &&
-            primaryVariant < AtlasColumns * 3;
+            primaryVariant >= LargeDirectionalVariantStart;
         Quaternion rotation = BuildRotation(
             ground.normal,
             directional ? hitDirection : Vector3.zero);
@@ -201,6 +218,9 @@ public sealed class BloodDecalVfx : MonoBehaviour
             new Vector2(
                 size * aspect * LargeDecalScale,
                 size / aspect * LargeDecalScale),
+            largeAtlas,
+            LargeAtlasColumns,
+            LargeAtlasRows,
             primaryVariant,
             Random.Range(0.76f, 0.92f),
             Random.Range(18f, 25f));
@@ -228,7 +248,10 @@ public sealed class BloodDecalVfx : MonoBehaviour
             new Vector2(
                 accentSize * Random.Range(0.85f, 1.2f),
                 accentSize),
-            PrimaryVariantCount + NextAccentVariant(),
+            smallAtlas,
+            SmallAtlasColumns,
+            SmallAtlasRows,
+            SmallAtlasPrimaryVariantCount + NextAccentVariant(),
             Random.Range(0.58f, 0.76f),
             Random.Range(15f, 22f));
     }
@@ -248,7 +271,10 @@ public sealed class BloodDecalVfx : MonoBehaviour
             new Vector2(
                 splashSize * Random.Range(0.75f, 1.35f),
                 splashSize),
-            PrimaryVariantCount + NextAccentVariant(),
+            smallAtlas,
+            SmallAtlasColumns,
+            SmallAtlasRows,
+            SmallAtlasPrimaryVariantCount + NextAccentVariant(),
             Random.Range(0.62f, 0.8f),
             Random.Range(12f, 18f));
     }
@@ -316,6 +342,9 @@ public sealed class BloodDecalVfx : MonoBehaviour
         Vector3 position,
         Quaternion rotation,
         Vector2 size,
+        Texture2D atlas,
+        int atlasColumns,
+        int atlasRows,
         int atlasIndex,
         float opacity,
         float holdSeconds)
@@ -329,13 +358,14 @@ public sealed class BloodDecalVfx : MonoBehaviour
             size.y * DecalScaleMultiplier,
             1f);
 
-        int column = atlasIndex % AtlasColumns;
-        int rowFromTop = atlasIndex / AtlasColumns;
-        float tileWidth = 1f / AtlasColumns;
-        float tileHeight = 1f / AtlasRows;
-        float offsetY = (AtlasRows - 1 - rowFromTop) * tileHeight;
+        int column = atlasIndex % atlasColumns;
+        int rowFromTop = atlasIndex / atlasColumns;
+        float tileWidth = 1f / atlasColumns;
+        float tileHeight = 1f / atlasRows;
+        float offsetY = (atlasRows - 1 - rowFromTop) * tileHeight;
 
         slot.Properties.Clear();
+        slot.Properties.SetTexture(BaseMapId, atlas);
         slot.Properties.SetVector(
             AtlasStId,
             new Vector4(
@@ -384,15 +414,15 @@ public sealed class BloodDecalVfx : MonoBehaviour
             Quaternion.FromToRotation(Vector3.forward, surfaceNormal);
     }
 
-    int NextPrimaryVariant()
+    int NextLargeVariant()
     {
-        if (primaryShuffleCursor >= primaryShuffleBag.Length)
+        if (largeShuffleCursor >= largeShuffleBag.Length)
         {
-            FillAndShuffle(primaryShuffleBag, 0);
-            primaryShuffleCursor = 0;
+            FillAndShuffle(largeShuffleBag, 0);
+            largeShuffleCursor = 0;
         }
 
-        return primaryShuffleBag[primaryShuffleCursor++];
+        return largeShuffleBag[largeShuffleCursor++];
     }
 
     int NextAccentVariant()
