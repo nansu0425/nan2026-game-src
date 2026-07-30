@@ -146,6 +146,9 @@ public static class BattleStageGreyboxSetup
     [MenuItem("Tools/NAN2026/Battle Stage/Generate Greybox")]
     public static void GenerateFromMenu() => Run(Generate, true);
 
+    [MenuItem("Tools/NAN2026/Battle Stage/Generate Greybox (Force overwrite)")]
+    public static void GenerateForceFromMenu() => Run(GenerateForce, true);
+
     [MenuItem("Tools/NAN2026/Battle Stage/Validate Layout Data")]
     public static void ValidateLayoutsFromMenu() => Run(ValidateLayouts, true);
 
@@ -250,9 +253,23 @@ public static class BattleStageGreyboxSetup
 
     // ---- ① 지형 생성 --------------------------------------------------------
 
-    static void Generate()
+    static void Generate() => GenerateCore(false);
+
+    /// <summary>
+    /// 손편집 가드를 건너뛰고 강제로 재생성한다. 백포트를 마쳤거나, 씬의 손편집을 <b>버릴</b>
+    /// 작정일 때 쓴다. 자세한 사정은 <see cref="BattleStageSceneDiff.GuardBeforeOverwrite"/>.
+    /// </summary>
+    static void GenerateForce() => GenerateCore(true);
+
+    static void GenerateCore(bool force)
     {
         Scene scene = EnsureBattleScene();
+
+        // 덮어쓰기 직전 가드 — 마지막 생성 이후의 손편집이 있으면 여기서 멈춘다(저장 여부 무관:
+        // scene 은 편집 중인 in-memory 씬이다). force 는 그 가드를 건너뛴다.
+        if (!force)
+            BattleStageSceneDiff.GuardBeforeOverwrite(scene, "Generate Greybox");
+
         EnsureSceneEssentials(scene);
 
         GreyboxMaterials materials = EnsureMaterials();
@@ -310,7 +327,7 @@ public static class BattleStageGreyboxSetup
         //
         // <b>규칙 위반 예외보다 먼저 돌린다.</b> 위반이 있어도 씬은 이미 저장됐고, 그 상태로
         // 멈추면 되살아난 박스가 그대로 남아 원래 고치려던 문제가 재현된다.
-        BattleStageDressing.Apply();
+        BattleStageDressing.ApplyFromGenerate();
 
         if (problemCount > 0)
         {
