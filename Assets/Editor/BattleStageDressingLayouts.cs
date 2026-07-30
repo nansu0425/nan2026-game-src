@@ -836,7 +836,19 @@ public static class BattleStageDressingLayouts
         //    10.5m 로 충분하지만 다리 위 플레이어의 남동 5.2m 지점에 오므로, 5.9m 짜리
         //    성벽이면 시선 높이 4.9m 를 넘어 <b>플레이어를 덮는다.</b>
         AddRockCluster(plan, "Rock_ShoulderEast", new Vector3(11f, 0f, -18.5f), 3, bodies);
-        AddRockCluster(plan, "Rock_ShoulderWest", new Vector3(-11f, 0f, -18.5f), 3, bodies);
+
+        //    서쪽 어깨 세 개는 씬에서 손으로 자리를 잡아 명시 배치로 굳혔다(Diff → 백포트).
+        //    회전·크기는 원래 AddRockCluster 가 낸 값 그대로다(위치만 옮겼다). 동쪽은 아직
+        //    절차 생성이라, 둘의 형식이 다른 것은 의도된 것이다.
+        plan.Props.Add(new PropPlacement(
+            "Rock_ShoulderWest_00", "SM_Rock9",
+            new Vector3(-8.45f, 0f, -12.79f), 177.552f, new Vector3(0.726f, 0.654f, 0.726f)));
+        plan.Props.Add(new PropPlacement(
+            "Rock_ShoulderWest_01", "SM_Rock9",
+            new Vector3(-7.81f, 0f, -18.41f), 59.594f, new Vector3(0.759f, 0.683f, 0.759f)));
+        plan.Props.Add(new PropPlacement(
+            "Rock_ShoulderWest_02", "SM_Rock9",
+            new Vector3(-10.62f, 0f, -14.52f), 6.446f, new Vector3(0.707f, 0.637f, 0.707f)));
 
         // ② 배경 실루엣 — 전부 북쪽·서쪽 끝. 카메라 반대편이라 높이 제한이 없다.
         //
