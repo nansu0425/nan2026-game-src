@@ -509,6 +509,14 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             return;
 
         nextAttackAt = Time.time + definition.attackInterval;
+
+        // 근접 공격은 커밋 직전에 대상 쪽으로 스냅한다 — 그래야 회전 고정이 걸린
+        // 뒤에도 매 스윙이 플레이어의 현재 위치를 향한다(제자리 옆걸음으로 영원히
+        // 헛치는 버그 방지). 사격형은 제외 — 그쪽은 attackFacingTurnSpeed(유한 회전)가
+        // 명중률 손잡이라, 스냅하면 원을 그리며 접근하는 회피가 사라진다.
+        if (UsesMeleeArc)
+            SnapFaceTarget();
+
         enemyAnimator?.PlayAttack();
 
         // 사격형도 여기를 지난다 — 이 이벤트는 "때린다"가 아니라 "공격 모션을
@@ -1067,5 +1075,29 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             transform.rotation,
             look,
             turnSpeed * Time.deltaTime);
+    }
+
+    /// <summary>
+    /// 대상 쪽으로 <b>즉시</b> 돈다(회전 속도 무시). 근접 공격을 커밋하는 순간 부른다.
+    ///
+    /// <para><b>왜 필요한가</b> — 근접형은 공격 모션이 공격 간격보다 길어(Chaser:
+    /// 클립 1.43s > 간격 1.2s) 스윙 사이에 재조준할 프레임이 없다. 회전을 고정한 채
+    /// (<see cref="lockFacingDuringAttack"/>) 점진 회전(<see cref="FaceTarget"/>)에만
+    /// 기대면, 플레이어가 사거리 안에서 부채꼴 밖으로 빠졌을 때 적이 <b>영원히 그
+    /// 방향으로만 헛친다</b>. 커밋 직전 한 번 스냅하면 매 스윙이 플레이어의 현재
+    /// 위치를 향한다.</para>
+    ///
+    /// <para>스냅은 <b>커밋 시점의 조준만</b> 맞춘다 — 스윙이 시작된 뒤에는 여전히
+    /// 고정되므로, 스윙 <b>동안</b> 옆으로 빠지는 회피(타격 지연 <c>AttackImpactDelay</c>
+    /// 안에 부채꼴을 벗어나기)는 그대로 성립한다.</para>
+    /// </summary>
+    void SnapFaceTarget()
+    {
+        Vector3 direction = target.position - transform.position;
+        direction.y = 0f;
+        if (direction.sqrMagnitude <= 0.0001f)
+            return;
+
+        transform.rotation = Quaternion.LookRotation(direction.normalized, Vector3.up);
     }
 }
