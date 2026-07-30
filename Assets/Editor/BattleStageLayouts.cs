@@ -257,12 +257,15 @@ public static class BattleStageLayouts
     /// </summary>
     public readonly struct Zone
     {
-        public Zone(string name, Vector2 center, Vector2 size, float height = 0f)
+        public Zone(string name, Vector2 center, Vector2 size, float height = 0f,
+            EnemyDefinition.Archetype[] squad = null, Vector2[] pattern = null)
         {
             Name = name;
             Center = center;
             Size = size;
             Height = height;
+            Squad = squad ?? ChaserTrio;
+            Pattern = pattern ?? SpawnPattern;
         }
 
         public string Name { get; }
@@ -274,7 +277,48 @@ public static class BattleStageLayouts
         /// <see cref="Validate"/> 규칙 ⑧ 이 강제한다.
         /// </summary>
         public float Height { get; }
+
+        /// <summary>
+        /// 이 구역에 서는 적의 <b>유형 목록</b>. index 가 곧
+        /// <see cref="SpawnPattern"/> 의 자리 번호라, <c>Squad[2]</c> 는
+        /// <c>Spawn_03</c> 에 선다.
+        ///
+        /// <para><b>앞 세 자리는 어느 구역에서도 추격형이다.</b> 그것이 씬에 이미 서 있는
+        /// 36기의 자리이고, 유형이 바뀌면 그 인스턴스를 지우고 다시 만들어야 해서
+        /// (<c>BattleStageGreyboxSetup.EnsureEnemy</c>) 씬 diff 가 통째로 난다. 새 유형은
+        /// 언제나 <b>뒤에 덧붙인다</b> — 그래서 §7-1 의 "수를 늘려 어렵게 한다"가
+        /// 데이터 한 줄로 끝난다.</para>
+        /// </summary>
+        public EnemyDefinition.Archetype[] Squad { get; }
+
+        /// <summary>
+        /// 이 구역이 쓰는 배치 자리(구역 크기에 대한 비율). 비워 두면 공유
+        /// <see cref="SpawnPattern"/> 이다.
+        ///
+        /// <para><b>진입 구역만 자기 자리를 갖는다</b> — 세 맵 모두 <c>PlayerStart</c> 가
+        /// 1번 구역 <b>안</b>에 있어서, 공유 자리를 쓰면 도착하는 순간 어그로 반경(8m)
+        /// 안에 적이 들어 있다(실측: 스테이지 1 = 2.98m · 2 = 1.57m · 3 = 1.84m).
+        /// 그러면 "어느 무리와 언제 싸울지를 플레이어가 정한다"는 개정 3 의 전제가
+        /// 진입 구역에서만 성립하지 않는다. 구역이나 시작점을 옮기면
+        /// <see cref="MinZoneSeparation"/> 이나 진입 연출이 무너지므로(시작점은 어느 맵에서도
+        /// 13m 이상 움직여야 한다), <b>그 구역 안에서 자리만 반대쪽으로</b> 옮긴다.
+        /// 규칙 ⑪ 이 이 거리를 지킨다.</para>
+        /// </summary>
+        public Vector2[] Pattern { get; }
     }
+
+    /// <summary>
+    /// 유형을 지정하지 않은 구역의 기본 편성 — 추격형 3(개정 3 이 정한 원래 배치).
+    /// 스테이지 1 세 구역이 이것을 쓴다(§7-1 — "추격형만").
+    /// </summary>
+    static readonly EnemyDefinition.Archetype[] ChaserTrio =
+        { Chaser, Chaser, Chaser };
+
+    // 편성을 한 줄로 적기 위한 별칭. `EnemyDefinition.Archetype.Shooter` 를 그대로 쓰면
+    // 한 줄에 두 개만 들어가 표처럼 읽히지 않는다.
+    const EnemyDefinition.Archetype Chaser = EnemyDefinition.Archetype.Chaser;
+    const EnemyDefinition.Archetype Shooter = EnemyDefinition.Archetype.Shooter;
+    const EnemyDefinition.Archetype Charger = EnemyDefinition.Archetype.Charger;
 
     /// <summary>
     /// 지면보다 올라간 단. 윗면이 <see cref="Height"/> 다.
@@ -334,18 +378,123 @@ public static class BattleStageLayouts
     /// 구역 안 적 배치 지점의 상대 위치(구역 크기에 대한 비율). <b>레이아웃 데이터로 둔 이유</b>는
     /// 검증이 이걸 알아야 하기 때문이다 — 엄폐물이 배치 지점을 덮으면 적이 벽 안에 갇히는데,
     /// 그건 눈으로 보이지 않고 NavMesh 를 구운 뒤에야 드러난다.
+    ///
+    /// <para><b>자리는 여섯이지만 구역마다 쓰는 개수가 다르다</b> —
+    /// <see cref="Zone.Squad"/> 의 길이가 그 구역이 앞에서부터 몇 자리를 쓰는지다.
+    /// 자리를 공유하는 이유는 검산을 한 번만 하면 되기 때문이다: 아래 여섯 자리는
+    /// <b>세 맵 열두 구역 전부</b>에서 엄폐물 여유 1.2m(규칙 ③)와 경계벽 1.5m 를
+    /// 통과하고, 자리 사이 최소 간격이 2.45m(폭 6m 인 <c>Zone4_GuardWalk</c>) ·
+    /// 그 밖에서는 3.38m 이상이다.</para>
+    ///
+    /// <para><b>진입 구역 셋은 이 자리를 쓰지 않는다</b> — 시작점이 그 구역 안에 있어
+    /// 어그로 반경에 걸리기 때문이고, 그래서 자기 <see cref="Zone.Pattern"/> 을 갖는다
+    /// (<see cref="Stage1EntrySpawns"/> 외 둘, 규칙 ⑪).</para>
+    ///
+    /// <para><b>앞 세 자리의 값과 순서를 고치지 않는다.</b> 씬에 이미 서 있는 추격형 36기가
+    /// 그 좌표에 있고, 이름(<c>Enemy_01</c>~)이 자리 번호에서 나오므로 순서를 흔들면
+    /// 36기가 전부 옮겨 앉은 diff 가 난다. 늘릴 때는 뒤에 붙인다.</para>
     /// </summary>
     public static readonly Vector2[] SpawnPattern =
     {
+        // ---- 원래의 세 자리 (추격형 무리) ----
         new(-0.26f, -0.20f),
         new(0.26f, -0.08f),
         new(0.02f, 0.27f),
+
+        // ---- 늘린 세 자리 (사격형·돌진형) ----
+        // 앞 셋보다 <b>구역 가장자리 쪽</b>이다. 사격형은 어차피 스스로 사거리(7m)까지
+        // 걸어 나오지만 첫 교전이 무리 뒤에서 시작되는 편이 읽기 쉽고, 돌진형은 직선
+        // 9m 를 달리므로 가장자리에서 출발할 때 무리를 뚫고 나오지 않는다.
+        new(0.14f, -0.28f),
+        new(0.20f, 0.16f),
+        new(-0.14f, 0.08f),
     };
+
+    /// <summary>
+    /// 진입 구역 전용 자리 — <see cref="Zone.Pattern"/> 의 설명이 이유다. 세 배열의 공통
+    /// 조건: 그 스테이지 <c>PlayerStart</c> 에서 <see cref="PlayerStartClearance"/> 이상,
+    /// 엄폐물에서 1.6m·경계벽에서 2.0m 이상, 자리 사이 2.6m 이상, 구역 중심에서 7.56m 이내
+    /// (<see cref="MinZoneSeparation"/> 이 전제하는 구역 반경 9m 안).
+    ///
+    /// <para>순서는 <b>시작점에서 가까운 자리부터</b>다 — 편성의 뒷자리(사격형·돌진형)가
+    /// 자연히 무리 뒤에 서므로, 플레이어는 근접형을 먼저 만나고 돌진형은 직선 9m 를
+    /// 달릴 자리를 얻는다.</para>
+    /// </summary>
+    /// <remarks>
+    /// 야영지는 <b>드레싱 프롭까지 피해야</b> 했다. 서쪽이 시작점에서 가장 먼 쪽이지만
+    /// 거기에 천막(<c>SM_Shelter</c>)이 서 있어서, 처음 고른 자리에서는 적 둘이 천막 안에
+    /// 들어가 버렸다(실측 0.00m). 프롭은 콜라이더가 없어 검증기·NavMesh 는 통과하므로
+    /// <b>눈으로만 드러나는 문제</b>다 — 그래서 자리는 씬의 실제 프롭 형상을 재서 골랐다
+    /// (프롭 여유 2.0m 이상). 야영지 북쪽, 다리 목을 지키는 자리다.
+    /// </remarks>
+    static readonly Vector2[] Stage1EntrySpawns =
+    {
+        new(0.00f, 0.33f),     // 10.50m
+        new(0.09f, 0.42f),     // 10.54m
+        new(-0.09f, 0.18f),    // 10.59m
+    };
+
+    /// <summary>
+    /// 스테이지 1 의 나머지 두 구역 — <b>병목 바로 뒤에 뭉쳐 선다.</b>
+    ///
+    /// <para>공유 자리를 쓰면 이 두 구역만 유독 흩어져 보였다. 자리가 <b>구역 크기에 대한
+    /// 비율</b>이라 30×14 · 24×14 처럼 넓적한 구역에서는 좌우로 각각 15.7m · 12.6m 까지
+    /// 벌어지는데, 어그로 반경이 8m 이므로 <b>한 무리인데 따로 걸린다</b> — 가까운 하나만
+    /// 달려오고 나머지는 서 있다. 한 변 3m 짜리 삼각형으로 묶으면 보기에도 무리이고
+    /// 어그로도 함께 걸린다.</para>
+    ///
+    /// <para><b>자리는 동선의 병목이다.</b> 이 맵의 통로는 둘뿐이다 — 협곡을 건너는 다리
+    /// (폭 9m)와 성문 문턱이 남긴 7m. 무리를 그 <b>출구 쪽 2~5m</b>에 세우면 지나가려면
+    /// 반드시 상대해야 하고, 적이 다가올 때는 좁은 목으로 <b>일렬로</b> 밀려 들어온다 —
+    /// 스테이지 1 요약이 말하는 "일렬 접근 → 지진 파동(스킬 3)"의 자리가 이렇게 생긴다.</para>
+    /// </summary>
+    static readonly Vector2[] Stage1YardSpawns =
+    {
+        // 다리 목(x −4.5~4.5)에서 북쪽 2~5m. 월드 (−1.50,−5.32) · (1.50,−5.32) · (0,−2.38)
+        new(-0.05f, -0.38f),
+        new(0.05f, -0.38f),
+        new(0.00f, -0.17f),
+    };
+
+    static readonly Vector2[] Stage1GateFieldSpawns =
+    {
+        // 문턱이 열어 둔 7m(x −4.5~2.5, z=17)에서 북쪽 3~5m, 포탈(−6,29)로 가는 선 위.
+        // 월드 (−2.48,19.80) · (0.40,19.80) · (−1.04,22.46)
+        new(-0.02f, -0.30f),
+        new(0.10f, -0.30f),
+        new(0.04f, -0.11f),
+    };
+
+    static readonly Vector2[] Stage2EntrySpawns =
+    {
+        new(-0.42f, 0.09f),    // 10.54m
+        new(-0.24f, 0.36f),    // 10.80m
+        new(-0.36f, 0.24f),    // 10.89m
+        new(-0.42f, 0.39f),    // 13.30m — 사격형
+    };
+
+    static readonly Vector2[] Stage3EntrySpawns =
+    {
+        new(-0.30f, 0.18f),    // 11.81m
+        new(-0.18f, 0.30f),    // 11.97m
+        new(-0.42f, 0.30f),    // 14.52m
+        new(-0.30f, 0.42f),    // 14.66m — 돌진형
+    };
+
+    /// <summary>
+    /// 배치 지점이 <c>PlayerStart</c> 에서 떨어져 있어야 하는 최소 거리.
+    ///
+    /// <para><c>EnemyDefinition.aggroRange</c> 가 8m 이므로 그보다 멀어야 <b>도착하는
+    /// 순간에는 아무도 쫓아오지 않는다.</b> 2m 를 더 두는 이유는 두 가지다 — 배치 좌표가
+    /// NavMesh 면으로 스냅되며 최대 1m 밀릴 수 있고(<c>NavMeshEnemyMover.Warp</c>),
+    /// 구역 전환 직후 카메라가 자리를 잡는 동안 플레이어가 조금 미끄러진다.</para>
+    /// </summary>
+    public const float PlayerStartClearance = 10f;
 
     /// <summary>구역 안 <paramref name="index"/> 번째 배치 지점의 로컬 좌표.</summary>
     public static Vector3 SpawnPosition(Zone zone, int index)
     {
-        Vector2 offset = SpawnPattern[index];
+        Vector2 offset = zone.Pattern[index];
         return new Vector3(
             zone.Center.x + offset.x * zone.Size.x,
             zone.Height,
@@ -408,10 +557,20 @@ public static class BattleStageLayouts
         public int LootDropCount;
 
         /// <summary>
-        /// 이 구역에 배치되는 적의 총 수. 구역마다
-        /// <see cref="SpawnPattern"/> 자리가 하나씩 차므로 구역 수의 배수다.
+        /// 이 맵에 배치되는 적의 총 수 — 구역마다 <see cref="Zone.Squad"/> 길이만큼이다.
+        /// <b>구역 수의 배수가 아니다</b>(옛 계산이 그랬다) — 구역별로 편성이 다르다.
         /// </summary>
-        public int EnemyCount => Zones.Length * SpawnPattern.Length;
+        public int EnemyCount
+        {
+            get
+            {
+                int total = 0;
+                foreach (Zone zone in Zones)
+                    total += zone.Squad.Length;
+
+                return total;
+            }
+        }
 
         /// <summary>
         /// 이 구역 지면의 재질 이름 — <c>Grass</c> 또는 <c>Cobblestone</c>.
@@ -528,11 +687,22 @@ public static class BattleStageLayouts
                 new Wall(new Vector2(-15f, ravineFrom), new Vector2(-15f, -36f)),
             },
 
+            // 편성을 적지 않으므로 세 구역 모두 <see cref="ChaserTrio"/> 다 —
+            // §7-1 이 스테이지 1 을 "추격형만"으로 못 박았기 때문이다. 여기서 종류가 늘면
+            // 튜토리얼이 신규 요소 등장 순서(추격형 → 사격형 → 돌진형)를 앞질러 버린다.
+            //
+            // <b>세 구역 모두 자기 자리를 갖는다.</b> 야영지는 시작점이 그 안에 있어서
+            // (규칙 ⑪), 나머지 둘은 구역이 넓적해 공유 비율이 무리를 15m 까지 벌려서다.
+            // 셋 다 동선의 목 — 야영지 북쪽(다리 진입) · 다리 출구 · 성문 문턱 뒤 — 을
+            // 지키고 서 있고, 그래서 남에서 북으로 가는 길에 세 번 막힌다.
             Zones = new[]
             {
-                new Zone("Zone1_Camp", new Vector2(0f, -28f), new Vector2(26f, 14f)),
-                new Zone("Zone2_OuterYard", new Vector2(0f, 0f), new Vector2(30f, 14f)),
-                new Zone("Zone3_GateField", new Vector2(-2f, 24f), new Vector2(24f, 14f)),
+                new Zone("Zone1_Camp", new Vector2(0f, -28f), new Vector2(26f, 14f),
+                    pattern: Stage1EntrySpawns),
+                new Zone("Zone2_OuterYard", new Vector2(0f, 0f), new Vector2(30f, 14f),
+                    pattern: Stage1YardSpawns),
+                new Zone("Zone3_GateField", new Vector2(-2f, 24f), new Vector2(24f, 14f),
+                    pattern: Stage1GateFieldSpawns),
             },
 
             Platforms = System.Array.Empty<Platform>(),
@@ -622,16 +792,29 @@ public static class BattleStageLayouts
                 new Wall(new Vector2(-28f, -18f), new Vector2(-14f, -28f)),  // 남서 모서리
             },
 
+            // <b>사격형이 등장하는 맵이다</b>(§7-1). 추격형 3 을 그대로 두고 그 뒤에 얹는다 —
+            // 난이도를 "적의 수와 종류 조합"으로 올리라는 §7-1 의 지시가 곧 이 형태다.
             Zones = new[]
             {
-                new Zone("Zone1_InnerGate", new Vector2(14f, -14f), new Vector2(18f, 16f)),
-                new Zone("Zone2_Stable", new Vector2(14f, 12f), new Vector2(18f, 16f)),
-                new Zone("Zone3_Storehouse", new Vector2(-12f, -12f), new Vector2(18f, 16f)),
+                // 진입 구역 — 시작점이 이 구역 안이라 자리를 따로 갖는다(규칙 ⑪).
+                // 무리가 구역 북서쪽에 모이므로 성문으로 들어온 플레이어는 <b>10.5m 밖에서
+                // 무리를 보고</b> 들어갈지 서쪽 창고(③)로 돌아갈지 고를 수 있다.
+                new Zone("Zone1_InnerGate", new Vector2(14f, -14f), new Vector2(18f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter },
+                    pattern: Stage2EntrySpawns),
+                new Zone("Zone2_Stable", new Vector2(14f, 12f), new Vector2(18f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter }),
+                new Zone("Zone3_Storehouse", new Vector2(-12f, -12f), new Vector2(18f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter }),
                 // 서쪽 성벽 아래 초소 회랑 — 사격형 자리. 옛 순찰로가 성벽 위(x −28~−23)에
                 // 걸쳐 있었으므로 <b>지상으로 내리면서 동쪽으로 옮겼다</b> — 그대로 두면 배치
                 // 지점이 벽 안쪽 면에서 0.7m 라 에이전트 반지름(0.5)에 걸려 NavMesh 를
                 // 벗어난다.
-                new Zone("Zone4_GuardWalk", new Vector2(-23f, 14f), new Vector2(6f, 20f)),
+                //
+                // <b>여기만 사격형이 둘이다.</b> 이 구역의 존재 이유가 "가까이 붙기 전까지
+                // 계속 맞는다"이므로(위 요약 참조) 사격형이 하나면 그 압박이 성립하지 않는다.
+                new Zone("Zone4_GuardWalk", new Vector2(-23f, 14f), new Vector2(6f, 20f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Shooter }),
             },
 
             Platforms = System.Array.Empty<Platform>(),
@@ -717,13 +900,32 @@ public static class BattleStageLayouts
                 new Wall(new Vector2(-30f, 44f), new Vector2(-30f, -30f)),   // 서 (보인다)
             },
 
+            // <b>돌진형이 등장하고, 최심부가 물량 최대다</b>(§7-1). 돌진형은 좁은 문 쪽
+            // 구역에 둔다(§7-3 — "좁은 문의 돌진형") — 입구 칸막이(①) · 모서리 중정(③) ·
+            // 서쪽 뜰 문턱 뒤(④)가 그 자리다. 사격형은 스테이지 2 에서 이어지되 <b>엄폐물이
+            // 있는 구역</b>에만 둔다(②의 Cover_InnerBlock · ④의 Cover_WestBox ·
+            // ⑤의 Cover_KeepStatue).
+            //
+            // <b>⑤ 가 이 판의 절정이다</b> — 보스가 없는 동안의 클라이맥스를 "엘리트 다수 +
+            // 물량 최대"로 만들라는 §6-3 에서, 엘리트(체력 5배·크기 1.3배)는 아직 없으므로
+            // <b>물량 쪽만</b> 채운다. 배치 자리 여섯을 다 쓰는 유일한 구역이고, 돌진형 둘이
+            // 번갈아 들어오는 것이 회피를 강제한다.
             Zones = new[]
             {
-                new Zone("Zone1_EntryHall", new Vector2(32f, -17f), new Vector2(16f, 16f)),
-                new Zone("Zone2_SouthCloister", new Vector2(6f, -17f), new Vector2(16f, 16f)),
-                new Zone("Zone3_CornerCourt", new Vector2(-18f, -17f), new Vector2(16f, 16f)),
-                new Zone("Zone4_WestCourt", new Vector2(-18f, 7f), new Vector2(16f, 16f)),
-                new Zone("Zone5_KeepPlaza", new Vector2(-18f, 31f), new Vector2(16f, 16f)),
+                // 진입 구역 — 시작점이 이 구역 안이라 자리를 따로 갖는다(규칙 ⑪).
+                // 무리가 회랑 서쪽(안쪽)에 서므로, 동쪽 끝에서 들어온 플레이어가 회랑을
+                // <b>보면서</b> 들어간다. 돌진형이 가장 뒤(14.66m)라 직선 9m 를 달릴 자리가 있다.
+                new Zone("Zone1_EntryHall", new Vector2(32f, -17f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Charger },
+                    pattern: Stage3EntrySpawns),
+                new Zone("Zone2_SouthCloister", new Vector2(6f, -17f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter }),
+                new Zone("Zone3_CornerCourt", new Vector2(-18f, -17f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Charger }),
+                new Zone("Zone4_WestCourt", new Vector2(-18f, 7f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Charger }),
+                new Zone("Zone5_KeepPlaza", new Vector2(-18f, 31f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Charger, Charger }),
             },
 
             Platforms = System.Array.Empty<Platform>(),
@@ -789,6 +991,29 @@ public static class BattleStageLayouts
     {
         List<string> problems = new();
 
+        // ⓪ 편성이 자리 수 안에 들어오는가. <b>다른 규칙보다 먼저 본다</b> — 아래 ③ 이
+        //    Squad 길이만큼 SpawnPattern 을 인덱싱하므로, 넘치면 검증이 예외로 죽어
+        //    "규칙 위반 3건" 대신 스택 트레이스가 나온다.
+        foreach (Zone zone in layout.Zones)
+        {
+            if (zone.Squad.Length == 0)
+            {
+                problems.Add(
+                    $"{zone.Name}: 편성이 비었다. 적 없는 구역은 클리어 판정에 아무 " +
+                    "기여도 하지 않으므로 구역일 이유가 없다.");
+            }
+            else if (zone.Squad.Length > zone.Pattern.Length)
+            {
+                problems.Add(
+                    $"{zone.Name}: 편성 {zone.Squad.Length}기가 배치 자리 " +
+                    $"{zone.Pattern.Length}개를 넘는다. 자리를 먼저 추가하고" +
+                    "(공유 자리라면 열두 구역 전부에 대해 ③ 을 통과해야 한다) 늘려라.");
+            }
+        }
+
+        if (problems.Count > 0)
+            return problems;
+
         // ① 모든 구역 쌍이 24m 이상 떨어져 있는가.
         //    인접 쌍만이 아니라 모든 쌍이다 — 어그로는 연결 관계를 모르고 거리만 본다.
         for (int i = 0; i < layout.Zones.Length; i++)
@@ -842,7 +1067,9 @@ public static class BattleStageLayouts
 
             foreach (Zone zone in layout.Zones)
             {
-                for (int i = 0; i < SpawnPattern.Length; i++)
+                // 그 구역이 <b>실제로 쓰는</b> 자리만 본다. 안 쓰는 자리가 엄폐물에 걸리는
+                // 것은 문제가 아니고, 전부 검사하면 편성을 늘릴 수 없는 구역이 생긴다.
+                for (int i = 0; i < zone.Squad.Length; i++)
                 {
                     Vector3 spawn = SpawnPosition(zone, i);
                     Vector2 flat = new(spawn.x, spawn.z);
@@ -939,6 +1166,29 @@ public static class BattleStageLayouts
                 problems.Add(
                     $"{ramp.Name}: 경사 {angle:0.0}° — NavMesh maxSlope(45°)를 넘어 " +
                     "적이 오르지 못한다.");
+            }
+        }
+
+        // ⑪ 배치 지점이 시작점에서 어그로 반경 밖인가. <b>깨지면 화면에 아무것도 하기 전에
+        //    맞는다</b> — 구역을 옮기거나 켜는 순간 적이 초기화되고, 그때 8m 안에 있으면
+        //    그대로 달려온다. 스테이지 2·3 은 <b>포탈로 도착하는 순간</b>이 그 순간이라
+        //    회피할 입력조차 못 넣는다. 눈으로는 "적이 좀 가깝네"로만 보여서, 실제로
+        //    플레이해 보고서야 드러났다(2026-07-30).
+        Vector2 start = new(layout.PlayerStart.x, layout.PlayerStart.z);
+        foreach (Zone zone in layout.Zones)
+        {
+            for (int i = 0; i < zone.Squad.Length; i++)
+            {
+                Vector3 spawn = SpawnPosition(zone, i);
+                float distance = Vector2.Distance(new Vector2(spawn.x, spawn.z), start);
+                if (distance >= PlayerStartClearance)
+                    continue;
+
+                problems.Add(
+                    $"시작점에 너무 가까운 배치: {zone.Name}/Spawn_{i + 1:00} 이 " +
+                    $"PlayerStart 에서 {distance:0.0}m (최소 {PlayerStartClearance}m). " +
+                    "어그로 반경 8m 안이면 도착하는 순간 공격받는다 — 그 구역 전용 " +
+                    "Pattern 을 줘서 자리를 반대쪽으로 옮겨라.");
             }
         }
 

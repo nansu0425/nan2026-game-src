@@ -77,8 +77,23 @@ public static class BattleStageGreyboxSetup
     const string CrevasseCuttableLitShaderName =
         "NAN2026/Lit Crevasse Stencil";
 
-    const string EnemyPrefabPath = "Assets/Prefabs/Enemy_Chaser.prefab";
     const string LootDropPrefabPath = "Assets/Prefabs/LootDrop_Temp.prefab";
+
+    /// <summary>
+    /// 유형별 적 프리팹. <b>유형이 곧 프리팹이다</b> — 세 프리팹이 각자
+    /// <c>EnemyDefinition</c> · layer · <c>EnemyLootHolder</c> 까지 자체 완결이라, 배치는
+    /// 인스턴스를 놓는 것으로 끝난다(사격형의 화살 풀도 <c>EnemyProjectile</c> 의 static
+    /// 이라 씬 셋업이 없다).
+    ///
+    /// <para>표로 둔 이유는 <see cref="BattleStageLayouts.Zone.Squad"/> 가 유형만 적기
+    /// 때문이다 — 레벨 디자인이 파일 경로를 알아야 할 이유가 없다.</para>
+    /// </summary>
+    static readonly Dictionary<EnemyDefinition.Archetype, string> EnemyPrefabPaths = new()
+    {
+        [EnemyDefinition.Archetype.Chaser] = "Assets/Prefabs/Enemy_Chaser.prefab",
+        [EnemyDefinition.Archetype.Shooter] = "Assets/Prefabs/Enemy_Crossbow.prefab",
+        [EnemyDefinition.Archetype.Charger] = "Assets/Prefabs/Enemy_Charger.prefab",
+    };
 
     /// <summary>구역 사이 간격. 카메라 far clip 이 200 이라 서로 절대 안 보인다.</summary>
     const float StageSpacing = 500f;
@@ -496,7 +511,10 @@ public static class BattleStageGreyboxSetup
             zoneRoot.transform.localScale = Vector3.one;
 
             HashSet<string> expectedSpawns = new();
-            for (int i = 0; i < BattleStageLayouts.SpawnPattern.Length; i++)
+
+            // 마커는 <b>실제 배치와 1:1</b> 이다 — 그 구역이 쓰지 않는 자리에까지 마커를
+            // 심으면 검증기(V5)가 아무도 서지 않는 좌표까지 "도달 가능한가"를 따진다.
+            for (int i = 0; i < zone.Squad.Length; i++)
             {
                 string spawnName = $"Spawn_{i + 1:00}";
                 expectedSpawns.Add(spawnName);
@@ -538,13 +556,6 @@ public static class BattleStageGreyboxSetup
     static void BuildPlacedEnemies(
         Transform stageRoot, BattleStageLayouts.Layout layout)
     {
-        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabPath);
-        if (prefab == null)
-        {
-            throw new InvalidOperationException(
-                "적 프리팹을 찾지 못했습니다: " + EnemyPrefabPath);
-        }
-
         GameObject root = EnsureChild(stageRoot, PlacedEnemiesName);
         ResetLocal(root.transform);
         EnsureComponent<PlacedEnemyManager>(root);
@@ -558,8 +569,12 @@ public static class BattleStageGreyboxSetup
             ResetLocal(zoneRoot.transform);
 
             HashSet<string> expectedEnemies = new();
-            for (int i = 0; i < BattleStageLayouts.SpawnPattern.Length; i++)
+            for (int i = 0; i < zone.Squad.Length; i++)
             {
+                // <b>이름에 유형을 넣지 않는다.</b> 자리 번호만 쓰므로 그 자리의 유형을
+                // 바꿔도 이름이 그대로이고, 아래 EnsureEnemy 가 프리팹만 갈아끼운다.
+                // 이름에 유형이 들어가면 편성을 손볼 때마다 오브젝트가 지워졌다 새로
+                // 생겨 씬 fileID 가 통째로 바뀐다(규칙 18 ①).
                 string enemyName = $"Enemy_{i + 1:00}";
                 expectedEnemies.Add(enemyName);
 
@@ -567,7 +582,7 @@ public static class BattleStageGreyboxSetup
                 EnsureEnemy(
                     zoneRoot.transform,
                     enemyName,
-                    prefab,
+                    zone.Squad[i],
                     position,
                     FacingPlayerStart(position, layout));
             }
@@ -595,21 +610,32 @@ public static class BattleStageGreyboxSetup
     /// <summary>
     /// 프리팹 인스턴스를 <b>재사용한다.</b> 매번 새로 만들면 씬 안의 fileID 가 통째로
     /// 바뀌어 재실행마다 거대한 diff 가 난다(규칙 18 ①). 이름은 같은데 다른 프리팹의
-    /// 인스턴스면 그때만 갈아끼운다.
+    /// 인스턴스면 그때만 갈아끼운다 — <b>편성에서 그 자리의 유형이 바뀐 경우</b>가 정확히
+    /// 그것이다.
     /// </summary>
     static void EnsureEnemy(
         Transform parent,
         string name,
-        GameObject prefab,
+        EnemyDefinition.Archetype archetype,
         Vector3 localPosition,
         Quaternion localRotation)
     {
+        if (!EnemyPrefabPaths.TryGetValue(archetype, out string prefabPath))
+        {
+            throw new InvalidOperationException(
+                $"{archetype} 유형의 프리팹 경로가 EnemyPrefabPaths 에 없습니다.");
+        }
+
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+        if (prefab == null)
+            throw new InvalidOperationException("적 프리팹을 찾지 못했습니다: " + prefabPath);
+
         Transform existing = parent.Find(name);
         if (existing != null)
         {
             string existingPath =
                 PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(existing.gameObject);
-            if (existingPath == EnemyPrefabPath)
+            if (existingPath == prefabPath)
             {
                 existing.localPosition = localPosition;
                 existing.localRotation = localRotation;
@@ -625,7 +651,7 @@ public static class BattleStageGreyboxSetup
         if (enemy == null)
         {
             throw new InvalidOperationException(
-                "적 프리팹 인스턴스를 만들지 못했습니다: " + EnemyPrefabPath);
+                "적 프리팹 인스턴스를 만들지 못했습니다: " + prefabPath);
         }
 
         enemy.name = name;
