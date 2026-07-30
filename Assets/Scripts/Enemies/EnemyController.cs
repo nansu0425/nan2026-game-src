@@ -124,6 +124,35 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     public event Action<EnemyController> Despawned;
 
+    /// <summary>
+    /// 대기 중이던 적이 <b>플레이어를 인식해 추격을 시작하는 순간</b> 1회 발행.
+    /// 어그로 포효(발견 발성)가 여기 붙는다. <see cref="State.Idle"/> → 추격 전이에서만
+    /// 나가므로, 이미 쫓는 중에는 다시 울지 않는다.
+    /// </summary>
+    public event Action<EnemyController> Aggroed;
+
+    /// <summary>
+    /// 근접 공격 <b>모션이 시작될 때</b> 발행. 타격이 아니라 휘두르기 시작이다 —
+    /// 스윙 소리가 맞는 순간에 나면 회피할 시간이 없다.
+    /// </summary>
+    public event Action<EnemyController> AttackStarted;
+
+    /// <summary>화살이 떠나는 순간 발행(사격형).</summary>
+    public event Action<EnemyController> ProjectileFired;
+
+    /// <summary>돌진 예비 동작에 들어갈 때 발행(돌진형).</summary>
+    public event Action<EnemyController> ChargeWindupStarted;
+
+    /// <summary>
+    /// 예비가 끝나고 <b>실제 돌진(질주)이 시작되는 순간</b> 발행(돌진형). 팔 휘젓는
+    /// 소리가 여기 붙는다 — 예비의 포효(<see cref="ChargeWindupStarted"/>)와는 다른
+    /// 시점이다.
+    /// </summary>
+    public event Action<EnemyController> ChargeStarted;
+
+    /// <summary>돌진이 대상에 적중한 순간 발행(돌진형). 빗나가면 안 나간다.</summary>
+    public event Action<EnemyController> ChargeHit;
+
     public EnemyDefinition Definition => definition;
     public EnemyHealth Health { get; private set; }
     public bool IsCrowdControlStunned =>
@@ -237,6 +266,15 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     const float AttackRangeExitMultiplier = 1.35f;
 
     /// <summary>
+    /// 근접 공격을 커밋하기 전에 대상을 향해야 하는 최대 각도(도). 이보다 많이
+    /// 틀어져 있으면 <see cref="FaceTarget"/> 으로 <b>돌면서 기다렸다가</b>, 정면에
+    /// 들어오면 그때 휘두른다 — 즉시 스냅해서 "휙 돌아 때리는" 인상을 없앤다. 부채꼴
+    /// 반각(<see cref="EnemyDefinition.attackArcDegrees"/> 의 절반, 기본 55°)보다
+    /// 작아야 스윙이 대상을 확실히 담는다.
+    /// </summary>
+    const float MeleeCommitAngle = 15f;
+
+    /// <summary>
     /// 공격 중일 때의 회피 우선순위. 낮을수록 남들이 비켜 준다 — <b>자리를 잡고 때리는
     /// 적은 그 자리의 주인이다.</b>
     /// </summary>
@@ -286,6 +324,11 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         // 피격 모션을 생략하는 창(OnDamaged)에서도 "맞았다"가 보인다.
         if (!TryGetComponent<EnemyHitFeedback>(out _))
             gameObject.AddComponent<EnemyHitFeedback>();
+
+        // 효과음. 여기서 붙이므로 위 이벤트들의 구독이 <b>이 Awake 안에서</b>
+        // 끝난다 — 첫 프레임의 공격도 놓치지 않는다.
+        if (!TryGetComponent<EnemyAudio>(out _))
+            gameObject.AddComponent<EnemyAudio>();
 
         // 없어도 동작한다 — 캡슐 placeholder(대조군)는 애니메이션이 없다.
         enemyAnimator = GetComponent<EnemyAnimator>();
@@ -429,6 +472,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         mover?.StartChasing(target);
         state = State.Chase;
+        Aggroed?.Invoke(this);
     }
 
     /// <summary>
@@ -495,8 +539,21 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         if (Time.time < nextAttackAt)
             return;
 
+        // 근접 공격은 대상을 향해 충분히 <b>돈 뒤에야</b> 커밋한다 — 위의 FaceTarget 이
+        // 대상 쪽으로 돌리는 동안 정면(±<see cref="MeleeCommitAngle"/>)에 들어올 때까지
+        // 기다렸다가 휘두른다. 즉시 스냅은 "휙 돌아 때리는" 인상이라 뺐다. 이렇게 하면
+        // "회전 후 공격"이 되고, 사거리 안·부채꼴 밖 대상도 돌아서 맞힌다. 사격형은
+        // 제외 — 유한 회전(attackFacingTurnSpeed)이 명중률 손잡이라 따로 대기시키지
+        // 않는다(원을 그리며 접근하는 회피가 사라지지 않게).
+        if (UsesMeleeArc && AngleToTargetForward() > MeleeCommitAngle)
+            return;
+
         nextAttackAt = Time.time + definition.attackInterval;
         enemyAnimator?.PlayAttack();
+
+        // 사격형도 여기를 지난다 — 이 이벤트는 "때린다"가 아니라 "공격 모션을
+        // 시작했다"다. 구독자(EnemyAudio)가 유형을 보고 스윙인지 조준인지 가른다.
+        AttackStarted?.Invoke(this);
         attackRecoverAt = Time.time +
             (enemyAnimator != null ? enemyAnimator.AttackDuration : 0f);
 
@@ -541,6 +598,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         attackRecoverAt = chargeWindupEndsAt + ChargeDuration();
 
         enemyAnimator?.PlayChargeWindup(definition.chargeWindupSeconds);
+        ChargeWindupStarted?.Invoke(this);
         state = State.ChargeWindup;
         return true;
     }
@@ -588,6 +646,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         mover?.StartCharging(chargeDirection, definition.chargeSpeed);
         enemyAnimator?.PlayCharge();
         HideChargeTelegraph();
+        ChargeStarted?.Invoke(this);
         state = State.Charging;
     }
 
@@ -677,6 +736,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         targetDamageable?.TakeDamage(
             definition.attackDamage,
             new DamageInfo(gameObject, transform.position));
+
+        ChargeHit?.Invoke(this);
     }
 
     /// <summary>
@@ -755,6 +816,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             target,
             targetDamageable,
             gameObject);
+
+        ProjectileFired?.Invoke(this);
     }
 
     /// <summary>
@@ -1117,5 +1180,20 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             transform.rotation,
             look,
             turnSpeed * Time.deltaTime);
+    }
+
+    /// <summary>
+    /// 정면(<c>transform.forward</c>)과 대상 방향 사이의 각도(도, 평면). 근접 공격을
+    /// 커밋해도 될 만큼(<see cref="MeleeCommitAngle"/>) 대상을 향했는지 판정한다 —
+    /// <b>회전을 고정한 채 헛치는 것</b>을 막고, 돌아서 조준한 뒤에 휘두르게 한다.
+    /// </summary>
+    float AngleToTargetForward()
+    {
+        Vector3 direction = target.position - transform.position;
+        direction.y = 0f;
+        if (direction.sqrMagnitude <= 0.0001f)
+            return 0f;
+
+        return Vector3.Angle(transform.forward, direction.normalized);
     }
 }

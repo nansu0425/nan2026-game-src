@@ -68,3 +68,4 @@ crashlytics-build.properties
 # 개발자별 AI/LLM 도구 설정 (vendor 종속 — 저장소는 특정 LLM에 의존하지 않는다)
 # 각자 원하는 도구를 로컬에서 쓰되, 공유 규약은 CONTRIBUTING.md 를 따른다.
 .claude/
+.codex/
