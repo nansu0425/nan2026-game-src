@@ -124,6 +124,26 @@ public static class BattleStageLayouts
     public const float CastleWallThickness = 4.18f;
 
     /// <summary>
+    /// 성벽이 끝나는 자리에서 <b>직각으로 꺾어 맵 밖으로 내보내는 팔</b>의 길이.
+    /// (건축에서 벽이 이렇게 꺾여 나가는 부분을 return 이라 부른다.)
+    ///
+    /// <para>둘레의 성벽은 폴리곤의 변에서만 나오므로 <b>변이 끝나는 곳에서 벽도 끝난다</b>.
+    /// 그 자리가 다른 어휘(능선)와 만나면 그 단면이 그대로 드러나 <b>성벽이 뚝 끊긴 것으로
+    /// 보인다</b>(실측 — 스테이지 1 의 Wall_06 · Wall_10 남쪽 끝). 앞서 실패한 두 방법:
+    /// 종단 기둥은 "여기가 끝"을 또박또박 말해 끊김을 <b>강조</b>했고, 같은 직선으로 연장하는
+    /// 것은 두 변의 벌어지는 기울기가 11° 뿐이라 <b>이웃 능선을 비스듬히 12~18m 관통</b>했다.</para>
+    ///
+    /// <para><b>직각으로 꺾으면 셋이 한 번에 풀린다.</b> ① 모서리는 끝이 아니라 "저쪽으로
+    /// 계속 간다"는 뜻이다. ② 90° 로 나가면 능선 띠를 <b>두께 하나 만큼에</b> 벗어난다.
+    /// ③ 꺾이는 점이 부모 벽의 끝점 그대로라 이음매에 틈이 없다.</para>
+    ///
+    /// <para><b>10m 면 충분하다.</b> 팔의 일은 모서리를 보여 주는 것이고 그 끝은 프레임
+    /// 밖이다. 더 길게 뻗으면 바깥 면이 지면을 넘어 밑동이 허공에 뜬다
+    /// (<c>AddWallReturn</c> 이 그걸 기계로 잡는다).</para>
+    /// </summary>
+    public const float WallReturnLength = 10f;
+
+    /// <summary>
     /// 성벽을 세울 최소 변 길이. 이보다 짧은 변에 한 장을 밀어 넣으면 X 스케일이 0.5 아래로
     /// 떨어져 <b>돌 무늬가 눈에 띄게 찌그러진다.</b> 예전에는 짧은 변을 그냥 greybox 로
     /// 두었는데 그게 곧 민짜 상자 노출이었으므로, 이제는 <b>레이아웃이 그런 변을 만들지
@@ -184,16 +204,176 @@ public static class BattleStageLayouts
             0f, clearance - PlayerMinCenterDistance + RampartSafetyMargin);
     }
 
+    // ---- 성 밖 둘레 — 바위 능선 · 목책 ----------------------------------------
+
+    /// <summary>
+    /// <c>SM_Rock9</c> 원본 크기(Unity 에서 메시 실측). pivot 이 밑동이고 <b>Z 로 길다</b> —
+    /// 능선을 이을 때 담류와 같은 식으로 그 축을 변 방향에 맞춘다.
+    /// </summary>
+    public const float RockHeight = 3.55f;
+
+    public const float RockLength = 4.99f;
+
+    public const float RockWidth = 3.36f;
+
+    /// <summary>
+    /// 능선 바위의 배율. <b>둘레 전체가 한 값이다</b> — 그리고 한 값인 것이 핵심이다.
+    ///
+    /// <para>처음에는 변마다 시선에서 배율을 유도했다(카메라 쪽은 작게, 반대쪽은 크게).
+    /// 계산은 맞았지만 화면에서는 <b>같은 능선의 크기가 변마다 달라져 조잡해 보였다</b> —
+    /// 성벽이 "한 종류 한 높이"인 이유(<see cref="CastleWallCrestHeight"/>)가 능선에도
+    /// 그대로 적용된다. 둘레는 사람이 <b>한 바퀴 이어진 것</b>으로 읽고, 그 읽기를 깨는 것은
+    /// 종류가 섞이는 것만이 아니라 <b>같은 종류의 크기가 흔들리는 것</b>이기도 하다.</para>
+    ///
+    /// <para>원본 씬은 <c>SM_Rock9</c> 를 중간값 4.2배로 키워 절벽을 만들지만(실측),
+    /// 그 크기는 높이 14.9m 라 카메라 쪽 변에서 플레이어를 덮는다. 1.55 배(높이 5.50m)는
+    /// 카메라 쪽 변의 시선 한계(5.72m — 규칙 ⑨-d 가 검사한다) 아래에서 가장 큰 값이고,
+    /// 마침 성벽 crest(5.85m)와도 비슷해 둘이 만나는 자리가 튀지 않는다.</para>
+    /// </summary>
+    public const float CragScale = 1.55f;
+
+    /// <summary>능선의 높이. 가림 계산의 입력이다.</summary>
+    public const float CragHeight = RockHeight * CragScale;
+
+    /// <summary>능선 몸통의 반폭. pivot 이 몸통 가운데라 이 값이 안팎으로 똑같이 나간다.</summary>
+    public const float CragHalfWidth = RockWidth * CragScale * 0.5f;
+
+    /// <summary>능선을 세울 최소 변 길이. 바위 한 덩이가 들어갈 만큼(<see cref="RockLength"/>).</summary>
+    public const float MinCragRun = 5f;
+
+    /// <summary>
+    /// <c>SM_WallWoodB</c> 실측. pivot 이 <b>−Z 끝·밑동</b>이고 +Z 로 8.29m 뻗는다
+    /// (<see cref="WallKind.Railing"/> 이 쓰는 <c>SM_FenceStoneS</c> 와 같은 축이라
+    /// <c>AddFenceRun</c> 을 그대로 쓸 수 있다). 원본 씬도 이 프리팹을 8.3~8.4m 간격으로
+    /// 이어 붙여 성 밖 아래 외곽을 둘렀다(실측 15장).
+    ///
+    /// <para>높이는 <b>지면 위로 나온 4.75m</b> 를 쓴다 — 메시 bounds 의 Y 크기(5.04m)에는
+    /// 밑동이 지면 아래로 0.29m 들어간 만큼이 섞여 있어 가림 계산에 쓰면 과대평가된다.</para>
+    /// </summary>
+    public const float PalisadeHeight = 4.75f;
+
+    public const float PalisadeLength = 8.29f;
+
+    /// <summary>pivot 에서 안쪽 면까지. 이만큼 밀면 <b>안쪽 면이 경계선에 정확히 붙는다</b>.</summary>
+    public const float PalisadeInnerHalf = 2.65f;
+
+    /// <summary>pivot 에서 바깥 면까지. 버팀목이 바깥으로 나가므로 안쪽보다 조금 두껍다.</summary>
+    public const float PalisadeOuterHalf = 2.68f;
+
+    /// <summary>
+    /// 능선의 <b>기준선</b>을 경계선에서 바깥으로 얼마나 미는가. <b>성벽과 정확히 같다</b> —
+    /// 그리고 같아야 한다.
+    ///
+    /// <para><c>BuildOffsetPolygon</c> 은 이웃한 변의 밀린 직선끼리 교점을 잡아 새 꼭짓점을
+    /// 만든다. 그래서 <b>이격이 다른 두 변이 만나면 그 사이의 변이 늘어나거나 잡아먹힌다</b> —
+    /// 특히 대각 변에서 심하다. 실측한 것 둘: ① 좁아지는 대각(Wall_06)을 능선으로 바꾸면
+    /// 성문 앞 성벽(Wall_07)이 13m 에서 1.0m 로 줄어 <see cref="MinRampartRun"/> 아래로
+    /// 떨어진다. ② 서쪽 마당(Wall_11)의 이격만 2.7m 올리면 그 위 대각(Wall_10)이
+    /// 10.4m 에서 21.9m 로 늘어나 성벽이 마당 서쪽으로 삐져 나온다.</para>
+    ///
+    /// <para>그래서 종류가 이격을 바꾸지 않게 한다. 이격이 종류와 무관하면
+    /// <b>둘레 어디를 어떤 종류로 바꿔도 폴리곤이 그대로 남는다</b> — 종류 배치를
+    /// 기하 걱정 없이 뜻(§어디가 성 밖인가)만 보고 정할 수 있게 되는 것이 이 결정의 값이다.</para>
+    /// </summary>
+    public static float CragOffset(Wall wall) => RampartOffset(wall);
+
+    /// <summary>
+    /// 기준선에서 <b>바위 하나하나를</b> 추가로 더 밀어내는 거리.
+    ///
+    /// <para>바위는 pivot 이 몸통 가운데라, 이격이 0 인 변(카메라 반대쪽)에서 기준선 위에
+    /// 그대로 놓으면 <b>몸통의 절반이 경계선을 넘어 안쪽으로 들어온다</b> — 플레이어가
+    /// 바위 실루엣 <b>안</b>에서 멈추게 되므로 명백히 깨져 보인다. 이격을 올려 해결하면
+    /// 위(<see cref="CragOffset"/>)의 모서리 문제가 생기므로, <b>폴리곤을 건드리지 않고
+    /// 배치 단계에서만</b> 밀어낸다.</para>
+    ///
+    /// <para>이격이 이미 반폭보다 크면(카메라 쪽 변) 0 이다 — 그쪽은 기준선 위에 놓아야
+    /// 시선 계산과 맞는다.</para>
+    /// </summary>
+    public static float CragPush(Wall wall)
+    {
+        return Mathf.Max(0f, CragHalfWidth - CragOffset(wall));
+    }
+
+    /// <summary>
+    /// 목책의 <b>pivot 선</b>을 얼마나 미는가. 안쪽 면이 경계선에 붙도록
+    /// <see cref="PalisadeInnerHalf"/> 를 항상 더하고, 카메라 쪽 변이면 그 위에
+    /// 가림을 피할 만큼을 더 민다.
+    /// </summary>
+    public static float PalisadeOffset(Wall wall)
+    {
+        float slope = SightSlopeTowardFace(-wall.Outward);
+        float crest = slope <= 0.0001f
+            ? 0f
+            : Mathf.Max(0f, PalisadeHeight / slope - PlayerMinCenterDistance);
+
+        return crest + PalisadeInnerHalf;
+    }
+
+    /// <summary>
+    /// 이 변의 드레싱을 경계선에서 바깥으로 얼마나 미는가. <b>드레싱과 검증이 같은 수를
+    /// 쓰게 하는 단일 출처</b>다 — 예전에 이격을 두 곳에서 따로 계산했다가 규칙 ⑨-b 가
+    /// 실제로 세워지는 자리와 다른 자리를 검사한 적이 있다.
+    /// </summary>
+    public static float PerimeterOffset(Wall wall)
+    {
+        switch (wall.Kind)
+        {
+            case WallKind.Rampart: return RampartOffset(wall);
+            case WallKind.Crag: return CragOffset(wall);
+            case WallKind.Palisade: return PalisadeOffset(wall);
+            default: return 0f;   // Railing — 낭떠러지 가장자리라 밀면 뜻이 흐려진다.
+        }
+    }
+
+    /// <summary>
+    /// 이 변의 드레싱 <b>바깥 면</b>이 경계선에서 얼마나 나가는가. 규칙 ⑨-b 가
+    /// "밑동이 지면 밖으로 나가 허공에 뜨는가"를 이 값으로 본다.
+    /// </summary>
+    public static float PerimeterReach(Wall wall)
+    {
+        switch (wall.Kind)
+        {
+            case WallKind.Rampart:
+                return RampartOffset(wall) + CastleWallThickness;
+            case WallKind.Crag:
+                return CragOffset(wall) + CragPush(wall) + CragHalfWidth;
+            case WallKind.Palisade:
+                return PalisadeOffset(wall) + PalisadeOuterHalf;
+            default:
+                return 0f;
+        }
+    }
+
+    /// <summary>이 변에 드레싱을 세울 수 있는 최소 길이. 종류마다 한 장/한 덩이의 크기가 다르다.</summary>
+    public static float MinPerimeterRun(WallKind kind)
+    {
+        switch (kind)
+        {
+            case WallKind.Rampart: return MinRampartRun;
+            case WallKind.Crag: return MinCragRun;
+            case WallKind.Palisade: return MinCragRun;
+            default: return 0f;   // Railing — 짧아도 타일이 자연스럽게 줄어든다.
+        }
+    }
+
     // ---- 타입 --------------------------------------------------------------
 
     /// <summary>
     /// 이 변을 <b>무엇으로 지을지</b>. greybox 는 어느 쪽이든 같은 박스를 세우지만
     /// (막는 일은 박스가 한다), 드레싱이 그 위에 올릴 물건이 갈린다.
     ///
-    /// <para><b>규칙은 하나다 — 성이 두른 곳은 성벽, 낭떠러지 가장자리는 난간.</b>
-    /// 이 구분이 있어야 "구역에 맞는 벽이 이어져 있다"가 성립한다. 예전에는 같은 둘레에
-    /// 성벽 · 돌난간 · 민짜 greybox · 베이지 턱 네 가지가 번갈아 나왔는데, 그건 변마다
-    /// 사람이 손으로 골랐기 때문이고 고를 때 쓴 기준이 코드에 남아 있지 않았다.</para>
+    /// <para><b>규칙은 하나다 — 이 변 바깥이 무엇인지가 종류를 정한다.</b> 성이 두른 곳은
+    /// 성벽, 낭떠러지 가장자리는 난간, <b>성 밖의 들판은 암반 능선, 우리가 세운 진영은
+    /// 목책</b>이다. 이 구분이 있어야 "구역에 맞는 벽이 이어져 있다"가 성립한다. 예전에는
+    /// 같은 둘레에 성벽 · 돌난간 · 민짜 greybox · 베이지 턱 네 가지가 번갈아 나왔는데,
+    /// 그건 변마다 사람이 손으로 골랐기 때문이고 고를 때 쓴 기준이 코드에 남아 있지 않았다.</para>
+    ///
+    /// <para><b>성벽만으로 둘레를 두르면 어느 맵이든 "성 안"이 된다.</b> 스테이지 1 은
+    /// 제목부터 "성 바깥 진입로"인데 둘레 16 변 중 10 변이 성벽이었고, 그래서 시작 지점에서
+    /// 성벽 상판이 화면 좌하단을 통째로 채워 <b>이미 성에 들어와 있는 것으로 읽혔다</b>.
+    /// 원본 씬(<c>MedievalCastle.unity</c>)은 이 구분을 명확히 지킨다 — <c>SM_CastleWall</c>
+    /// 23장은 전부 성 본체에만 있고, 성 밖에는 <c>SM_Rock9</c> 324개와
+    /// <c>SM_WallWoodB</c> 15장·<c>SM_WatchC</c> 6기가 있다(실측).</para>
     /// </summary>
     public enum WallKind
     {
@@ -201,6 +381,9 @@ public static class BattleStageLayouts
         /// 성벽(<c>SM_CastleWall</c>). <b>높이를 절대 깎지 않는다</b> — 둘레가 한 종류
         /// 한 높이로 이어지는 것이 이 구분의 존재 이유다. 카메라 쪽이라 가릴 위험이 있으면
         /// 낮추는 대신 <see cref="RampartClearance"/> 만큼 바깥으로 민다.
+        ///
+        /// <para><b>성 자체인 곳에만 쓴다.</b> "여기가 성이다"를 말하는 유일한 어휘이므로
+        /// 성 밖 변에까지 두르면 그 말이 아무 뜻도 갖지 못한다.</para>
         /// </summary>
         Rampart,
 
@@ -209,6 +392,27 @@ public static class BattleStageLayouts
         /// 곳에만 쓴다. 1.82m 라 가릴 일이 거의 없어 이격 없이 경계선 위에 그대로 선다.
         /// </summary>
         Railing,
+
+        /// <summary>
+        /// 암반 능선(<c>SM_Rock9</c>). <b>성 밖에서 길을 죄는 지형</b>이다 — 방어 시설이
+        /// 아니므로 "갇혔다"가 아니라 "지형이 여기서 끝난다"로 읽힌다.
+        ///
+        /// <para>배율을 <see cref="CragScale"/> 이 변마다 유도한다. 성벽처럼 한 크기로 묶지
+        /// 않는 이유는 <b>크기가 달라도 한 종류로 읽히는 것이 암반의 성질</b>이기 때문이고,
+        /// 그래서 카메라 쪽 변은 낮은 능선, 반대쪽 변은 큰 암반이 되어도 둘레가 갈라지지 않는다.</para>
+        /// </summary>
+        Crag,
+
+        /// <summary>
+        /// 목책(<c>SM_WallWoodB</c>). <b>성을 치러 온 쪽이 세운 임시 방벽</b>이다.
+        /// 성벽과 같은 "벽"이지만 재질이 나무라 돌과 한눈에 갈리고, 그 대비가 거꾸로
+        /// 성벽을 <b>진짜 성</b>으로 만든다 — 원본 씬이 성 밖 아래 외곽에 쓴 어휘가 이것이다.
+        ///
+        /// <para>4.75m 라 성벽(5.85m)과 높이가 비슷하므로 <b>카메라 쪽 변에는 쓰지 않는다.</b>
+        /// 밀어서 피할 수는 있지만, 그러면 목책이 야영지에서 한참 떨어져 서게 되어
+        /// "우리가 세운 것"으로 안 읽힌다.</para>
+        /// </summary>
+        Palisade,
     }
 
     public readonly struct Wall
@@ -622,11 +826,28 @@ public static class BattleStageLayouts
             Index = 1,
             Title = "성 바깥 진입로",
 
-            // 카메라 쪽(남·동) 성벽이 경계선에서 3.79m 밀려 서고 두께가 4.18m 더 나가므로
-            // 그 변 바깥에 8m 가 필요하다. 예전 값(남 5m · 동 6m)으로는 성벽 밑동이 지면을
-            // 벗어나 허공에 뜬다. 검증 규칙 ⑨-b 가 이 계산을 기계로 지킨다.
-            TerrainMin = new Vector2(-23f, -44f),
-            TerrainMax = new Vector2(24f, 38f),
+            // 카메라 쪽(남·동) 변은 드레싱이 3.29m 밀려 서므로 그 바깥에 여유가 필요하다.
+            // 예전 값(남 5m · 동 6m)으로는 밑동이 지면을 벗어나 허공에 떴다. 지금 그 변들은
+            // 성벽(3.29 + 두께 4.18 = 7.47m)이 아니라 능선(3.29 + 반폭 2.60 = 5.89m)이라
+            // 요건이 오히려 줄었고, 남은 여유는 능선 뒤 배경이 된다.
+            //
+            // 능선 자체는 −24 · 24 면 들어간다(카메라 반대쪽 변의 능선은 이격이 0 이라
+            // 바위를 반폭 2.60m 밀어야 하고, 그러면 바깥 면이 서쪽 마당에서 −23.21m 가 된다).
+            // 검증 규칙 ⑨-b 가 이 계산을 기계로 지킨다 — 종류를 바꿀 때 손으로 다시 세지 않는다.
+            //
+            // <b>좌우로 넓힌 것은 꺾여 나가는 성벽 때문이다</b>
+            // (<see cref="WallReturnLength"/>). 끊긴 성벽을 이어 보이게 하려고 Wall_06 ·
+            // Wall_10 의 끝에서 직각으로 10m 씩 내보내는데, 그 팔의 바깥 면이 동쪽 29.9m ·
+            // 서쪽 −27.6m 까지 간다. 밑동이 지면을 벗어나면 <b>허공에 뜬 성벽</b>이 되므로
+            // 지면이 거기까지 있어야 한다 — <c>AddWallReturn</c> 이 이 관계를 기계로 확인한다
+            // (규칙 ⑨-b 는 경계 변만 보므로 거기서는 안 걸린다. 예전에 같은 직선으로 18m
+            // 뻗었을 때 30.6m 로 넘쳐 거기서 잡혔다).
+            //
+            // <b>넓어진 띠가 화면에 빈 땅으로 남지는 않는다.</b> 카메라가 남동에서 북서를
+            // 보므로 성벽의 <b>안쪽 면</b>이 보이고, 그 바깥의 지면은 성벽과 능선이 가린다.
+            // 플레이어가 갈 수 있는 범위는 경계 박스가 정하므로 바뀌지 않는다.
+            TerrainMin = new Vector2(-31f, -44f),
+            TerrainMax = new Vector2(31f, 38f),
 
             // Terrain 이던 동안 이 값은 <b>길 밑에 깔린 바탕</b>이었고, 실제로 화면을 채운
             // 것은 그 위에 칠한 흙길과 자갈 얼룩이었다. 지면이 mesh 가 되며 재질이 한 장으로
@@ -643,12 +864,48 @@ public static class BattleStageLayouts
             // 그대로 노출</b>됐다(실측 — Wall_06 · Wall_10). 대각으로 바꾸면 두 변이 각각
             // 10.4m · 13.3m 라 성벽이 온전히 서고, 마당 34m → 성문 앞 26m 의 깔때기도
             // 그대로 남는다. 스테이지 2 가 네 모서리를 대각으로 자른 것과 같은 어휘다.
+            //
+            // ---- 종류 배치 — <b>z 의 띠로 정한다. 변마다 고르지 않는다</b> ----
+            //
+            // 예전에는 16 변 중 10 변이 성벽이었고, 그래서 "성 바깥 진입로"라는 제목과 달리
+            // <b>사방이 성벽인 닫힌 석조 마당</b>으로 읽혔다(시작 지점에서 성벽 상판이 화면
+            // 좌하단을 통째로 채웠다 — 실측).
+            //
+            // 그걸 고치면서 <b>변마다 종류를 골랐다가 더 나빠졌다.</b> 남·동은 능선, 서쪽
+            // 야영지는 목책, 서쪽 마당은 성벽이 되어 <b>같은 z 에서 좌우가 다른 종류</b>가
+            // 됐고, 종류가 바뀌는 지점도 좌우가 서로 달랐다. 그래서 어디를 봐도 벽이
+            // "뚝 끊긴" 것으로 보였다 — 이 맵은 남에서 북으로 가는 통로이므로 플레이어는
+            // <b>좌우를 한 쌍으로</b> 본다.
+            //
+            // 지금은 <b>z 의 띠</b>가 종류를 정한다. 띠 안에서는 좌우가 반드시 같고,
+            // 종류가 바뀌는 z 는 좌우가 하나뿐이며 그 자리에 뜻이 있다:
+            //
+            //   z −41 ~ −21  성 밖 들판 · 야영지 → 능선   (Wall_00 남 · 01 동 · 15 서)
+            //   z −21 ~  −7  협곡                 → 난간   (Wall_02~04 동 · 12~14 서)
+            //   z  −7 ~  10  성 밖 마당           → 능선   (Wall_05 동 · 11 서)
+            //   z  10 ~  33  성 — 깔때기·성문      → 성벽   (Wall_06·07 동 · 08 북 · 09·10 서)
+            //
+            // <b>성 밖에서 성으로 넘어가는 곳은 z=10 한 군데뿐</b>이고, 그 자리가 마당에서
+            // 성문 앞으로 좁아지기 시작하는 목이다. "좁아지는 데서 성이 시작된다"가 곧
+            // 진입 연출이므로 어휘가 바뀌는 이유가 화면에 있다. 협곡의 난간은 성 밖 안에서
+            // <b>지형이 낭떠러지인 구간</b>이라 갈리는 것이고, 좌우가 같은 z 에서 갈린다.
+            //
+            // 어휘가 맞닿는 자리(능선↔난간 4곳 · 능선↔성벽 2곳)는 <c>AddPerimeter</c> 가
+            // 이음매로 인식해 <b>양쪽에서 마감을 넣는다</b> — 성벽 쪽은 종단 기둥,
+            // 능선 쪽은 이웃으로 넘어가며 잦아드는 덩이. 없으면 벽이 허공에서 잘려 보인다.
+            //
+            // 이렇게 자유롭게 배치할 수 있는 것은 <see cref="CragOffset"/> 이 성벽과 같은
+            // 이격을 쓰기 때문이다 — 이격이 종류와 무관하므로 어느 변의 종류를 바꿔도
+            // 오프셋 폴리곤이 그대로 남는다. 그 이유는 그 함수의 주석에 있다.
             Walls = new[]
             {
-                // 남쪽(카메라 뒤) — 야영지 아래
-                new Wall(new Vector2(-15f, -36f), new Vector2(15f, -36f)),
-                // 동쪽 야영지 구간
-                new Wall(new Vector2(15f, -36f), new Vector2(15f, ravineFrom)),
+                // 남쪽 — 야영지 아래. 카메라가 이 변을 <b>플레이어 앞</b>에 놓으므로
+                // 30m 짜리 성벽이 서 있던 자리가 곧 "성 안" 느낌의 최대 원인이었다.
+                new Wall(new Vector2(-15f, -36f), new Vector2(15f, -36f),
+                    WallHeight, WallKind.Crag),
+                // 동쪽 야영지 구간 — 서쪽(Wall_15)과 <b>같은 종류여야 한다</b>.
+                new Wall(new Vector2(15f, -36f), new Vector2(15f, ravineFrom),
+                    WallHeight, WallKind.Crag),
 
                 // ---- 협곡 구간 — 여기는 성벽이 아니라 난간이다 ----
                 // 다리 목으로 좁아지는 어깨. 아래가 낭떠러지라는 설정이라 벽이 아니라
@@ -662,18 +919,26 @@ public static class BattleStageLayouts
                 new Wall(new Vector2(bridgeHalfWidth, ravineTo), new Vector2(16f, ravineTo),
                     WallHeight, WallKind.Railing),
 
-                // ---- 동쪽 성벽 — 마당에서 성문 앞까지 ----
-                new Wall(new Vector2(16f, ravineTo), new Vector2(16f, yardNarrowFromZ)),
+                // ---- 동쪽 마당 — 능선. 여기까지가 성 밖이다 ----
+                new Wall(new Vector2(16f, ravineTo), new Vector2(16f, yardNarrowFromZ),
+                    WallHeight, WallKind.Crag),
+
+                // ---- z=10 부터 성벽 — 좁아지는 깔때기가 곧 성문 앞이다 ----
+                // <b>어휘가 바뀌는 유일한 z 이고, 좌우가 같은 z 에서 바뀐다</b>
+                // (동 Wall_06 · 서 Wall_10 이 둘 다 여기서 시작한다).
                 new Wall(new Vector2(16f, yardNarrowFromZ), new Vector2(13f, yardNarrowToZ)),
                 new Wall(new Vector2(13f, yardNarrowToZ), new Vector2(13f, 33f)),
 
                 // 북쪽 — 성문·성벽이 서는 자리
                 new Wall(new Vector2(13f, 33f), new Vector2(-15f, 33f)),
 
-                // ---- 서쪽 성벽 — 성문 앞에서 마당까지 (동쪽과 대칭) ----
+                // ---- 서쪽 성벽 — 성문 앞에서 깔때기까지 (동쪽과 대칭) ----
                 new Wall(new Vector2(-15f, 33f), new Vector2(-15f, yardNarrowToZ)),
                 new Wall(new Vector2(-15f, yardNarrowToZ), new Vector2(-18f, yardNarrowFromZ)),
-                new Wall(new Vector2(-18f, yardNarrowFromZ), new Vector2(-18f, ravineTo)),
+
+                // ---- 서쪽 마당 — 능선. 동쪽(Wall_05)과 같은 z 띠다 ----
+                new Wall(new Vector2(-18f, yardNarrowFromZ), new Vector2(-18f, ravineTo),
+                    WallHeight, WallKind.Crag),
 
                 // ---- 협곡 구간(서) ----
                 new Wall(new Vector2(-18f, ravineTo), new Vector2(-bridgeHalfWidth, ravineTo),
@@ -683,8 +948,17 @@ public static class BattleStageLayouts
                 new Wall(new Vector2(-bridgeHalfWidth, ravineFrom), new Vector2(-15f, ravineFrom),
                     WallHeight, WallKind.Railing),
 
-                // 서쪽 야영지 구간
-                new Wall(new Vector2(-15f, ravineFrom), new Vector2(-15f, -36f)),
+                // 서쪽 야영지 구간 — 동쪽(Wall_01)과 같은 z 띠라 <b>같은 능선</b>이다.
+                //
+                // 여기에 목책(<see cref="WallKind.Palisade"/>)을 세워 봤다 — 야영지가 우리
+                // 진영이므로 둘레도 우리가 세운 것이라는 뜻은 맞았고 목책 자체도 잘 보였지만,
+                // <b>동쪽이 능선이라 좌우가 갈렸다.</b> 대칭으로 만들려면 동쪽(카메라 쪽)에도
+                // 세워야 하는데 4.75m 는 규칙 ⑨-c 에 걸려 5.21m 를 밀어야 하고, 그러면 서쪽
+                // 목책은 2.65m 인 채라 <b>좌우가 서로 다른 거리에</b> 서면서 동쪽에는 5m 짜리
+                // 빈 띠가 생긴다. 어휘를 하나 더 얹는 값보다 좌우가 갈리는 손해가 크다 —
+                // 진영이라는 말은 목책 대신 감시탑과 천막·짐수레가 한다.
+                new Wall(new Vector2(-15f, ravineFrom), new Vector2(-15f, -36f),
+                    WallHeight, WallKind.Crag),
             },
 
             // 편성을 적지 않으므로 세 구역 모두 <see cref="ChaserTrio"/> 다 —
@@ -1208,6 +1482,15 @@ public static class BattleStageLayouts
     /// 둘레를 검사한다. <b>이 규칙이 있기 전에는 "성벽을 못 세우는 변"이 조용히 민짜
     /// greybox 로 남았다</b> — 스테이지 1 의 3m 꺾임 두 곳이 그렇게 노출돼 있었고, 그것을
     /// 눈으로 찾기까지 오래 걸렸다. 이제 레이아웃이 그런 변을 만들면 생성이 실패한다.
+    ///
+    /// <para><b>종류마다 치수가 다르므로 검사도 종류를 따른다.</b> 성벽 한 장은 14.23m 이고
+    /// 바위 한 덩이는 4.99m 라, 성벽 기준(8m)을 능선에 그대로 대면 <b>세울 수 있는 변까지
+    /// 막는다.</b> 이격과 바깥 면은 <see cref="PerimeterOffset"/> ·
+    /// <see cref="PerimeterReach"/> 에서 가져오므로 드레싱이 실제로 세우는 자리와 같은 수다.</para>
+    ///
+    /// <para><b>카메라 쪽 변에 목책을 놓았는지도 여기서 잡는다</b>(⑨-c) — 4.75m 라 밀지 않으면
+    /// 반드시 플레이어를 덮는데, 밀면 야영지에서 떨어져 서서 뜻을 잃는다. 그러니 애초에
+    /// 그런 변에는 다른 종류를 쓰라고 여기서 말해 주는 편이 낫다.</para>
     /// </summary>
     static List<string> ValidatePerimeter(Layout layout)
     {
@@ -1216,23 +1499,24 @@ public static class BattleStageLayouts
         for (int i = 0; i < layout.Walls.Length; i++)
         {
             Wall wall = layout.Walls[i];
-            if (wall.Kind != WallKind.Rampart)
+            if (wall.Kind == WallKind.Railing)
                 continue;
 
-            // ⑨-a 성벽 한 장을 넣을 만큼 긴가.
-            if (wall.Length < MinRampartRun)
+            // ⑨-a 그 종류의 한 장/한 덩이가 들어갈 만큼 긴가.
+            float minRun = MinPerimeterRun(wall.Kind);
+            if (wall.Length < minRun)
             {
                 problems.Add(
-                    $"성벽 변이 너무 짧다: Wall_{i:00} = {wall.Length:0.0}m " +
-                    $"(최소 {MinRampartRun}m). 성벽 한 장이 {CastleWallLength}m 라 " +
-                    "밀어 넣으면 돌 무늬가 찌그러지고, 안 세우면 민짜 greybox 가 그대로 보인다.");
+                    $"{wall.Kind} 변이 너무 짧다: Wall_{i:00} = {wall.Length:0.0}m " +
+                    $"(최소 {minRun}m). 한 장을 밀어 넣으면 무늬가 찌그러지고, " +
+                    "안 세우면 민짜 greybox 가 그대로 보인다.");
             }
 
-            // ⑨-b 밀어낸 성벽과 그 두께가 Terrain 안에 들어오는가. 넘치면 성벽 밑동이
+            // ⑨-b 밀어낸 드레싱의 바깥 면이 Terrain 안에 들어오는가. 넘치면 밑동이
             //     지면 밖으로 나가 <b>허공에 뜬 것으로 보인다</b>(스테이지 1 감시탑에서
-            //     한 번 겪었다). 카메라 반대쪽 변도 두께 4.18m 는 나가므로 같이 본다.
-            float offset = RampartOffset(wall);
-            float needed = offset + CastleWallThickness;
+            //     한 번 겪었다). 이격이 0 인 변도 두께는 나가므로 같이 본다.
+            float offset = PerimeterOffset(wall);
+            float needed = PerimeterReach(wall);
             Vector2 outward = wall.Outward;
             Vector2[] ends = { wall.A, wall.B };
 
@@ -1243,12 +1527,48 @@ public static class BattleStageLayouts
                     far.y < layout.TerrainMin.y || far.y > layout.TerrainMax.y)
                 {
                     problems.Add(
-                        $"Terrain 여유 부족: Wall_{i:00} 을 {offset:0.00}m 밀면 성벽 바깥면이 " +
-                        $"({far.x:0.0}, {far.y:0.0}) 까지 가는데 Terrain 이 " +
+                        $"Terrain 여유 부족: Wall_{i:00}({wall.Kind}) 을 {offset:0.00}m 밀면 " +
+                        $"바깥면이 ({far.x:0.0}, {far.y:0.0}) 까지 가는데 Terrain 이 " +
                         $"({layout.TerrainMin.x:0.0}~{layout.TerrainMax.x:0.0}, " +
                         $"{layout.TerrainMin.y:0.0}~{layout.TerrainMax.y:0.0}) 뿐이다. " +
                         "TerrainMin/Max 를 넓혀라.");
                     break;
+                }
+            }
+
+            // ⑨-c 목책을 카메라 쪽 변에 놓지 않았는가.
+            if (wall.Kind == WallKind.Palisade &&
+                SightSlopeTowardFace(-wall.Outward) > 0.0001f)
+            {
+                problems.Add(
+                    $"목책이 카메라 쪽 변에 있다: Wall_{i:00}. " +
+                    $"{PalisadeHeight}m 라 밀지 않으면 플레이어를 덮고, 밀면 진영에서 " +
+                    "떨어져 서서 \"우리가 세운 것\"으로 안 읽힌다 — " +
+                    $"{WallKind.Crag} 를 쓰거나 변의 방향을 바꿔라.");
+            }
+
+            // ⑨-d 능선 배율이 이 변의 시선을 넘지 않는가. <b>배율은 둘레 전체가 한 값</b>이므로
+            //     (<see cref="CragScale"/>) 변마다 낮춰 피할 수가 없다 — 넘는 변이 하나라도
+            //     있으면 그 값 자체가 틀린 것이고, 여기서 그걸 말해 준다.
+            if (wall.Kind == WallKind.Crag)
+            {
+                float slope = SightSlopeTowardFace(-wall.Outward);
+                if (slope > 0.0001f)
+                {
+                    float crestDistance =
+                        PlayerMinCenterDistance + CragOffset(wall) + CragPush(wall);
+                    float allowed = slope * crestDistance;
+
+                    if (CragHeight > allowed)
+                    {
+                        problems.Add(
+                            $"능선이 너무 크다: Wall_{i:00} 에서 높이 {CragHeight:0.00}m 는 " +
+                            $"이 변의 시선 한계 {allowed:0.00}m 를 넘는다 " +
+                            $"(이격 {CragOffset(wall):0.00} + 밀어냄 {CragPush(wall):0.00}). " +
+                            $"CragScale({CragScale}) 을 " +
+                            $"{allowed / RockHeight:0.00} 아래로 내려라 — " +
+                            "변마다 다른 배율을 쓰면 같은 능선의 크기가 흔들려 조잡해 보인다.");
+                    }
                 }
             }
         }
