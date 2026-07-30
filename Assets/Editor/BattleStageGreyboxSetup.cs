@@ -117,35 +117,93 @@ public static class BattleStageGreyboxSetup
     const float GroundTextureTileSize = 2f;
 
     /// <summary>
-    /// <b>detiled(비반복) 지면 텍스처</b> 한 장이 덮는 거리(m). 이 크기의 텍스처를 맵에 몇 번만
-    /// 깔아(62/40≈1.6 · 82/40≈2.1 회) "정사각 타일 반복" 인상을 없앤다.
+    /// <b>detiled(비반복) 지면 텍스처</b> 굽기 한 벌. 소스를 타일마다 다른 위상·방향으로 섞어
+    /// <b>큰 비반복 텍스처 한 장</b>으로 구운 뒤(<see cref="EnsureDetiledGroundTextures"/>),
+    /// 맵에는 그것을 몇 번만 깐다.
     ///
     /// <para><b>왜 이 방식인가</b> — 단일 tiling 텍스처는 원리상 같은 무늬가 반복된다. detail
     /// normal(표면 요철)은 조명만 건드려 알베도 반복을 못 가렸고(2026-07-31 실측), 매크로 밝기
-    /// 변화도 반복 자체는 남았다. 그래서 <b>소스(mud)를 타일마다 다른 위상으로 섞어 하나의 큰
-    /// 비반복 텍스처로 구워</b>(<see cref="EnsureDetiledGroundTextures"/>) 반복을 근본에서 없앤다.
-    /// 커버가 클수록 반복은 줄지만 텍셀 밀도가 낮아진다 — 40m 는 2048² 에서 ~51px/m 로, 어두운
-    /// 쿼터뷰 흙바닥에 충분하다.</para>
+    /// 변화도 반복 자체는 남았다. 이 방식만이 반복을 근본에서 없앤다.</para>
+    ///
+    /// <para><b>값은 구역마다 다르다</b> — 소스 재질에 따라 감당 가능한 텍셀 밀도가 다르기
+    /// 때문이다. 커버가 클수록 반복 횟수는 줄지만 밀도가 낮아지는 맞교환이고, 부드러운 흙은
+    /// 낮은 밀도를 견디지만 <b>돌 경계가 뚜렷한 자갈은 그러지 못한다.</b> 기준선은 게임 카메라의
+    /// 화면 밀도 ~52px/m(높이 13.8m·FOV 45·1080p 실측) 이고, 그 2배쯤을 목표로 잡는다.</para>
     /// </summary>
-    const float DetiledBigCoverMeters = 40f;
+    readonly struct DetiledBake
+    {
+        public DetiledBake(
+            string key, float bigCoverMeters, int internalRepeat,
+            int albedoSize, int normalSize, float brightnessJitter, float tileDominance)
+        {
+            Key = key;
+            BigCoverMeters = bigCoverMeters;
+            InternalRepeat = internalRepeat;
+            AlbedoSize = albedoSize;
+            NormalSize = normalSize;
+            BrightnessJitter = brightnessJitter;
+            TileDominance = tileDominance;
+        }
+
+        /// <summary>구운 파일 이름의 stem. <b>바꾸면 다시 굽는다</b> — 커밋된 PNG 를 그대로
+        /// 쓰려면 건드리지 않는다.</summary>
+        public string Key { get; }
+
+        /// <summary>구운 텍스처 한 장이 덮는 거리(m).</summary>
+        public float BigCoverMeters { get; }
+
+        /// <summary>구운 텍스처 <b>안에서</b> 소스가 반복되는 횟수(=타일 격자 한 변). 소스 한
+        /// 장이 <c>BigCoverMeters / InternalRepeat</c> m 마다 나온다. <b>정수여야</b> 결과가
+        /// 이음매 없이 tileable 하다.</summary>
+        public int InternalRepeat { get; }
+
+        public int AlbedoSize { get; }
+        public int NormalSize { get; }
+
+        /// <summary>타일마다 밝기를 흔드는 폭(1.0 = ±50%). 같은 얼룩이 값까지 똑같아 보이지
+        /// 않게 한다. <b>돌처럼 면이 또렷한 재질에서는 크면 얼룩덜룩해 보인다.</b></summary>
+        public float BrightnessJitter { get; }
+
+        /// <summary>
+        /// 이웃 타일을 섞을 때 <b>한 타일이 지배하는 정도</b>(가중치 지수). 클수록 섞이는 띠가
+        /// 좁아져 각 자리가 소스를 거의 그대로 보여준다.
+        ///
+        /// <para><b>이 값이 낮으면 구조가 있는 재질이 죽는다.</b> 지수 2 로 자갈을 구웠더니
+        /// 타일 경계의 넓은 영역이 네 장의 평균이 되어 <b>돌 경계가 전부 뭉개지고 모래처럼
+        /// 보였다</b>(2026-07-31 실측 — 첫 시도를 버렸다). mud 처럼 원래 무늬가 확률적인
+        /// 재질만 낮은 값을 견딘다.</para>
+        /// </summary>
+        public float TileDominance { get; }
+
+        public string AlbedoPath => $"{MaterialFolder}/T_Ground_{Key}_Detiled.png";
+        public string NormalPath => $"{MaterialFolder}/T_Ground_{Key}_Detiled_Normal.png";
+    }
 
     /// <summary>
-    /// detiled 텍스처 <b>안에서</b> 소스(mud)가 반복되는 횟수(=타일 격자 한 변). 소스 한 장이
-    /// 최종 화면에서 <c>DetiledBigCoverMeters / DetiledInternalRepeat</c> m 마다 나오므로, 40/16 =
-    /// 2.5m 로 옛 2m 와 비슷한 디테일 밀도를 유지한다. 타일마다 위상을 무작위로 섞어 격자를 깬다.
-    /// <b>정수여야</b> 텍스처가 이음매 없이 tileable 하다.
+    /// 스테이지 1 흙바닥. 40m 커버 · 2048² 는 ~51px/m 로 화면 밀도와 거의 1:1 이지만, mud 는
+    /// 원래 무늬가 부드러워 이 정도로 충분했다. normal 은 512² — 어두운 쿼터뷰에서 relief 가
+    /// 거의 안 드러나 빌드 크기를 아꼈다(웹 예산).
+    /// <b>커밋된 PNG 가 이 값들로 구워져 있으므로 바꾸지 않는다.</b>
     /// </summary>
-    const int DetiledInternalRepeat = 16;
-
-    const int DetiledAlbedoSize = 2048;
+    static readonly DetiledBake Stage1MudBake = new("Stage1", 40f, 16, 2048, 512, 0.20f, 2f);
 
     /// <summary>
-    /// normal 은 albedo 의 절반(512²)로 굽는다. 어두운 쿼터뷰에서 relief 는 거의 안 드러나므로
-    /// 해상도를 낮춰 <b>빌드 크기를 아낀다</b>(웹 예산) — albedo(반복 제거의 핵심)만 2048² 로 둔다.
+    /// 스테이지 2 안뜰 자갈. <b>흙과 같은 값을 쓸 수 없다</b> — 자갈은 돌 경계가 또렷해서
+    /// 51px/m 로 구우면 돌이 뭉개진다. 커버를 40 → 20m 로 줄여 밀도를 ~102px/m(화면의 2배)로
+    /// 올렸고, 그래도 69m 맵에 3.5회만 깔려 지금의 34.5회와는 비교가 안 된다. 소스가 2m 당
+    /// 512px(=256px/m)이라 굽는 쪽이 2.5배 줄이는 셈인데, 화면에서는 여전히 2배 여유다.
+    ///
+    /// <para>normal 은 1024²(~51px/m) — 흙(12.8px/m)보다 훨씬 높게 잡았다. 자갈은 relief 가
+    /// 돌 하나하나의 윤곽을 만들어서, 여기를 아끼면 반복은 사라져도 <b>바닥이 평평해 보인다.</b></para>
+    ///
+    /// <para>밝기 흔들기는 0.20 → 0.12 로 낮췄다. 흙에서는 얼룩이 자연스럽지만 포장된 돌에서는
+    /// 2m 격자마다 밝기가 달라 보이는 것이 오히려 인공적이다.</para>
+    ///
+    /// <para><b>지배 지수는 2 → 12.</b> 흙의 값(2)으로 자갈을 구웠더니 돌 경계가 통째로
+    /// 뭉개져 모래가 됐다(실측). 12 면 섞이는 띠가 타일 경계의 좁은 폭으로 줄어, 대부분의
+    /// 자리가 소스를 거의 그대로 보여준다. <see cref="DetiledBake.TileDominance"/> 참조.</para>
     /// </summary>
-    const int DetiledNormalSize = 512;
-    const string DetiledAlbedoPath = MaterialFolder + "/T_Ground_Stage1_Detiled.png";
-    const string DetiledNormalPath = MaterialFolder + "/T_Ground_Stage1_Detiled_Normal.png";
+    static readonly DetiledBake Stage2CobbleBake = new("Stage2", 20f, 10, 2048, 1024, 0.12f, 12f);
 
     /// <summary>
     /// 옛 정사각 아레나가 남긴 오브젝트들, 그리고 <b>Terrain 시절의 지면</b>. 구역 형태가
@@ -809,13 +867,13 @@ public static class BattleStageGreyboxSetup
 
         Texture2D normal = AssetDatabase.LoadAssetAtPath<Texture2D>(surface.NormalPath);
 
-        // detiled — 소스(mud)를 타일마다 다른 위상으로 섞은 큰 비반복 텍스처로 갈아끼운다.
+        // detiled — 소스를 타일마다 다른 위상·방향으로 섞은 큰 비반복 텍스처로 갈아끼운다.
         // 없으면 한 번 굽는다(멱등·결정적). 이후엔 이 baked 텍스처가 _BaseMap/_BumpMap 이 되고,
-        // 맵에는 40m 크기로 ~1.6×2.1 회만 깔린다(아래 tiling).
-        if (surface.Detiled)
+        // 맵에는 BigCoverMeters 크기로 몇 번만 깔린다(아래 tiling).
+        if (surface.Bake.HasValue)
         {
             (string bakedAlbedo, string bakedNormal) =
-                EnsureDetiledGroundTextures(surface.AlbedoPath, surface.NormalPath);
+                EnsureDetiledGroundTextures(surface.Bake.Value, surface.AlbedoPath, surface.NormalPath);
             Texture2D da = AssetDatabase.LoadAssetAtPath<Texture2D>(bakedAlbedo);
             if (da != null) albedo = da;
             Texture2D dn = AssetDatabase.LoadAssetAtPath<Texture2D>(bakedNormal);
@@ -835,9 +893,9 @@ public static class BattleStageGreyboxSetup
             material.shader = shader;
         }
 
-        // detiled 는 큰 비반복 텍스처라 40m 크기로 몇 번만 깐다. 그 외는 소스 타일 크기대로.
-        Vector2 tiling = surface.Detiled
-            ? layout.TerrainSize / DetiledBigCoverMeters
+        // detiled 는 큰 비반복 텍스처라 그 커버 크기로 몇 번만 깐다. 그 외는 소스 타일 크기대로.
+        Vector2 tiling = surface.Bake.HasValue
+            ? layout.TerrainSize / surface.Bake.Value.BigCoverMeters
             : layout.TerrainSize / surface.BaseTileSize;
 
         material.SetTexture("_BaseMap", albedo);
@@ -876,7 +934,7 @@ public static class BattleStageGreyboxSetup
 
     /// <summary>
     /// <b>detiled(비반복) 지면 텍스처</b>(albedo·normal)를 굽는다 — 없을 때만(멱등·결정적).
-    /// 소스(mud)를 <see cref="DetiledInternalRepeat"/>² 타일 격자로 나눠 <b>타일마다 무작위
+    /// 소스를 <see cref="DetiledBake.InternalRepeat"/>² 타일 격자로 나눠 <b>타일마다 무작위
     /// 위상으로</b> 샘플하고 이웃 타일과 부드럽게 섞는다(텍스처 bombing). 같은 무늬가 규칙적으로
     /// 반복되지 않아 큰 텍스처 한 장이 사실상 비반복이 되고, 40m 크기로 몇 번만 깔면 top-down
     /// 에서도 격자가 사라진다.
@@ -889,23 +947,26 @@ public static class BattleStageGreyboxSetup
     /// 셰이더가 각각 올바로 디코드한다.</para>
     /// </summary>
     static (string albedoPath, string normalPath) EnsureDetiledGroundTextures(
-        string srcAlbedoPath, string srcNormalPath)
+        DetiledBake bake, string srcAlbedoPath, string srcNormalPath)
     {
-        if (File.Exists(DetiledAlbedoPath) && File.Exists(DetiledNormalPath))
-            return (DetiledAlbedoPath, DetiledNormalPath);
+        string outAlbedo = bake.AlbedoPath;
+        string outNormal = bake.NormalPath;
+
+        if (File.Exists(outAlbedo) && File.Exists(outNormal))
+            return (outAlbedo, outNormal);
 
         EnsureFolder(MaterialFolder);
 
         Color[] srcAlbedo = LoadPngPixels(srcAlbedoPath, out int aw, out int ah);
         Color[] srcNormal = LoadPngPixels(srcNormalPath, out int nw, out int nh);
 
-        BakeDetiled(srcAlbedo, aw, ah, DetiledAlbedoSize, false, DetiledAlbedoPath);
-        BakeDetiled(srcNormal, nw, nh, DetiledNormalSize, true, DetiledNormalPath);
+        BakeDetiled(bake, srcAlbedo, aw, ah, bake.AlbedoSize, false, outAlbedo);
+        BakeDetiled(bake, srcNormal, nw, nh, bake.NormalSize, true, outNormal);
 
-        AssetDatabase.ImportAsset(DetiledAlbedoPath, ImportAssetOptions.ForceUpdate);
-        AssetDatabase.ImportAsset(DetiledNormalPath, ImportAssetOptions.ForceUpdate);
+        AssetDatabase.ImportAsset(outAlbedo, ImportAssetOptions.ForceUpdate);
+        AssetDatabase.ImportAsset(outNormal, ImportAssetOptions.ForceUpdate);
 
-        TextureImporter impA = (TextureImporter)AssetImporter.GetAtPath(DetiledAlbedoPath);
+        TextureImporter impA = (TextureImporter)AssetImporter.GetAtPath(outAlbedo);
         if (impA != null)
         {
             impA.textureType = TextureImporterType.Default;
@@ -914,7 +975,7 @@ public static class BattleStageGreyboxSetup
             impA.SaveAndReimport();
         }
 
-        TextureImporter impN = (TextureImporter)AssetImporter.GetAtPath(DetiledNormalPath);
+        TextureImporter impN = (TextureImporter)AssetImporter.GetAtPath(outNormal);
         if (impN != null)
         {
             impN.textureType = TextureImporterType.NormalMap;
@@ -922,7 +983,7 @@ public static class BattleStageGreyboxSetup
             impN.SaveAndReimport();
         }
 
-        return (DetiledAlbedoPath, DetiledNormalPath);
+        return (outAlbedo, outNormal);
     }
 
     /// <summary>PNG 파일을 열어 <b>저작 당시의 RGB 픽셀</b>을 그대로 읽는다(import 인코딩 우회).</summary>
@@ -940,17 +1001,40 @@ public static class BattleStageGreyboxSetup
 
     /// <summary>
     /// 텍스처 bombing 으로 <paramref name="outSize"/>² 비반복 텍스처를 굽는다. 소스를
-    /// <see cref="DetiledInternalRepeat"/> 타일로 나누고, 각 출력 픽셀에서 이웃 네 타일을 각자의
+    /// <see cref="DetiledBake.InternalRepeat"/> 타일로 나누고, 각 출력 픽셀에서 이웃 네 타일을 각자의
     /// 무작위 위상으로 샘플해 부드러운 가중치로 섞는다. 격자값은 고정 해시라 결정적이다.
     ///
     /// <para><paramref name="isNormal"/> 이면 탄젠트 노멀(±)로 풀어 가중 합 후 정규화한다 —
     /// RGB 를 그냥 섞으면 노멀 길이가 틀어져 조명이 어긋난다.</para>
+    ///
+    /// <para><b>알베도는 평균이 아니라 분산 보존으로 섞는다.</b> 서로 다른 무늬를 가중 평균하면
+    /// 값이 평균 쪽으로 수렴해 <b>대비가 통째로 사라진다</b> — 자갈을 그냥 평균으로 구웠더니
+    /// 돌 경계가 없는 모래가 나왔다(2026-07-31 실측). 소스의 평균색을 기준으로 편차만 섞은 뒤
+    /// <c>1/√Σw²</c> 로 되키우면, 네 장이 고르게 섞이는 자리에서도 원본만큼의 대비가 남는다.
+    /// 한 타일이 지배하는 자리에서는 계수가 1 이 되어 소스 그대로다.</para>
     /// </summary>
     static void BakeDetiled(
-        Color[] src, int sw, int sh, int outSize, bool isNormal, string outPath)
+        DetiledBake bake, Color[] src, int sw, int sh, int outSize, bool isNormal, string outPath)
     {
-        int f = DetiledInternalRepeat;
+        int f = bake.InternalRepeat;
         Color[] outPx = new Color[outSize * outSize];
+
+        // 분산 보존이 기준으로 쓰는 소스 평균색. 노멀에는 쓰지 않는다(정규화가 대신한다).
+        float meanR = 0f, meanG = 0f, meanB = 0f;
+        if (!isNormal)
+        {
+            for (int i = 0; i < src.Length; i++)
+            {
+                meanR += src[i].r;
+                meanG += src[i].g;
+                meanB += src[i].b;
+            }
+
+            float invCount = 1f / src.Length;
+            meanR *= invCount;
+            meanG *= invCount;
+            meanB *= invCount;
+        }
 
         for (int py = 0; py < outSize; py++)
         {
@@ -968,7 +1052,7 @@ public static class BattleStageGreyboxSetup
 
                 float rSum = 0f, gSum = 0f, bSum = 0f;
                 float nx = 0f, ny = 0f, nz = 0f;
-                float wSum = 0f;
+                float wSum = 0f, wSqSum = 0f;
 
                 for (int dy = 0; dy < 2; dy++)
                 {
@@ -990,7 +1074,10 @@ public static class BattleStageGreyboxSetup
                         float wx = dx == 1 ? fx : 1f - fx;
                         float wy = dy == 1 ? fy : 1f - fy;
                         float w = SmoothStep01(wx) * SmoothStep01(wy);
-                        w = w * w + 1e-5f;   // 한 타일을 더 지배시켜 ghosting 을 줄인다
+
+                        // 한 타일을 지배시켜 ghosting 을 줄인다. 지수가 클수록 섞이는 띠가
+                        // 좁아진다 — 재질마다 다르다(DetiledBake.TileDominance 참조).
+                        w = Mathf.Pow(w, bake.TileDominance) + 1e-5f;
 
                         if (isNormal)
                         {
@@ -1004,13 +1091,15 @@ public static class BattleStageGreyboxSetup
                         }
                         else
                         {
-                            // 타일마다 밝기를 ±10% 흔들어 얼룩이 값까지 똑같아 보이지 않게 한다.
-                            float bj = 1f + (NoiseHash01(cwx, cwy, 3) - 0.5f) * 0.20f;
+                            // 타일마다 밝기를 흔들어 얼룩이 값까지 똑같아 보이지 않게 한다.
+                            // 폭은 재질마다 다르다 — DetiledBake.BrightnessJitter 참조.
+                            float bj = 1f + (NoiseHash01(cwx, cwy, 3) - 0.5f) * bake.BrightnessJitter;
                             rSum += c.r * bj * w;
                             gSum += c.g * bj * w;
                             bSum += c.b * bj * w;
                         }
                         wSum += w;
+                        wSqSum += w * w;
                     }
                 }
 
@@ -1024,7 +1113,15 @@ public static class BattleStageGreyboxSetup
                 else
                 {
                     float inv = 1f / wSum;
-                    outC = new Color(rSum * inv, gSum * inv, bSum * inv, 1f);
+
+                    // 정규화 가중치의 제곱합 √ 로 나눠 대비를 되돌린다. 한 타일이 지배하면
+                    // Σw²/wSum² → 1 이라 계수가 1(소스 그대로), 넷이 고르면 0.25 → 계수 2 다.
+                    float gain = 1f / Mathf.Max(1e-4f, Mathf.Sqrt(wSqSum) * inv);
+                    outC = new Color(
+                        Mathf.Clamp01(meanR + (rSum * inv - meanR) * gain),
+                        Mathf.Clamp01(meanG + (gSum * inv - meanG) * gain),
+                        Mathf.Clamp01(meanB + (bSum * inv - meanB) * gain),
+                        1f);
                 }
                 outPx[py * outSize + px] = outC;
             }
@@ -1109,13 +1206,13 @@ public static class BattleStageGreyboxSetup
     {
         public GroundSurface(
             string albedoPath, string normalPath, Color tint,
-            float baseTileSize = GroundTextureTileSize, bool detiled = false)
+            float baseTileSize = GroundTextureTileSize, DetiledBake? bake = null)
         {
             AlbedoPath = albedoPath;
             NormalPath = normalPath;
             Tint = tint;
             BaseTileSize = baseTileSize;
-            Detiled = detiled;
+            Bake = bake;
         }
 
         public string AlbedoPath { get; }
@@ -1124,23 +1221,24 @@ public static class BattleStageGreyboxSetup
 
         /// <summary>
         /// 베이스 텍스처가 한 번 반복되는 거리(m). 기본 2m 는 단(Platform)의 돌과 이음매를 맞춘
-        /// 값이다. <b><see cref="Detiled"/> 인 구역에는 쓰이지 않는다</b> — 거기 tiling 은
-        /// <see cref="DetiledBigCoverMeters"/> 가 정한다.
+        /// 값이다. <b><see cref="Bake"/> 가 있는 구역에는 쓰이지 않는다</b> — 거기 tiling 은
+        /// <see cref="DetiledBake.BigCoverMeters"/> 가 정한다.
         /// </summary>
         public float BaseTileSize { get; }
 
         /// <summary>
-        /// detiled 스위치. 켜면 소스를 타일마다 위상을 섞어 <b>큰 비반복 텍스처로 구워</b>
-        /// (<see cref="EnsureDetiledGroundTextures"/>) 정사각 격자 반복을 근본에서 없앤다.
-        /// <b>흙바닥(Stage 1)에만 켠다</b> — 평탄한 mesh 지면이 반복돼 보이는 문제가 거기서 가장
-        /// 심하고, 단·경사로가 없어 큰 타일이 이음매를 깨뜨릴 상대도 없다.
+        /// detiled 베이킹 설정. 있으면 소스를 타일마다 위상·방향을 섞어 <b>큰 비반복 텍스처로
+        /// 구워</b>(<see cref="EnsureDetiledGroundTextures"/>) 정사각 격자 반복을 근본에서 없앤다.
+        /// <b>평탄한 mesh 지면을 넓게 까는 구역은 전부 대상이다</b> — 단·경사로가 없어 큰 타일이
+        /// 이음매를 깨뜨릴 상대도 없다.
         /// </summary>
-        public bool Detiled { get; }
+        public DetiledBake? Bake { get; }
     }
 
     /// <summary>
     /// <see cref="BattleStageLayouts.Layout.BaseLayer"/> 이름을 지면 재질로 옮긴다.
-    /// 지금 쓰이는 이름은 <c>Grass</c>(구역 1)와 <c>Cobblestone</c>(구역 2·3) 둘뿐이고,
+    /// 지금 <b>쓰이는</b> 것은 <c>BrownMud</c>(구역 1)와 <c>Cobblestone</c>(구역 2·3)이고,
+    /// <c>Grass</c>·<c>RockyPath</c> 는 <b>팔레트로 남겨 둔 것</b>이라 아무도 안 쓴다.
     /// 모르는 이름이 오면 <b>조용히 넘어가지 않고 던진다</b> — 오타 하나로 지면이 통째로
     /// 다른 재질이 되는 것은 눈으로 알아채기 전에 커밋되기 쉽다.
     /// </summary>
@@ -1161,20 +1259,41 @@ public static class BattleStageGreyboxSetup
                     TerrainTextureFolder + "/T_brown_mud_Color.PNG",
                     TerrainTextureFolder + "/T_brown_mud_Normal.PNG",
                     Color.white,
-                    detiled: true);
+                    bake: Stage1MudBake);
 
             case "RockyPath":
-                // 성벽 안뜰(구역 2). 옛 terrain layer 에 없던 재질이라 물려받을
-                // <c>m_DiffuseRemapMax</c> 가 없다. 흙(1.0)과 자갈(0.66) 사이인 0.85 를 쓴다 —
-                // <b>세 구역이 바깥에서 안으로 갈수록 어두워지는 순서</b>가 그대로 유지된다.
+                // 지금 아무 구역도 쓰지 않는다 — 한때 구역 2 의 바닥이었으나 성벽 안뜰이
+                // 흙바닥일 이유가 없어 Cobblestone 으로 갔다. 옛 terrain layer 에 없던
+                // 재질이라 물려받을 <c>m_DiffuseRemapMax</c> 가 없고, 흙(1.0)과 자갈(0.66)
+                // 사이인 0.85 를 쓴다.
                 return new GroundSurface(
                     TerrainTextureFolder + "/T_RockyPath_2k.png",
                     TerrainTextureFolder + "/T_RockyPath_normal.png",
                     new Color(0.85f, 0.85f, 0.85f, 1f));
 
+            case "CourtyardStone":
+                // 성벽 안뜰(구역 2). 텍스처는 <c>Cobblestone</c> 과 <b>같은 파일</b>이고
+                // 다른 것은 <b>detiled 로 굽는다는 것 하나뿐</b>이다. 2m 짜리 소스를 그대로
+                // 깔면 69m 맵에 34.5회 반복돼 <b>정사각 격자 줄무늬가 열린 바닥에 그대로
+                // 보인다</b>(실측). 파일 이름의 <c>_2k</c> 는 사실이 아니다 — 소스는 512² 다
+                // (PNG 헤더 확인).
+                //
+                // <b>구역 3 과 이름을 나눈 이유</b> — 3 은 실외 뜰에서 성 내부(실내)로 바뀔
+                // 예정이라 바닥이 통째로 갈린다. 같은 이름을 공유하면 2 를 고칠 때마다 3 이
+                // 딸려 움직여서, 아직 손대면 안 되는 것이 조용히 바뀐다.
+                return new GroundSurface(
+                    TextureFolder + "/T_cobblestone_floor_13_diff_2k.png",
+                    TextureFolder + "/T_cobblestone_floor_13_nor_dx_2k.png",
+                    new Color(0.66f, 0.66f, 0.66f, 1f),
+                    bake: Stage2CobbleBake);
+
             case "Cobblestone":
                 // 단(Platform)의 M_Dressing_Stone_Cuttable 과 같은 텍스처다. 같은 것을 쓰는
                 // 것이 요점 — 단과 지면이 다른 돌이면 이음매가 눈에 띈다.
+                //
+                // <b>구역 3 만 쓴다.</b> 여기도 격자 반복이 보이지만 detiled 를 붙이지 않은
+                // 것은 의도다 — 실내화로 바닥이 어차피 갈릴 예정이라, 지금 구워 봐야 버릴
+                // 텍스처를 저장소에 남긴다.
                 return new GroundSurface(
                     TextureFolder + "/T_cobblestone_floor_13_diff_2k.png",
                     TextureFolder + "/T_cobblestone_floor_13_nor_dx_2k.png",
