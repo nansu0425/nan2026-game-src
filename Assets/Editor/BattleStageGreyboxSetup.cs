@@ -74,6 +74,13 @@ public static class BattleStageGreyboxSetup
     const string InteractionsName = "Interactions";
     const string StagePortalName = "StagePortal";
     const int GroundLayer = 6;
+
+    /// <summary>
+    /// 플레이어 레이어. 물리 매트릭스가 <c>Player(7) ↔ Enemy(8)</c> 만 꺼 두었으므로
+    /// 플레이어가 이 레이어에 있지 않으면 <b>적이 물리로 플레이어를 밀어낸다</b>
+    /// (2026-07-30 실측 — 실전 씬 플레이어가 Default 였다).
+    /// </summary>
+    const int PlayerLayer = 7;
     const string CrevasseCuttableLitShaderName =
         "NAN2026/Lit Crevasse Stencil";
 
@@ -1045,6 +1052,14 @@ public static class BattleStageGreyboxSetup
     static void CopyPlayer(Scene scene, GameObject sourcePlayer)
     {
         GameObject player = EnsureRoot(scene, PlayerName);
+
+        // ★ 레이어를 여기서 못 박는다. CopySerialized 는 <b>컴포넌트만</b> 복사하므로
+        // GameObject 의 레이어는 따라오지 않고, EnsureRoot 가 새로 만들면 Default(0)
+        // 로 생긴다. 그러면 물리 매트릭스에서 꺼 둔 것은 Player(7)↔Enemy(8) 뿐이라
+        // <b>Default↔Enemy 가 켜진 채로 남아 적이 플레이어를 밀어낸다</b> —
+        // 실전 씬에서 돌진형이 플레이어를 밀어내던 원인이 정확히 이것이었다
+        // (2026-07-30). 레이어 배정은 규약이므로 동기화가 지켜야 한다.
+        player.layer = PlayerLayer;
 
         CharacterController sourceController =
             sourcePlayer.GetComponent<CharacterController>();
