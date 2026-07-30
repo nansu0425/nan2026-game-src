@@ -593,7 +593,10 @@ public static class BattleStagePlayModeValidator
             BattleStageLayouts.Layout layout = BattleStageLayouts.Get(stage);
             for (int zone = 0; zone < layout.Zones.Length; zone++)
             {
-                for (int slot = 0; slot < BattleStageLayouts.SpawnPattern.Length; slot++)
+                // 구역마다 쓰는 자리 수가 다르다(편성이 다르므로). 공유 패턴의 길이로
+                // 돌면 아무도 서지 않는 자리를 "마커가 없다"로 세어 실패한다.
+                int slots = layout.Zones[zone].Squad.Length;
+                for (int slot = 0; slot < slots; slot++)
                 {
                     Transform spawn = FindZoneSpawn(stage, zone, slot);
                     total++;
