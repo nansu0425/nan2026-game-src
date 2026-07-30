@@ -37,7 +37,7 @@ public sealed class HitImpactVfx : MonoBehaviour, IPoolable
     /// 중력으로 떨어지게 만드는 위쪽 방향 성분.
     /// </summary>
     const float UpwardSprayBias = 0.22f;
-    const float BloodDecalDelay = 0.5f;
+    const float BloodDecalDelay = 0.3f;
 
     static HitImpactVfx prefabCache;
     static bool prefabMissingLogged;

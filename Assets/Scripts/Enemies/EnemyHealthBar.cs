@@ -2,7 +2,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 적의 렌더러 상단을 따라가며 현재 체력을 표시하는 월드 스페이스 체력 바다.
+/// 마우스를 올려 붉은 외곽선이 표시되거나 최근 피격된 적의 렌더러 상단을
+/// 따라가며 현재 체력을 표시하는 월드 스페이스 체력 바다.
 /// EnemyController가 런타임에 자동으로 붙이므로 프리팹마다 별도 설정이 필요 없다.
 /// </summary>
 [RequireComponent(typeof(EnemyHealth))]
@@ -12,17 +13,21 @@ public sealed class EnemyHealthBar : MonoBehaviour
     const float Height = 16f;
     const float WorldScale = 0.008f;
     const float HeadOffset = 0.22f;
+    const float DamagedVisibilitySeconds = 3f;
 
     EnemyHealth health;
+    EnemyController controller;
     Renderer[] visualRenderers;
     Collider[] bodyColliders;
     Canvas canvas;
     RectTransform fillRect;
     Camera targetCamera;
+    float damagedVisibleUntil;
 
     void Awake()
     {
         health = GetComponent<EnemyHealth>();
+        controller = GetComponent<EnemyController>();
         visualRenderers = GetComponentsInChildren<Renderer>(true);
         bodyColliders = GetComponentsInChildren<Collider>(true);
         CreateBar();
@@ -31,19 +36,32 @@ public sealed class EnemyHealthBar : MonoBehaviour
     void OnEnable()
     {
         health.HealthChanged += UpdateHealth;
+        health.Damaged += OnDamaged;
+        damagedVisibleUntil = 0f;
         UpdateHealth(health.Current, health.Max);
     }
 
     void OnDisable()
     {
         health.HealthChanged -= UpdateHealth;
+        health.Damaged -= OnDamaged;
+        damagedVisibleUntil = 0f;
         if (canvas != null)
             canvas.enabled = false;
     }
 
     void LateUpdate()
     {
-        if (canvas == null || !canvas.enabled)
+        if (canvas == null)
+            return;
+
+        bool visible =
+            controller != null &&
+            health.Current > 0f &&
+            (EnemyHoverTargetRuntime.Target == controller ||
+             Time.time < damagedVisibleUntil);
+        canvas.enabled = visible;
+        if (!visible)
             return;
 
         targetCamera = Camera.main;
@@ -111,16 +129,22 @@ public sealed class EnemyHealthBar : MonoBehaviour
         if (canvas == null)
             return;
 
-        bool visible = maximum > 0f && current > 0f;
-        canvas.enabled = visible;
-        if (!visible)
+        if (maximum <= 0f || current <= 0f)
+        {
+            canvas.enabled = false;
             return;
+        }
 
         float ratio = Mathf.Clamp01(current / maximum);
         fillRect.anchorMax = new Vector2(ratio, 1f);
         fillRect.offsetMax = new Vector2(
             ratio >= 0.999f ? -2f : 0f,
             -2f);
+    }
+
+    void OnDamaged(EnemyHealth _, DamageInfo __)
+    {
+        damagedVisibleUntil = Time.time + DamagedVisibilitySeconds;
     }
 
     float GetHeadHeight()
