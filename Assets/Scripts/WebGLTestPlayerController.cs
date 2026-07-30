@@ -108,6 +108,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     bool isRolling;
     bool isAttacking;
     bool isRoaring;
+    bool externalInputBlocked;
     bool roarEffectPending;
     bool runDirectionAllowed;
     bool running;
@@ -173,6 +174,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public bool IsRolling => isRolling;
     public bool IsAttacking => isAttacking;
     public bool IsRoaring => isRoaring;
+    public bool IsExternalInputBlocked => externalInputBlocked;
     public bool IsInvulnerable => isRolling;
     public bool IsBasicAttackRollCancelWindowOpen =>
         isAttacking &&
@@ -248,6 +250,26 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         editorRoarRequested = false;
         editorAttackRequested = -1;
 #endif
+    }
+
+    /// <summary>
+    /// Character selection and other modal screens use this independent lock
+    /// when no GameFlowController state is present in the scene.
+    /// </summary>
+    public void SetExternalInputBlocked(bool blocked)
+    {
+        if (externalInputBlocked == blocked)
+            return;
+
+        externalInputBlocked = blocked;
+        if (!blocked)
+            return;
+
+        ClearBufferedActionInput();
+        EnemyHoverTargetRuntime.ClearTarget(hoveredEnemy);
+        hoveredEnemy = null;
+        planarVelocity = Vector3.zero;
+        actualPlanarVelocity = Vector3.zero;
     }
 
 #if UNITY_EDITOR
@@ -988,6 +1010,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     bool IsGameplayInputAllowed()
     {
         return
+            !externalInputBlocked &&
             (gameFlow == null ||
              gameFlow.State == GameState.Battle) &&
             (playerHealth == null || !playerHealth.IsDead);
@@ -1594,6 +1617,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void OnGUI()
     {
+        if (externalInputBlocked)
+            return;
+
         EnsureGuiStyles();
 
         const float panelWidth = 330f;
