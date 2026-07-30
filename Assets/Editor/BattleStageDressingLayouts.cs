@@ -52,13 +52,18 @@ public static class BattleStageDressingLayouts
 
     public static DressingPlan Build(BattleStageLayouts.Layout layout)
     {
+        // <b>성벽 몸통을 맨 먼저 구한다.</b> 스테이지별 배치가 <see cref="AddRockCluster"/> 처럼
+        // 흩뿌리는 헬퍼를 쓰는데, 그 헬퍼들이 "여기는 벽이 차지한 자리"를 알아야
+        // <b>바위가 성벽 면에 박히지 않는다</b>(실측 — 스테이지 2 의 Rock_NorthEast_00·01 은
+        // 밑동 9점 중 9·8점이 Rampart_03_01 안이었다).
+        List<Corridor> bodies = CollectWallBodies(layout, BuildOffsetPolygon(layout));
         DressingPlan plan;
 
         switch (layout.Index)
         {
-            case 1: plan = BuildStage1(layout); break;
-            case 2: plan = BuildStage2(layout); break;
-            case 3: plan = BuildStage3(layout); break;
+            case 1: plan = BuildStage1(layout, bodies); break;
+            case 2: plan = BuildStage2(layout, bodies); break;
+            case 3: plan = BuildStage3(layout, bodies); break;
             default: return new DressingPlan();
         }
 
@@ -93,6 +98,10 @@ public static class BattleStageDressingLayouts
         Vector2[] corners = BuildOffsetPolygon(layout);
         int count = layout.Walls.Length;
 
+        // <b>성벽 몸통을 먼저 다 구해 둔다</b>(꺾여 나가는 팔까지). 바위를 놓기 전에
+        // "여기는 벽이 차지한 자리"를 알아야 벽면에서 바위가 튀어나오지 않는다.
+        List<Corridor> bodies = CollectWallBodies(layout, corners);
+
         for (int i = 0; i < count; i++)
         {
             BattleStageLayouts.Wall wall = layout.Walls[i];
@@ -103,21 +112,227 @@ public static class BattleStageDressingLayouts
             // 검사가 실패시킨다 — "둘레가 전부 덮였다"를 사람 눈이 아니라 생성기가 지킨다.
             plan.HiddenGreybox.Add($"Wall_{i:00}");
 
-            if (wall.Kind == BattleStageLayouts.WallKind.Railing)
-            {
-                // 난간은 <b>밀지 않는다</b>(이격 0). 1.82m 라 경계선 위에 그대로 서도
-                // 거의 가리지 않고, 낭떠러지 가장자리는 물러나 있으면 뜻이 흐려진다.
-                //
-                // 그래도 <b>끝점은 오프셋 폴리곤의 것을 쓴다.</b> 이웃한 성벽이 밀려 나갔으면
-                // 난간이 거기까지 이어져야 링이 닫힌다 — 원래 끝점을 쓰면 모서리에
-                // 이격만큼의 틈이 그대로 벌어진다.
-                AddFenceRun(plan, $"Railing_{i:00}", a, b,
-                    0f, "SM_FenceStoneS", StoneFenceLength);
-                continue;
-            }
+            // <b>어휘가 바뀌는 이음매</b>인가. 같은 종류끼리 만나는 모서리는 프리팹이 알아서
+            // 이어지지만, 다른 종류끼리 만나는 자리는 <b>한쪽이 그냥 끝나 버린다</b> —
+            // 성벽이 허공에서 뚝 끊기고 능선이 그 옆에서 갑자기 시작하는 것으로 보였다(실측).
+            // 그래서 그 자리를 아는 것부터 시작한다.
+            BattleStageLayouts.WallKind previousKind =
+                layout.Walls[(i + count - 1) % count].Kind;
+            BattleStageLayouts.WallKind nextKind =
+                layout.Walls[(i + 1) % count].Kind;
+            bool seamAtStart = previousKind != wall.Kind;
+            bool seamAtEnd = nextKind != wall.Kind;
 
-            AddRampartRun(plan, $"Rampart_{i:00}", a, b);
+            switch (wall.Kind)
+            {
+                case BattleStageLayouts.WallKind.Railing:
+                    // 난간은 <b>밀지 않는다</b>(이격 0). 1.82m 라 경계선 위에 그대로 서도
+                    // 거의 가리지 않고, 낭떠러지 가장자리는 물러나 있으면 뜻이 흐려진다.
+                    //
+                    // 그래도 <b>끝점은 오프셋 폴리곤의 것을 쓴다.</b> 이웃한 성벽이 밀려 나갔으면
+                    // 난간이 거기까지 이어져야 링이 닫힌다 — 원래 끝점을 쓰면 모서리에
+                    // 이격만큼의 틈이 그대로 벌어진다.
+                    AddFenceRun(plan, $"Railing_{i:00}", a, b,
+                        0f, "SM_FenceStoneS", StoneFenceLength);
+                    break;
+
+                case BattleStageLayouts.WallKind.Crag:
+                    AddCragRun(plan, $"Crag_{i:00}", a, b, wall,
+                        seamAtStart, seamAtEnd, bodies);
+                    break;
+
+                case BattleStageLayouts.WallKind.Palisade:
+                    // 목책은 pivot 축이 돌난간과 같다(−Z 끝에서 +Z 로 뻗는다) — 그래서
+                    // 같은 헬퍼를 쓴다. 안쪽 면이 경계선에 붙는 것은
+                    // <see cref="BattleStageLayouts.PalisadeOffset"/> 가 이미 맞춰 두었다.
+                    AddFenceRun(plan, $"Palisade_{i:00}", a, b,
+                        0f, "SM_WallWoodB", BattleStageLayouts.PalisadeLength);
+                    break;
+
+                default:
+                    // 성벽이 다른 어휘와 만나는 끝은 <b>기둥으로 마감하지 않고 직각으로
+                    // 꺾어 내보낸다.</b> 기둥은 "여기가 끝"을 또박또박 말하는 것이라 끊김을
+                    // 오히려 강조했고, 같은 직선으로 잇는 것은 능선을 비스듬히 관통했다
+                    // (둘 다 실측). 모서리는 "저쪽으로 계속 간다"는 뜻이다.
+                    AddRampartRun(plan, $"Rampart_{i:00}", a, b);
+
+                    if (seamAtStart)
+                        AddWallReturn(plan, $"Return_{i:00}_A", a, b, true, layout);
+
+                    if (seamAtEnd)
+                        AddWallReturn(plan, $"Return_{i:00}_B", a, b, false, layout);
+                    break;
+            }
         }
+    }
+
+    /// <summary>
+    /// 둘레 성벽이 다른 어휘와 만나 끝나는 자리에서 <b>직각으로 꺾어</b> 맵 밖으로 내보낸다.
+    /// 건축에서 벽이 이렇게 꺾여 나가는 부분을 return 이라 부른다.
+    ///
+    /// <para><b>왜 직각인가.</b> 앞서 두 가지를 시도해 실패했다. ① 끝에 종단 기둥을 세우기 —
+    /// 기둥은 "여기가 끝"을 또박또박 말하는 것이라 끊김을 <b>강조</b>했다. ② 같은 직선으로
+    /// 남쪽으로 연장하기 — 스테이지 1 의 두 대상 변(Wall_06 · Wall_10)은 바깥으로 벌어지는
+    /// 기울기가 11° 뿐이라 연장선이 이웃 능선의 띠를 <b>비스듬히 12~18m 통째로 관통</b>했고,
+    /// 바위와 벽이 서로 뚫고 나왔다. 능선을 피해 멀리서 시작하게 하면 이번엔 부모 벽의
+    /// 끝면이 그대로 드러났다(플레이 화면에서 잘린 단면이 보였다).</para>
+    ///
+    /// <para>직각은 그 셋을 한 번에 해결한다. ① <b>모서리는 끝이 아니다</b> — 벽이 저쪽으로
+    /// 계속 간다는 뜻이므로 끊김으로 읽히지 않는다. ② 90° 로 나가면 <b>능선 띠를 즉시
+    /// 벗어난다</b>(11° 로 12m 가 걸리던 것이 두께 하나 만큼에 끝난다). ③ 꺾이는 점이
+    /// 부모 벽의 끝점 <b>그대로</b>라 이음매에 틈이 없다.</para>
+    ///
+    /// <para><b>가림은 오히려 좋아진다.</b> 팔은 부모 벽의 바깥 법선으로 나가므로 플레이어에게서
+    /// 멀어지기만 한다 — 같은 기준으로 재면 부모 벽 <c>Rampart_06_00</c> 자체가 −4.26m 인데
+    /// 팔은 +0.82m 다(실측 스윕).</para>
+    ///
+    /// <para>이 벽은 <b>경계가 아니다</b> — 막는 일은 greybox 박스가 이미 하고 있고 여기는
+    /// 플레이어가 닿을 수 없는 자리다. 그래서 폴리곤에도, 규칙 ⑨ 의 최소 길이 검사에도
+    /// 들어가지 않는다. 대신 밑동이 지면 안에 있어야 하므로 <c>TerrainMin/Max</c> 가
+    /// 그만큼 넓어야 한다(스테이지 1 의 그 주석 참조).</para>
+    ///
+    /// <para><b>먼 쪽 끝에는 기둥을 세운다.</b> 거기서는 진짜로 끝나지만 프레임 밖이다 —
+    /// 그래도 씬을 위에서 볼 때 잘린 판이 남지 않게 마감한다.</para>
+    /// </summary>
+    static void AddWallReturn(
+        DressingPlan plan, string prefix, Vector2 a, Vector2 b, bool fromStart,
+        BattleStageLayouts.Layout layout)
+    {
+        Vector2 seam = fromStart ? a : b;
+        Vector2 armDirection = WallReturnDirection(a, b);
+        Vector2 armOutward = new(armDirection.y, -armDirection.x);
+        float length = BattleStageLayouts.WallReturnLength;
+        Vector2 far = seam + armDirection * length;
+
+        // 규칙 ⑨-b 는 <b>경계 변만</b> 본다(이 벽은 폴리곤에 없다). 그래서 지면을 넘는지
+        // 여기서 직접 확인한다 — 예전에 Terrain 을 ±28 로 넓혔는데 동쪽 바깥면이 30.6m 까지
+        // 가서 지면 밖이었고, 검증은 통과하는데 <b>성벽 밑동만 허공에 떴다</b>.
+        Vector2 outer = far + armOutward * BattleStageLayouts.CastleWallThickness;
+        if (outer.x < layout.TerrainMin.x || outer.x > layout.TerrainMax.x ||
+            outer.y < layout.TerrainMin.y || outer.y > layout.TerrainMax.y)
+        {
+            throw new System.InvalidOperationException(
+                $"{prefix}: 꺾인 성벽 바깥면이 ({outer.x:0.0}, {outer.y:0.0}) 까지 가는데 " +
+                $"Terrain 이 ({layout.TerrainMin.x:0.0}~{layout.TerrainMax.x:0.0}, " +
+                $"{layout.TerrainMin.y:0.0}~{layout.TerrainMax.y:0.0}) 뿐이다 — " +
+                $"밑동이 허공에 뜬다. TerrainMin/Max 를 넓히거나 " +
+                $"WallReturnLength({length}m) 를 줄여라.");
+        }
+
+        AddRampartRun(plan, prefix, seam, far, capEnd: true);
+
+        // 꺾이는 자리의 기둥 — <b>모서리를 모서리로 읽히게</b> 한다. 두 벽이 90° 로 만나면
+        // 이음매에 세로 선 두 개가 붙어 서는데, 기둥이 그걸 하나의 각으로 묶는다.
+        // 이음매 버트레스와 같은 프리팹이라 어휘가 늘지 않는다.
+        plan.Props.Add(new PropPlacement(
+            $"{prefix}_Corner", "SM_CastleWallSupport",
+            new Vector3(seam.x, 0f, seam.y),
+            Mathf.Atan2(armDirection.y, -armDirection.x) * Mathf.Rad2Deg + 90f));
+    }
+
+    /// <summary>
+    /// 꺾여 나가는 방향. 부모 변의 <b>바깥 법선</b>이다 — 그래서 팔이 맵 밖으로 나가고,
+    /// 플레이어에게서 멀어지기만 한다.
+    ///
+    /// <para><see cref="CollectWallBodies"/> 와 <see cref="AddWallReturn"/> 이 같은 값을
+    /// 써야 하므로(바위가 피해야 할 자리와 실제로 세우는 자리가 같아야 한다) 여기 하나로 둔다.</para>
+    /// </summary>
+    static Vector2 WallReturnDirection(Vector2 a, Vector2 b)
+    {
+        Vector2 direction = (b - a).normalized;
+        return new Vector2(direction.y, -direction.x);
+    }
+
+    /// <summary>
+    /// 둘레 구조물 하나가 <b>평면에서 차지하는 직사각형</b>. 시작점에서 방향으로
+    /// <c>Length</c>, 바깥 법선으로 <c>Inner</c>~<c>Outer</c> 사이다.
+    ///
+    /// <para>성벽은 기준선에서 바깥으로만 두꺼워지므로 <c>Inner = 0</c> 이고, 바위는 pivot 이
+    /// 몸통 가운데라 <c>Inner = −반폭</c> 이다.</para>
+    /// </summary>
+    readonly struct Corridor
+    {
+        public Corridor(Vector2 from, Vector2 to, float inner, float outer)
+        {
+            Vector2 delta = to - from;
+            Length = delta.magnitude;
+            Direction = Length < 0.0001f ? Vector2.up : delta / Length;
+            Outward = new Vector2(Direction.y, -Direction.x);
+            From = from;
+            Inner = inner;
+            Outer = outer;
+        }
+
+        public Vector2 From { get; }
+        public Vector2 Direction { get; }
+        public Vector2 Outward { get; }
+        public float Length { get; }
+        public float Inner { get; }
+        public float Outer { get; }
+
+        /// <summary>이 점이 안인가. <paramref name="grow"/> 만큼 넉넉하게 본다.</summary>
+        public bool Contains(Vector2 point, float grow)
+        {
+            Vector2 local = point - From;
+            float along = Vector2.Dot(local, Direction);
+            if (along < -grow || along > Length + grow)
+                return false;
+
+            float depth = Vector2.Dot(local, Outward);
+            return depth >= Inner - grow && depth <= Outer + grow;
+        }
+    }
+
+    /// <summary>
+    /// 이 레이아웃이 세울 <b>성벽</b> 전부의 몸통 — 둘레의 성벽 변과, 그 끝에서 직각으로
+    /// 꺾여 나가는 팔(<see cref="AddWallReturn"/>)까지.
+    ///
+    /// <para>바위가 성벽 면에 박히는 것을 막는 데 쓴다(실측 — 스테이지 2 의
+    /// Rock_NorthEast_00 은 밑동 9점이 전부 Rampart_03_01 안이었다). 팔의 방향이 능선과
+    /// 무관하게 정해지므로(부모 변의 바깥 법선) 여기 넣어도 순환이 생기지 않는다 —
+    /// 같은 직선으로 연장하던 때에는 팔의 <b>시작점이 능선에 의존</b>해서 넣을 수 없었다.</para>
+    /// </summary>
+    static List<Corridor> CollectWallBodies(
+        BattleStageLayouts.Layout layout, Vector2[] corners)
+    {
+        List<Corridor> bodies = new();
+        int count = layout.Walls.Length;
+        float thickness = BattleStageLayouts.CastleWallThickness;
+        float armLength = BattleStageLayouts.WallReturnLength;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (layout.Walls[i].Kind != BattleStageLayouts.WallKind.Rampart)
+                continue;
+
+            Vector2 a = corners[i];
+            Vector2 b = corners[(i + 1) % count];
+            bodies.Add(new Corridor(a, b, 0f, thickness));
+
+            Vector2 arm = WallReturnDirection(a, b);
+
+            if (layout.Walls[(i + count - 1) % count].Kind != BattleStageLayouts.WallKind.Rampart)
+                bodies.Add(new Corridor(a, a + arm * armLength, 0f, thickness));
+
+            if (layout.Walls[(i + 1) % count].Kind != BattleStageLayouts.WallKind.Rampart)
+                bodies.Add(new Corridor(b, b + arm * armLength, 0f, thickness));
+        }
+
+        return bodies;
+    }
+
+    static bool InsideAnyWall(List<Corridor> bodies, Vector2 point, float grow)
+    {
+        if (bodies == null)
+            return false;
+
+        foreach (Corridor body in bodies)
+        {
+            if (body.Contains(point, grow))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -133,9 +348,10 @@ public static class BattleStageDressingLayouts
         for (int i = 0; i < count; i++)
         {
             BattleStageLayouts.Wall wall = layout.Walls[i];
-            float offset = wall.Kind == BattleStageLayouts.WallKind.Rampart
-                ? BattleStageLayouts.RampartOffset(wall)
-                : 0f;
+
+            // 이격은 <b>종류가 정한다</b>. 검증(규칙 ⑨-b)도 같은 함수를 쓰므로 여기서
+            // 세우는 자리와 검사하는 자리가 어긋날 수 없다.
+            float offset = BattleStageLayouts.PerimeterOffset(wall);
 
             direction[i] = (wall.B - wall.A).normalized;
             origin[i] = wall.A + wall.Outward * offset;
@@ -185,6 +401,12 @@ public static class BattleStageDressingLayouts
     /// </summary>
     static void AddRampartApron(DressingPlan plan, BattleStageLayouts.Layout layout)
     {
+        // <b>자기 변의 성벽만 피하는 것으로는 부족하다.</b> 아래의 반지름 상한은 이 변의
+        // 벽면까지 남은 거리만 보는데, 모서리 근처의 물건은 <b>이웃 변의 성벽</b>에 박힌다
+        // (실측 — 스테이지 2 의 Apron_02_17 은 Wall_02 의 띠에 놓였지만 Rampart_03_00 안이었고,
+        // Apron_00_00 은 Rampart_06_01 안이었다). 그래서 둘레 전체의 몸통을 놓고 본다.
+        List<Corridor> bodies = CollectWallBodies(layout, BuildOffsetPolygon(layout));
+
         for (int i = 0; i < layout.Walls.Length; i++)
         {
             BattleStageLayouts.Wall wall = layout.Walls[i];
@@ -228,6 +450,9 @@ public static class BattleStageDressingLayouts
                 float depth = 0.15f + jitter * 0.35f;
                 Vector2 spot = wall.A + direction * along + outward * depth;
 
+                if (InsideAnyWall(bodies, spot, 0.6f))
+                    continue;
+
                 plan.Props.Add(new PropPlacement(
                     $"{prefix}_Kerb_{k:00}",
                     kerb[kind],
@@ -255,12 +480,18 @@ public static class BattleStageDressingLayouts
                     float limit = slope *
                         (BattleStageLayouts.PlayerMinCenterDistance + depth);
 
-                    (string prefab, float scale) = PickApronProp(limit, pick);
+                    // 성벽 안쪽 면까지 남은 거리. 이보다 굵은 것을 놓으면 <b>벽에 파묻힌다</b>.
+                    float radiusLimit = offset - depth;
+
+                    (string prefab, float scale) = PickApronProp(limit, radiusLimit, pick);
                     if (prefab == null)
                         continue;
 
                     float along = (column + alongJitter) / columns * length;
                     Vector2 point = wall.A + direction * along + outward * depth;
+
+                    if (InsideAnyWall(bodies, point, 0.6f))
+                        continue;
 
                     plan.Props.Add(new PropPlacement(
                         $"{prefix}_{index:00}",
@@ -275,6 +506,44 @@ public static class BattleStageDressingLayouts
 
     /// <summary>이 띠를 채울 값어치가 있는 최소 폭. 이보다 좁으면 물건이 성벽을 뚫는다.</summary>
     const float ApronMinWidth = 1.5f;
+
+    // ---- 능선 배치 상수 ------------------------------------------------------
+
+    /// <summary>
+    /// 바위 한 덩이가 <b>실제로 차지하는</b> 길이의 비율. 1 이면 딱 붙는데, 그러면 같은
+    /// 메시가 같은 간격으로 서서 <b>규칙적인 톱니</b>로 보인다. 0.62 면 셋 중 하나 남짓이
+    /// 겹쳐 능선이 한 덩어리로 읽힌다.
+    /// </summary>
+    const float CragOverlap = 0.62f;
+
+    /// <summary>
+    /// 덩이를 바깥으로만 흔드는 폭. <b>안쪽(음수)으로는 절대 흔들지 않는다</b> —
+    /// 중심선이 가림 한계 그 자체라 안쪽으로 가는 순간 그 변에서 플레이어가 가려진다.
+    /// </summary>
+    const float CragDepthJitter = 0.8f;
+
+    /// <summary>덩이를 변 방향 기준으로 돌리는 폭(±). 크게 돌리면 능선이 끊긴다.</summary>
+    const float CragYawJitter = 45f;
+
+    /// <summary>
+    /// 배율을 줄이는 하한. <b>1 을 넘기지 않는 것이 규칙이다</b> —
+    /// <see cref="BattleStageLayouts.CragScale"/> 가 정한 값이 곧 높이 상한이다.
+    ///
+    /// <para><b>0.78 이었는데 올렸다.</b> 그 값이면 배율이 1.21~1.55(높이 4.3~5.5m)까지
+    /// 흔들리는데, <see cref="Deterministic"/> 는 이름의 함수라 <b>런마다 뽑히는 값이
+    /// 통째로 다르다</b> — 실제로 동쪽 마당은 5.0~5.1m 가 뽑히고 서쪽 마당은 4.1~4.5m 가
+    /// 뽑혀서, 같은 z 띠의 같은 능선인데 <b>좌우 높이가 1m 어긋났다</b>(실측). 배율을 한
+    /// 값으로 못 박은 이유(<see cref="BattleStageLayouts.CragScale"/>)가 여기서도 그대로
+    /// 적용된다 — 흔들림은 <b>덩이 사이</b>를 다르게 하는 것이지 런 사이를 다르게 하는
+    /// 것이 아니다. 0.90 이면 4.95~5.50m 라 능선이 한 높이로 읽힌다.</para>
+    /// </summary>
+    const float CragMinShrink = 0.9f;
+
+    /// <summary>발치 바위를 능선 중심선에서 안쪽으로 되돌리는 거리.</summary>
+    const float CragFootInset = 1.6f;
+
+    /// <summary>발치 바위 간격. 큰 덩이보다 촘촘해야 <b>기슭</b>으로 읽힌다.</summary>
+    const float CragFootSpacing = 2.6f;
 
     /// <summary>
     /// 띠를 따라 물건 무리를 놓는 간격.
@@ -302,27 +571,32 @@ public static class BattleStageDressingLayouts
     /// <para><b>울타리류는 넣지 않는다.</b> 줄로 이어야 뜻이 사는 것들이라 흩뿌리면
     /// 조각난 담처럼 보인다. 성벽에 붙는 버트레스는 <see cref="AddRampartRun"/> 가
     /// 이음매마다 따로 세운다.</para>
+    ///
+    /// <para><b>Radius 는 외접 반지름</b>(<c>0.5·√(x²+z²)</c>)이다. 임의 yaw 로 돌려 놓으므로
+    /// 어느 방향으로든 이만큼 나갈 수 있고, 그래서 <b>성벽 면까지 남은 거리</b>와 비교할 수
+    /// 있는 유일한 값이다. 값은 Unity 에서 실측한 뒤 <c>Scale</c> 을 곱해 적어 두었다
+    /// (<c>Height</c> 도 같은 규칙이다).</para>
     /// </summary>
-    static readonly (string Prefab, float Height, float Scale)[] ApronProps =
+    static readonly (string Prefab, float Height, float Radius, float Scale)[] ApronProps =
     {
-        ("SM_StoneBridgeColumns", 3.87f, 1f),
-        ("SM_Shelter", 3.61f, 1f),
-        ("SM_Rock9", 3.20f, 0.9f),
-        ("SM_MedievalLanternBase", 2.72f, 1f),
-        ("SM_Rock9", 2.13f, 0.6f),
-        ("SM_haywagon", 1.76f, 1f),
-        ("SM_BridgeCol", 1.48f, 1f),
-        ("SM_Rock9", 1.42f, 0.4f),
-        ("SM_BarrelClosed", 1.19f, 1f),
-        ("SM_LinenBags", 1.08f, 1f),
-        ("SM_TimbersS", 0.95f, 1f),
-        ("SM_crate", 0.88f, 1f),
-        ("SM_BoxesWithFabricS1", 0.83f, 1f),
-        ("SM_Rock9", 0.71f, 0.2f),
-        ("SM_WoodenBoxClosed", 0.55f, 1f),
-        ("SM_Weed", 0.45f, 1f),
-        ("SM_PileOfWoodS1", 0.35f, 1f),
-        ("SM_WoodenBars", 0.20f, 1f),
+        ("SM_StoneBridgeColumns", 3.87f, 2.30f, 1f),
+        ("SM_Shelter", 3.61f, 2.80f, 1f),
+        ("SM_Rock9", 3.20f, 2.71f, 0.9f),
+        ("SM_MedievalLanternBase", 2.72f, 0.20f, 1f),
+        ("SM_Rock9", 2.13f, 1.81f, 0.6f),
+        ("SM_haywagon", 1.76f, 1.68f, 1f),
+        ("SM_BridgeCol", 1.48f, 0.78f, 1f),
+        ("SM_Rock9", 1.42f, 1.20f, 0.4f),
+        ("SM_BarrelClosed", 1.19f, 0.70f, 1f),
+        ("SM_LinenBags", 1.08f, 0.43f, 1f),
+        ("SM_TimbersS", 0.95f, 1.96f, 1f),
+        ("SM_crate", 0.88f, 0.66f, 1f),
+        ("SM_BoxesWithFabricS1", 0.83f, 0.71f, 1f),
+        ("SM_Rock9", 0.71f, 0.60f, 0.2f),
+        ("SM_WoodenBoxClosed", 0.55f, 0.53f, 1f),
+        ("SM_Weed", 0.45f, 0.76f, 1f),
+        ("SM_PileOfWoodS1", 0.35f, 0.77f, 1f),
+        ("SM_WoodenBars", 0.20f, 2.32f, 1f),
     };
 
     /// <summary>
@@ -332,25 +606,48 @@ public static class BattleStageDressingLayouts
     /// 늘 천막·짐수레·큰 기둥만 걸려 <b>목재 더미가 벽을 가렸다</b>(실측). 전부에서 뽑으면
     /// 깊은 자리일수록 후보가 많아져 큰 것이 저절로 드물어지고, 얕은 자리에는 낮은 것만
     /// 남아 쐐기가 유지된다.</para>
+    ///
+    /// <para><b>반지름 상한이 따로 필요하다.</b> 높이만 보면 깊은 행일수록 큰 것이 뽑히는데,
+    /// 깊은 행은 <b>성벽 면에 가장 가까운</b> 자리이기도 하다. 그래서 예전에는 천막(반지름
+    /// 2.80m)이 이격 3.29m 짜리 변의 깊이 3.13m 자리에 놓여 <b>성벽 안으로 2.6m 파묻혔다</b>
+    /// (실측 — Apron_07_02 는 밑동 9점 중 6점이 성벽 몸통 안이었다). 쐐기(높이)와
+    /// 벽면 여유(반지름)는 <b>서로 반대 방향으로 작용하므로 둘 다 걸러야</b> 한다 —
+    /// 깊은 자리에는 "높지만 가는 것"(돌기둥 · 등불)이 남는다.</para>
     /// </summary>
-    static (string Prefab, float Scale) PickApronProp(float heightLimit, float pick)
+    static (string Prefab, float Scale) PickApronProp(
+        float heightLimit, float radiusLimit, float pick)
     {
-        int first = -1;
+        // 두 상한을 모두 만족하는 것을 모은다. 높이 순서를 유지하므로 앞쪽이 큰 것이다.
+        int count = 0;
         for (int i = 0; i < ApronProps.Length; i++)
         {
-            if (ApronProps[i].Height <= heightLimit)
+            if (ApronProps[i].Height <= heightLimit &&
+                ApronProps[i].Radius <= radiusLimit)
             {
-                first = i;
-                break;
+                count++;
             }
         }
 
-        if (first < 0)
+        if (count == 0)
             return (null, 1f);
 
-        int span = ApronProps.Length - first;
-        var chosen = ApronProps[first + Mathf.Min(span - 1, Mathf.FloorToInt(pick * span))];
-        return (chosen.Prefab, chosen.Scale);
+        int target = Mathf.Min(count - 1, Mathf.FloorToInt(pick * count));
+        int seen = 0;
+        for (int i = 0; i < ApronProps.Length; i++)
+        {
+            if (ApronProps[i].Height > heightLimit ||
+                ApronProps[i].Radius > radiusLimit)
+            {
+                continue;
+            }
+
+            if (seen == target)
+                return (ApronProps[i].Prefab, ApronProps[i].Scale);
+
+            seen++;
+        }
+
+        return (null, 1f);
     }
 
     // ---- 맵 안쪽 칸막이 — 막는 것은 언제나 같은 석벽 ---------------------------
@@ -520,20 +817,38 @@ public static class BattleStageDressingLayouts
     /// 지나 성문 앞까지 올라간다. 따라서 <b>북쪽 끝이 전부 배경</b>이고, 거기에 이 팩에서
     /// 가장 큰 것들(성벽 · 32m 사각 탑)을 몰아 둔다 — 카메라 정반대라 아무것도 가리지 않으면서
     /// "저기가 목적지"를 한눈에 말해 준다.
+    ///
+    /// <para><b>둘레의 어휘가 남→북으로 바뀐다</b> — 목책(우리 진영) → 난간(협곡) →
+    /// 능선(성 밖 들판) → 성벽(성문). 그 배치는 여기가 아니라
+    /// <see cref="BattleStageLayouts"/> 의 <c>Walls</c> 가 갖는다(변마다
+    /// <see cref="BattleStageLayouts.WallKind"/> 로 적혀 있다). 그래서 이 함수는
+    /// <b>둘레에 아무것도 놓지 않는다</b> — <see cref="AddPerimeter"/> 가 폴리곤에서 유도한다.</para>
     /// </summary>
-    static DressingPlan BuildStage1(BattleStageLayouts.Layout layout)
+    static DressingPlan BuildStage1(
+        BattleStageLayouts.Layout layout, List<Corridor> bodies)
     {
         DressingPlan plan = new();
 
-        // ① 성벽 — 보이는 변 중 긴 것에만 세운다.
+        // ① 협곡 가장자리의 바위 — 난간 너머에 쌓아 "이 아래는 낭떠러지"로 읽히게 한다.
+        //    난간 자체는 AddPerimeter 가 세운다(레이아웃이 그 변들을 Railing 으로 표시했다).
         //
-        //    다리 목의 어깨(변 2·14)는 <b>일부러 제외한다.</b> 길이는 10.5m 로 충분하지만
-        //    다리 위 플레이어의 남동 5.2m 지점에 오므로, 5.9m 짜리 성벽을 세우면
-        //    시선 높이 4.9m 를 넘어 <b>플레이어를 덮는다.</b> 여기는 greybox 를 그대로 둔다.
-        // 협곡 가장자리의 바위 — 난간 너머에 쌓아 "이 아래는 낭떠러지"로 읽히게 한다.
-        // 난간 자체는 AddPerimeter 가 세운다(레이아웃이 그 변들을 Railing 으로 표시했다).
-        AddRockCluster(plan, "Rock_ShoulderEast", new Vector3(11f, 0f, -18.5f), 3);
-        AddRockCluster(plan, "Rock_ShoulderWest", new Vector3(-11f, 0f, -18.5f), 3);
+        //    다리 목의 어깨(변 2·14)에 성벽을 세우지 않는 것도 레이아웃이 정한다 — 길이는
+        //    10.5m 로 충분하지만 다리 위 플레이어의 남동 5.2m 지점에 오므로, 5.9m 짜리
+        //    성벽이면 시선 높이 4.9m 를 넘어 <b>플레이어를 덮는다.</b>
+        AddRockCluster(plan, "Rock_ShoulderEast", new Vector3(11f, 0f, -18.5f), 3, bodies);
+
+        //    서쪽 어깨 세 개는 씬에서 손으로 자리를 잡아 명시 배치로 굳혔다(Diff → 백포트).
+        //    회전·크기는 원래 AddRockCluster 가 낸 값 그대로다(위치만 옮겼다). 동쪽은 아직
+        //    절차 생성이라, 둘의 형식이 다른 것은 의도된 것이다.
+        plan.Props.Add(new PropPlacement(
+            "Rock_ShoulderWest_00", "SM_Rock9",
+            new Vector3(-8.45f, 0f, -12.79f), 177.552f, new Vector3(0.726f, 0.654f, 0.726f)));
+        plan.Props.Add(new PropPlacement(
+            "Rock_ShoulderWest_01", "SM_Rock9",
+            new Vector3(-7.81f, 0f, -18.41f), 59.594f, new Vector3(0.759f, 0.683f, 0.759f)));
+        plan.Props.Add(new PropPlacement(
+            "Rock_ShoulderWest_02", "SM_Rock9",
+            new Vector3(-10.62f, 0f, -14.52f), 6.446f, new Vector3(0.707f, 0.637f, 0.707f)));
 
         // ② 배경 실루엣 — 전부 북쪽·서쪽 끝. 카메라 반대편이라 높이 제한이 없다.
         //
@@ -544,14 +859,47 @@ public static class BattleStageDressingLayouts
             "Tower_Keep", "SM_CastleSqareTower", new Vector3(-17f, 0f, 36f), 20f));
         plan.Props.Add(new PropPlacement(
             "Tower_NorthEast", "SM_TowerAHigh2", new Vector3(15f, 0f, 36.5f), -15f));
+        // x=−20 이었는데 물렸다 — 서쪽 성문 앞 성벽(Wall_09)의 몸통이 x −15~−19.18 이라
+        // 밑동 반지름 1.4m 짜리 탑이 0.58m 파묻혀 있었다(실측).
         plan.Props.Add(new PropPlacement(
-            "Tower_Watch", "SM_WatchC", new Vector3(-20f, 0f, 24f), 30f));
+            "Tower_Watch", "SM_WatchC", new Vector3(-20.8f, 0f, 24f), 30f));
+
+        // ②-b 야영지 감시탑 — 목책을 뺀 뒤 <b>"우리 진영"을 말하는 몫이 여기로 왔다</b>
+        //     (목책을 뺀 이유는 BattleStageLayouts 의 Wall_15 주석에 있다). 원본 씬도 성 밖에
+        //     SM_WatchC 6기를 세웠고, 그 중 몇은 담 없이 암반 위에 그냥 서 있다(실측).
+        //
+        //     <b>능선 바깥에 세운다.</b> 서쪽 야영지 능선의 바깥 면이 x=−20.21 이므로
+        //     x=−22 면 바위에 박히지 않는다. Terrain 서쪽 끝(−24) 안이라 밑동이 떠 보이지
+        //     않고, 카메라 반대편(서)이라 10.95m 여도 아무것도 가리지 않는다.
+        plan.Props.Add(new PropPlacement(
+            "Camp_WatchTower", "SM_WatchC", new Vector3(-22f, 0f, -27f), -20f));
 
         // ③ 성문 — 포탈이 선 자리에 씌운다. 9.2m 라 통과용으로 쓰면 9.8m 이내를 가리지만,
         //    여기는 맵의 북쪽 끝이고 플레이어가 그 앞에서 다음 구역으로 넘어가므로
         //    <b>가릴 시간이 없다.</b> 문을 지나 들어간다는 그림이 그대로 전환 연출이 된다.
         plan.Props.Add(new PropPlacement(
             "Gate_Main", "SM_Gate", new Vector3(-6f, 0f, 30f), 90f));
+
+        // ③-b <b>성문 위 발코니는 두지 않는다.</b> 원본 씬이 문마다 얹는
+        //     <c>SM_CastleGateBalconyC</c> 를 가져와 봤는데 <b>화면에 나오지 않았다</b>(실측).
+        //     이 프리팹은 벽 면에 붙는 것이라 성벽 안쪽 면(z=33)에 세워야 하는데, 성문이
+        //     9.21m 로 성벽 crest(5.85m)보다 높고 z 27.3~32.7 을 통째로 채우므로 그 뒤에
+        //     들어가는 것은 남쪽에서 전부 가려진다. 성문 남쪽 면에 붙이면 보이지만 몸통이
+        //     z=24.8 까지 나와 <b>포탈 앞 플레이어를 덮는다.</b>
+        //
+        //     "여기가 입구"는 성문 자체의 실루엣(총안·코벨)과 아래 깃발이 이미 말한다.
+
+        // ③-c 성문 깃발 — 원본 씬의 SM_Banner4 22장이 하던 일이다. 문 좌우 6m 에 걸어
+        //     <b>가운데가 입구</b>임을 색으로 말한다. pivot 이 천 아래끝보다 1.3m 위라
+        //     밑단을 y=2.5 에 두려면 y=3.8 이다. z 는 포탈(29)보다 북쪽이라 가림과 무관하다.
+        //
+        //     <b>z=32.9 였는데 32.5 로 물렸다.</b> 북벽 판의 안쪽 면이 실측 z=32.9 라
+        //     (이격선은 33 이지만 메시에 0.1m 턱이 있다) 깃발 천(두께 0.13m)이 벽면과
+        //     <b>같은 평면에 겹쳐</b> z-fighting 이 날 자리였다.
+        plan.Props.Add(new PropPlacement(
+            "Gate_BannerWest", "SM_Banner4", new Vector3(-12f, 3.8f, 32.5f)));
+        plan.Props.Add(new PropPlacement(
+            "Gate_BannerEast", "SM_Banner4", new Vector3(0f, 3.8f, 32.5f)));
 
         // ④ 마당 담의 <b>옆에</b> 놓는 소품. 막는 일은 AddInteriorLowWalls 가 세운 석벽이
         //    하고, 이것들은 "여기가 마당이다"만 말한다. 전부 담 바깥 한 뼘에 둔다 —
@@ -620,16 +968,27 @@ public static class BattleStageDressingLayouts
         // ⑨ 자연물 — 성 <b>바깥</b>이라 여기만 나무가 자란다(안뜰·본성은 포장된 땅이다).
         //    나무는 8.2m 로 높으므로 전부 서쪽 경계 바깥에 세운다. 캐노피가 성벽을 넘어
         //    걸치는 것은 오히려 자연스럽고, 뿌리는 terrain 안에 있어 떠 보이지 않는다.
+        // <b>서쪽 나무는 연장 성벽 <i>뒤</i>에 선다.</b> 예전 자리(−20, −12) · (−19.5, 6) 는
+        // 지금 <c>Backdrop_10_B</c> 의 몸통(x −17.8~−27.0, z −7.3~11.2) 안이라 <b>줄기가
+        // 성벽을 뚫고</b> 자랐다(실측 — Tree_West2 는 밑동 9점 중 5점이 벽 안이었다).
+        //
+        // 벽 바깥(x ≤ −27) 으로 물리면 8.24m 라 5.86m 성벽 위로 캐노피만 걸치는데,
+        // 그게 원래 이 나무들이 하던 일이다 — 서쪽은 카메라 반대편이라 높이 제한이 없다.
         plan.Props.Add(new PropPlacement("Tree_West1", "SM_TreeOak",
-            new Vector3(-20f, 0f, -12f), 40f));
+            new Vector3(-27.5f, 0f, -10f), 40f));
         plan.Props.Add(new PropPlacement("Tree_West2", "SM_TreeOak",
-            new Vector3(-19.5f, 0f, 6f), -70f, new Vector3(0.85f, 0.9f, 0.85f)));
-        plan.Props.Add(new PropPlacement("Tree_South", "SM_TreeOak",
-            new Vector3(-18f, 0f, -34f), 120f, new Vector3(0.9f, 1.05f, 0.9f)));
+            new Vector3(-28f, 0f, 6f), -70f, new Vector3(0.85f, 0.9f, 0.85f)));
 
-        AddRockCluster(plan, "Rock_West", new Vector3(-19.5f, 0f, -22f), 3);
-        AddRockCluster(plan, "Rock_Ravine", new Vector3(9f, 0f, -14f), 3);
-        AddRockCluster(plan, "Rock_North", new Vector3(-13f, 0f, 14f), 2);
+        // 야영지 서쪽 나무는 <b>능선 바깥으로 물렸다.</b> 예전 자리(−18, −34)는 지금
+        // 능선 몸통(x −20.21~−15) 안이라 나무가 바위를 뚫고 섰다.
+        plan.Props.Add(new PropPlacement("Tree_South", "SM_TreeOak",
+            new Vector3(-22f, 0f, -33f), 120f, new Vector3(0.9f, 1.05f, 0.9f)));
+
+        // 예전 Rock_West 무리(−19.5, −22)는 <b>없앴다.</b> 서쪽 야영지가 능선이 된 뒤로는
+        // 같은 자리에 AddCragRun 이 훨씬 큰 덩이를 놓으므로, 작은 무리를 겹쳐 두면
+        // 능선 안에 다른 크기의 바위가 박혀 오히려 크기 기준이 흔들린다.
+        AddRockCluster(plan, "Rock_Ravine", new Vector3(9f, 0f, -14f), 3, bodies);
+        AddRockCluster(plan, "Rock_North", new Vector3(-13f, 0f, 14f), 2, bodies);
 
         return plan;
     }
@@ -646,7 +1005,8 @@ public static class BattleStageDressingLayouts
     /// 보인다 — 안뜰이 더 깊이 둘러싸인 것으로 읽히므로 오히려 이 구역의 성격에 맞는다.
     /// 스케일은 여전히 건드리지 않는다.</para>
     /// </summary>
-    static DressingPlan BuildStage2(BattleStageLayouts.Layout layout)
+    static DressingPlan BuildStage2(
+        BattleStageLayouts.Layout layout, List<Corridor> bodies)
     {
         DressingPlan plan = new();
 
@@ -691,8 +1051,11 @@ public static class BattleStageDressingLayouts
             new Vector3(12f, 0f, 8f), 200f));
         plan.Props.Add(new PropPlacement("Stable_Hay", "SM_PileOfWoodS1",
             new Vector3(16.5f, 0f, 14f), 40f));
+        // x=21 이었는데 물렸다 — 북동 모서리 성벽(Wall_03)의 안쪽 면이 z=21 에서 x=23.19 라,
+        // 천막의 외접 반지름 2.80m 가 그 면을 0.6m 넘어 <b>벽에 파묻혀 있었다</b>(실측).
+        // 19.5 면 반지름 끝이 22.3m 로 0.9m 여유가 남고, 배치 지점(Spawn_03)에서 7m 떨어져 있다.
         plan.Props.Add(new PropPlacement("Stable_Shelter", "SM_Shelter",
-            new Vector3(21f, 0f, 21f), -25f));
+            new Vector3(19.5f, 0f, 21f), -25f));
 
         // ⑥ 창고(서남) — 석벽 옆에 짐을 쌓아 "여기는 물건 두는 곳"으로 읽히게 한다.
         AddCrateCluster(plan, "Store_Crates", new Vector3(-7f, 0f, -15.5f), 5, 3f);
@@ -717,8 +1080,8 @@ public static class BattleStageDressingLayouts
             new Vector3(13f, 0f, 15f)));
 
         // ⑨ 자연물 — 성 안이라 <b>거의 없다.</b> 구석에 잡초와 깨진 돌만 둔다.
-        AddRockCluster(plan, "Rock_SouthWest", new Vector3(-24f, 0f, -24f), 2);
-        AddRockCluster(plan, "Rock_NorthEast", new Vector3(23f, 0f, 21f), 2);
+        AddRockCluster(plan, "Rock_SouthWest", new Vector3(-24f, 0f, -24f), 2, bodies);
+        AddRockCluster(plan, "Rock_NorthEast", new Vector3(23f, 0f, 21f), 2, bodies);
 
         return plan;
     }
@@ -734,7 +1097,8 @@ public static class BattleStageDressingLayouts
     /// 본성 안이라 회랑과 광장이고, 비어 있는 것이 오히려 격을 만든다. 대신 동상·성문 같은
     /// 큰 단품을 축에 놓는다.</para>
     /// </summary>
-    static DressingPlan BuildStage3(BattleStageLayouts.Layout layout)
+    static DressingPlan BuildStage3(
+        BattleStageLayouts.Layout layout, List<Corridor> bodies)
     {
         DressingPlan plan = new();
 
@@ -825,7 +1189,7 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("Banner_West", "SM_Banner4",
             new Vector3(-29f, 0f, 30f), 90f));
 
-        AddRockCluster(plan, "Rock_Corner", new Vector3(-26f, 0f, -26f), 2);
+        AddRockCluster(plan, "Rock_Corner", new Vector3(-26f, 0f, -26f), 2, bodies);
 
         return plan;
     }
@@ -851,7 +1215,15 @@ public static class BattleStageDressingLayouts
     /// 변 두 개가 민짜 greybox 로 남아 있는데도 생성은 성공으로 끝났다. 레이아웃 검증
     /// (규칙 ⑨-a)이 먼저 잡지만, 모서리를 밀다가 짧아지는 경우는 여기서만 드러난다.</para>
     /// </summary>
-    static void AddRampartRun(DressingPlan plan, string prefix, Vector2 a, Vector2 b)
+    /// <param name="capStart">
+    /// 이 끝에서 <b>어휘가 바뀌는가</b>(이웃이 능선·난간 등 다른 종류인가). 그렇다면 성벽이
+    /// 거기서 끝나는 것이 보여야 하므로 <b>종단 기둥</b>을 세운다 — 없으면 14.2m 짜리 판이
+    /// 허공에서 잘린 것으로 보인다. 실제 성벽도 끝나는 자리에는 탑이나 두꺼운 기둥이 선다.
+    /// </param>
+    /// <param name="capEnd">반대쪽 끝. 같은 이유다.</param>
+    static void AddRampartRun(
+        DressingPlan plan, string prefix, Vector2 a, Vector2 b,
+        bool capStart = false, bool capEnd = false)
     {
         Vector2 delta = b - a;
         float length = delta.magnitude;
@@ -895,6 +1267,215 @@ public static class BattleStageDressingLayouts
                 "SM_CastleWallSupport",
                 new Vector3(seam.x, 0f, seam.y),
                 yaw + 90f));
+        }
+
+        // 종단 기둥. 이음매 버트레스와 <b>같은 프리팹</b>을 쓰는 것이 중요하다 — 성벽 끝에
+        // 다른 물건을 세우면 어휘가 하나 더 늘어난다. 벽 두께의 절반만큼 안으로 넣어
+        // 기둥이 벽면에 <b>파묻히지 않고 걸치게</b> 한다.
+        if (capStart)
+        {
+            Vector2 cap = a + inward * 0.5f;
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_Cap_Start", "SM_CastleWallSupport",
+                new Vector3(cap.x, 0f, cap.y), yaw + 90f));
+        }
+
+        if (capEnd)
+        {
+            Vector2 cap = b + inward * 0.5f;
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_Cap_End", "SM_CastleWallSupport",
+                new Vector3(cap.x, 0f, cap.y), yaw + 90f));
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="a"/> 에서 <paramref name="b"/> 까지 <b>암반 능선</b>을 이어 붙인다.
+    /// 성 밖 변의 둘레이고, 원본 씬이 성 밖에 쓴 어휘가 정확히 이것이다
+    /// (<c>SM_Rock9</c> 324개가 성 아래에 있다 — 실측).
+    ///
+    /// <para><b>바위는 Z 로 길다</b>(4.99m &gt; 3.36m). 그래서 담류와 같은 식으로 yaw 를 잡아
+    /// 긴 축을 변 방향에 맞추고, 한 덩이가 덮는 길이의 <see cref="CragOverlap"/> 배마다
+    /// 하나씩 놓아 <b>겹치게</b> 한다 — 딱 붙여 놓으면 이음매가 규칙적인 톱니로 보인다.</para>
+    ///
+    /// <para><b>흔드는 방향이 한쪽뿐인 것이 중요하다.</b> 깊이는 바깥으로만, 배율은 1 아래로만
+    /// 흔든다. <see cref="BattleStageLayouts.CragScale"/> 와 기준선이 <b>가림 한계 그 자체</b>라
+    /// (규칙 ⑨-d), 안쪽으로 흔들거나 더 키우는 순간 그 변의 플레이어가 바위 뒤로 사라진다.
+    /// 흔들림을 양방향으로 두면 그런 프레임이 <b>몇 덩이에서만 드물게</b> 나타나므로
+    /// 눈으로 찾기가 매우 어렵다.</para>
+    ///
+    /// <para><b>덩이를 양 끝점에 정확히 얹는다</b>(<c>t = i/count</c>, 그래서 count+1 개).
+    /// 예전에는 칸 가운데에만 놓았는데(<c>t = (i+0.5)/count</c>), 그러면 모서리마다 양쪽 런의
+    /// 첫 덩이가 반 칸씩 안으로 들어가 <b>꼭짓점에 빈 자리가 남았다</b> — 능선이 모서리에서
+    /// 끊겨 보인 원인이다. 끝점에 얹으면 이웃한 런과 <b>같은 점에 덩이가 겹쳐</b> 모서리가
+    /// 오히려 두꺼워지는데, 바위는 불규칙해서 그게 노두로 읽힌다.</para>
+    ///
+    /// <para>능선 발치에는 작은 바위를 따로 깐다. 이것이 예전 <see cref="AddRampartApron"/> 의
+    /// 턱(kerb)이 하던 일을 대신한다 — 큰 덩이만 있으면 능선이 땅에 얹힌 것처럼 보이고,
+    /// <b>어디서 막히는지</b>도 흐려진다.</para>
+    /// </summary>
+    /// <param name="seamAtStart">
+    /// 이 끝에서 <b>어휘가 바뀌는가</b>. 그렇다면 능선이 성벽·난간에 그냥 닿는 것이 아니라
+    /// <b>파묻히며 끝나야</b> 하므로 덩이를 더 쌓는다. 성벽 쪽은 종단 기둥이 서 있으므로
+    /// (<see cref="AddRampartRun"/>) 그 기둥 밑에 바위가 쌓인 그림이 된다.
+    /// </param>
+    /// <param name="seamAtEnd">반대쪽 끝. 같은 이유다.</param>
+    /// <param name="bodies">
+    /// 이 레이아웃의 성벽 몸통 전부. 여기 들어가는 자리에는 <b>바위를 놓지 않는다</b> —
+    /// 놓으면 벽면에 박혀 튀어나온다. 능선에 구멍이 나는 것이 아니라, 그 자리를
+    /// <b>성벽이 대신 채우고 있는 것</b>이다(연장 성벽이 능선의 밴드를 가로질러 빠져나간다).
+    /// </param>
+    static void AddCragRun(
+        DressingPlan plan,
+        string prefix,
+        Vector2 a,
+        Vector2 b,
+        BattleStageLayouts.Wall wall,
+        bool seamAtStart = false,
+        bool seamAtEnd = false,
+        List<Corridor> bodies = null)
+    {
+        Vector2 delta = b - a;
+        float length = delta.magnitude;
+        if (length < BattleStageLayouts.MinCragRun)
+        {
+            throw new System.InvalidOperationException(
+                $"{prefix}: 밀어낸 뒤 길이가 {length:0.0}m 로 " +
+                $"최소 {BattleStageLayouts.MinCragRun}m 아래다 — " +
+                "BattleStageLayouts 의 폴리곤을 고쳐라.");
+        }
+
+        // 배율은 둘레 전체가 한 값이다. 기준선에서 더 밀어낼 거리만 변마다 다르다 —
+        // 이격이 0 인 변에서 몸통이 경계선을 안 넘게 하는 몫이다.
+        const float scale = BattleStageLayouts.CragScale;
+        float offset = BattleStageLayouts.CragOffset(wall);
+        float push = BattleStageLayouts.CragPush(wall);
+
+        Vector2 direction = delta / length;
+        // 담류와 같은 축(긴 쪽이 +Z)이라 식도 같다. 성벽은 −X 로 뻗어 식이 다르다.
+        float yaw = Mathf.Atan2(direction.x, direction.y) * Mathf.Rad2Deg;
+        Vector2 outward = new(direction.y, -direction.x);
+
+        float span = BattleStageLayouts.RockLength * scale * CragOverlap;
+        int count = Mathf.Max(1, Mathf.RoundToInt(length / span));
+
+        for (int i = 0; i <= count; i++)
+        {
+            float turn = Deterministic(prefix, i, 0);
+            float shrink = Deterministic(prefix, i, 1);
+            float jitterOut = Deterministic(prefix, i, 2);
+            float flip = Deterministic(prefix, i, 3);
+
+            Vector2 spot =
+                a + direction * ((float)i / count * length) +
+                outward * (push + jitterOut * CragDepthJitter);
+
+            // 성벽이 차지한 자리는 건너뛴다 — 능선에 구멍이 나는 것이 아니라 그 자리를
+            // 성벽이 대신 메우고 있는 것이다. grow 를 반폭으로 두어 <b>몸통이 스치는</b>
+            // 덩이까지 뺀다(중심만 보면 벽면으로 절반이 튀어나온다).
+            if (InsideAnyWall(bodies, spot, BattleStageLayouts.CragHalfWidth * 0.7f))
+                continue;
+
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_{i:00}",
+                "SM_Rock9",
+                new Vector3(spot.x, 0f, spot.y),
+                yaw + (turn - 0.5f) * CragYawJitter + (flip > 0.5f ? 180f : 0f),
+                Vector3.one * (scale * Mathf.Lerp(CragMinShrink, 1f, shrink))));
+        }
+
+        // 발치 — 능선 안쪽 기슭. 경계선을 넘지 않도록 밀어낸 자리에서 되돌아오는 깊이를 묶는다.
+        float ridgeDepth = offset + push;
+        float footDepth = Mathf.Clamp(ridgeDepth - CragFootInset, 0.2f, ridgeDepth);
+        int footCount = Mathf.Max(2, Mathf.RoundToInt(length / CragFootSpacing));
+
+        for (int i = 0; i < footCount; i++)
+        {
+            float turn = Deterministic(prefix + "_foot", i, 0);
+            float slide = Deterministic(prefix + "_foot", i, 1);
+            float size = Deterministic(prefix + "_foot", i, 2);
+
+            Vector2 spot =
+                a + direction * ((i + 0.2f + slide * 0.6f) / footCount * length) +
+                outward * footDepth;
+
+            // 발치 바위는 작아서(1.1~1.8m) 벽에 박히면 <b>석축 한복판에서 튀어나온 혹</b>으로
+            // 보인다 — 큰 덩이보다 오히려 눈에 띈다.
+            if (InsideAnyWall(bodies, spot, 0.6f))
+                continue;
+
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_Foot_{i:00}",
+                "SM_Rock9",
+                new Vector3(spot.x, 0f, spot.y),
+                turn * 360f,
+                Vector3.one * Mathf.Lerp(0.3f, 0.5f, size)));
+        }
+
+        // 이음매 — 어휘가 바뀌는 끝에 덩이를 더 쌓아 <b>파묻히며 끝나게</b> 한다.
+        // 끝점을 넘어 이웃 쪽으로 조금 들어가는 것이 요점이다(부호가 +1 · −1).
+        if (seamAtStart)
+        {
+            AddCragSeam(plan, $"{prefix}_Seam_A", a, direction, outward,
+                offset, push, scale, 1f, bodies);
+        }
+
+        if (seamAtEnd)
+        {
+            AddCragSeam(plan, $"{prefix}_Seam_B", b, direction, outward,
+                offset, push, scale, -1f, bodies);
+        }
+    }
+
+    /// <summary>
+    /// 능선이 다른 어휘에 닿는 자리에 덩이 셋을 쌓는다. 하나는 <b>이웃 쪽으로 넘어가</b>
+    /// 두 어휘가 겹치게 하고, 나머지는 그 앞에 크기를 줄여 가며 쌓아 <b>능선이 잦아드는</b>
+    /// 모양을 만든다.
+    /// </summary>
+    static void AddCragSeam(
+        DressingPlan plan, string prefix, Vector2 end,
+        Vector2 direction, Vector2 outward, float offset, float push, float scale,
+        float sign, List<Corridor> bodies)
+    {
+        // <b>바깥이 아니라 안쪽으로 쌓는다 — 그리고 이것이 이 함수의 요점이다.</b>
+        //
+        // 처음에는 능선 기준선에서 <b>더 바깥으로</b>(+0.15~0.95m) 쌓았다. 그런데 기준선은
+        // 이웃한 성벽의 <b>안쪽 면과 같은 자리</b>(둘 다 이격 offset)이므로, 바깥으로 쌓으면
+        // 곧 성벽 몸통 안이다 — 실측으로 Crag_05_Seam_B_00 은 밑동 9점 중 8점이 성벽 안이었고,
+        // 화면에서는 석축 한복판에서 바위가 튀어나온 것으로 보였다.
+        //
+        // 안쪽으로 쌓으면 <b>성벽 밑동 앞에 쌓인 돌</b>이 되어 뜻도 맞고 가려지지도 않는다.
+        // 안쪽은 시선이 낮으므로 크기를 그만큼 줄여야 하는데(가림 한계), 여기 값들은
+        // 카메라 쪽 변(slope 1.333)에서도 상한 아래다: 4.4m@2.9m · 3.0m@2.3m · 2.6m@1.5m
+        // 대비 상한 5.2 · 4.4 · 3.3m.
+        //
+        // <c>along</c> 은 끝점을 조금 넘어가 두 어휘가 <b>겹쳐 보이게</b> 한다. 넘김을
+        // 한 덩이 간격(4.79m)의 절반 안으로 묶는 이유는 그 밖이 능선의 다음 덩이 자리라서다
+        // (예전에 step·1.8 을 써서 Crag_05_Seam_A_02 가 Crag_05_01 과 같은 곳에 겹쳤다).
+        float step = BattleStageLayouts.RockLength * scale * 0.35f;
+        float[] along = { -step * 0.8f, -step * 0.2f, step * 0.55f };
+        float[] size = { 0.55f, 0.8f, 0.45f };
+        float[] inset = { 1.0f, 0.4f, 1.8f };
+
+        for (int i = 0; i < along.Length; i++)
+        {
+            float turn = Deterministic(prefix, i, 0);
+
+            // 경계선 안으로는 들어가지 않게 묶는다 — 들어가면 플레이어가 바위 안에서 멈춘다.
+            float depth = Mathf.Max(0.5f - offset, push - inset[i]);
+
+            Vector2 spot =
+                end + direction * (along[i] * sign) + outward * depth;
+
+            if (InsideAnyWall(bodies, spot, 0.4f))
+                continue;
+
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_{i:00}",
+                "SM_Rock9",
+                new Vector3(spot.x, 0f, spot.y),
+                turn * 360f,
+                Vector3.one * (scale * size[i])));
         }
     }
 
@@ -965,7 +1546,9 @@ public static class BattleStageDressingLayouts
     /// <para>스케일을 0.45~0.8 로 낮춰 <b>최대 2.8m</b> 로 묶는다. 원본 크기(3.55m)는 남동
     /// 3.8m 안쪽을 가릴 수 있어 플레이 영역에 두기 위험하다.</para>
     /// </summary>
-    static void AddRockCluster(DressingPlan plan, string prefix, Vector3 center, int count)
+    static void AddRockCluster(
+        DressingPlan plan, string prefix, Vector3 center, int count,
+        List<Corridor> bodies = null)
     {
         for (int i = 0; i < count; i++)
         {
@@ -976,11 +1559,18 @@ public static class BattleStageDressingLayouts
 
             Vector3 offset = new((spreadX - 0.5f) * 6f, 0f, (spreadZ - 0.5f) * 6f);
             float scale = 0.45f + size * 0.35f;
+            Vector3 spot = center + offset;
+
+            // <b>흩뿌린 자리가 성벽 안이면 건너뛴다.</b> 무리의 중심은 손으로 적지만
+            // 흔들림이 ±3m 라, 벽 근처에 둔 무리는 몇 개가 벽 안으로 들어간다 —
+            // 작은 바위(1.6~2.8m)가 석축 한복판에서 튀어나오면 큰 것보다 더 눈에 띈다.
+            if (InsideAnyWall(bodies, new Vector2(spot.x, spot.z), 0.6f))
+                continue;
 
             plan.Props.Add(new PropPlacement(
                 $"{prefix}_{i:00}",
                 "SM_Rock9",
-                center + offset,
+                spot,
                 turn * 360f,
                 new Vector3(scale, scale * 0.9f, scale)));
         }
