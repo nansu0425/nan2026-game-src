@@ -55,8 +55,11 @@ public sealed class EnemyHealthBar : MonoBehaviour
             transform.position.x,
             GetHeadHeight() + HeadOffset,
             transform.position.z);
+        // 모든 체력바를 카메라 화면과 평행하게 둔다. 체력바 위치에서 카메라
+        // 위치를 직접 바라보게 하면 화면 가장자리에서 서로 다른 방향으로 회전해
+        // 원근 투영상 바가 비스듬하게 보인다.
         canvas.transform.rotation = Quaternion.LookRotation(
-            targetCamera.transform.position - canvas.transform.position,
+            -targetCamera.transform.forward,
             targetCamera.transform.up);
     }
 
