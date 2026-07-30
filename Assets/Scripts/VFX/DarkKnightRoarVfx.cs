@@ -32,6 +32,7 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
     [SerializeField, Min(0f)] float echoDelay = 0.11f;
 
     [Header("Subtle crimson accent")]
+    [SerializeField] bool enableCrimsonRings;
     [SerializeField, ColorUsage(true, true)]
     Color ringColor = new(1.65f, 0.006f, 0.001f, 1f);
     [SerializeField, ColorUsage(true, true)]
@@ -336,9 +337,11 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
         mainRing.localScale =
             Vector3.one * ringRadius * 2f;
         float ringOpacity =
-            SmoothAppear(ringProgress, 0.075f) *
-            (1f - Mathf.SmoothStep(0.62f, 1f, ringProgress)) *
-            ringPeakOpacity;
+            enableCrimsonRings
+                ? SmoothAppear(ringProgress, 0.075f) *
+                  (1f - Mathf.SmoothStep(0.62f, 1f, ringProgress)) *
+                  ringPeakOpacity
+                : 0f;
         SetOpacity(mainRingRenderer, ringOpacity);
 
         float echoAge = visualAge - echoDelay;
@@ -353,7 +356,7 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
         echoRing.localScale =
             Vector3.one * echoRadius * 2f;
         float echoOpacity =
-            echoAge >= 0f
+            enableCrimsonRings && echoAge >= 0f
                 ? SmoothAppear(echoProgress, 0.09f) *
                   (1f - Mathf.SmoothStep(0.52f, 1f, echoProgress)) *
                   echoPeakOpacity
@@ -437,9 +440,11 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
     void SetAllRenderersEnabled(bool enabled)
     {
         if (mainRingRenderer != null)
-            mainRingRenderer.enabled = enabled;
+            mainRingRenderer.enabled =
+                enabled && enableCrimsonRings;
         if (echoRingRenderer != null)
-            echoRingRenderer.enabled = enabled;
+            echoRingRenderer.enabled =
+                enabled && enableCrimsonRings;
         if (groundBurstRenderer != null)
             groundBurstRenderer.enabled = enabled;
         if (chestFlashRenderer != null)

@@ -19,6 +19,10 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     const string MaskTextureName = "T_GroundImpact_BlockMask";
     const string NormalTextureName = "T_GroundImpact_BlockNormal";
     const string NoiseTextureName = "T_GroundImpact_Noise";
+    const string RockDebrisAlbedoResourcePath =
+        "VFX/GroundImpact/Dark/Textures/T_RockDebris_Gray_Albedo";
+    const string RockDebrisNormalResourcePath =
+        "VFX/GroundImpact/Dark/Textures/T_RockDebris_Gray_Normal";
     const float DependencyRetryInterval = 1f;
     const int MaximumRaycastHits = 12;
 
@@ -71,15 +75,17 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField, Range(0f, 1f)] float craterInteriorAo = 0.45f;
 
     [Header("Impact rock debris")]
-    [SerializeField] bool enableImpactDebris;
-    [SerializeField, Range(4, 32)] int debrisCount = 18;
+    [SerializeField] bool enableImpactDebris = true;
+    [SerializeField, Range(4, 32)] int debrisCount = 24;
+    [SerializeField, Range(2, 8)] int debrisPerRing = 4;
     [SerializeField, Min(0.01f)] float debrisMinimumSize = 0.1f;
     [SerializeField, Min(0.01f)] float debrisMaximumSize = 0.32f;
-    [SerializeField, Min(0f)] float debrisMinimumSpeed = 2.4f;
-    [SerializeField, Min(0f)] float debrisMaximumSpeed = 5.2f;
-    [SerializeField, Min(0f)] float debrisGravity = 2f;
+    [SerializeField, Min(0f)] float debrisMinimumSpeed = 3f;
+    [SerializeField, Min(0f)] float debrisMaximumSpeed = 5.4f;
+    [SerializeField, Min(0f)] float debrisOutwardSpeed = 1.35f;
+    [SerializeField, Min(0f)] float debrisGravity = 1.15f;
     [SerializeField] Color debrisColor =
-        new(0.09f, 0.065f, 0.055f, 1f);
+        new(0.82f, 0.84f, 0.86f, 1f);
 
     [Header("Ground projection")]
     [SerializeField] LayerMask groundLayers = 1 << GroundLayer;
@@ -180,9 +186,30 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField, Min(0.1f)]
     float impactDistortionMaximumRadius = 5.5f;
     [SerializeField, Range(0.01f, 0.4f)]
-    float impactDistortionRingWidth = 0.18f;
+    float impactDistortionRingWidth = 0.26f;
     [SerializeField, Range(0f, 0.15f)]
-    float impactDistortionStrength = 0.065f;
+    float impactDistortionStrength = 0.095f;
+    [SerializeField] Color refractionHighlightColor =
+        new(0.8f, 0.82f, 0.85f, 1f);
+    [SerializeField, Range(0f, 0.08f)]
+    float refractionHighlightStrength = 0.03f;
+
+    [Header("E linear crevasse distortion")]
+    [SerializeField] bool enableLinearCrevasseDistortion = true;
+    [SerializeField, Min(0.1f)]
+    float linearCrevassePulseSpacing = 1f;
+    [SerializeField, Min(0.1f)]
+    float linearCrevasseSpreadDistance = 4f;
+    [SerializeField, Min(0.05f)]
+    float linearCrevassePulseHalfLength = 0.45f;
+    [SerializeField, Min(0.05f)]
+    float linearCrevasseShellWidth = 0.24f;
+    [SerializeField, Min(0.05f)]
+    float linearCrevasseTravelDuration = 0.84f;
+    [SerializeField, Min(0.05f)]
+    float linearCrevassePulseDuration = 0.35f;
+    [SerializeField, Range(0f, 0.15f)]
+    float linearCrevasseDistortionStrength = 0.08f;
 
     [Header("Q roar shockwave distortion")]
     [SerializeField] bool enableRoarImpactDistortion = true;
@@ -192,9 +219,9 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField, Min(0.1f)]
     float roarImpactDistortionMaximumRadius = 5f;
     [SerializeField, Range(0.01f, 0.4f)]
-    float roarImpactDistortionRingWidth = 0.22f;
+    float roarImpactDistortionRingWidth = 0.28f;
     [SerializeField, Range(0f, 0.15f)]
-    float roarImpactDistortionStrength = 0.07f;
+    float roarImpactDistortionStrength = 0.1f;
 
     [Header("Impact screen flash")]
     [SerializeField] bool enableScreenFlash;
@@ -222,6 +249,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
 
     MannyMarkerSyncedLocomotion attackSource;
     WebGLTestPlayerController playerController;
+    DarkKnightEGroundSlashVfx groundSlashVfx;
     Transform sword;
     Transform runtimeRoot;
     Material runtimeMaterial;
@@ -296,6 +324,11 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     float activeImpactDistortionMaximumRadius;
     float activeImpactDistortionRingWidth;
     float activeImpactDistortionStrength;
+    Vector3 activeImpactDistortionGroundNormal = Vector3.up;
+    bool activeLinearCrevasseDistortion;
+    Vector3 activeLinearCrevasseForward = Vector3.forward;
+    float activeLinearCrevasseLength = 15f;
+    float activeLinearCrevasseTravelDuration = 0.42f;
     bool impactDistortionPending;
     bool impactDistortionActive;
     bool activeImpactDistortionIsRoar;
@@ -332,6 +365,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         public float RadialSeed;
         public bool ShockwaveActive;
         public ParticleSystem DebrisParticles;
+        public int DebrisEmittedCount;
     }
 
     public bool IsRuntimeReady => runtimeReady;
@@ -622,6 +656,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             0.05f,
             Mathf.Min(0.3f, 1f - craterRimRadiusRatio));
         debrisCount = Mathf.Clamp(debrisCount, 4, 32);
+        debrisPerRing = Mathf.Clamp(debrisPerRing, 2, 8);
         debrisMinimumSize = Mathf.Max(0.01f, debrisMinimumSize);
         debrisMaximumSize = Mathf.Max(
             debrisMinimumSize,
@@ -630,6 +665,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         debrisMaximumSpeed = Mathf.Max(
             debrisMinimumSpeed,
             debrisMaximumSpeed);
+        debrisOutwardSpeed = Mathf.Max(0f, debrisOutwardSpeed);
         debrisGravity = Mathf.Max(0f, debrisGravity);
         raycastHeight = Mathf.Max(0.5f, raycastHeight);
         raycastDistance = Mathf.Max(
@@ -732,6 +768,25 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 impactDistortionStrength,
                 0f,
                 0.15f);
+        refractionHighlightStrength =
+            Mathf.Clamp(refractionHighlightStrength, 0f, 0.08f);
+        linearCrevassePulseSpacing =
+            Mathf.Max(0.1f, linearCrevassePulseSpacing);
+        linearCrevasseSpreadDistance =
+            Mathf.Max(0.1f, linearCrevasseSpreadDistance);
+        linearCrevassePulseHalfLength =
+            Mathf.Max(0.05f, linearCrevassePulseHalfLength);
+        linearCrevasseShellWidth =
+            Mathf.Max(0.05f, linearCrevasseShellWidth);
+        linearCrevasseTravelDuration =
+            Mathf.Max(0.05f, linearCrevasseTravelDuration);
+        linearCrevassePulseDuration =
+            Mathf.Max(0.05f, linearCrevassePulseDuration);
+        linearCrevasseDistortionStrength =
+            Mathf.Clamp(
+                linearCrevasseDistortionStrength,
+                0f,
+                0.15f);
         roarImpactDistortionDelay =
             Mathf.Max(0f, roarImpactDistortionDelay);
         roarImpactDistortionDuration =
@@ -784,6 +839,9 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             playerController =
                 GetComponentInParent<WebGLTestPlayerController>();
         }
+        if (groundSlashVfx == null)
+            groundSlashVfx =
+                GetComponent<DarkKnightEGroundSlashVfx>();
         if (sword == null)
             sword = FindDescendantByName(transform, swordObjectName);
     }
@@ -987,6 +1045,12 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
 
         if (enableImpactDebris)
         {
+            Texture2D debrisAlbedo =
+                Resources.Load<Texture2D>(
+                    RockDebrisAlbedoResourcePath);
+            Texture2D debrisNormal =
+                Resources.Load<Texture2D>(
+                    RockDebrisNormalResourcePath);
             Shader debrisShader = Shader.Find(
                 "Universal Render Pipeline/Lit");
             if (debrisShader == null)
@@ -1004,9 +1068,28 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 runtimeDebrisMaterial.SetColor(
                     "_BaseColor",
                     debrisColor);
+                if (debrisAlbedo != null)
+                {
+                    runtimeDebrisMaterial.SetTexture(
+                        "_BaseMap",
+                        debrisAlbedo);
+                }
+                if (debrisNormal != null)
+                {
+                    runtimeDebrisMaterial.SetTexture(
+                        "_BumpMap",
+                        debrisNormal);
+                    runtimeDebrisMaterial.SetFloat(
+                        "_BumpScale",
+                        0.42f);
+                    runtimeDebrisMaterial.EnableKeyword(
+                        "_NORMALMAP");
+                }
+                runtimeDebrisMaterial.SetFloat("_Metallic", 0f);
                 runtimeDebrisMaterial.SetFloat(
                     "_Smoothness",
-                    0.08f);
+                    0.14f);
+                runtimeDebrisMaterial.enableInstancing = true;
             }
             runtimeDebrisMesh = CreateDebrisMesh();
         }
@@ -1336,13 +1419,11 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         ParticleSystem.MainModule main = particles.main;
         main.loop = false;
         main.playOnAwake = false;
-        main.duration = 1f;
+        main.duration = Mathf.Max(1f, growthDuration + 0.1f);
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.maxParticles = 32;
         main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 1.05f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(
-            debrisMinimumSpeed,
-            debrisMaximumSpeed);
+        main.startSpeed = 0f;
         main.startSize = new ParticleSystem.MinMaxCurve(
             debrisMinimumSize,
             debrisMaximumSize);
@@ -1355,10 +1436,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         emission.enabled = false;
 
         ParticleSystem.ShapeModule shape = particles.shape;
-        shape.enabled = true;
-        shape.shapeType = ParticleSystemShapeType.Hemisphere;
-        shape.radius = 0.42f;
-        shape.randomDirectionAmount = 0.18f;
+        shape.enabled = false;
 
         ParticleSystem.RotationOverLifetimeModule rotation =
             particles.rotationOverLifetime;
@@ -1386,7 +1464,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             name = "DarkImpactDebris_RuntimeMesh",
             hideFlags = HideFlags.DontSave
         };
-        mesh.vertices = new[]
+        Vector3[] corners =
         {
             new Vector3(-0.62f, -0.34f, -0.48f),
             new Vector3(0.53f, -0.29f, -0.57f),
@@ -1397,21 +1475,52 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             new Vector3(0.47f, 0.38f, 0.34f),
             new Vector3(-0.31f, 0.47f, 0.39f)
         };
-        mesh.triangles = new[]
+        int[] faceCorners =
         {
-            0, 2, 1, 0, 3, 2,
-            4, 5, 6, 4, 6, 7,
-            0, 1, 5, 0, 5, 4,
-            1, 2, 6, 1, 6, 5,
-            2, 3, 7, 2, 7, 6,
-            3, 0, 4, 3, 4, 7
+            0, 3, 2, 1,
+            4, 5, 6, 7,
+            0, 1, 5, 4,
+            1, 2, 6, 5,
+            2, 3, 7, 6,
+            3, 0, 4, 7
         };
+        Vector2[] faceUvs =
+        {
+            new(0f, 0f),
+            new(0f, 1f),
+            new(1f, 1f),
+            new(1f, 0f)
+        };
+        Vector3[] vertices = new Vector3[24];
+        Vector2[] uvs = new Vector2[24];
+        int[] triangles = new int[36];
+        for (int face = 0; face < 6; face++)
+        {
+            int vertexStart = face * 4;
+            int triangleStart = face * 6;
+            for (int corner = 0; corner < 4; corner++)
+            {
+                vertices[vertexStart + corner] =
+                    corners[faceCorners[vertexStart + corner]];
+                uvs[vertexStart + corner] = faceUvs[corner];
+            }
+            triangles[triangleStart] = vertexStart;
+            triangles[triangleStart + 1] = vertexStart + 1;
+            triangles[triangleStart + 2] = vertexStart + 2;
+            triangles[triangleStart + 3] = vertexStart;
+            triangles[triangleStart + 4] = vertexStart + 2;
+            triangles[triangleStart + 5] = vertexStart + 3;
+        }
+        mesh.vertices = vertices;
+        mesh.uv = uvs;
+        mesh.triangles = triangles;
         mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
         mesh.RecalculateBounds();
         return mesh;
     }
 
-    void EmitImpactDebris(ScorchInstance instance)
+    void BeginImpactDebris(ScorchInstance instance)
     {
         if (!enableImpactDebris ||
             instance?.DebrisParticles == null ||
@@ -1422,8 +1531,112 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         }
 
         instance.DebrisParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-        instance.DebrisParticles.Emit(debrisCount);
+        instance.DebrisEmittedCount = 0;
         instance.DebrisParticles.Play();
+    }
+
+    void UpdateImpactDebris(
+        ScorchInstance instance,
+        float age)
+    {
+        if (!enableImpactDebris ||
+            instance?.DebrisParticles == null ||
+            instance.DebrisEmittedCount >= debrisCount)
+        {
+            return;
+        }
+
+        int particlesPerRing = Mathf.Clamp(debrisPerRing, 2, 8);
+        int ringCount = Mathf.CeilToInt(
+            debrisCount / (float)particlesPerRing);
+        float progress = Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.Clamp01(age / Mathf.Max(growthDuration, 0.01f)));
+        int revealedRingCount = Mathf.Min(
+            ringCount,
+            Mathf.FloorToInt(progress * ringCount + 0.0001f));
+        int targetParticleCount = Mathf.Min(
+            debrisCount,
+            revealedRingCount * particlesPerRing);
+
+        Transform ownerRoot =
+            playerController != null
+                ? playerController.transform
+                : transform.root;
+        int seed = Mathf.RoundToInt(instance.RadialSeed * 10000f);
+        while (instance.DebrisEmittedCount < targetParticleCount)
+        {
+            int particleIndex = instance.DebrisEmittedCount++;
+            int ringIndex = particleIndex / particlesPerRing;
+            int particleInRing = particleIndex % particlesPerRing;
+            float ringProgress =
+                (ringIndex + 1f) / Mathf.Max(ringCount, 1);
+            float ringRotation =
+                Hash01(ringIndex, seed, 11) * Mathf.PI * 2f;
+            float angle =
+                ringRotation +
+                particleInRing *
+                (Mathf.PI * 2f / particlesPerRing) +
+                (Hash01(particleIndex, seed, 12) - 0.5f) * 0.35f;
+            Vector3 radialDirection =
+                instance.Transform.right * Mathf.Cos(angle) +
+                instance.Transform.forward * Mathf.Sin(angle);
+            radialDirection.Normalize();
+            float radiusJitter = Mathf.Lerp(
+                0.88f,
+                1.08f,
+                Hash01(particleIndex, seed, 13));
+            Vector3 probe =
+                instance.Transform.position +
+                radialDirection *
+                (circularCrackRadius * ringProgress * radiusJitter);
+
+            Vector3 position =
+                probe + instance.Transform.up * (surfaceOffset + 0.025f);
+            Vector3 normal = instance.Transform.up;
+            if (TryFindGroundHit(probe, ownerRoot, out RaycastHit hit))
+            {
+                position =
+                    hit.point + hit.normal * (surfaceOffset + 0.025f);
+                normal = hit.normal;
+                radialDirection = Vector3.ProjectOnPlane(
+                    radialDirection,
+                    normal).normalized;
+            }
+
+            float upwardSpeed = Mathf.Lerp(
+                debrisMinimumSpeed,
+                debrisMaximumSpeed,
+                Hash01(particleIndex, seed, 14));
+            float outwardSpeed =
+                debrisOutwardSpeed *
+                Mathf.Lerp(
+                    0.65f,
+                    1.25f,
+                    Hash01(particleIndex, seed, 15));
+            ParticleSystem.EmitParams emitParams = new()
+            {
+                position = position,
+                velocity =
+                    normal * upwardSpeed +
+                    radialDirection * outwardSpeed,
+                startLifetime = Mathf.Lerp(
+                    0.62f,
+                    1.05f,
+                    Hash01(particleIndex, seed, 16)),
+                startSize = Mathf.Lerp(
+                    debrisMinimumSize,
+                    debrisMaximumSize,
+                    Hash01(particleIndex, seed, 17)),
+                rotation =
+                    Hash01(particleIndex, seed, 18) *
+                    Mathf.PI * 2f,
+                startColor = Color.white,
+                applyShapeToPosition = false
+            };
+            instance.DebrisParticles.Emit(emitParams, 1);
+        }
     }
 
     void UpdateSkillImpactTrigger()
@@ -1578,7 +1791,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         instance.RadialBoltObject.SetActive(true);
         instance.RadialBoltRenderer.enabled =
             enableRadialGroundBoltRendering;
-        EmitImpactDebris(instance);
+        BeginImpactDebris(instance);
         ApplyInstanceProperties(instance, 0f);
         ApplyShockwaveProperties(instance, 0f);
 
@@ -1912,7 +2125,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             impactDistortionMaximumRadius,
             impactDistortionRingWidth,
             impactDistortionStrength,
-            false);
+            false,
+            lastImpactAnchorNormal);
     }
 
     public bool PlayRoarImpactDistortion(Vector3 worldPosition)
@@ -1934,6 +2148,18 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
 
         impactFrameWorldPosition = worldPosition;
         lastImpactFrameUsedSwordContact = false;
+        Vector3 groundNormal = Vector3.up;
+        Transform ownerRoot =
+            playerController != null
+                ? playerController.transform
+                : transform.root;
+        if (TryFindGroundHit(
+                worldPosition,
+                ownerRoot,
+                out RaycastHit groundHit))
+        {
+            groundNormal = groundHit.normal;
+        }
         PlayImpactDistortion(
             Time.unscaledTime,
             roarImpactDistortionDelay,
@@ -1941,7 +2167,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             roarImpactDistortionMaximumRadius,
             roarImpactDistortionRingWidth,
             roarImpactDistortionStrength,
-            true);
+            true,
+            groundNormal);
         return impactDistortionPending || impactDistortionActive;
     }
 
@@ -1952,7 +2179,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         float maximumRadius,
         float ringWidth,
         float strength,
-        bool isRoar)
+        bool isRoar,
+        Vector3 groundNormal)
     {
         if (!HasVefectsImpactDistortionAssets)
             return;
@@ -1976,6 +2204,34 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         activeImpactDistortionStrength =
             Mathf.Clamp(strength, 0f, 0.15f);
         activeImpactDistortionIsRoar = isRoar;
+        activeImpactDistortionGroundNormal =
+            groundNormal.sqrMagnitude > 0.0001f
+                ? groundNormal.normalized
+                : Vector3.up;
+        activeLinearCrevasseDistortion =
+            !isRoar && enableLinearCrevasseDistortion;
+        Vector3 linearForward = Vector3.ProjectOnPlane(
+            lastSpawnForward,
+            activeImpactDistortionGroundNormal);
+        if (linearForward.sqrMagnitude <= 0.0001f &&
+            playerController != null)
+        {
+            linearForward = Vector3.ProjectOnPlane(
+                playerController.transform.forward,
+                activeImpactDistortionGroundNormal);
+        }
+        activeLinearCrevasseForward =
+            linearForward.sqrMagnitude > 0.0001f
+                ? linearForward.normalized
+                : Vector3.forward;
+        activeLinearCrevasseLength =
+            groundSlashVfx != null
+                ? groundSlashVfx.TravelDistance
+                : forwardLength;
+        activeLinearCrevasseTravelDuration =
+            groundSlashVfx != null
+                ? groundSlashVfx.TravelDuration
+                : linearCrevasseTravelDuration;
         currentImpactDistortionProgress = 0f;
         currentImpactDistortionOpacity = 0f;
         currentImpactDistortionMaximumScreenRadius = 0f;
@@ -1994,7 +2250,34 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         float age = Mathf.Max(
             0f,
             currentTime - impactDistortionPulseStartTime);
-        if (age < activeImpactDistortionDelay)
+        float linearTravelDuration = Mathf.Max(
+            0.05f,
+            activeLinearCrevasseTravelDuration);
+        float linearAge = Mathf.Max(
+            0f,
+            age - activeImpactDistortionDelay);
+        float linearTotalDuration =
+            linearTravelDuration +
+            Mathf.Max(0.05f, linearCrevassePulseDuration);
+        bool linearRunning =
+            activeLinearCrevasseDistortion &&
+            age >= activeImpactDistortionDelay &&
+            linearAge < linearTotalDuration;
+        float linearTimeline =
+            linearAge / linearTravelDuration;
+        float linearOpacity = linearRunning ? 1f : 0f;
+
+        bool circularStarted =
+            age >= activeImpactDistortionDelay;
+        float progress = circularStarted
+            ? Mathf.Clamp01(
+                (age - activeImpactDistortionDelay) /
+                Mathf.Max(activeImpactDistortionDuration, 0.001f))
+            : 0f;
+        bool circularRunning =
+            circularStarted && progress < 1f;
+        float circularOpacity = circularRunning ? 1f : 0f;
+        if (!circularStarted && !linearRunning)
         {
             currentImpactDistortionProgress = 0f;
             currentImpactDistortionOpacity = 0f;
@@ -2003,11 +2286,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             DarkKnightImpactDistortionRuntime.Clear(this);
             return;
         }
-
-        float progress = Mathf.Clamp01(
-            (age - activeImpactDistortionDelay) /
-            Mathf.Max(activeImpactDistortionDuration, 0.001f));
-        if (progress >= 1f)
+        if (!circularRunning && !linearRunning)
         {
             StopImpactDistortion();
             return;
@@ -2047,6 +2326,60 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             maximumScreenRadius,
             0.001f,
             2f);
+        bool hasGroundProjection =
+            TryBuildGroundProjectionAxes(
+                camera,
+                impactFrameWorldPosition,
+                activeImpactDistortionGroundNormal,
+                activeImpactDistortionMaximumRadius,
+                out Vector2 groundAxisRight,
+                out Vector2 groundAxisForward,
+                out Vector3 groundWorldRight,
+                out Vector3 groundWorldForward);
+        Vector2 linearDirection = Vector2.up;
+        if (hasGroundProjection &&
+            activeLinearCrevasseDistortion)
+        {
+            linearDirection = new Vector2(
+                Vector3.Dot(
+                    activeLinearCrevasseForward,
+                    groundWorldRight),
+                Vector3.Dot(
+                    activeLinearCrevasseForward,
+                    groundWorldForward));
+            if (linearDirection.sqrMagnitude > 0.0001f)
+                linearDirection.Normalize();
+            else
+                linearDirection = Vector2.up;
+        }
+        float supportRadius = maximumScreenRadius;
+        if (hasGroundProjection)
+        {
+            Vector2 aspectScale =
+                new(currentImpactFrameAspect, 1f);
+            supportRadius = Mathf.Max(
+                Vector2.Scale(
+                    groundAxisRight,
+                    aspectScale).magnitude,
+                Vector2.Scale(
+                    groundAxisForward,
+                    aspectScale).magnitude);
+            if (activeLinearCrevasseDistortion)
+            {
+                float linearLengthRatio =
+                    activeLinearCrevasseLength /
+                    Mathf.Max(
+                        activeImpactDistortionMaximumRadius,
+                        0.1f);
+                supportRadius *= Mathf.Max(
+                    1f,
+                    linearLengthRatio +
+                    linearCrevasseSpreadDistance /
+                    Mathf.Max(
+                        activeImpactDistortionMaximumRadius,
+                        0.1f));
+            }
+        }
 
         Vector2 closestViewportPoint = new(
             Mathf.Clamp01(currentImpactFrameViewportCenter.x),
@@ -2060,14 +2393,17 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         bool visible =
             viewportPoint.z >= camera.nearClipPlane &&
             viewportPoint.z <= camera.farClipPlane &&
-            IsFinite(maximumScreenRadius) &&
+            IsFinite(supportRadius) &&
             aspectSupportDelta.sqrMagnitude <=
-            maximumScreenRadius * maximumScreenRadius;
+            supportRadius * supportRadius;
 
         currentImpactDistortionProgress = progress;
-        currentImpactDistortionOpacity = 1f - progress;
+        currentImpactDistortionOpacity =
+            Mathf.Max(
+                circularRunning ? 1f - progress : 0f,
+                linearOpacity);
         currentImpactDistortionMaximumScreenRadius =
-            maximumScreenRadius;
+            supportRadius;
         impactDistortionPending = false;
         impactDistortionActive = visible;
         if (!visible)
@@ -2083,11 +2419,54 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 Camera = camera,
                 Center = currentImpactFrameViewportCenter,
                 Aspect = currentImpactFrameAspect,
+                GroundAxisRight = groundAxisRight,
+                GroundAxisForward = groundAxisForward,
+                UseGroundProjection = hasGroundProjection,
                 Progress = progress,
-                Opacity = 1f,
+                Opacity = circularOpacity,
                 MaximumRadius = maximumScreenRadius,
                 RingWidth = activeImpactDistortionRingWidth,
                 Strength = activeImpactDistortionStrength,
+                RefractionHighlightColor =
+                    refractionHighlightColor,
+                RefractionHighlightStrength =
+                    refractionHighlightStrength,
+                LinearEnabled =
+                    hasGroundProjection &&
+                    activeLinearCrevasseDistortion,
+                LinearDirection = linearDirection,
+                LinearProgress = linearTimeline,
+                LinearOpacity = linearOpacity,
+                LinearLengthRatio =
+                    activeLinearCrevasseLength /
+                    Mathf.Max(
+                        activeImpactDistortionMaximumRadius,
+                        0.1f),
+                LinearPulseSpacingRatio =
+                    linearCrevassePulseSpacing /
+                    Mathf.Max(
+                        activeImpactDistortionMaximumRadius,
+                        0.1f),
+                LinearSpreadRatio =
+                    linearCrevasseSpreadDistance /
+                    Mathf.Max(
+                        activeImpactDistortionMaximumRadius,
+                        0.1f),
+                LinearPulseHalfLengthRatio =
+                    linearCrevassePulseHalfLength /
+                    Mathf.Max(
+                        activeImpactDistortionMaximumRadius,
+                        0.1f),
+                LinearShellWidthRatio =
+                    linearCrevasseShellWidth /
+                    Mathf.Max(
+                        activeImpactDistortionMaximumRadius,
+                        0.1f),
+                LinearPulseDurationRatio =
+                    linearCrevassePulseDuration /
+                    linearTravelDuration,
+                LinearStrength =
+                    linearCrevasseDistortionStrength,
                 Seed = impactDistortionSeed,
                 BaseTexture =
                     vefectsDistortionBaseTexture,
@@ -2102,11 +2481,99 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             });
     }
 
+    static bool TryBuildGroundProjectionAxes(
+        Camera camera,
+        Vector3 center,
+        Vector3 groundNormal,
+        float worldRadius,
+        out Vector2 rightAxis,
+        out Vector2 forwardAxis,
+        out Vector3 worldRight,
+        out Vector3 worldForward)
+    {
+        rightAxis = Vector2.zero;
+        forwardAxis = Vector2.zero;
+        worldRight = Vector3.right;
+        worldForward = Vector3.forward;
+        if (camera == null ||
+            worldRadius <= 0f ||
+            groundNormal.sqrMagnitude <= 0.0001f)
+        {
+            return false;
+        }
+
+        groundNormal.Normalize();
+        Vector3 groundRight = Vector3.ProjectOnPlane(
+            camera.transform.right,
+            groundNormal);
+        if (groundRight.sqrMagnitude <= 0.0001f)
+        {
+            groundRight = Vector3.Cross(
+                groundNormal,
+                camera.transform.forward);
+        }
+        if (groundRight.sqrMagnitude <= 0.0001f)
+            return false;
+        groundRight.Normalize();
+
+        Vector3 groundForward =
+            Vector3.Cross(groundNormal, groundRight);
+        if (groundForward.sqrMagnitude <= 0.0001f)
+            return false;
+        groundForward.Normalize();
+        worldRight = groundRight;
+        worldForward = groundForward;
+
+        Vector3 rightPositive = camera.WorldToViewportPoint(
+            center + groundRight * worldRadius);
+        Vector3 rightNegative = camera.WorldToViewportPoint(
+            center - groundRight * worldRadius);
+        Vector3 forwardPositive = camera.WorldToViewportPoint(
+            center + groundForward * worldRadius);
+        Vector3 forwardNegative = camera.WorldToViewportPoint(
+            center - groundForward * worldRadius);
+        if (!IsUsableProjection(rightPositive, camera) ||
+            !IsUsableProjection(rightNegative, camera) ||
+            !IsUsableProjection(forwardPositive, camera) ||
+            !IsUsableProjection(forwardNegative, camera))
+        {
+            return false;
+        }
+
+        rightAxis = new Vector2(
+            rightPositive.x - rightNegative.x,
+            rightPositive.y - rightNegative.y) * 0.5f;
+        forwardAxis = new Vector2(
+            forwardPositive.x - forwardNegative.x,
+            forwardPositive.y - forwardNegative.y) * 0.5f;
+        float determinant =
+            rightAxis.x * forwardAxis.y -
+            forwardAxis.x * rightAxis.y;
+        return IsFinite(rightAxis.x) &&
+               IsFinite(rightAxis.y) &&
+               IsFinite(forwardAxis.x) &&
+               IsFinite(forwardAxis.y) &&
+               rightAxis.sqrMagnitude > 0.0000001f &&
+               forwardAxis.sqrMagnitude > 0.0000001f &&
+               Mathf.Abs(determinant) > 0.0000001f;
+    }
+
+    static bool IsUsableProjection(
+        Vector3 viewportPoint,
+        Camera camera)
+    {
+        return viewportPoint.z >= camera.nearClipPlane &&
+               viewportPoint.z <= camera.farClipPlane &&
+               IsFinite(viewportPoint.x) &&
+               IsFinite(viewportPoint.y);
+    }
+
     void StopImpactDistortion()
     {
         DarkKnightImpactDistortionRuntime.Clear(this);
         impactDistortionPending = false;
         impactDistortionActive = false;
+        activeLinearCrevasseDistortion = false;
         currentImpactDistortionProgress = 0f;
         currentImpactDistortionOpacity = 0f;
         currentImpactDistortionMaximumScreenRadius = 0f;
@@ -2526,6 +2993,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
 
             ApplyInstanceProperties(instance, age);
             UpdateShockwaveInstance(instance, age);
+            UpdateImpactDebris(instance, age);
         }
     }
 
@@ -2714,6 +3182,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 ParticleSystemStopBehavior.StopEmittingAndClear);
         }
         instance.Active = false;
+        instance.DebrisEmittedCount = 0;
         if (instance.Renderer != null)
             instance.Renderer.enabled = false;
         if (instance.GameObject != null)

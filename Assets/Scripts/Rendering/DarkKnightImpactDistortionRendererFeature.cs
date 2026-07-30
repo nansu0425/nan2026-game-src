@@ -10,11 +10,27 @@ public struct DarkKnightImpactDistortionData
     public Camera Camera;
     public Vector2 Center;
     public float Aspect;
+    public Vector2 GroundAxisRight;
+    public Vector2 GroundAxisForward;
+    public bool UseGroundProjection;
     public float Progress;
     public float Opacity;
     public float MaximumRadius;
     public float RingWidth;
     public float Strength;
+    public Color RefractionHighlightColor;
+    public float RefractionHighlightStrength;
+    public bool LinearEnabled;
+    public Vector2 LinearDirection;
+    public float LinearProgress;
+    public float LinearOpacity;
+    public float LinearLengthRatio;
+    public float LinearPulseSpacingRatio;
+    public float LinearSpreadRatio;
+    public float LinearPulseHalfLengthRatio;
+    public float LinearShellWidthRatio;
+    public float LinearPulseDurationRatio;
+    public float LinearStrength;
     public float Seed;
     public Texture BaseTexture;
     public Texture IntensityMask;
@@ -42,9 +58,11 @@ public static class DarkKnightImpactDistortionRuntime
         hasCurrent =
             data.Owner != null &&
             data.Camera != null &&
-            data.Opacity > 0.0001f &&
-            data.Progress >= 0f &&
-            data.Progress < 1f;
+            ((data.Opacity > 0.0001f &&
+              data.Progress >= 0f &&
+              data.Progress < 1f) ||
+             (data.LinearEnabled &&
+              data.LinearOpacity > 0.0001f));
     }
 
     public static bool TryGet(
@@ -165,12 +183,44 @@ public sealed class DarkKnightImpactDistortionRendererFeature
             Shader.PropertyToID("_ImpactCenter");
         static readonly int ImpactAspectProperty =
             Shader.PropertyToID("_ImpactAspect");
+        static readonly int GroundAxisRightProperty =
+            Shader.PropertyToID("_GroundAxisRight");
+        static readonly int GroundAxisForwardProperty =
+            Shader.PropertyToID("_GroundAxisForward");
+        static readonly int UseGroundProjectionProperty =
+            Shader.PropertyToID("_UseGroundProjection");
         static readonly int MaximumRadiusProperty =
             Shader.PropertyToID("_MaximumRadius");
         static readonly int RingWidthProperty =
             Shader.PropertyToID("_RingWidth");
         static readonly int StrengthProperty =
             Shader.PropertyToID("_DistortionStrength");
+        static readonly int RefractionHighlightColorProperty =
+            Shader.PropertyToID("_RefractionHighlightColor");
+        static readonly int RefractionHighlightStrengthProperty =
+            Shader.PropertyToID("_RefractionHighlightStrength");
+        static readonly int LinearEnabledProperty =
+            Shader.PropertyToID("_LinearEnabled");
+        static readonly int LinearDirectionProperty =
+            Shader.PropertyToID("_LinearDirection");
+        static readonly int LinearProgressProperty =
+            Shader.PropertyToID("_LinearProgress");
+        static readonly int LinearOpacityProperty =
+            Shader.PropertyToID("_LinearOpacity");
+        static readonly int LinearLengthRatioProperty =
+            Shader.PropertyToID("_LinearLengthRatio");
+        static readonly int LinearPulseSpacingRatioProperty =
+            Shader.PropertyToID("_LinearPulseSpacingRatio");
+        static readonly int LinearSpreadRatioProperty =
+            Shader.PropertyToID("_LinearSpreadRatio");
+        static readonly int LinearPulseHalfLengthRatioProperty =
+            Shader.PropertyToID("_LinearPulseHalfLengthRatio");
+        static readonly int LinearShellWidthRatioProperty =
+            Shader.PropertyToID("_LinearShellWidthRatio");
+        static readonly int LinearPulseDurationRatioProperty =
+            Shader.PropertyToID("_LinearPulseDurationRatio");
+        static readonly int LinearStrengthProperty =
+            Shader.PropertyToID("_LinearDistortionStrength");
         static readonly int SeedProperty =
             Shader.PropertyToID("_Seed");
 
@@ -312,6 +362,23 @@ public sealed class DarkKnightImpactDistortionRendererFeature
             material.SetFloat(
                 ImpactAspectProperty,
                 data.Aspect);
+            material.SetVector(
+                GroundAxisRightProperty,
+                new Vector4(
+                    data.GroundAxisRight.x,
+                    data.GroundAxisRight.y,
+                    0f,
+                    0f));
+            material.SetVector(
+                GroundAxisForwardProperty,
+                new Vector4(
+                    data.GroundAxisForward.x,
+                    data.GroundAxisForward.y,
+                    0f,
+                    0f));
+            material.SetFloat(
+                UseGroundProjectionProperty,
+                data.UseGroundProjection ? 1f : 0f);
             material.SetFloat(
                 MaximumRadiusProperty,
                 data.MaximumRadius);
@@ -321,6 +388,49 @@ public sealed class DarkKnightImpactDistortionRendererFeature
             material.SetFloat(
                 StrengthProperty,
                 data.Strength);
+            material.SetColor(
+                RefractionHighlightColorProperty,
+                data.RefractionHighlightColor);
+            material.SetFloat(
+                RefractionHighlightStrengthProperty,
+                data.RefractionHighlightStrength);
+            material.SetFloat(
+                LinearEnabledProperty,
+                data.LinearEnabled ? 1f : 0f);
+            material.SetVector(
+                LinearDirectionProperty,
+                new Vector4(
+                    data.LinearDirection.x,
+                    data.LinearDirection.y,
+                    0f,
+                    0f));
+            material.SetFloat(
+                LinearProgressProperty,
+                data.LinearProgress);
+            material.SetFloat(
+                LinearOpacityProperty,
+                data.LinearOpacity);
+            material.SetFloat(
+                LinearLengthRatioProperty,
+                data.LinearLengthRatio);
+            material.SetFloat(
+                LinearPulseSpacingRatioProperty,
+                data.LinearPulseSpacingRatio);
+            material.SetFloat(
+                LinearSpreadRatioProperty,
+                data.LinearSpreadRatio);
+            material.SetFloat(
+                LinearPulseHalfLengthRatioProperty,
+                data.LinearPulseHalfLengthRatio);
+            material.SetFloat(
+                LinearShellWidthRatioProperty,
+                data.LinearShellWidthRatio);
+            material.SetFloat(
+                LinearPulseDurationRatioProperty,
+                data.LinearPulseDurationRatio);
+            material.SetFloat(
+                LinearStrengthProperty,
+                data.LinearStrength);
             material.SetFloat(SeedProperty, data.Seed);
             material.SetTexture(
                 "_BaseTexture",

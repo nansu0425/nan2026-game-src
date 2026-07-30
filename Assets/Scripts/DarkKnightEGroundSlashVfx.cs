@@ -27,9 +27,11 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
     const string NoiseResourcePath =
         "VFX/GroundImpact/Dark/Textures/T_GroundImpact_Noise";
     const string SlashRibbonResourcePath =
-        "VFX/SlashTrail/Dark/Textures/T_slash_Ribbon";
-    const string SlashRibbonDetailResourcePath =
-        "VFX/SlashTrail/Dark/Textures/T_slash_Ribbon_01";
+        "VFX/SlashTrail/Dark/Textures/T_EGroundSlash_FilledFin";
+    const string RockDebrisAlbedoResourcePath =
+        "VFX/GroundImpact/Dark/Textures/T_RockDebris_Gray_Albedo";
+    const string RockDebrisNormalResourcePath =
+        "VFX/GroundImpact/Dark/Textures/T_RockDebris_Gray_Normal";
 
     const int InteriorRenderQueue = 1998;
     const int DepthMaskRenderQueue = 1999;
@@ -64,22 +66,17 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
 
     [Header("Travelling ground slash")]
     [SerializeField, Min(0.1f)] float travelDistance = 15f;
-    [SerializeField, Min(0.05f)] float travelDuration = 0.42f;
+    [SerializeField, Min(0.05f)] float travelDuration = 0.84f;
     [SerializeField, Min(0.1f)] float slashRadius = 1f;
-    [SerializeField, Min(0.02f)] float slashThickness = 0.22f;
-    [SerializeField, Min(0.01f)] float slashDepth = 0.12f;
-    [SerializeField, Range(8, 40)] int slashSegments = 24;
     [SerializeField, Min(1f)] float slashMaximumScale = 4f;
-    [SerializeField, Range(0f, 1f)] float slashCameraFacing = 0f;
+    [SerializeField, Range(0f, 1f)] float slashCameraFacing = 0.05f;
     [SerializeField, Min(0f)] float slashSurfaceOffset = 0.035f;
     [SerializeField] Vector3 slashBladeBaseLocalPosition =
         new(0f, 0f, 0.2f);
     [SerializeField] Vector3 slashBladeTipLocalPosition =
         new(0f, 0f, 1.2f);
     [SerializeField, Min(0.1f)] float fallbackSlashInitialSize = 1f;
-    [SerializeField] Color slashColor =
-        new(8f, 0.18f, 0.018f, 1f);
-    [SerializeField, Min(0f)] float slashEmissionIntensity = 2.4f;
+    [SerializeField, Min(0f)] float slashEmissionIntensity = 1.15f;
 
     [Header("Depth-masked linear crevasse")]
     [SerializeField, Min(0.2f)] float crevasseHalfWidth = 2.15f;
@@ -109,6 +106,21 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
     [SerializeField, Min(0.05f)] float fadeDuration = 1f;
     [SerializeField, Range(1, 6)] int maximumActiveCrevasses = 4;
 
+    [Header("Crevasse rock debris")]
+    [SerializeField] bool enableCrevasseDebris = true;
+    [SerializeField, Min(0.2f)] float debrisSpacing = 0.6f;
+    [SerializeField, Range(1, 4)] int debrisPerStep = 2;
+    [SerializeField, Range(0f, 1f)] float debrisLateralMinimum = 0.2f;
+    [SerializeField, Range(0f, 1f)] float debrisLateralMaximum = 0.7f;
+    [SerializeField, Min(0.01f)] float debrisMinimumSize = 0.09f;
+    [SerializeField, Min(0.01f)] float debrisMaximumSize = 0.28f;
+    [SerializeField, Min(0f)] float debrisMinimumUpwardSpeed = 2.8f;
+    [SerializeField, Min(0f)] float debrisMaximumUpwardSpeed = 5.2f;
+    [SerializeField, Min(0f)] float debrisOutwardSpeed = 1.25f;
+    [SerializeField, Min(0f)] float debrisGravity = 1.15f;
+    [SerializeField] Color debrisColor =
+        new(0.82f, 0.84f, 0.86f, 1f);
+
     [Header("Ground projection")]
     [SerializeField] LayerMask groundLayers = 1 << 6;
     [SerializeField, Min(0.1f)] float raycastHeight = 5f;
@@ -127,7 +139,9 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
     Material interiorMaterial;
     Material edgeMaterial;
     Material slashMaterial;
+    Material debrisMaterial;
     Mesh sharedSlashMesh;
+    Mesh sharedDebrisMesh;
     Vector2[] holeProfile;
     SlashInstance[] instances;
     bool runtimeReady;
@@ -167,6 +181,9 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         public Vector3 Origin;
         public Vector3 Forward;
         public Vector3 SurfaceNormal;
+        public ParticleSystem DebrisParticles;
+        public float NextDebrisDistance;
+        public int DebrisStepIndex;
     }
 
     float ImpactTime =>
@@ -236,12 +253,6 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         travelDistance = Mathf.Max(0.1f, travelDistance);
         travelDuration = Mathf.Max(0.05f, travelDuration);
         slashRadius = Mathf.Max(0.1f, slashRadius);
-        slashThickness = Mathf.Clamp(
-            slashThickness,
-            0.02f,
-            slashRadius * 0.9f);
-        slashDepth = Mathf.Max(0.01f, slashDepth);
-        slashSegments = Mathf.Clamp(slashSegments, 8, 40);
         slashMaximumScale = Mathf.Max(1f, slashMaximumScale);
         slashCameraFacing = Mathf.Clamp01(slashCameraFacing);
         slashSurfaceOffset = Mathf.Max(0f, slashSurfaceOffset);
@@ -274,6 +285,26 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         fadeDuration = Mathf.Max(0.05f, fadeDuration);
         maximumActiveCrevasses =
             Mathf.Clamp(maximumActiveCrevasses, 1, 6);
+
+        debrisSpacing = Mathf.Max(0.2f, debrisSpacing);
+        debrisPerStep = Mathf.Clamp(debrisPerStep, 1, 4);
+        debrisLateralMinimum =
+            Mathf.Clamp01(debrisLateralMinimum);
+        debrisLateralMaximum = Mathf.Clamp(
+            debrisLateralMaximum,
+            debrisLateralMinimum,
+            1f);
+        debrisMinimumSize = Mathf.Max(0.01f, debrisMinimumSize);
+        debrisMaximumSize = Mathf.Max(
+            debrisMinimumSize,
+            debrisMaximumSize);
+        debrisMinimumUpwardSpeed =
+            Mathf.Max(0f, debrisMinimumUpwardSpeed);
+        debrisMaximumUpwardSpeed = Mathf.Max(
+            debrisMinimumUpwardSpeed,
+            debrisMaximumUpwardSpeed);
+        debrisOutwardSpeed = Mathf.Max(0f, debrisOutwardSpeed);
+        debrisGravity = Mathf.Max(0f, debrisGravity);
 
         raycastHeight = Mathf.Max(0.1f, raycastHeight);
         raycastDistance = Mathf.Max(0.1f, raycastDistance);
@@ -323,8 +354,6 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             Resources.Load<Texture2D>(NoiseResourcePath);
         Texture2D slashRibbon =
             Resources.Load<Texture2D>(SlashRibbonResourcePath);
-        Texture2D slashRibbonDetail =
-            Resources.Load<Texture2D>(SlashRibbonDetailResourcePath);
 
         if (loadedDepthMaskShader == null ||
             loadedInteriorShader == null ||
@@ -335,7 +364,6 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             edgeTexture == null ||
             noiseTexture == null ||
             slashRibbon == null ||
-            slashRibbonDetail == null ||
             !TryBuildHoleProfile(holeMask, out holeProfile))
         {
             if (!missingResourcesLogged)
@@ -399,19 +427,54 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             renderQueue = SlashRenderQueue
         };
         slashMaterial.SetTexture("_MainTex", slashRibbon);
-        slashMaterial.SetTexture(
-            "_SecondaryTex",
-            slashRibbonDetail);
         slashMaterial.SetTexture("_NoiseTex", noiseTexture);
-        slashMaterial.SetColor("_TintColor", slashColor);
         slashMaterial.SetFloat(
             "_EmissionIntensity",
             slashEmissionIntensity);
-        slashMaterial.SetFloat(
-            "_EdgeWidth",
-            Mathf.Clamp01(
-                slashThickness /
-                Mathf.Max(slashRadius, 0.01f)));
+
+        if (enableCrevasseDebris)
+        {
+            Texture2D debrisAlbedo =
+                Resources.Load<Texture2D>(
+                    RockDebrisAlbedoResourcePath);
+            Texture2D debrisNormal =
+                Resources.Load<Texture2D>(
+                    RockDebrisNormalResourcePath);
+            Shader debrisShader = Shader.Find(
+                "Universal Render Pipeline/Lit");
+            if (debrisShader == null)
+            {
+                debrisShader = Shader.Find(
+                    "Universal Render Pipeline/Simple Lit");
+            }
+            if (debrisShader != null)
+            {
+                debrisMaterial = new Material(debrisShader)
+                {
+                    name = "MI_DarkECrevasseDebris_Runtime",
+                    hideFlags = HideFlags.DontSave
+                };
+                debrisMaterial.SetColor("_BaseColor", debrisColor);
+                if (debrisAlbedo != null)
+                {
+                    debrisMaterial.SetTexture(
+                        "_BaseMap",
+                        debrisAlbedo);
+                }
+                if (debrisNormal != null)
+                {
+                    debrisMaterial.SetTexture(
+                        "_BumpMap",
+                        debrisNormal);
+                    debrisMaterial.SetFloat("_BumpScale", 0.42f);
+                    debrisMaterial.EnableKeyword("_NORMALMAP");
+                }
+                debrisMaterial.SetFloat("_Metallic", 0f);
+                debrisMaterial.SetFloat("_Smoothness", 0.14f);
+                debrisMaterial.enableInstancing = true;
+                sharedDebrisMesh = CreateDebrisMesh();
+            }
+        }
 
         sharedSlashMesh = CreateSlashMesh();
         GameObject rootObject =
@@ -490,6 +553,20 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         GameObject slashObject = slashRenderer.gameObject;
         slashObject.SetActive(false);
 
+        ParticleSystem debrisParticles = null;
+        if (enableCrevasseDebris &&
+            sharedDebrisMesh != null &&
+            debrisMaterial != null)
+        {
+            GameObject debrisObject = new("CrevasseRockDebris");
+            debrisObject.hideFlags = HideFlags.DontSave;
+            debrisObject.layer = rootObject.layer;
+            debrisObject.transform.SetParent(rootObject.transform, false);
+            debrisParticles =
+                debrisObject.AddComponent<ParticleSystem>();
+            ConfigureDebrisParticles(debrisParticles);
+        }
+
         SlashInstance instance = new()
         {
             RootObject = rootObject,
@@ -505,10 +582,122 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             SlashObject = slashObject,
             SlashTransform = slashTransform,
             SlashRenderer = slashRenderer,
-            SlashProperties = new MaterialPropertyBlock()
+            SlashProperties = new MaterialPropertyBlock(),
+            DebrisParticles = debrisParticles
         };
         rootObject.SetActive(false);
         return instance;
+    }
+
+    void ConfigureDebrisParticles(ParticleSystem particles)
+    {
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = false;
+        main.playOnAwake = false;
+        main.duration = Mathf.Max(1f, travelDuration + 0.1f);
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = Mathf.Clamp(
+            Mathf.CeilToInt(travelDistance / debrisSpacing) *
+            debrisPerStep + 8,
+            16,
+            128);
+        main.startLifetime =
+            new ParticleSystem.MinMaxCurve(0.58f, 1.08f);
+        main.startSpeed = 0f;
+        main.startSize = new ParticleSystem.MinMaxCurve(
+            debrisMinimumSize,
+            debrisMaximumSize);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.gravityModifier = debrisGravity;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.enabled = false;
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = false;
+
+        ParticleSystem.RotationOverLifetimeModule rotation =
+            particles.rotationOverLifetime;
+        rotation.enabled = true;
+        rotation.separateAxes = true;
+        rotation.x = new ParticleSystem.MinMaxCurve(-5f, 5f);
+        rotation.y = new ParticleSystem.MinMaxCurve(-7f, 7f);
+        rotation.z = new ParticleSystem.MinMaxCurve(-6f, 6f);
+
+        ParticleSystemRenderer renderer =
+            particles.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Mesh;
+        renderer.mesh = sharedDebrisMesh;
+        renderer.sharedMaterial = debrisMaterial;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+    }
+
+    static Mesh CreateDebrisMesh()
+    {
+        Mesh mesh = new()
+        {
+            name = "DarkECrevasseDebris_RuntimeMesh",
+            hideFlags = HideFlags.DontSave
+        };
+        Vector3[] corners =
+        {
+            new Vector3(-0.62f, -0.34f, -0.48f),
+            new Vector3(0.53f, -0.29f, -0.57f),
+            new Vector3(0.68f, -0.22f, 0.41f),
+            new Vector3(-0.49f, -0.31f, 0.59f),
+            new Vector3(-0.38f, 0.43f, -0.32f),
+            new Vector3(0.41f, 0.51f, -0.35f),
+            new Vector3(0.47f, 0.38f, 0.34f),
+            new Vector3(-0.31f, 0.47f, 0.39f)
+        };
+        int[] faceCorners =
+        {
+            0, 3, 2, 1,
+            4, 5, 6, 7,
+            0, 1, 5, 4,
+            1, 2, 6, 5,
+            2, 3, 7, 6,
+            3, 0, 4, 7
+        };
+        Vector2[] faceUvs =
+        {
+            new(0f, 0f),
+            new(0f, 1f),
+            new(1f, 1f),
+            new(1f, 0f)
+        };
+        Vector3[] vertices = new Vector3[24];
+        Vector2[] uvs = new Vector2[24];
+        int[] triangles = new int[36];
+        for (int face = 0; face < 6; face++)
+        {
+            int vertexStart = face * 4;
+            int triangleStart = face * 6;
+            for (int corner = 0; corner < 4; corner++)
+            {
+                vertices[vertexStart + corner] =
+                    corners[faceCorners[vertexStart + corner]];
+                uvs[vertexStart + corner] = faceUvs[corner];
+            }
+            triangles[triangleStart] = vertexStart;
+            triangles[triangleStart + 1] = vertexStart + 1;
+            triangles[triangleStart + 2] = vertexStart + 2;
+            triangles[triangleStart + 3] = vertexStart;
+            triangles[triangleStart + 4] = vertexStart + 2;
+            triangles[triangleStart + 5] = vertexStart + 3;
+        }
+        mesh.vertices = vertices;
+        mesh.uv = uvs;
+        mesh.triangles = triangles;
+        mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
+        mesh.RecalculateBounds();
+        return mesh;
     }
 
     static MeshRenderer CreateMeshObject(
@@ -545,92 +734,50 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
 
     Mesh CreateSlashMesh()
     {
-        int segmentCount = Mathf.Clamp(slashSegments, 8, 40) * 2;
-        List<Vector3> vertices = new(1 + (segmentCount + 1) * 3);
-        List<Vector3> normals = new(vertices.Capacity);
-        List<Vector2> uvs = new(vertices.Capacity);
-        List<int> indices = new(segmentCount * 9);
-        float halfDepth = slashDepth * 0.5f;
-
-        // Filled side-profile blade. Planar UVs preserve the source ribbon
-        // instead of wrapping and repeating it around a ring.
-        vertices.Add(Vector3.zero);
-        normals.Add(Vector3.back);
-        uvs.Add(new Vector2(0.5f, 0.5f));
-        for (int segment = 0;
-             segment <= segmentCount;
-             segment++)
+        // The silhouette now comes entirely from the texture alpha. This
+        // is a plain vertical card with no curved or extruded geometry.
+        const float TextureAspect = 941f / 1672f;
+        float bottom = -0.08f * slashRadius;
+        float top = 1.05f * slashRadius;
+        float halfWidth =
+            (top - bottom) *
+            TextureAspect *
+            0.5f;
+        Vector3[] vertices =
         {
-            float t = segment / (float)segmentCount;
-            float angle = t * Mathf.PI * 2f;
-            float cosine = Mathf.Cos(angle);
-            float sine = Mathf.Sin(angle);
-
-            vertices.Add(new Vector3(
-                cosine * slashRadius,
-                sine * slashRadius,
-                0f));
-            normals.Add(Vector3.back);
-            uvs.Add(new Vector2(
-                cosine * 0.5f + 0.5f,
-                sine * 0.5f + 0.5f));
-        }
-
-        for (int segment = 0;
-             segment < segmentCount;
-             segment++)
+            new(-halfWidth, bottom, 0f),
+            new(halfWidth, bottom, 0f),
+            new(-halfWidth, top, 0f),
+            new(halfWidth, top, 0f)
+        };
+        Vector3[] normals =
         {
-            indices.Add(0);
-            indices.Add(segment + 1);
-            indices.Add(segment + 2);
-        }
-
-        // The shallow extruded rim remains visible from the narrow angle
-        // without rotating the main side-profile plane toward the camera.
-        int sideStart = vertices.Count;
-        for (int segment = 0; segment <= segmentCount; segment++)
+            Vector3.back,
+            Vector3.back,
+            Vector3.back,
+            Vector3.back
+        };
+        Vector2[] uvs =
         {
-            float t = segment / (float)segmentCount;
-            float angle = t * Mathf.PI * 2f;
-            Vector3 radial = new(
-                Mathf.Cos(angle),
-                Mathf.Sin(angle),
-                0f);
-            Vector3 rim = radial * slashRadius;
-            vertices.Add(rim + Vector3.back * halfDepth);
-            vertices.Add(rim + Vector3.forward * halfDepth);
-            normals.Add(radial);
-            normals.Add(radial);
-            Vector2 planarUv = new(
-                radial.x * 0.5f + 0.5f,
-                radial.y * 0.5f + 0.5f);
-            uvs.Add(planarUv);
-            uvs.Add(planarUv);
-        }
-
-        for (int segment = 0; segment < segmentCount; segment++)
+            new(0f, 0f),
+            new(1f, 0f),
+            new(0f, 1f),
+            new(1f, 1f)
+        };
+        int[] indices =
         {
-            int nearBack = sideStart + segment * 2;
-            int nearFront = nearBack + 1;
-            int farBack = nearBack + 2;
-            int farFront = nearBack + 3;
-            indices.Add(nearBack);
-            indices.Add(nearFront);
-            indices.Add(farBack);
-            indices.Add(nearFront);
-            indices.Add(farFront);
-            indices.Add(farBack);
-        }
-
+            0, 1, 2,
+            1, 3, 2
+        };
         Mesh mesh = new()
         {
-            name = "DarkEGroundSlash_RuntimeMesh",
+            name = "DarkEGroundSlash_RuntimeCard",
             hideFlags = HideFlags.DontSave,
         };
-        mesh.SetVertices(vertices);
-        mesh.SetNormals(normals);
-        mesh.SetUVs(0, uvs);
-        mesh.SetTriangles(indices, 0);
+        mesh.vertices = vertices;
+        mesh.normals = normals;
+        mesh.uv = uvs;
+        mesh.triangles = indices;
         mesh.RecalculateBounds();
         return mesh;
     }
@@ -863,6 +1010,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         instance.Active = true;
         instance.RootObject.SetActive(true);
         instance.SlashObject.SetActive(true);
+        BeginCrevasseDebris(instance);
         ApplyCrevasseProperties(instance, 0f, 0f);
         ApplySlashProperties(instance, 1f, 0f);
         UpdateSlashTransform(instance, 0f);
@@ -1341,6 +1489,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
                 instance,
                 elapsed,
                 reveal);
+            UpdateCrevasseDebris(instance, reveal);
 
             if (elapsed <= effectiveTravelDuration)
             {
@@ -1510,6 +1659,181 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             Vector3.one * scale;
     }
 
+    void BeginCrevasseDebris(SlashInstance instance)
+    {
+        instance.NextDebrisDistance =
+            Mathf.Max(0.1f, debrisSpacing * 0.45f);
+        instance.DebrisStepIndex = 0;
+        if (!enableCrevasseDebris ||
+            instance.DebrisParticles == null)
+        {
+            return;
+        }
+
+        instance.DebrisParticles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        instance.DebrisParticles.Play();
+    }
+
+    void UpdateCrevasseDebris(
+        SlashInstance instance,
+        float reveal)
+    {
+        if (!enableCrevasseDebris ||
+            instance?.DebrisParticles == null)
+        {
+            return;
+        }
+
+        float maximumDistance =
+            travelDistance *
+            Mathf.Clamp01(instance.TravelEndRatio);
+        float revealedDistance =
+            travelDistance *
+            Mathf.Clamp(reveal, 0f, instance.TravelEndRatio);
+        int seed = Mathf.RoundToInt(instance.Seed * 10000f);
+        while (instance.NextDebrisDistance <=
+               revealedDistance + 0.0001f &&
+               instance.NextDebrisDistance <=
+               maximumDistance + 0.0001f)
+        {
+            EmitCrevasseDebrisStep(
+                instance,
+                instance.NextDebrisDistance,
+                instance.DebrisStepIndex,
+                seed);
+            instance.DebrisStepIndex++;
+            instance.NextDebrisDistance += debrisSpacing;
+        }
+    }
+
+    void EmitCrevasseDebrisStep(
+        SlashInstance instance,
+        float distance,
+        int stepIndex,
+        int seed)
+    {
+        Vector3 right = Vector3.Cross(
+            instance.SurfaceNormal,
+            instance.Forward);
+        if (right.sqrMagnitude <= 0.0001f)
+            right = instance.Root.right;
+        right.Normalize();
+
+        float distanceRatio = Mathf.Clamp01(
+            distance / Mathf.Max(travelDistance, 0.01f));
+        float taper = Mathf.Max(0.2f, EvaluateEndTaper(distanceRatio));
+        int count = Mathf.Clamp(debrisPerStep, 1, 4);
+        for (int particle = 0; particle < count; particle++)
+        {
+            int hashIndex = stepIndex * 4 + particle;
+            float side;
+            if (count == 1)
+            {
+                side =
+                    Hash01(hashIndex, seed, 21) < 0.5f
+                        ? -1f
+                        : 1f;
+            }
+            else
+            {
+                side = (particle & 1) == 0 ? -1f : 1f;
+            }
+
+            float lateralRatio = Mathf.Lerp(
+                debrisLateralMinimum,
+                debrisLateralMaximum,
+                Hash01(hashIndex, seed, 22));
+            float lateral =
+                crevasseHalfWidth *
+                taper *
+                lateralRatio *
+                side;
+            float longitudinalJitter =
+                (Hash01(hashIndex, seed, 23) - 0.5f) *
+                debrisSpacing *
+                0.55f;
+            Vector3 probe =
+                instance.Origin +
+                instance.Forward *
+                Mathf.Clamp(
+                    distance + longitudinalJitter,
+                    0f,
+                    travelDistance *
+                    Mathf.Clamp01(instance.TravelEndRatio)) +
+                right * lateral;
+
+            Vector3 normal = instance.SurfaceNormal;
+            Vector3 position =
+                probe + normal * (surfaceOffset + 0.025f);
+            if (TryProjectToGround(probe, out RaycastHit hit))
+            {
+                normal = hit.normal;
+                position =
+                    hit.point + normal * (surfaceOffset + 0.025f);
+            }
+
+            Vector3 lateralVelocity =
+                Vector3.ProjectOnPlane(right * side, normal);
+            if (lateralVelocity.sqrMagnitude <= 0.0001f)
+                lateralVelocity = right * side;
+            lateralVelocity.Normalize();
+            float upwardSpeed = Mathf.Lerp(
+                debrisMinimumUpwardSpeed,
+                debrisMaximumUpwardSpeed,
+                Hash01(hashIndex, seed, 24));
+            float outwardSpeed =
+                debrisOutwardSpeed *
+                Mathf.Lerp(
+                    0.65f,
+                    1.25f,
+                    Hash01(hashIndex, seed, 25));
+            Vector3 forwardScatter =
+                Vector3.ProjectOnPlane(instance.Forward, normal) *
+                Mathf.Lerp(
+                    -0.35f,
+                    0.55f,
+                    Hash01(hashIndex, seed, 26));
+
+            ParticleSystem.EmitParams emitParams = new()
+            {
+                position = position,
+                velocity =
+                    normal * upwardSpeed +
+                    lateralVelocity * outwardSpeed +
+                    forwardScatter,
+                startLifetime = Mathf.Lerp(
+                    0.6f,
+                    1.08f,
+                    Hash01(hashIndex, seed, 27)),
+                startSize = Mathf.Lerp(
+                    debrisMinimumSize,
+                    debrisMaximumSize,
+                    Hash01(hashIndex, seed, 28)),
+                rotation =
+                    Hash01(hashIndex, seed, 29) *
+                    Mathf.PI * 2f,
+                startColor = Color.white,
+                applyShapeToPosition = false
+            };
+            instance.DebrisParticles.Emit(emitParams, 1);
+        }
+    }
+
+    static float Hash01(
+        int index,
+        int seed,
+        int channel)
+    {
+        float value = Mathf.Sin(
+            (index + 1) * 12.9898f +
+            (seed + 1) * 78.233f +
+            channel * 37.719f) *
+            43758.5453f;
+        return Mathf.Repeat(value, 1f);
+    }
+
     void DeactivateInstance(SlashInstance instance)
     {
         if (instance == null)
@@ -1518,6 +1842,14 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         instance.Active = false;
         instance.TravelEndRatio = 1f;
         instance.InitialSlashSize = 1f;
+        instance.NextDebrisDistance = 0f;
+        instance.DebrisStepIndex = 0;
+        if (instance.DebrisParticles != null)
+        {
+            instance.DebrisParticles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
         if (instance.SlashObject != null)
             instance.SlashObject.SetActive(false);
         if (instance.RootObject != null)
@@ -1568,6 +1900,10 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         edgeMaterial = null;
         DestroyRuntimeObject(slashMaterial);
         slashMaterial = null;
+        DestroyRuntimeObject(debrisMaterial);
+        debrisMaterial = null;
+        DestroyRuntimeObject(sharedDebrisMesh);
+        sharedDebrisMesh = null;
     }
 
     static void DestroyRuntimeObject(UnityEngine.Object target)

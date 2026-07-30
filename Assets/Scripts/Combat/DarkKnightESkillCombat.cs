@@ -18,7 +18,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
 
     [Header("Travelling vertical slash sweep")]
     [SerializeField, Min(0.1f)] float waveFallbackTravelDistance = 15f;
-    [SerializeField, Min(0.05f)] float waveFallbackTravelDuration = 0.42f;
+    [SerializeField, Min(0.05f)] float waveFallbackTravelDuration = 0.84f;
     [SerializeField, Min(0.1f)] float waveFallbackInitialRadius = 1f;
     [SerializeField, Min(1f)] float waveFallbackMaximumScale = 4f;
     [SerializeField, Min(0.05f)] float waveHalfWidth = 0.3f;
@@ -31,6 +31,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     [SerializeField, Min(0.05f)] float shockwaveGrowthDuration = 0.32f;
     [SerializeField, Min(0f)] float shockwaveDamage = 16f;
     [SerializeField, Min(0.01f)] float shockwaveBandThickness = 0.3f;
+    [SerializeField, Min(0.05f)] float shockwaveStunDuration = 1.5f;
 
     [Header("Targeting")]
     [SerializeField] LayerMask targetLayers = 1 << 8;
@@ -74,6 +75,12 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     void Awake()
     {
         ResolveDependencies();
+    }
+
+    void OnValidate()
+    {
+        shockwaveStunDuration =
+            Mathf.Max(0.05f, shockwaveStunDuration);
     }
 
     void LateUpdate()
@@ -358,6 +365,13 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
 
             shockwaveHitEnemies.Add(enemy);
 
+            EnemyController enemyController =
+                enemy.GetComponent<EnemyController>();
+            bool stunApplied =
+                enemyController != null &&
+                enemyController.ApplyCrowdControlStun(
+                    shockwaveStunDuration);
+
             // 충격파는 원점에서 바깥으로 퍼지므로 그 방향이 곧 타격 방향이다.
             // offset 은 위에서 이미 원점 → 표면점으로 구해 둔 것을 재사용한다.
             enemy.TakeDamage(
@@ -367,6 +381,20 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
                     impactOrigin,
                     candidate.ClosestPoint(impactOrigin),
                     offset));
+
+            if (!stunApplied || enemy.IsDead)
+                continue;
+
+            EnemyRoarStunVfx feedback =
+                enemy.GetComponent<EnemyRoarStunVfx>();
+            if (feedback == null)
+            {
+                feedback =
+                    enemy.gameObject.AddComponent<EnemyRoarStunVfx>();
+            }
+            feedback.Play(
+                enemyController.CrowdControlStunRemaining,
+                impactOrigin);
         }
     }
 
