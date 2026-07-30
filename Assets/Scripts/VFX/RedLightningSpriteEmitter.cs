@@ -15,6 +15,8 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
     static readonly int TintColorId = Shader.PropertyToID("_TintColor");
     static readonly int EmissionIntensityId =
         Shader.PropertyToID("_EmissionIntensity");
+    static readonly int WhiteCoreStrengthId =
+        Shader.PropertyToID("_WhiteCoreStrength");
 
     [Header("Playback")]
     [SerializeField] bool playOnEnable = true;
@@ -43,6 +45,7 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
     [SerializeField] Material materialOverride;
     [SerializeField, ColorUsage(true, true)] Color tintColor = Color.white;
     [SerializeField, Range(0f, 8f)] float emissionIntensity = 2.2f;
+    [SerializeField, Range(0f, 1f)] float whiteCoreStrength = 0.75f;
     [SerializeField] int sortingOrder = 20;
 
     ParticleSystem particles;
@@ -52,6 +55,74 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
 
     public bool IsPlaying => particles != null && particles.isPlaying;
     public ParticleSystem ParticleSystem => particles;
+
+    public void ConfigureAura(
+        Vector3 center,
+        Vector3 size,
+        Color tint,
+        float intensity,
+        float rate,
+        int particleLimit,
+        float lifetimeMinimum,
+        float lifetimeMaximum,
+        float sizeMinimum,
+        float sizeMaximum,
+        bool automaticPlayback = true,
+        float coreStrength = 0.75f)
+    {
+        boxCenter = center;
+        boxSize = size;
+        tintColor = tint;
+        emissionIntensity = Mathf.Max(0f, intensity);
+        emissionRate = Mathf.Max(0f, rate);
+        maximumParticles = Mathf.Max(1, particleLimit);
+        minimumLifetime = Mathf.Max(0.01f, lifetimeMinimum);
+        maximumLifetime = Mathf.Max(minimumLifetime, lifetimeMaximum);
+        minimumSize = Mathf.Max(0.01f, sizeMinimum);
+        maximumSize = Mathf.Max(minimumSize, sizeMaximum);
+        playOnEnable = automaticPlayback;
+        whiteCoreStrength = Mathf.Clamp01(coreStrength);
+        ApplySettings();
+    }
+
+    public void EmitAtLocalPosition(
+        Vector3 localPosition,
+        float sizeMultiplier = 1f)
+    {
+        ResolveComponents();
+        if (particles == null || !gameObject.activeInHierarchy)
+            return;
+
+        ParticleSystem.EmitParams emitParams =
+            new()
+            {
+                position = localPosition,
+                applyShapeToPosition = false,
+                startLifetime =
+                    Random.Range(minimumLifetime, maximumLifetime),
+                startSize =
+                    Random.Range(minimumSize, maximumSize) *
+                    Mathf.Max(0.01f, sizeMultiplier),
+                rotation = Random.Range(0f, Mathf.PI * 2f)
+            };
+        particles.Emit(emitParams, 1);
+    }
+
+    public void SetEmissionIntensity(float intensity)
+    {
+        emissionIntensity = Mathf.Max(0f, intensity);
+        ResolveComponents();
+        if (particleRenderer == null)
+            return;
+
+        if (propertyBlock == null)
+            propertyBlock = new MaterialPropertyBlock();
+        particleRenderer.GetPropertyBlock(propertyBlock);
+        propertyBlock.SetFloat(
+            EmissionIntensityId,
+            emissionIntensity);
+        particleRenderer.SetPropertyBlock(propertyBlock);
+    }
 
     void Awake()
     {
@@ -80,6 +151,7 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
         boxSize.y = Mathf.Max(0.01f, boxSize.y);
         boxSize.z = Mathf.Max(0.01f, boxSize.z);
         emissionIntensity = Mathf.Max(0f, emissionIntensity);
+        whiteCoreStrength = Mathf.Clamp01(whiteCoreStrength);
 
         ApplySettings();
     }
@@ -272,6 +344,9 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
         propertyBlock.SetFloat(
             EmissionIntensityId,
             emissionIntensity);
+        propertyBlock.SetFloat(
+            WhiteCoreStrengthId,
+            whiteCoreStrength);
         particleRenderer.SetPropertyBlock(propertyBlock);
     }
 
