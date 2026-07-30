@@ -94,4 +94,9 @@ public sealed class EnemyDefinition : ScriptableObject
     [Tooltip("돌진과 돌진 사이의 최소 간격(초). §6-3 의 '간헐적' — 계속 돌진하면 " +
              "붙어서 때릴 틈이 없다")]
     [Min(0f)] public float chargeCooldownSeconds = 3f;
+
+    [Header("소리")]
+    [Tooltip("이 종이 내는 효과음 묶음. 비워 두면 조용할 뿐 동작에는 영향이 없다 — " +
+             "캡슐 placeholder 처럼 소리를 붙이지 않은 대조군도 그대로 돌아간다")]
+    public EnemySfxSet sfx;
 }

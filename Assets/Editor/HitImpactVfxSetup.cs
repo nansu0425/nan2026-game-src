@@ -23,11 +23,13 @@ public static class HitImpactVfxSetup
     const string FlareMaterialPath = Root + "M_HitImpactFlare.mat";
     const string RingMaterialPath = Root + "M_HitImpactRing.mat";
     const string BurstMaterialPath = Root + "M_HitImpactBurst.mat";
-    const string BloodMaterialPath = Root + "M_BloodImpact.mat";
+    const string BloodParticleMaterialPath =
+        Root + "M_BloodParticles.mat";
     const string PrefabPath = Root + "HitImpact.prefab";
     const string TexturePath = Root + "T_Spark.png";
     const string BurstTexturePath = Root + "Textures/T_HitImpactBurst.png";
-    const string BloodTexturePath = Root + "Textures/T_BloodImpact.png";
+    const string BloodParticleAtlasPath =
+        Root + "Textures/T_BloodParticleAtlas.png";
     const string FlareShaderName = "NAN2026/VFX/HitImpactFlare";
     const string SpriteShaderName = "NAN2026/VFX/HitImpactSprite";
     static bool autoBuildQueued;
@@ -74,9 +76,19 @@ public static class HitImpactVfxSetup
                 AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
             Material burstMaterial =
                 AssetDatabase.LoadAssetAtPath<Material>(BurstMaterialPath);
+            ParticleSystem bloodDrops = prefab != null
+                ? prefab.transform.Find("BloodDrops")
+                    ?.GetComponent<ParticleSystem>()
+                : null;
             if (prefab != null &&
                 prefab.transform.Find("ImpactBurst") != null &&
-                prefab.transform.Find("BloodSplash") != null &&
+                prefab.transform.Find("BloodMist") != null &&
+                prefab.transform.Find("BloodStreaks") != null &&
+                prefab.transform.Find("BloodDrops") != null &&
+                prefab.transform.Find("BloodDroplets") != null &&
+                bloodDrops != null &&
+                bloodDrops.main.startDelay.constant >= 0.075f &&
+                bloodDrops.main.startLifetime.constantMax >= 1.2f &&
                 burstMaterial != null &&
                 burstMaterial.HasProperty("_PaletteStrength") &&
                 burstMaterial.GetFloat("_Opacity") > 0.98f &&
@@ -106,20 +118,23 @@ public static class HitImpactVfxSetup
                 CreateFlareMaterial(FlareMaterialPath, ringMode: 0f);
 
             Texture2D burstTexture = ConfigureVfxTexture(BurstTexturePath);
-            Texture2D bloodTexture = ConfigureVfxTexture(BloodTexturePath);
+            Texture2D bloodParticleAtlas =
+                ConfigureVfxTexture(BloodParticleAtlasPath);
             Material burstMaterial =
                 CreateSpriteMaterial(
                     BurstMaterialPath, burstTexture, softBurst: true);
-            Material bloodMaterial =
+            Material bloodParticleMaterial =
                 CreateSpriteMaterial(
-                    BloodMaterialPath, bloodTexture, softBurst: false);
+                    BloodParticleMaterialPath,
+                    bloodParticleAtlas,
+                    softBurst: false);
 
             GameObject prefab =
                 CreatePrefab(
                     sparkMaterial,
                     flareMaterial,
                     burstMaterial,
-                    bloodMaterial);
+                    bloodParticleMaterial);
 
             AssetDatabase.SaveAssets();
             Selection.activeObject = prefab;
@@ -364,7 +379,7 @@ public static class HitImpactVfxSetup
         Material sparkMaterial,
         Material flareMaterial,
         Material burstMaterial,
-        Material bloodMaterial)
+        Material bloodParticleMaterial)
     {
         GameObject root = new("HitImpact");
         try
@@ -392,20 +407,30 @@ public static class HitImpactVfxSetup
             ConfigureImpactBurst(burst);
             SetSortingOrder(burst, 102);
 
-            ParticleSystem bloodSplash =
-                CreateChild(root, "BloodSplash", bloodMaterial);
-            ConfigureBloodSplash(bloodSplash);
-            SetSortingOrder(bloodSplash, 96);
+            ParticleSystem bloodMist =
+                CreateChild(root, "BloodMist", bloodParticleMaterial);
+            ConfigureBloodMist(bloodMist);
+            SetSortingOrder(bloodMist, 96);
+
+            ParticleSystem bloodStreaks =
+                CreateChild(root, "BloodStreaks", bloodParticleMaterial);
+            ConfigureBloodStreaks(bloodStreaks);
+            ParticleSystemRenderer bloodStreakRenderer =
+                bloodStreaks.GetComponent<ParticleSystemRenderer>();
+            bloodStreakRenderer.renderMode = ParticleSystemRenderMode.Stretch;
+            bloodStreakRenderer.velocityScale = 0.055f;
+            bloodStreakRenderer.lengthScale = 1.25f;
+            bloodStreakRenderer.sortingOrder = 106;
 
             ParticleSystem bloodDrops =
-                CreateChild(root, "BloodDrops", sparkMaterial);
+                CreateChild(root, "BloodDrops", bloodParticleMaterial);
             ConfigureBloodDrops(bloodDrops);
-            ParticleSystemRenderer bloodDropRenderer =
-                bloodDrops.GetComponent<ParticleSystemRenderer>();
-            bloodDropRenderer.renderMode = ParticleSystemRenderMode.Stretch;
-            bloodDropRenderer.velocityScale = 0.05f;
-            bloodDropRenderer.lengthScale = 1.4f;
-            bloodDropRenderer.sortingOrder = 108;
+            SetSortingOrder(bloodDrops, 108);
+
+            ParticleSystem bloodDroplets =
+                CreateChild(root, "BloodDroplets", bloodParticleMaterial);
+            ConfigureBloodDroplets(bloodDroplets);
+            SetSortingOrder(bloodDroplets, 110);
 
             root.AddComponent<HitImpactVfx>();
 
@@ -569,28 +594,51 @@ public static class HitImpactVfxSetup
         color.color = new ParticleSystem.MinMaxGradient(fade);
     }
 
-    static void ConfigureBloodSplash(ParticleSystem particles)
+    static void ConfigureBloodAtlasRow(
+        ParticleSystem particles, int rowIndex)
     {
-        ConfigureOneShotBase(particles, 1);
+        ParticleSystem.TextureSheetAnimationModule atlas =
+            particles.textureSheetAnimation;
+        atlas.enabled = true;
+        atlas.mode = ParticleSystemAnimationMode.Grid;
+        atlas.numTilesX = 4;
+        atlas.numTilesY = 4;
+        atlas.animation = ParticleSystemAnimationType.SingleRow;
+        atlas.rowMode = ParticleSystemAnimationRowMode.Custom;
+        atlas.rowIndex = rowIndex;
+        atlas.frameOverTime = new ParticleSystem.MinMaxCurve(0f);
+        atlas.startFrame = new ParticleSystem.MinMaxCurve(0f, 0.999f);
+        atlas.cycleCount = 1;
+    }
+
+    static void ConfigureBloodMist(ParticleSystem particles)
+    {
+        ConfigureOneShotBase(particles, 3);
+        ConfigureBloodAtlasRow(particles, 0);
 
         ParticleSystem.MainModule main = particles.main;
-        main.startDelay = new ParticleSystem.MinMaxCurve(0.035f);
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.24f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0f);
-        main.startSize = new ParticleSystem.MinMaxCurve(1.08f, 1.3f);
+        main.startDelay = new ParticleSystem.MinMaxCurve(0.055f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.32f, 0.5f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.2f, 0.75f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.55f, 0.9f);
         main.startRotation = new ParticleSystem.MinMaxCurve(
-            -12f * Mathf.Deg2Rad,
-            12f * Mathf.Deg2Rad);
-        main.startColor = new Color(1f, 0.78f, 0.82f, 0.78f);
+            0f, Mathf.PI * 2f);
+        main.startColor = new Color(2.4f, 0.025f, 0.012f, 0.68f);
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 24f;
+        shape.radius = 0.025f;
 
         ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
         size.enabled = true;
         size.size = new ParticleSystem.MinMaxCurve(
             1f,
             new AnimationCurve(
-                new Keyframe(0f, 0.58f, 0f, 7f),
-                new Keyframe(0.22f, 1f, 0.5f, 0f),
-                new Keyframe(1f, 1.06f, 0f, 0f)));
+                new Keyframe(0f, 0.35f, 0f, 6f),
+                new Keyframe(0.3f, 1f, 1f, 0f),
+                new Keyframe(1f, 1.15f, 0f, 0f)));
 
         ParticleSystem.ColorOverLifetimeModule color =
             particles.colorOverLifetime;
@@ -600,43 +648,42 @@ public static class HitImpactVfxSetup
             new[] { new GradientColorKey(Color.white, 0f) },
             new[]
             {
-                new GradientAlphaKey(0.82f, 0f),
-                new GradientAlphaKey(0.62f, 0.6f),
+                new GradientAlphaKey(0.72f, 0f),
+                new GradientAlphaKey(0.42f, 0.45f),
                 new GradientAlphaKey(0f, 1f),
             });
         color.color = new ParticleSystem.MinMaxGradient(fade);
     }
 
-    static void ConfigureBloodDrops(ParticleSystem particles)
+    static void ConfigureBloodStreaks(ParticleSystem particles)
     {
-        ConfigureOneShotBase(particles, 7);
+        ConfigureOneShotBase(particles, 14);
+        ConfigureBloodAtlasRow(particles, 1);
 
         ParticleSystem.MainModule main = particles.main;
-        main.startDelay = new ParticleSystem.MinMaxCurve(0.035f);
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.34f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 3.8f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.14f);
-        main.startColor = new Color(3.5f, 0.06f, 0.03f, 0.95f);
-        main.gravityModifier = new ParticleSystem.MinMaxCurve(0.85f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.26f, 0.45f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(3.5f, 6.5f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.075f, 0.15f);
+        main.startColor = new Color(4.2f, 0.018f, 0.008f, 0.96f);
+        main.gravityModifier = new ParticleSystem.MinMaxCurve(0.15f);
 
         ParticleSystem.ShapeModule shape = particles.shape;
         shape.enabled = true;
         shape.shapeType = ParticleSystemShapeType.Cone;
-        shape.angle = 34f;
-        shape.radius = 0.035f;
-        shape.rotation = new Vector3(-12f, 0f, 0f);
+        shape.angle = 12f;
+        shape.radius = 0.025f;
 
         ParticleSystem.VelocityOverLifetimeModule velocity =
             particles.velocityOverLifetime;
         velocity.enabled = true;
         velocity.space = ParticleSystemSimulationSpace.World;
         velocity.speedModifier = new ParticleSystem.MinMaxCurve(
-            1f, AnimationCurve.EaseInOut(0f, 1f, 1f, 0.2f));
+            1f, AnimationCurve.EaseInOut(0f, 1f, 1f, 0.35f));
 
         ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
         size.enabled = true;
         size.size = new ParticleSystem.MinMaxCurve(
-            1f, AnimationCurve.EaseInOut(0f, 1f, 1f, 0.28f));
+            1f, AnimationCurve.EaseInOut(0f, 1f, 1f, 0.15f));
 
         ParticleSystem.ColorOverLifetimeModule color =
             particles.colorOverLifetime;
@@ -645,13 +692,88 @@ public static class HitImpactVfxSetup
         fade.SetKeys(
             new[]
             {
-                new GradientColorKey(new Color(1f, 0.22f, 0.1f), 0f),
-                new GradientColorKey(new Color(0.55f, 0.015f, 0.01f), 1f),
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(new Color(0.55f, 0.04f, 0.02f), 1f),
             },
             new[]
             {
                 new GradientAlphaKey(1f, 0f),
-                new GradientAlphaKey(0.85f, 0.55f),
+                new GradientAlphaKey(0.75f, 0.5f),
+                new GradientAlphaKey(0f, 1f),
+            });
+        color.color = new ParticleSystem.MinMaxGradient(fade);
+    }
+
+    static void ConfigureBloodDrops(ParticleSystem particles)
+    {
+        ConfigureOneShotBase(particles, 6);
+        ConfigureBloodAtlasRow(particles, 2);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.startDelay = new ParticleSystem.MinMaxCurve(0.08f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.25f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(1.8f, 4.2f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.11f, 0.23f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f, Mathf.PI * 2f);
+        main.startColor = new Color(3.5f, 0.012f, 0.006f, 1f);
+        main.gravityModifier = new ParticleSystem.MinMaxCurve(1.35f);
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 18f;
+        shape.radius = 0.035f;
+
+        ConfigureBloodDropFade(particles, 0.3f);
+    }
+
+    static void ConfigureBloodDroplets(ParticleSystem particles)
+    {
+        ConfigureOneShotBase(particles, 16);
+        ConfigureBloodAtlasRow(particles, 3);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.startDelay = new ParticleSystem.MinMaxCurve(0.12f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.7f, 1.1f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 4f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.04f, 0.09f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f, Mathf.PI * 2f);
+        main.startColor = new Color(3f, 0.01f, 0.004f, 1f);
+        main.gravityModifier = new ParticleSystem.MinMaxCurve(1.5f);
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 26f;
+        shape.radius = 0.045f;
+
+        ConfigureBloodDropFade(particles, 0.18f);
+    }
+
+    static void ConfigureBloodDropFade(
+        ParticleSystem particles, float finalSize)
+    {
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f, AnimationCurve.EaseInOut(0f, 1f, 1f, finalSize));
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        Gradient fade = new();
+        fade.SetKeys(
+            new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(new Color(0.45f, 0.025f, 0.01f), 1f),
+            },
+            new[]
+            {
+                new GradientAlphaKey(1f, 0f),
+                new GradientAlphaKey(0.9f, 0.7f),
                 new GradientAlphaKey(0f, 1f),
             });
         color.color = new ParticleSystem.MinMaxGradient(fade);

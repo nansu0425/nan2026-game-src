@@ -84,8 +84,11 @@ public sealed class EnemyAnimator : MonoBehaviour
 
     /// <summary>상체 레이어가 향하는 weight. 0 이면 내려가는 중이다.</summary>
     float chargeLayerTargetWeight;
+    float speedBeforeCrowdControlStun = 1f;
+    bool crowdControlStunned;
 
     public bool HasAnimator => animator != null;
+    public bool IsCrowdControlStunned => crowdControlStunned;
 
     /// <summary>재생할 피격 변형이 하나라도 있는가.</summary>
     public bool HasDamageMotion => animator != null && damageClipLengths.Length > 0;
@@ -361,6 +364,28 @@ public sealed class EnemyAnimator : MonoBehaviour
         chargeLayerTargetWeight = 0f;
     }
 
+    /// <summary>
+    /// 별도 스턴 클립 없이 현재 자세를 그대로 고정한다. 공격·돌진 취소는
+    /// <see cref="EnemyController"/> 가 담당하고, 이 메서드는 시각적 정지만 담당한다.
+    /// </summary>
+    public void SetCrowdControlStunned(bool stunned)
+    {
+        if (animator == null || crowdControlStunned == stunned)
+            return;
+
+        crowdControlStunned = stunned;
+        if (stunned)
+        {
+            speedBeforeCrowdControlStun =
+                Mathf.Max(animator.speed, 0.01f);
+            animator.speed = 0f;
+            return;
+        }
+
+        animator.speed =
+            Mathf.Max(speedBeforeCrowdControlStun, 0.01f);
+    }
+
     void Update()
     {
         if (chargeUpperLayers.Length == 0)
@@ -408,6 +433,9 @@ public sealed class EnemyAnimator : MonoBehaviour
         if (animator == null || !animator.isActiveAndEnabled)
             return;
 
+        crowdControlStunned = false;
+        speedBeforeCrowdControlStun = 1f;
+        animator.speed = 1f;
         animator.Rebind();
 
         // ⚠ Rebind 는 파라미터만 되돌린다 — <b>레이어 weight 는 그대로 남는다.</b>
