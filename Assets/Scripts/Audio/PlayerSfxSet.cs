@@ -70,6 +70,28 @@ public sealed class PlayerSfxSet : ScriptableObject
     [Tooltip("E 도약 공격으로 지면을 내려찍는 순간 재생할 충격 효과음")]
     public Entry eSkillImpact = new();
 
+    [Header("음성")]
+    [Tooltip("우클릭 강공격이 시작될 때 확률적으로 재생할 짧은 기합")]
+    public Entry heavyAttackVocal = new();
+
+    [Tooltip("Q 포효의 지정 프레임에 항상 재생할 전투 함성")]
+    public Entry qSkillVocal = new();
+
+    [Tooltip("Q 원본 애니메이션에서 전투 함성을 시작할 프레임")]
+    [Min(0)] public int qSkillVocalFrame = 30;
+
+    [Tooltip("E 도약 공격의 덤블링이 시작될 때 항상 재생할 힘주는 소리")]
+    public Entry eTumbleVocal = new();
+
+    [Tooltip("E 도약 공격으로 지면을 내려찍을 때 항상 재생할 기합")]
+    public Entry eSlamVocal = new();
+
+    [Tooltip("피격 후 살아남았을 때 재생할 신음")]
+    public Entry hurtVocal = new();
+
+    [Tooltip("체력이 0이 되었을 때 재생할 사망 음성")]
+    public Entry deathVocal = new();
+
     [Header("이동")]
     [Tooltip("구르기가 실제로 시작될 때 재생할 옷과 장비 마찰음")]
     public Entry dodge = new();

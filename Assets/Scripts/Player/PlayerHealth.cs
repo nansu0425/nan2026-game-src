@@ -20,6 +20,12 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
     /// <summary>(현재 체력, 최대 체력). HUD(트랙 C)가 구독할 자리.</summary>
     public event Action<float, float> HealthChanged;
 
+    /// <summary>피격 후 살아남았을 때 마지막 피해 정보와 함께 발행한다.</summary>
+    public event Action<PlayerHealth, DamageInfo> Damaged;
+
+    /// <summary>체력이 0이 되는 순간 마지막 피해 정보와 함께 한 번 발행한다.</summary>
+    public event Action<PlayerHealth, DamageInfo> Died;
+
     public float Current { get; private set; }
     public float Max => maxHealth;
     public bool IsDead => Current <= 0f;
@@ -88,8 +94,16 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
         Current = Mathf.Max(0f, Current - Mathf.Max(0f, amount));
         HealthChanged?.Invoke(Current, maxHealth);
 
-        // UnityEngine.Object 는 ?. 가 fake-null 을 통과시키므로 명시적 비교를 쓴다.
-        if (IsDead && flow != null)
-            flow.FailRun();
+        if (IsDead)
+        {
+            Died?.Invoke(this, info);
+
+            // UnityEngine.Object 는 ?. 가 fake-null 을 통과시키므로 명시적 비교를 쓴다.
+            if (flow != null)
+                flow.FailRun();
+            return;
+        }
+
+        Damaged?.Invoke(this, info);
     }
 }

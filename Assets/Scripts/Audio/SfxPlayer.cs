@@ -186,10 +186,9 @@ public static class SfxPlayer
     /// 0(기본)이면 개체 추적 없음.
     /// </param>
     /// <param name="interruptOwnVoice">
-    /// 이 개체가 목소리를 내는 중이라도 그것을 <b>끊고 나갈지</b>. 죽는 소리만
-    /// <c>true</c> 다 — 사망은 무슨 소리를 내던 중이든 반드시 들려야 한다. 나머지
-    /// 목소리(발견·피격·돌진 포효)는 <c>false</c> 라, 울리는 중인 목소리를 밀어내지
-    /// 않고 조용히 양보한다.
+    /// 이 개체가 목소리를 내는 중이라도 그것을 <b>끊고 나갈지</b>. 반드시 들려야
+    /// 하는 플레이어 스킬 음성과 사망음은 <c>true</c> 다. 피격음을 비롯한 나머지
+    /// 목소리는 <c>false</c> 라, 울리는 중인 목소리를 밀어내지 않고 조용히 양보한다.
     /// </param>
     public static void Play(
         AudioClip clip, Vector3 position, SfxCategory category,
@@ -227,8 +226,8 @@ public static class SfxPlayer
         // ② 같은 개체의 목소리 하나 규칙. 이 개체가 이미 목소리를 내고 있으면 —
         //    발견 발성이 울리는 도중에 돌진 포효가 오는 경우처럼 — <b>새 목소리를
         //    내보내지 않는다</b>. 먼저 시작한 목소리가 끝까지 나는 쪽이 자연스럽다.
-        //    유일한 예외가 죽는 소리(interruptOwnVoice)다 — 사망은 무슨 소리 중이든
-        //    끊고 나가야 한다.
+        //    예외는 반드시 들려야 하는 플레이어 스킬 음성과 사망음
+        //    (interruptOwnVoice)이다. 반대로 이들이 재생 중일 때 피격음은 양보한다.
         if (IsVoice(category) && ownerId != 0)
         {
             Voice mine = FindPlayingVoiceOfOwner(ownerId);
