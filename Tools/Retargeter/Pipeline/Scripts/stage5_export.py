@@ -117,15 +117,18 @@ rep.step("all %d clips exported" % N_CLIPS,
          sum(1 for v in results.values() if v["exists"]))
 
 # ------------------------------------------------------------- optional mesh
+# -WithMesh is now a no-op, and deliberately so. It existed to hand Unity a
+# model with the mannequin hierarchy to build an avatar from. Unity now owns
+# that file -- it is the pipeline's *input* (cfg.TARGET_MESH_FBX), and the
+# target skeleton is imported from it. Exporting the target here would write a
+# round-tripped copy of a file the repository already has, which can only be
+# equal to or worse than the original. The flag is kept so existing invocations
+# do not fail, and says why instead of silently producing the degraded copy.
 if WITH_MESH:
-    mesh = EAL.load_asset(cfg.TARGET_MESH_ASSET)
-    out = os.path.join(out_dir, cfg.TARGET_MESH_FBX_NAME)
-    if os.path.isfile(out):
-        os.remove(out)
-    ok = export(mesh, out, unreal.SkeletalMeshExporterFBX())
-    rep.step("export target mesh", os.path.isfile(out),
-             "%d bytes" % os.path.getsize(out) if os.path.isfile(out) else "MISSING")
-    rep.set("exported_mesh", {"task_ok": ok, "file": out, "exists": os.path.isfile(out)})
+    rep.set("exported_mesh", {"skipped": True, "source_of_truth": cfg.TARGET_MESH_FBX()})
+    rep.log("-WithMesh ignored: the target mesh now comes FROM the repository "
+            "(%s). Re-exporting it would round-trip a file Unity already owns."
+            % cfg.TARGET_MESH_FBX())
 
 # --------------------------------------------------- Unity import guidance
 tgt_bones = ue_skel.bone_names(ue_skel.skeleton_of(EAL.load_asset(cfg.TARGET_MESH_ASSET)))

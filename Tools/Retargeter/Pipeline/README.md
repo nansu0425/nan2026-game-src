@@ -1,10 +1,14 @@
 # Retargeting pipeline — FBX → UE5 mannequin → Unity
 
-Takes FBX animation clips, retargets them onto the **Unreal Engine 5 mannequin**
-(`SK_Mannequin`), and exports FBX that Unity can import as a **Generic** rig.
-Source skeletons are recognised at run time (`source_profile.py`); both a
+Takes FBX animation clips, retargets them onto the **UE5 mannequin skeleton the
+Unity project already uses**, and exports FBX that Unity imports as a **Generic**
+rig. Source skeletons are recognised at run time (`source_profile.py`); both a
 **UE4-style skeleton** with a ground `root` bone and a **Mixamo** rig
 (`mixamorig:*`, rooted at the hips) have been run through end to end.
+
+This project lives at `<repo>/Tools/Retargeter/` and **commits no `.uasset` at
+all** — see "Where the target comes from" below. Unity only imports `Assets/`,
+so nothing here reaches the game build.
 
 **One batch is one source skeleton.** Mixing them is refused up front, because
 it fails quietly otherwise: UE imports each clip against the batch's skeleton and
@@ -24,7 +28,7 @@ Everything runs headless. The only manual step is starting it.
 | `-Source <path>` | Folder **or single `.fbx`** with the source clips. Defaults to `Pipeline\Input` if it holds any FBX, otherwise `C:\Assets`. Sub-folders of `Pipeline\Input` are not searched, so they work as per-batch staging areas. |
 | `-Name <name>` | Logical batch name; drives asset + output folder names. Default `RollCombat`. |
 | `-StripPrefix` | Drop the `A_Manny_` prefix from exported file names (`A_Manny_Roar` → `Roar.fbx`). Asset names in UE keep it. `-ExportPrefix <s>` swaps it for something else. |
-| `-WithMesh` | Also export `SKM_Manny_Simple.fbx`, so Unity has a model to build an avatar from. |
+| `-WithMesh` | **No-op**, kept so existing invocations do not fail. The target mesh is now the repository's own `SKM_Manny_Simple.fbx` and is the pipeline's *input*; re-exporting it would round-trip a file Unity already owns. |
 | `-SkipVerify` | Skip the post-export verification pass. |
 
 Results land in `Pipeline\Output\<Name>\`, alongside a generated `UNITY_IMPORT.md`
@@ -65,6 +69,58 @@ The imported reference pose reproduces the source's own bind pose to within
 rounding — UE4 source: head 160.4 / pelvis 103.5 / foot 8.5 cm; Mixamo: head
 162.9 / pelvis 92.6 / foot 15.2 cm, left/right symmetric — which is what makes
 the retargeter's automatic pose alignment behave.
+
+## Where the target comes from
+
+The retarget target is **not** a committed `.uasset`. Stage 2 imports it from the
+Unity project's own file:
+
+```
+<repo>/Assets/Characters/Manny/Models/Default/SKM_Manny_Simple.fbx
+        -> /Game/Retarget/Target/<batch>/SKM_Manny_Target
+```
+
+Two reasons, both measured.
+
+**It is what Unity actually binds.** UE's exporter writes only the bones the
+SkeletalMesh references — 89 of `SK_Mannequin`'s 161. The 72 it drops are Control
+Rig correctives (`*_correctiveRoot_*`, `*_twistCor_*`, `bicep`, `knee`,
+`weapon_*`) that are never animated, never exported and never bound by Unity.
+Targeting the `.uasset` leaves an unstated assumption that the export is lossless
+over the 89 that matter; targeting the FBX removes the assumption instead of
+trusting it.
+
+**It needs no proxy and hits no reference-pose trap.** `fbx_probe` on the repo
+file reports 90 nodes (89 bones + the mesh node), `MESH=YES`, a single
+**zero-length** animation stack whose t=0 *is* the bind pose, and UE4/UE5
+template match 100 %.
+
+Note that `SourceProfile.needs_proxy` still returns **True** for this file, and
+that is not a bug on either side. It is blunt by design — *any* AnimStack forces
+a proxy, because on the source side frame 0 is mid-motion. The mannequin trips
+that rule on a technicality: its one stack is zero seconds long, so t=0 and the
+bind pose are the same thing and there is nothing to read wrongly. Stage 2 wants
+that narrow fact, so it asserts the narrow fact instead — skinned mesh present,
+longest stack `0.0000s`, `is_standing_bind_pose` true — and leaves `needs_proxy`
+alone to keep guarding the source side, where a zero-length stack would mean
+there was no animation to retarget in the first place.
+
+Stage 2 asserts all of this rather than assuming it — that the file profiles as
+skinned and proxy-free, that the imported bone count matches the FBX, that the
+skeleton roots at `root` (root motion depends on it), that the UE5 marker bones
+`verify_output.py` keys on are present, and that the reference pose is upright,
+symmetric and human-scaled.
+
+The target package is **scoped by batch name** for the same reason
+`IK_TARGET_ASSET` is: an unscoped asset survives the first batch, gets held by
+that batch's retargeter, and makes the next batch's delete-then-create fail. One
+import per batch costs seconds, and it also means the stale-Skeleton hazard
+documented below cannot recur on the target side.
+
+> **Trade-off worth knowing.** Because no `.uasset` is committed, the full
+> 161-bone `SK_Mannequin` is not reproducible from this repository. If UE-side
+> work ever needs it (Control Rig, for instance), take it from a fresh UE 5.8
+> Third Person template project — it is free and takes minutes.
 
 ## Stages
 
@@ -147,7 +203,9 @@ Y-up Mixamo clip is measured across X/Z. UE's exports are Z-up either way.
   only the bones `SKM_Manny_Simple` references; the 72 omitted ones are Control
   Rig corrective helpers (`*_correctiveRoot_*`, `*_twistCor_*`, `bicep`, `knee`,
   `weapon_*` …). The mesh and animation exports agree exactly, and every animated
-  bone sits at an identical path in both — which is what Unity binds on.
+  bone sits at an identical path in both — which is what Unity binds on. This is
+  also *why* the target is imported from the repo FBX rather than a `.uasset`
+  (see "Where the target comes from").
 * **Deleting the source package is not enough to get a fresh Skeleton.**
   `EAL.delete_directory` logs *"Could not remove the directory but its contained
   assets have been removed"* and leaves the `*_Skeleton` package on disk; the
@@ -176,6 +234,7 @@ Y-up Mixamo clip is measured across X/Z. UE's exports are Z-up either way.
 
 ## Undo
 
-Delete `Pipeline\Output`, `Pipeline\Work`, `Pipeline\Logs`, `Content\Retarget\`,
-and remove `PythonScriptPlugin` / `EditorScriptingUtilities` from
-`Retargeter.uproject`.
+Delete `Pipeline\Output`, `Pipeline\Work`, `Pipeline\Logs` and `Content\` — all
+of it is generated and all of it is gitignored. Nothing outside
+`Tools\Retargeter\` is written to; the repository's `Assets\` tree is only ever
+read (the target FBX), exactly as `C:\Assets` is on the source side.

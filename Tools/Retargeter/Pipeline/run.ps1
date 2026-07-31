@@ -20,8 +20,10 @@
     Drop the A_Manny_ prefix from exported file names.
 
 .PARAMETER WithMesh
-    Also export SKM_Manny_Simple.fbx, for when Unity does not yet have a model
-    with the UE5 mannequin hierarchy to copy an avatar from.
+    No-op, kept so existing invocations do not fail. The target mesh now comes
+    FROM the repository (Assets/Characters/Manny/Models/Default/SKM_Manny_Simple.fbx)
+    and is imported as the retarget target, so exporting it back out would only
+    round-trip a file Unity already owns.
 
 .PARAMETER SkipVerify
     Skip the post-export verification pass.

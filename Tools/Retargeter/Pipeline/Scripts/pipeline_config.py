@@ -41,6 +41,16 @@ def pipeline_dir(*parts):
     return os.path.join(project_dir(), "Pipeline", *parts)
 
 
+def repo_root(*parts):
+    """Repository root. This project lives at <repo>/Tools/Retargeter/.
+
+    The retarget target comes out of the Unity project rather than out of a
+    committed .uasset, so the pipeline has to be able to look upwards. If this
+    tool is ever moved, this is the one function that has to move with it.
+    """
+    return os.path.join(os.path.abspath(os.path.join(project_dir(), "..", "..")), *parts)
+
+
 def options_file():
     return pipeline_dir("Work", "run_options.json")
 
@@ -148,8 +158,30 @@ IK_SOURCE_ASSET = "%s/IK_%s" % (RIGS_PKG, SOURCE_NAME)
 RTG_ASSET = "%s/RTG_%s_To_Mannequin" % (RETARGETERS_PKG, SOURCE_NAME)
 
 # --------------------------------------------------------------- target rig
-TARGET_MESH_ASSET = "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"
-TARGET_SKELETON_ASSET = "/Game/Characters/Mannequins/Meshes/SK_Mannequin"
+# The target is imported from the Unity project's own mannequin FBX, not from a
+# committed .uasset. Two reasons, both measured:
+#
+# * It is what Unity actually binds. UE's exporter writes only the bones the
+#   SkeletalMesh references -- 89 of SK_Mannequin's 161; the 72 it drops are
+#   Control Rig correctives (`*_correctiveRoot_*`, `*_twistCor_*`, `bicep`,
+#   `knee`, `weapon_*`). Targeting the .uasset leaves an unstated assumption
+#   that the export is lossless over those 89. Targeting the FBX removes it.
+# * Nothing has to be committed. fbx_probe on the repo file reports 90 nodes
+#   (89 bones + the mesh node), MESH=YES, a zero-length stack whose t=0 IS the
+#   bind pose, and UE4/UE5 template match 100% -- so it imports directly as a
+#   SkeletalMesh with no proxy and none of the frame-0 reference pose trap that
+#   forced the proxy on the source side.
+TARGET_MESH_FBX = lambda: repo_root(
+    "Assets", "Characters", "Manny", "Models", "Default", "SKM_Manny_Simple.fbx")
+
+# Scoped by batch name for the same reason IK_TARGET_ASSET is: an unscoped asset
+# survives the first batch, gets held by that batch's retargeter, and makes the
+# next batch's delete-then-create fail. One import per batch costs seconds and
+# keeps runs independent -- which also means the stale-Skeleton hazard that cost
+# two full runs on the source side cannot recur here.
+TARGET_PKG = "%s/Target/%s" % (CONTENT_ROOT, SOURCE_NAME)
+TARGET_MESH_ASSET = "%s/SKM_Manny_Target" % TARGET_PKG
+TARGET_SKELETON_ASSET = "%s_Skeleton" % TARGET_MESH_ASSET   # UE names it on import
 TARGET_MESH_FBX_NAME = "SKM_Manny_Simple.fbx"
 
 # ------------------------------------------------------------------ naming
