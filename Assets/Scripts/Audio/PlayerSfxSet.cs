@@ -76,6 +76,12 @@ public sealed class PlayerSfxSet : ScriptableObject
     [Tooltip("달리기 발소리 뒤에 확률적으로 겹쳐 재생할 철갑옷 소리")]
     public Entry runArmor = new();
 
+    [Tooltip("걷기 갑옷 소리가 난 뒤 강제로 쉬는 발걸음 수")]
+    [Min(0)] public int walkArmorSilentSteps = 2;
+
+    [Tooltip("달리기 갑옷 소리가 난 뒤 강제로 쉬는 발걸음 수")]
+    [Min(0)] public int runArmorSilentSteps = 1;
+
     [Tooltip("발소리 뒤에 철갑옷 소리를 늦춰 재생하는 시간(초)")]
     [Range(0f, 0.15f)] public float armorDelay = 0.035f;
 }

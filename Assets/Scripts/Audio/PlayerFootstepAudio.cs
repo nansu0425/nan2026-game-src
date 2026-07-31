@@ -21,6 +21,7 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
     AudioClip previousArmor;
     float previousPhase;
     bool wasStepping;
+    int armorSilentStepsRemaining;
 
     void Awake()
     {
@@ -33,6 +34,7 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
         wasStepping = false;
         previousFootstep = null;
         previousArmor = null;
+        armorSilentStepsRemaining = 0;
     }
 
     void OnDisable()
@@ -96,6 +98,12 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
             Play(footstep, footstepClip);
         }
 
+        if (armorSilentStepsRemaining > 0)
+        {
+            armorSilentStepsRemaining--;
+            return;
+        }
+
         if (armor == null ||
             armor.chance <= 0f ||
             Random.value > armor.chance)
@@ -108,6 +116,9 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
             return;
 
         previousArmor = armorClip;
+        armorSilentStepsRemaining = running
+            ? sfx.runArmorSilentSteps
+            : sfx.walkArmorSilentSteps;
         StartCoroutine(PlayArmorAfterDelay(armor, armorClip));
     }
 
