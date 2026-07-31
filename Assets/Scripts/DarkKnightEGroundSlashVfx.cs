@@ -591,6 +591,10 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
 
     void ConfigureDebrisParticles(ParticleSystem particles)
     {
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+
         ParticleSystem.MainModule main = particles.main;
         main.loop = false;
         main.playOnAwake = false;
