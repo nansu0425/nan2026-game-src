@@ -159,6 +159,8 @@ public sealed class EnemyRoarStunVfx : MonoBehaviour
         {
             hideFlags = HideFlags.DontSave
         };
+        runtimeRoot.transform.SetParent(transform, false);
+        runtimeRoot.AddComponent<EnemyHoverOutlineExclude>();
 
         outerRing = CreateEffectObject(
             "OuterElectricRing",

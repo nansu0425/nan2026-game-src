@@ -98,7 +98,8 @@ public static class EnemyHoverTargetRuntime
     static bool IsVisualMesh(Renderer renderer)
     {
         return
-            renderer is SkinnedMeshRenderer ||
-            renderer is MeshRenderer;
+            (renderer is SkinnedMeshRenderer ||
+             renderer is MeshRenderer) &&
+            renderer.GetComponentInParent<EnemyHoverOutlineExclude>() == null;
     }
 }
