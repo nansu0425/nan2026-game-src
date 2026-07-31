@@ -24,7 +24,18 @@
 .PARAMETER ExportFbx
     Write the skinned result to this FBX path in the same run, then read it back
     and check bones, root, vertex count and bounds. Unity cannot open a .uasset,
-    so this is how the mesh leaves the tool.
+    so this is how the mesh leaves the tool. The file is converted to Y-up
+    afterwards unless -SkipYup is given -- see ASSET_PIPELINE.md rule 17.
+
+.PARAMETER SkipYup
+    Leave the exported FBX Z-up, the way UE writes it. Only useful when the file
+    is going back into a Z-up tool: Unity needs Y-up, and ticking
+    bakeAxisConversion instead passes every skeleton check and then shreds the
+    mesh as soon as a clip plays.
+
+.PARAMETER BlenderExe
+    Path to blender.exe for the Y-up conversion. Defaults to $env:NAN2026_BLENDER,
+    then PATH, then the newest install under Program Files.
 
 .PARAMETER NormalThreshold
     Degrees. Rejects a nearest point whose normal disagrees with the target's by
@@ -52,6 +63,8 @@ param(
     [string]$Candidate,
     [string]$OutputName,
     [string]$ExportFbx,
+    [switch]$SkipYup,
+    [string]$BlenderExe,
     [double]$NormalThreshold = 30.0,
     [double]$Radius = 0.05,
     [int]$SmoothingIterations = 2,
@@ -162,4 +175,51 @@ if (-not $r.ok) {
     Write-Host "FAILED -- see $report" -ForegroundColor Red
     exit 1
 }
+
+# UE writes Z-up; Unity wants Y-up. Doing this in the file rather than with the
+# importer's bakeAxisConversion is not a preference -- that option rotates the
+# vertices and the bind poses separately and the mesh comes apart under any clip,
+# after passing every skeleton check. ASSET_PIPELINE.md rule 17.
+if ($ExportFbx -and -not $SkipYup) {
+    $blender = $BlenderExe
+    if (-not $blender) { $blender = $env:NAN2026_BLENDER }
+    if (-not $blender) {
+        $onPath = Get-Command blender -ErrorAction SilentlyContinue
+        if ($onPath) { $blender = $onPath.Source }
+    }
+    if (-not $blender) {
+        $roots = @("$env:ProgramFiles\Blender Foundation", "${env:ProgramFiles(x86)}\Blender Foundation")
+        foreach ($root in $roots) {
+            if (-not (Test-Path $root)) { continue }
+            $cand = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
+                    Sort-Object Name -Descending |
+                    ForEach-Object { Join-Path $_.FullName "blender.exe" } |
+                    Where-Object { Test-Path $_ } |
+                    Select-Object -First 1
+            if ($cand) { $blender = $cand; break }
+        }
+    }
+    if (-not $blender) {
+        throw "Y-up conversion needs Blender and none was found. Pass -BlenderExe, set " +
+              "NAN2026_BLENDER, or pass -SkipYup and convert the file yourself -- do NOT " +
+              "reach for bakeAxisConversion (ASSET_PIPELINE.md rule 17)."
+    }
+
+    $zup = $env:NAN2026_SKIN_EXPORT
+    $yup = [System.IO.Path]::ChangeExtension($zup, $null).TrimEnd('.') + "_yup.fbx"
+    $yupScript = Join-Path $ScriptsDir "fbx_yup.py"
+    Write-Host "== Y-up: $yup" -ForegroundColor Cyan
+
+    $out = & $blender -b --factory-startup --python $yupScript -- $zup $yup 2>&1
+    $drift = ($out | Select-String -Pattern "YUP_WORST_DRIFT_M" | Select-Object -First 1)
+    $done  = ($out | Select-String -Pattern "YUP_OK" | Select-Object -First 1)
+    if (-not $done -or -not (Test-Path $yup)) {
+        $out | Select-Object -Last 20 | ForEach-Object { Write-Host "   $_" -ForegroundColor DarkGray }
+        throw "Y-up conversion did not produce $yup"
+    }
+    ($out | Select-String -Pattern "^\[(IN |OUT)\]") | ForEach-Object { Write-Host "   $_" -ForegroundColor Gray }
+    if ($drift) { Write-Host "  $($drift.ToString().Trim())" -ForegroundColor Gray }
+    Write-Host "  Y-up written. Import this one into Unity with DEFAULT settings." -ForegroundColor Green
+}
+
 Write-Host "OK -- report: $report" -ForegroundColor Green

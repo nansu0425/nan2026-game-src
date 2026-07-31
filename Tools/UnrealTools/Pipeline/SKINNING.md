@@ -13,8 +13,18 @@ headless in the same project as the retargeting pipeline
 ```powershell
 .\Pipeline\skin.ps1            # transfer (candidate = Dark Knight body)
 .\Pipeline\skin.ps1 -Compare   # measure the result against ground truth
-.\Pipeline\skin.ps1 -Candidate <fbx>   # skin some other unrigged mesh
+.\Pipeline\skin.ps1 -Candidate <fbx>                 # skin some other unrigged mesh
+.\Pipeline\skin.ps1 -Candidate <fbx> -ExportFbx <out># ...and take it out to Unity
 ```
+
+`-ExportFbx` writes the skinned mesh, reads it back to check bones/root/triangles,
+then converts it to **Y-up** via `Scripts/fbx_yup.py` and writes `<out>_yup.fbx`.
+**That is the file Unity imports, with default import settings.** UE writes Z-up;
+ticking Unity's `bakeAxisConversion` instead rotates the vertices and the bind
+poses separately, which passes every skeleton check and then shreds the mesh the
+moment a clip plays — measured edge stretch p99 11.04 against 1.62 for this path
+(ASSET_PIPELINE.md rule 17). `-SkipYup` leaves the Z-up file alone; Blender is
+found on PATH, under Program Files, or via `-BlenderExe` / `$env:NAN2026_BLENDER`.
 
 `-Candidate` reaches the stage as `NAN2026_SKIN_CANDIDATE`, because
 `-run=pythonscript` owns the commandlet's argument list. It must be **FBX** —
