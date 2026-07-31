@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -72,6 +73,12 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
     Vector3 previousBladeBase;
     Vector3 previousBladeTip;
 
+    /// <summary>
+    /// 실제 칼날 판정 구간이 시작된 순간. 입력 시점이 아니라 검이 휘둘러지는
+    /// 프레임에 효과음 같은 피드백을 맞추기 위한 이벤트다.
+    /// </summary>
+    public event Action<int, int> SwingStarted;
+
     public float QHitStartNormalized =>
         qHitStartNormalized;
     public float QHitEndNormalized =>
@@ -144,6 +151,9 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
             hitEnemies.Clear();
             hasPreviousBladePose = false;
             ClearDebugSweepTrail();
+
+            if (hitWindow >= 0)
+                SwingStarted?.Invoke(attackIndex, hitWindow);
         }
 
         if (hitWindow < 0)

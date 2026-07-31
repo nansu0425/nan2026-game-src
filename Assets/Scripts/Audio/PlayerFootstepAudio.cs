@@ -1,0 +1,148 @@
+using System.Collections;
+using UnityEngine;
+
+/// <summary>
+/// 마커 동기화 로코모션의 좌·우 착지 위상에 플레이어 발소리를 맞춘다.
+/// 걷기와 달리기는 같은 원본 클립을 쓰되 각자 볼륨과 피치를 조절한다.
+/// </summary>
+[DisallowMultipleComponent]
+[RequireComponent(typeof(MannyMarkerSyncedLocomotion))]
+public sealed class PlayerFootstepAudio : MonoBehaviour
+{
+    const float RightFootPhase = 0.5f;
+    const float MinimumMovementSpeed = 0.05f;
+    const float SourceHeight = 0.15f;
+
+    [SerializeField] PlayerSfxSet sfx;
+
+    MannyMarkerSyncedLocomotion locomotion;
+    WebGLTestPlayerController controller;
+    AudioClip previousFootstep;
+    AudioClip previousArmor;
+    float previousPhase;
+    bool wasStepping;
+
+    void Awake()
+    {
+        locomotion = GetComponent<MannyMarkerSyncedLocomotion>();
+        CacheController();
+    }
+
+    void OnEnable()
+    {
+        wasStepping = false;
+        previousFootstep = null;
+        previousArmor = null;
+    }
+
+    void OnDisable()
+    {
+        StopAllCoroutines();
+        wasStepping = false;
+    }
+
+    void LateUpdate()
+    {
+        if (controller == null)
+            CacheController();
+
+        float phase = locomotion.CurrentMarkerPhase;
+        if (!CanPlayFootstep())
+        {
+            previousPhase = phase;
+            wasStepping = false;
+            return;
+        }
+
+        if (!wasStepping)
+        {
+            previousPhase = phase;
+            wasStepping = true;
+            return;
+        }
+
+        bool crossedRight = CrossedPhase(previousPhase, phase, RightFootPhase);
+        bool crossedLeft = phase < previousPhase;
+        previousPhase = phase;
+
+        if (crossedLeft || crossedRight)
+            PlayFootstep(controller.IsRunning);
+    }
+
+    bool CanPlayFootstep()
+    {
+        return sfx != null &&
+               controller != null &&
+               controller.IsLocomotionMoving &&
+               controller.CurrentPlanarSpeed > MinimumMovementSpeed &&
+               controller.HasGroundContact &&
+               !controller.IsRolling &&
+               !controller.IsAttacking &&
+               !controller.IsRoaring &&
+               locomotion.CurrentLocomotionWeight > 0.01f;
+    }
+
+    void PlayFootstep(bool running)
+    {
+        PlayerSfxSet.Entry footstep =
+            running ? sfx.runFootstep : sfx.walkFootstep;
+        PlayerSfxSet.Entry armor =
+            running ? sfx.runArmor : sfx.walkArmor;
+
+        AudioClip footstepClip = footstep?.PickExcluding(previousFootstep);
+        if (footstepClip != null)
+        {
+            previousFootstep = footstepClip;
+            Play(footstep, footstepClip);
+        }
+
+        if (armor == null ||
+            armor.chance <= 0f ||
+            Random.value > armor.chance)
+        {
+            return;
+        }
+
+        AudioClip armorClip = armor.PickExcluding(previousArmor);
+        if (armorClip == null)
+            return;
+
+        previousArmor = armorClip;
+        StartCoroutine(PlayArmorAfterDelay(armor, armorClip));
+    }
+
+    IEnumerator PlayArmorAfterDelay(
+        PlayerSfxSet.Entry entry,
+        AudioClip clip)
+    {
+        if (sfx.armorDelay > 0f)
+            yield return new WaitForSeconds(sfx.armorDelay);
+
+        Play(entry, clip);
+    }
+
+    void Play(PlayerSfxSet.Entry entry, AudioClip clip)
+    {
+        SfxPlayer.Play(
+            clip,
+            transform.position + Vector3.up * SourceHeight,
+            SfxCategory.Action,
+            entry.volume,
+            entry.pitch,
+            entry.pitchJitter,
+            gameObject.GetInstanceID());
+    }
+
+    void CacheController()
+    {
+        controller = GetComponentInParent<WebGLTestPlayerController>();
+    }
+
+    static bool CrossedPhase(float previous, float current, float target)
+    {
+        if (current >= previous)
+            return previous < target && current >= target;
+
+        return previous < target || current >= target;
+    }
+}
