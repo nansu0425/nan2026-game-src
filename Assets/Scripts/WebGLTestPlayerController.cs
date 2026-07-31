@@ -223,6 +223,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         IsBufferedActionValid();
     public int RoarPerformedCount { get; private set; }
     public event Action RollStarted;
+    public event Action<int> AttackStarted;
+    public event Action RoarStarted;
     public event Action RoarPerformed;
 
     public void AssignCamera(Transform cameraTransform)
@@ -773,6 +775,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         running = false;
         planarVelocity = Vector3.zero;
         actualPlanarVelocity = Vector3.zero;
+        AttackStarted?.Invoke(attackIndex);
         return true;
     }
 
@@ -796,6 +799,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         actualPlanarVelocity = Vector3.zero;
         bufferedAttackRootMotionDelta = Vector3.zero;
         roarEffectPending = true;
+        RoarStarted?.Invoke();
         return true;
     }
 
