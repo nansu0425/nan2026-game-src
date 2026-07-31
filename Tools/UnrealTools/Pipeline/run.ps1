@@ -50,7 +50,7 @@ $ProjectDir = Split-Path -Parent $PipelineDir
 $ScriptsDir = Join-Path $PipelineDir "Scripts"
 $LogsDir = Join-Path $PipelineDir "Logs"
 
-$UProject = Join-Path $ProjectDir "Retargeter.uproject"
+$UProject = Join-Path $ProjectDir "UnrealTools.uproject"
 $EngineDir = "C:\Program Files\Epic Games\UE_5.8\Engine"
 $EditorCmd = Join-Path $EngineDir "Binaries\Win64\UnrealEditor-Cmd.exe"
 $UePython = Join-Path $EngineDir "Binaries\ThirdParty\Python3\Win64\python.exe"

@@ -42,7 +42,7 @@ def pipeline_dir(*parts):
 
 
 def repo_root(*parts):
-    """Repository root. This project lives at <repo>/Tools/Retargeter/.
+    """Repository root. This project lives at <repo>/Tools/UnrealTools/.
 
     The retarget target comes out of the Unity project rather than out of a
     committed .uasset, so the pipeline has to be able to look upwards. If this

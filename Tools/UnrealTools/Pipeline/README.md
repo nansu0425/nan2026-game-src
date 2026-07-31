@@ -6,7 +6,8 @@ rig. Source skeletons are recognised at run time (`source_profile.py`); both a
 **UE4-style skeleton** with a ground `root` bone and a **Mixamo** rig
 (`mixamorig:*`, rooted at the hips) have been run through end to end.
 
-This project lives at `<repo>/Tools/Retargeter/` and **commits no `.uasset` at
+This tool lives at `<repo>/Tools/UnrealTools/` — see that folder's
+[README](../README.md), which it shares with the skinning tool — and **commits no `.uasset` at
 all** — see "Where the target comes from" below. Unity only imports `Assets/`,
 so nothing here reaches the game build.
 
@@ -228,7 +229,7 @@ Y-up Mixamo clip is measured across X/Z. UE's exports are Z-up either way.
   `"mixamo.com"`), so asset names are derived from file names. Without that, every
   clip in a batch would collide.
 * `C:\Assets` is only ever read. Nothing outside `Pipeline\`, `Content\Retarget\`
-  and two plugin lines in `Retargeter.uproject` is modified. Clips whose file
+  and two plugin lines in `UnrealTools.uproject` is modified. Clips whose file
   names would make awkward asset names (`Mutant Roaring.fbx`) are copied into
   `Pipeline\Input\<batch>\` under a clean name rather than renamed in place.
 
@@ -236,5 +237,5 @@ Y-up Mixamo clip is measured across X/Z. UE's exports are Z-up either way.
 
 Delete `Pipeline\Output`, `Pipeline\Work`, `Pipeline\Logs` and `Content\` — all
 of it is generated and all of it is gitignored. Nothing outside
-`Tools\Retargeter\` is written to; the repository's `Assets\` tree is only ever
+`Tools\UnrealTools\` is written to; the repository's `Assets\` tree is only ever
 read (the target FBX), exactly as `C:\Assets` is on the source side.

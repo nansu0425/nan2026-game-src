@@ -80,7 +80,8 @@ crashlytics-build.properties
 *.[Mm][Pp]4
 
 # -------------------------------------------------------------
-# Tools/Retargeter/ — UE 리타게팅 툴 (Unity 는 Assets/ 만 임포트하므로 안전)
+# Tools/UnrealTools/ — UE 헤드리스 툴 프로젝트 (Unity 는 Assets/ 만 임포트하므로 안전)
+# 리타게팅과 스키닝 두 도구가 한 .uproject 를 공유한다.
 #
 # 커밋하는 것은 Pipeline 코드 · Config · .uproject 뿐이다.
 # UE 빌드 산출물과 파이프라인 산출물은 전부 재생성되므로 제외한다.
@@ -88,13 +89,13 @@ crashlytics-build.properties
 # Assets/Characters/Manny/Models/Default/SKM_Manny_Simple.fbx 에서
 # 실행 시점에 import 하므로 커밋할 .uasset 이 하나도 없다.
 # -------------------------------------------------------------
-/Tools/Retargeter/Binaries/
-/Tools/Retargeter/Intermediate/
-/Tools/Retargeter/DerivedDataCache/
-/Tools/Retargeter/Saved/
-/Tools/Retargeter/Content/
-/Tools/Retargeter/Pipeline/Input/
-/Tools/Retargeter/Pipeline/Output/
-/Tools/Retargeter/Pipeline/Work/
-/Tools/Retargeter/Pipeline/Logs/
-/Tools/Retargeter/Pipeline/Scripts/__pycache__/
+/Tools/UnrealTools/Binaries/
+/Tools/UnrealTools/Intermediate/
+/Tools/UnrealTools/DerivedDataCache/
+/Tools/UnrealTools/Saved/
+/Tools/UnrealTools/Content/
+/Tools/UnrealTools/Pipeline/Input/
+/Tools/UnrealTools/Pipeline/Output/
+/Tools/UnrealTools/Pipeline/Work/
+/Tools/UnrealTools/Pipeline/Logs/
+/Tools/UnrealTools/Pipeline/Scripts/__pycache__/
