@@ -1,0 +1,1106 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+/// <summary>
+/// Swept projectile with a code-built Firebolt VFX. The collision logic stays
+/// independent while its travelling flames and impact reuse Vefects materials.
+/// </summary>
+public sealed class SorceressFireBoltProjectile : MonoBehaviour
+{
+    const float ImpactVisualDuration = 0.38f;
+    const float BurnDuration = 5f;
+    const float BurnDamagePerTick = 2f;
+    const float BurnTickInterval = 1f;
+
+    readonly RaycastHit[] hitBuffer = new RaycastHit[16];
+    readonly Collider[] overlapBuffer = new Collider[48];
+    readonly HashSet<EnemyHealth> damagedEnemies = new();
+
+    GameObject instigator;
+    Vector3 direction;
+    float speed;
+    float maximumRange;
+    float collisionRadius;
+    float directDamage;
+    float splashDamage;
+    float splashRadius;
+    LayerMask collisionLayers;
+    LayerMask enemyLayers;
+    Material coreMaterial;
+    Material shellMaterial;
+    Material trailMaterial;
+    GameObject burningHitPrefab;
+    Material flameParticleMaterial;
+    Material glowParticleMaterial;
+    Material emberParticleMaterial;
+    Material smokeParticleMaterial;
+    Transform travellingParticlesRoot;
+    float travelledDistance;
+    bool initialized;
+
+    public bool HasImpacted { get; private set; }
+    public Vector3 Direction => direction;
+
+    public void Initialize(
+        GameObject source,
+        Vector3 worldDirection,
+        float projectileSpeed,
+        float range,
+        float radius,
+        float hitDamage,
+        float areaDamage,
+        float areaRadius,
+        LayerMask projectileCollisionLayers,
+        LayerMask damageableLayers,
+        Material fireCoreMaterial,
+        Material fireShellMaterial,
+        Material fireTrailMaterial,
+        GameObject fireBurningHitPrefab,
+        Material fireFlameParticleMaterial,
+        Material fireGlowParticleMaterial,
+        Material fireEmberParticleMaterial,
+        Material fireSmokeParticleMaterial)
+    {
+        instigator = source;
+        direction = worldDirection.normalized;
+        speed = Mathf.Max(0.1f, projectileSpeed);
+        maximumRange = Mathf.Max(0.5f, range);
+        collisionRadius = Mathf.Max(0.01f, radius);
+        directDamage = Mathf.Max(0f, hitDamage);
+        splashDamage = Mathf.Max(0f, areaDamage);
+        splashRadius = Mathf.Max(0f, areaRadius);
+        collisionLayers = projectileCollisionLayers;
+        enemyLayers = damageableLayers;
+        coreMaterial = fireCoreMaterial;
+        shellMaterial = fireShellMaterial;
+        trailMaterial = fireTrailMaterial;
+        burningHitPrefab = fireBurningHitPrefab;
+        flameParticleMaterial = fireFlameParticleMaterial;
+        glowParticleMaterial = fireGlowParticleMaterial;
+        emberParticleMaterial = fireEmberParticleMaterial;
+        smokeParticleMaterial = fireSmokeParticleMaterial;
+
+        initialized = true;
+        try
+        {
+            BuildVisuals();
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception, this);
+        }
+    }
+
+    void Update()
+    {
+        if (!initialized || HasImpacted)
+            return;
+
+        float step = speed * Time.deltaTime;
+        if (step <= 0f)
+            return;
+
+        if (TrySweep(step, out RaycastHit hit))
+        {
+            transform.position = hit.point;
+            Impact(hit.point, hit.collider);
+            return;
+        }
+
+        transform.position += direction * step;
+        travelledDistance += step;
+        if (travelledDistance >= maximumRange)
+            Fizzle(transform.position);
+    }
+
+    bool TrySweep(float distance, out RaycastHit nearestHit)
+    {
+        int hitCount = Physics.SphereCastNonAlloc(
+            transform.position,
+            collisionRadius,
+            direction,
+            hitBuffer,
+            distance,
+            collisionLayers,
+            QueryTriggerInteraction.Ignore);
+
+        nearestHit = default;
+        float nearestDistance = float.PositiveInfinity;
+        bool found = false;
+        for (int index = 0; index < hitCount; index++)
+        {
+            RaycastHit candidate = hitBuffer[index];
+            if (candidate.collider == null ||
+                candidate.collider.transform.IsChildOf(transform))
+            {
+                continue;
+            }
+
+            if (candidate.distance >= nearestDistance)
+                continue;
+
+            nearestDistance = candidate.distance;
+            nearestHit = candidate;
+            found = true;
+        }
+
+        return found;
+    }
+
+    void Impact(Vector3 point, Collider directCollider)
+    {
+        HasImpacted = true;
+        damagedEnemies.Clear();
+
+        EnemyHealth directTarget =
+            directCollider != null
+                ? directCollider.GetComponentInParent<EnemyHealth>()
+                : null;
+        if (directTarget != null && !directTarget.IsDead)
+        {
+            damagedEnemies.Add(directTarget);
+            directTarget.TakeDamage(
+                directDamage,
+                new DamageInfo(
+                    instigator,
+                    transform.position,
+                    point,
+                    direction));
+            CreateAttachedBurningVisual(
+                directTarget,
+                directCollider.transform,
+                point);
+        }
+
+        if (splashRadius > 0f && splashDamage > 0f)
+        {
+            int overlapCount = Physics.OverlapSphereNonAlloc(
+                point,
+                splashRadius,
+                overlapBuffer,
+                enemyLayers,
+                QueryTriggerInteraction.Ignore);
+            for (int index = 0; index < overlapCount; index++)
+            {
+                Collider candidate = overlapBuffer[index];
+                overlapBuffer[index] = null;
+                if (candidate == null)
+                    continue;
+
+                EnemyHealth enemy =
+                    candidate.GetComponentInParent<EnemyHealth>();
+                if (enemy == null ||
+                    enemy.IsDead ||
+                    !damagedEnemies.Add(enemy))
+                {
+                    continue;
+                }
+
+                Vector3 splashHitPoint = candidate.ClosestPoint(point);
+                enemy.TakeDamage(
+                    splashDamage,
+                    new DamageInfo(
+                        instigator,
+                        transform.position,
+                        splashHitPoint,
+                        direction));
+                CreateAttachedBurningVisual(
+                    enemy,
+                    candidate.transform,
+                    splashHitPoint);
+            }
+        }
+
+        SorceressFireBoltSubUvImpact.Spawn(point, direction);
+        ReleaseTravellingParticles();
+        Destroy(gameObject);
+    }
+
+    void CreateAttachedBurningVisual(
+        EnemyHealth target,
+        Transform fallbackAnchor,
+        Vector3 worldHitPoint)
+    {
+        if (burningHitPrefab == null || target == null)
+            return;
+
+        Transform anchor = FindClosestBurnAnchor(
+            target,
+            fallbackAnchor,
+            worldHitPoint);
+        GameObject burning = Instantiate(
+            burningHitPrefab,
+            worldHitPoint - direction * 0.025f + Vector3.up * 0.025f,
+            Quaternion.identity);
+        burning.name = "SorceressFireBoltAttachedBurn";
+        burning.transform.localScale = Vector3.one * 0.68f;
+        if (anchor != null)
+            burning.transform.SetParent(anchor, true);
+
+        Transform[] descendants =
+            burning.GetComponentsInChildren<Transform>(true);
+        foreach (Transform descendant in descendants)
+        {
+            string lowerName = descendant.name.ToLowerInvariant();
+            if (lowerName.Contains("distortion") ||
+                lowerName == "light" ||
+                lowerName == "lights")
+            {
+                descendant.gameObject.SetActive(false);
+            }
+        }
+
+        foreach (Light light in burning.GetComponentsInChildren<Light>(true))
+            light.enabled = false;
+        foreach (AudioSource audioSource in
+                 burning.GetComponentsInChildren<AudioSource>(true))
+        {
+            audioSource.enabled = false;
+        }
+
+        ParticleSystem[] systems =
+            burning.GetComponentsInChildren<ParticleSystem>(true);
+        foreach (ParticleSystem system in systems)
+        {
+            if (!system.gameObject.activeInHierarchy)
+                continue;
+
+            system.Stop(
+                false,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            ParticleSystem.MainModule main = system.main;
+            main.loop = false;
+            main.playOnAwake = false;
+            main.duration = 3.65f;
+            main.startLifetime =
+                new ParticleSystem.MinMaxCurve(0.74f, 1.35f);
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            main.stopAction = ParticleSystemStopAction.None;
+
+            ParticleSystemRenderer renderer =
+                system.GetComponent<ParticleSystemRenderer>();
+            if (renderer != null)
+            {
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+
+            system.Play(false);
+        }
+
+        SorceressAttachedBurningVfx lifetime =
+            burning.AddComponent<SorceressAttachedBurningVfx>();
+        lifetime.Initialize(
+            target,
+            instigator,
+            direction,
+            BurnDuration,
+            BurnDamagePerTick,
+            BurnTickInterval);
+    }
+
+    static Transform FindClosestBurnAnchor(
+        EnemyHealth target,
+        Transform fallbackAnchor,
+        Vector3 worldHitPoint)
+    {
+        EnemyController controller =
+            target.GetComponentInParent<EnemyController>();
+        Transform searchRoot = controller != null
+            ? controller.transform
+            : target.transform;
+        Transform closest = fallbackAnchor != null
+            ? fallbackAnchor
+            : searchRoot;
+        float closestDistance = closest != null
+            ? (closest.position - worldHitPoint).sqrMagnitude
+            : float.PositiveInfinity;
+
+        SkinnedMeshRenderer[] skins =
+            searchRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        foreach (SkinnedMeshRenderer skin in skins)
+        {
+            Transform[] bones = skin.bones;
+            foreach (Transform bone in bones)
+            {
+                if (bone == null)
+                    continue;
+
+                float distance =
+                    (bone.position - worldHitPoint).sqrMagnitude;
+                if (distance >= closestDistance)
+                    continue;
+
+                closest = bone;
+                closestDistance = distance;
+            }
+        }
+
+        return closest;
+    }
+
+    void Fizzle(Vector3 point)
+    {
+        HasImpacted = true;
+        CreateImpactVisual(point, fullImpact: false);
+        ReleaseTravellingParticles();
+        Destroy(gameObject);
+    }
+
+    void BuildVisuals()
+    {
+        CreateTexturedFireHead();
+        CreateVefectsTravellingParticles();
+    }
+
+    void CreateTexturedFireHead()
+    {
+        GameObject head = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        head.name = "FireBoltTexturedHead";
+        head.transform.SetParent(transform, false);
+        head.transform.localScale = new Vector3(0.3f, 0.19f, 1f);
+
+        Collider headCollider = head.GetComponent<Collider>();
+        if (headCollider != null)
+            Destroy(headCollider);
+
+        MeshRenderer renderer = head.GetComponent<MeshRenderer>();
+        renderer.sharedMaterial = trailMaterial;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        renderer.sortingOrder = 2;
+
+        MaterialPropertyBlock properties = new();
+        properties.SetVector(
+            "_UvRect",
+            new Vector4(0.22f, 0.44f, 0f, 0.28f));
+        properties.SetColor(
+            "_Color",
+            new Color(1.32f, 0.92f, 0.56f, 1f));
+        properties.SetFloat("_Intensity", 1.15f);
+        properties.SetFloat("_Distortion", 0.34f);
+        properties.SetFloat("_Erosion", 0.075f);
+        properties.SetFloat("_FlowSpeed", 0.38f);
+        properties.SetFloat("_FlowStrength", 0.16f);
+        renderer.SetPropertyBlock(properties);
+
+        SorceressFireBoltBillboard billboard =
+            head.AddComponent<SorceressFireBoltBillboard>();
+        billboard.Initialize(direction);
+    }
+
+    void CreateVefectsTravellingParticles()
+    {
+        GameObject root = new("FireBoltVefectsParticles");
+        root.transform.SetParent(transform, false);
+        travellingParticlesRoot = root.transform;
+
+        CreateLayeredFlameTrails(root.transform);
+        CreateTravellingGlow(root.transform);
+        CreateTravellingEmbers(root.transform);
+    }
+
+    void CreateLayeredFlameTrails(Transform parent)
+    {
+        CreateFlameTrail(
+            "FireBoltOuterFlameTrail",
+            parent,
+            0.34f,
+            0.25f,
+            new Color(1.05f, 0.52f, 0.22f, 1f),
+            1.1f,
+            0);
+        CreateFlameTrail(
+            "FireBoltHotCoreTrail",
+            parent,
+            0.14f,
+            0.18f,
+            new Color(1.4f, 1f, 0.62f, 1f),
+            1.35f,
+            1);
+    }
+
+    void CreateFlameTrail(
+        string objectName,
+        Transform parent,
+        float headWidth,
+        float trailLifetime,
+        Color color,
+        float intensity,
+        int sortingOrder)
+    {
+        GameObject trailObject = new(objectName);
+        trailObject.transform.SetParent(parent, false);
+
+        TrailRenderer trail = trailObject.AddComponent<TrailRenderer>();
+        trail.sharedMaterial = trailMaterial;
+        trail.time = trailLifetime;
+        trail.minVertexDistance = 0.045f;
+        trail.widthMultiplier = headWidth;
+        trail.widthCurve = new AnimationCurve(
+            new Keyframe(0f, 1f),
+            new Keyframe(0.3f, 0.96f),
+            new Keyframe(0.72f, 0.42f),
+            new Keyframe(1f, 0f));
+        trail.colorGradient = CreateTrailGradient();
+        trail.textureMode = LineTextureMode.Stretch;
+        trail.alignment = LineAlignment.View;
+        trail.numCornerVertices = 2;
+        trail.numCapVertices = 2;
+        trail.shadowCastingMode = ShadowCastingMode.Off;
+        trail.receiveShadows = false;
+        trail.generateLightingData = false;
+        trail.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+        trail.sortingOrder = sortingOrder;
+
+        MaterialPropertyBlock properties = new();
+        properties.SetVector(
+            "_UvRect",
+            new Vector4(1f, 0.52f, 0f, 0.24f));
+        properties.SetColor("_Color", color);
+        properties.SetFloat("_Intensity", intensity);
+        properties.SetFloat(
+            "_Distortion",
+            sortingOrder == 0 ? 0.78f : 0.42f);
+        properties.SetFloat(
+            "_Erosion",
+            sortingOrder == 0 ? 0.13f : 0.085f);
+        properties.SetFloat(
+            "_FlowSpeed",
+            sortingOrder == 0 ? 0.74f : 1.05f);
+        properties.SetFloat(
+            "_FlowTiling",
+            sortingOrder == 0 ? 1.55f : 2.05f);
+        properties.SetFloat(
+            "_FlowStrength",
+            sortingOrder == 0 ? 0.9f : 0.72f);
+        trail.SetPropertyBlock(properties);
+        trail.Clear();
+        trail.emitting = true;
+    }
+
+    static Gradient CreateTrailGradient()
+    {
+        Gradient gradient = new();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(new Color(1f, 0.72f, 0.52f), 0.42f),
+                new GradientColorKey(new Color(0.85f, 0.18f, 0.035f), 1f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(1f, 0f),
+                new GradientAlphaKey(0.72f, 0.48f),
+                new GradientAlphaKey(0f, 1f)
+            });
+        return gradient;
+    }
+
+    void CreateTravellingGlow(Transform parent)
+    {
+        ParticleSystem particles = CreateParticleSystem(
+            "VefectsGlowCore",
+            parent,
+            glowParticleMaterial);
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = true;
+        main.duration = 1f;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.1f, 0.16f);
+        main.startSpeed = 0f;
+        main.startSize = new ParticleSystem.MinMaxCurve(0.34f, 0.46f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = new Color(1f, 0.42f, 0.05f, 0.62f);
+        main.simulationSpace = ParticleSystemSimulationSpace.Local;
+        main.maxParticles = 6;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 16f;
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = false;
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateAlphaGradient(0.75f);
+        particles.Play();
+    }
+
+    void CreateTravellingEmbers(Transform parent)
+    {
+        ParticleSystem particles = CreateParticleSystem(
+            "VefectsEmberTail",
+            parent,
+            emberParticleMaterial);
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = true;
+        main.duration = 1f;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.42f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.65f, 1.6f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.018f, 0.052f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = new ParticleSystem.MinMaxGradient(
+            new Color(1f, 0.58f, 0.08f, 1f),
+            new Color(1f, 0.07f, 0.006f, 0.8f));
+        main.gravityModifier = -0.08f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 28;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 18f;
+        emission.rateOverDistance = 1.2f;
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 10f;
+        shape.radius = 0.065f;
+        shape.radiusThickness = 1f;
+        particles.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateAlphaGradient(1f);
+
+        ParticleSystem.NoiseModule noise = particles.noise;
+        noise.enabled = true;
+        noise.quality = ParticleSystemNoiseQuality.Low;
+        noise.strength = new ParticleSystem.MinMaxCurve(0.08f, 0.2f);
+        noise.frequency = 1.2f;
+        particles.Play();
+    }
+
+    static ParticleSystem CreateParticleSystem(
+        string objectName,
+        Transform parent,
+        Material material)
+    {
+        GameObject particleObject = new(objectName);
+        particleObject.transform.SetParent(parent, false);
+        ParticleSystem particles =
+            particleObject.AddComponent<ParticleSystem>();
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        ParticleSystemRenderer renderer =
+            particles.GetComponent<ParticleSystemRenderer>();
+        renderer.sharedMaterial = material;
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.alignment = ParticleSystemRenderSpace.View;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.maxParticleSize = 0.45f;
+        return particles;
+    }
+
+    static Gradient CreateAlphaGradient(float startingAlpha)
+    {
+        Gradient gradient = new();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(Color.white, 1f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(startingAlpha, 0f),
+                new GradientAlphaKey(startingAlpha * 0.8f, 0.45f),
+                new GradientAlphaKey(0f, 1f)
+            });
+        return gradient;
+    }
+
+    void ReleaseTravellingParticles()
+    {
+        if (travellingParticlesRoot == null)
+            return;
+
+        travellingParticlesRoot.SetParent(null, true);
+        ParticleSystem[] systems =
+            travellingParticlesRoot.GetComponentsInChildren<ParticleSystem>();
+        foreach (ParticleSystem system in systems)
+        {
+            system.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmitting);
+        }
+
+        TrailRenderer[] trails =
+            travellingParticlesRoot.GetComponentsInChildren<TrailRenderer>();
+        foreach (TrailRenderer trail in trails)
+            trail.emitting = false;
+
+        Destroy(travellingParticlesRoot.gameObject, 0.75f);
+        travellingParticlesRoot = null;
+    }
+
+    void CreateImpactVisual(Vector3 point, bool fullImpact)
+    {
+        GameObject impact = new("SorceressFireBoltImpact");
+        impact.transform.position = point;
+        SorceressFireBoltImpact effect =
+            impact.AddComponent<SorceressFireBoltImpact>();
+        effect.Initialize(
+            coreMaterial,
+            flameParticleMaterial,
+            glowParticleMaterial,
+            emberParticleMaterial,
+            smokeParticleMaterial,
+            fullImpact ? splashRadius : 0.35f,
+            fullImpact ? ImpactVisualDuration : 0.18f,
+            fullImpact);
+    }
+
+}
+
+/// <summary>
+/// Keeps the textured FireBolt head camera-facing while its long axis follows
+/// the projectile direction on screen. This avoids the hard ring produced by
+/// a transparent sphere without making the head rotate independently.
+/// </summary>
+sealed class SorceressFireBoltBillboard : MonoBehaviour
+{
+    Vector3 worldDirection;
+    Camera targetCamera;
+
+    public void Initialize(Vector3 direction)
+    {
+        worldDirection = direction.sqrMagnitude > 0.0001f
+            ? direction.normalized
+            : Vector3.forward;
+        FaceCamera();
+    }
+
+    void LateUpdate()
+    {
+        FaceCamera();
+    }
+
+    void FaceCamera()
+    {
+        if (targetCamera == null || !targetCamera.isActiveAndEnabled)
+            targetCamera = Camera.main;
+        if (targetCamera == null)
+            return;
+
+        Vector3 viewNormal = transform.position -
+                             targetCamera.transform.position;
+        if (viewNormal.sqrMagnitude <= 0.0001f)
+            return;
+        viewNormal.Normalize();
+
+        Vector3 screenDirection = Vector3.ProjectOnPlane(
+            worldDirection,
+            viewNormal);
+        if (screenDirection.sqrMagnitude <= 0.0001f)
+            screenDirection = targetCamera.transform.right;
+        screenDirection.Normalize();
+
+        Vector3 screenUp = Vector3.Cross(
+            viewNormal,
+            screenDirection).normalized;
+        transform.rotation = Quaternion.LookRotation(viewNormal, screenUp);
+    }
+}
+
+/// <summary>
+/// Keeps the short-lived attached flame upright while its position follows an
+/// animated enemy bone. The source Vefects prefab was authored as world-up
+/// fire, so inheriting a rotating limb would otherwise turn it sideways.
+/// </summary>
+sealed class SorceressAttachedBurningVfx : MonoBehaviour
+{
+    EnemyHealth target;
+    GameObject instigator;
+    Vector3 hitDirection;
+    float damagePerTick;
+    float tickInterval;
+    float nextTickAt;
+    int remainingTicks;
+
+    public void Initialize(
+        EnemyHealth burnTarget,
+        GameObject damageInstigator,
+        Vector3 damageDirection,
+        float lifetime,
+        float tickDamage,
+        float damageInterval)
+    {
+        target = burnTarget;
+        instigator = damageInstigator;
+        hitDirection = damageDirection;
+        damagePerTick = Mathf.Max(0f, tickDamage);
+        tickInterval = Mathf.Max(0.05f, damageInterval);
+        remainingTicks = Mathf.Max(
+            1,
+            Mathf.FloorToInt(Mathf.Max(0.1f, lifetime) / tickInterval));
+        nextTickAt = Time.time + tickInterval;
+        transform.rotation = Quaternion.identity;
+        Destroy(gameObject, Mathf.Max(0.1f, lifetime) + 0.1f);
+    }
+
+    void Update()
+    {
+        if (target == null || target.IsDead)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        while (remainingTicks > 0 && Time.time >= nextTickAt)
+        {
+            Vector3 point = transform.position;
+            target.TakeDamage(
+                damagePerTick,
+                new DamageInfo(
+                    instigator,
+                    point,
+                    point,
+                    hitDirection));
+            remainingTicks--;
+            nextTickAt += tickInterval;
+
+            if (target.IsDead || remainingTicks <= 0)
+            {
+                Destroy(gameObject);
+                return;
+            }
+        }
+    }
+
+    void LateUpdate()
+    {
+        transform.rotation = Quaternion.identity;
+    }
+}
+
+/// <summary>
+/// Short collision flash built from the imported Vefects fire, glow, ash, and
+/// smoke materials. The source pack contains looping fires, so the projectile
+/// converts those materials into a compact one-shot ARPG impact.
+/// </summary>
+sealed class SorceressFireBoltImpact : MonoBehaviour
+{
+    MeshRenderer flashRenderer;
+    MaterialPropertyBlock propertyBlock;
+    float maximumDiameter;
+    float duration;
+    float elapsed;
+
+    public void Initialize(
+        Material flashMaterial,
+        Material flameMaterial,
+        Material glowMaterial,
+        Material emberMaterial,
+        Material smokeMaterial,
+        float effectRadius,
+        float effectDuration,
+        bool fullImpact)
+    {
+        maximumDiameter = Mathf.Max(0.25f, effectRadius * 1.35f);
+        duration = Mathf.Max(0.08f, effectDuration);
+
+        GameObject flash = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        flash.name = "FireBoltImpactFlash";
+        flash.transform.SetParent(transform, false);
+        flash.transform.localScale = Vector3.one * 0.08f;
+        Collider collider = flash.GetComponent<Collider>();
+        if (collider != null)
+            Destroy(collider);
+        flashRenderer = flash.GetComponent<MeshRenderer>();
+        flashRenderer.sharedMaterial = flashMaterial;
+        flashRenderer.shadowCastingMode = ShadowCastingMode.Off;
+        flashRenderer.receiveShadows = false;
+        propertyBlock = new MaterialPropertyBlock();
+
+        CreateFireBurst(flameMaterial, fullImpact);
+        CreateGlowBurst(glowMaterial, fullImpact);
+        CreateEmbers(emberMaterial, fullImpact ? 24 : 8, fullImpact);
+        CreateSmoke(smokeMaterial, fullImpact);
+        Destroy(gameObject, duration + (fullImpact ? 0.85f : 0.45f));
+    }
+
+    void Update()
+    {
+        if (flashRenderer == null)
+            return;
+
+        elapsed += Time.deltaTime;
+        float normalized = Mathf.Clamp01(elapsed / duration);
+        float expansion = 1f - Mathf.Pow(1f - normalized, 3f);
+        flashRenderer.transform.localScale =
+            Vector3.one * Mathf.Lerp(0.08f, maximumDiameter, expansion);
+        flashRenderer.GetPropertyBlock(propertyBlock);
+        propertyBlock.SetFloat(
+            "_Opacity",
+            Mathf.Pow(1f - normalized, 2f) * 0.72f);
+        flashRenderer.SetPropertyBlock(propertyBlock);
+    }
+
+    void CreateFireBurst(Material material, bool fullImpact)
+    {
+        ParticleSystem particles = CreateImpactParticleSystem(
+            "VefectsImpactFlames",
+            material);
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = 0.12f;
+        main.startLifetime = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.24f, 0.48f)
+            : new ParticleSystem.MinMaxCurve(0.12f, 0.24f);
+        main.startSpeed = fullImpact
+            ? new ParticleSystem.MinMaxCurve(1.1f, 4.2f)
+            : new ParticleSystem.MinMaxCurve(0.35f, 1.25f);
+        main.startSize = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.28f, 0.72f)
+            : new ParticleSystem.MinMaxCurve(0.12f, 0.3f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = new ParticleSystem.MinMaxGradient(
+            new Color(1f, 0.7f, 0.2f, 1f),
+            new Color(1f, 0.16f, 0.015f, 0.9f));
+        main.maxParticles = fullImpact ? 24 : 10;
+
+        SetBurst(particles, fullImpact ? 20 : 7);
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = fullImpact ? 0.16f : 0.06f;
+        shape.radiusThickness = 1f;
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateFireFadeGradient();
+
+        ParticleSystem.SizeOverLifetimeModule size =
+            particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 0.35f),
+                new Keyframe(0.28f, 1f),
+                new Keyframe(1f, 0.12f)));
+
+        ParticleSystem.NoiseModule noise = particles.noise;
+        noise.enabled = true;
+        noise.quality = ParticleSystemNoiseQuality.Low;
+        noise.strength = fullImpact ? 0.22f : 0.08f;
+        noise.frequency = 1.8f;
+        particles.Play();
+    }
+
+    void CreateGlowBurst(Material material, bool fullImpact)
+    {
+        ParticleSystem particles = CreateImpactParticleSystem(
+            "VefectsImpactGlow",
+            material);
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = 0.08f;
+        main.startLifetime = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.12f, 0.24f)
+            : new ParticleSystem.MinMaxCurve(0.08f, 0.14f);
+        main.startSpeed = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.3f, 1.5f)
+            : new ParticleSystem.MinMaxCurve(0.1f, 0.4f);
+        main.startSize = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.45f, 1.05f)
+            : new ParticleSystem.MinMaxCurve(0.2f, 0.42f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = new Color(1f, 0.38f, 0.04f, 0.7f);
+        main.maxParticles = 6;
+
+        SetBurst(particles, fullImpact ? 4 : 2);
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = 0.04f;
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateAlphaGradient(0.7f);
+        particles.Play();
+    }
+
+    void CreateEmbers(Material material, int emberCount, bool fullImpact)
+    {
+        ParticleSystem particles = CreateImpactParticleSystem(
+            "VefectsImpactEmbers",
+            material);
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = 0.1f;
+        main.startLifetime = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.28f, 0.7f)
+            : new ParticleSystem.MinMaxCurve(0.16f, 0.35f);
+        main.startSpeed = fullImpact
+            ? new ParticleSystem.MinMaxCurve(1.5f, 5.2f)
+            : new ParticleSystem.MinMaxCurve(0.6f, 1.8f);
+        main.startSize = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.022f, 0.075f)
+            : new ParticleSystem.MinMaxCurve(0.015f, 0.04f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = new ParticleSystem.MinMaxGradient(
+            new Color(1f, 0.62f, 0.08f, 1f),
+            new Color(1f, 0.06f, 0.004f, 0.85f));
+        main.gravityModifier = 0.35f;
+        main.maxParticles = Mathf.Max(emberCount, 8);
+
+        SetBurst(particles, emberCount);
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Hemisphere;
+        shape.radius = 0.12f;
+        shape.radiusThickness = 1f;
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateAlphaGradient(1f);
+
+        ParticleSystem.NoiseModule noise = particles.noise;
+        noise.enabled = true;
+        noise.quality = ParticleSystemNoiseQuality.Low;
+        noise.strength = fullImpact ? 0.3f : 0.1f;
+        noise.frequency = 1.1f;
+        particles.Play();
+    }
+
+    void CreateSmoke(Material material, bool fullImpact)
+    {
+        ParticleSystem particles = CreateImpactParticleSystem(
+            "VefectsImpactSmoke",
+            material);
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = 0.1f;
+        main.startLifetime = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.38f, 0.78f)
+            : new ParticleSystem.MinMaxCurve(0.2f, 0.38f);
+        main.startSpeed = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.45f, 1.4f)
+            : new ParticleSystem.MinMaxCurve(0.15f, 0.5f);
+        main.startSize = fullImpact
+            ? new ParticleSystem.MinMaxCurve(0.28f, 0.68f)
+            : new ParticleSystem.MinMaxCurve(0.12f, 0.28f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = new ParticleSystem.MinMaxGradient(
+            new Color(0.18f, 0.13f, 0.11f, 0.32f),
+            new Color(0.06f, 0.045f, 0.04f, 0.18f));
+        main.gravityModifier = -0.08f;
+        main.maxParticles = 8;
+
+        SetBurst(particles, fullImpact ? 6 : 2);
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Hemisphere;
+        shape.radius = fullImpact ? 0.18f : 0.06f;
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateAlphaGradient(0.32f);
+
+        ParticleSystem.SizeOverLifetimeModule size =
+            particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 0.45f),
+                new Keyframe(1f, 1.35f)));
+        particles.Play();
+    }
+
+    ParticleSystem CreateImpactParticleSystem(
+        string objectName,
+        Material material)
+    {
+        GameObject particleObject = new(objectName);
+        particleObject.transform.SetParent(transform, false);
+        ParticleSystem particles =
+            particleObject.AddComponent<ParticleSystem>();
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = false;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+        ParticleSystemRenderer renderer =
+            particles.GetComponent<ParticleSystemRenderer>();
+        renderer.sharedMaterial = material;
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.alignment = ParticleSystemRenderSpace.View;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.maxParticleSize = 0.65f;
+        return particles;
+    }
+
+    static void SetBurst(ParticleSystem particles, int particleCount)
+    {
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(
+            new[]
+            {
+                new ParticleSystem.Burst(
+                    0f,
+                    (short)Mathf.Clamp(particleCount, 1, short.MaxValue))
+            });
+    }
+
+    static Gradient CreateFireFadeGradient()
+    {
+        Gradient gradient = new();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(new Color(1f, 0.42f, 0.06f), 0.48f),
+                new GradientColorKey(new Color(0.55f, 0.015f, 0f), 1f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(1f, 0f),
+                new GradientAlphaKey(0.82f, 0.5f),
+                new GradientAlphaKey(0f, 1f)
+            });
+        return gradient;
+    }
+
+    static Gradient CreateAlphaGradient(float startingAlpha)
+    {
+        Gradient gradient = new();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(Color.white, 1f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(startingAlpha, 0f),
+                new GradientAlphaKey(startingAlpha * 0.72f, 0.45f),
+                new GradientAlphaKey(0f, 1f)
+            });
+        return gradient;
+    }
+}
