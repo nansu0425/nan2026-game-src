@@ -27,6 +27,7 @@ COSMETIC_PREFIXES = ("hair_", "cloth_", "scarf", "tail_", "earring_", "ear_",
 
 MESH_FBX_NAME = "SKM_Manny_Simple.fbx"
 EXPECTED_ROOT = "root"
+RETARGET_PREFIX = "A_Manny_"   # mirrors pipeline_config.RETARGET_PREFIX
 TRAVEL_FLOOR_CM = 20.0     # below this a clip counts as stationary
 TRAVEL_KEEP_RATIO = 0.5    # root must keep at least this share of the source travel
 TRAVEL_LEAK_RATIO = 0.25   # pelvis must stay under this share of it
@@ -48,6 +49,32 @@ def output_stem(fbx_path):
         if stem.endswith(suffix):
             stem = stem[: -len(suffix)]
     return stem
+
+
+def match_source_key(stem, source_travel):
+    """Exported file stem -> its key in the source travel map, or None.
+
+    They are not always the same string. Exports keep the `A_Manny_` asset
+    prefix unless `-StripPrefix` is passed, so `Roar.fbx` becomes
+    `A_Manny_Roar.fbx` while the source map is still keyed `Roar`. A plain
+    dict lookup then misses, and the caller used to fall through to the
+    "stationary clip" branch -- which asserts the *opposite* of what a
+    travelling clip should do. Measured on Roar: root 34.3 / pelvis 0.0 cm,
+    the textbook-correct result, reported as a failure.
+
+    The prefix is literal here rather than imported from pipeline_config so
+    this script keeps running outside UE, which is how it is invoked.
+    """
+    if stem in source_travel:
+        return stem
+    if stem.startswith(RETARGET_PREFIX):
+        stripped = stem[len(RETARGET_PREFIX):]
+        if stripped in source_travel:
+            return stripped
+    # -ExportPrefix can set an arbitrary prefix. Accept a suffix match only when
+    # exactly one source could have produced this file; two would be a guess.
+    hits = [k for k in source_travel if stem.endswith(k)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def source_travel_map(src_dir):
@@ -184,7 +211,17 @@ def verify(out_dir, src_dir=None):
         per_file[base]["root_travel_cm"] = root_t
         per_file[base]["pelvis_travel_cm"] = pelvis_t
 
-        expected = source_travel.get(os.path.splitext(base)[0])
+        stem = os.path.splitext(base)[0]
+        key = match_source_key(stem, source_travel)
+        expected = source_travel.get(key) if key else None
+
+        # An unmatched file is its own failure. Falling through to the
+        # stationary branch would assert the opposite of what a travelling clip
+        # must do, and it would do so silently.
+        if source_travel and key is None:
+            c.add("%s: matched to a source clip" % base, False,
+                  "stem '%s' matches none of %s" % (stem, sorted(source_travel)[:4]))
+
         if expected is not None and expected > TRAVEL_FLOOR_CM:
             c.add("%s: travel kept on root (>=%.0f%% of source)" % (base, TRAVEL_KEEP_RATIO * 100),
                   root_t >= TRAVEL_KEEP_RATIO * expected,
