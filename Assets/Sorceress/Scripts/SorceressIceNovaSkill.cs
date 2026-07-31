@@ -1,0 +1,387 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// Sorceress Q visual bridge. The common player controller owns the temporary
+/// cast animation and raises RoarPerformed at its authored impact frame; this
+/// component turns that event into the reconstructed Ice Magic Circle 2 VFX
+/// and applies a directional freeze as the visible ground wave reaches each
+/// enemy.
+/// </summary>
+[DisallowMultipleComponent]
+[DefaultExecutionOrder(550)]
+public sealed class SorceressIceNovaSkill : MonoBehaviour
+{
+    const int DefaultGroundLayer = 6;
+
+    [Header("Ground placement")]
+    [SerializeField] LayerMask groundLayers = 1 << DefaultGroundLayer;
+    [SerializeField, Min(0.1f)] float groundProbeHeight = 1.5f;
+    [SerializeField, Min(0.2f)] float groundProbeDistance = 4f;
+    [SerializeField, Min(0f)] float groundOffset = 0.025f;
+
+    [Header("Cold-infused ice nova")]
+    [SerializeField, Min(0.1f)] float waveTravelDuration = 0.42f;
+    [SerializeField, Min(0f)] float waveBandThickness = 0.22f;
+    [SerializeField, Min(0.1f)] float freezeDuration = 4f;
+    [SerializeField, Min(0f)] float damage = 30f;
+
+    WebGLTestPlayerController playerController;
+    PlayerCharacterHost characterHost;
+    readonly List<FreezeTarget> freezeTargets = new();
+    readonly HashSet<EnemyController> frozenEnemies = new();
+    bool subscribed;
+    bool freezeWaveActive;
+    float freezeWaveStartedAt;
+    float freezeWaveRadius;
+    float previousFreezeWaveRadius;
+    Vector3 freezeWaveOrigin;
+
+    public int EffectSpawnCount { get; private set; }
+    public IceMagicCircle2Vfx LastEffect { get; private set; }
+    public Vector3 LastSpawnPosition { get; private set; }
+    public int FreezeHitCount { get; private set; }
+    public float FreezeDuration => freezeDuration;
+    public float Damage => damage;
+
+    void Awake()
+    {
+        ResolveOwner();
+    }
+
+    void OnEnable()
+    {
+        ResolveOwner();
+        Subscribe();
+    }
+
+    void Start()
+    {
+        // Character visuals can be enabled before PlayerCharacterHost has
+        // finished assigning the active definition. Subscription itself is
+        // safe at either point, and the cast handler verifies ownership.
+        ResolveOwner();
+        Subscribe();
+    }
+
+    void LateUpdate()
+    {
+        if (!subscribed)
+        {
+            ResolveOwner();
+            Subscribe();
+        }
+
+        UpdateFreezeWave();
+    }
+
+    void OnDisable()
+    {
+        Unsubscribe();
+        EndFreezeWave();
+    }
+
+    void OnDestroy()
+    {
+        Unsubscribe();
+        EndFreezeWave();
+    }
+
+    void ResolveOwner()
+    {
+        if (playerController == null)
+        {
+            playerController =
+                GetComponentInParent<WebGLTestPlayerController>();
+        }
+        if (characterHost == null)
+            characterHost = GetComponentInParent<PlayerCharacterHost>();
+    }
+
+    void Subscribe()
+    {
+        if (subscribed || playerController == null)
+            return;
+
+        playerController.RoarPerformed += SpawnIceCircle;
+        subscribed = true;
+    }
+
+    void Unsubscribe()
+    {
+        if (!subscribed)
+            return;
+
+        if (playerController != null)
+            playerController.RoarPerformed -= SpawnIceCircle;
+        subscribed = false;
+    }
+
+    void SpawnIceCircle()
+    {
+        ResolveOwner();
+        if (!IsActiveSorceress() || playerController == null)
+            return;
+
+        Transform owner = playerController.transform;
+        Vector3 spawnPosition = ResolveGroundPosition(owner.position);
+        IceMagicCircle2Vfx effect = IceMagicCircle2Vfx.Spawn(
+            spawnPosition,
+            owner.forward);
+        if (effect == null)
+            return;
+
+        LastEffect = effect;
+        LastSpawnPosition = spawnPosition;
+        EffectSpawnCount++;
+        BeginFreezeWave(spawnPosition, effect.EffectRadius);
+    }
+
+    void BeginFreezeWave(Vector3 origin, float radius)
+    {
+        frozenEnemies.Clear();
+        freezeWaveOrigin = origin;
+        freezeWaveRadius = Mathf.Max(0.1f, radius);
+        CollectFreezeTargets();
+        previousFreezeWaveRadius = 0f;
+        freezeWaveStartedAt = Time.time;
+        freezeWaveActive = true;
+    }
+
+    void UpdateFreezeWave()
+    {
+        if (!freezeWaveActive)
+            return;
+
+        float progress = Mathf.Clamp01(
+            (Time.time - freezeWaveStartedAt) /
+            Mathf.Max(0.1f, waveTravelDuration));
+        float easedProgress = Mathf.SmoothStep(0f, 1f, progress);
+        float currentRadius = Mathf.Max(
+            previousFreezeWaveRadius,
+            freezeWaveRadius * easedProgress);
+        ApplyDirectionalFreeze(currentRadius);
+        previousFreezeWaveRadius = currentRadius;
+
+        if (progress >= 1f)
+            EndFreezeWave();
+    }
+
+    void ApplyDirectionalFreeze(float toRadius)
+    {
+        float outerRadius = toRadius + waveBandThickness;
+
+        foreach (FreezeTarget target in freezeTargets)
+        {
+            EnemyController enemy = target.Enemy;
+            if (enemy == null || frozenEnemies.Contains(enemy))
+                continue;
+
+            ResolveTargetSurface(
+                enemy,
+                target.BodyCollider,
+                out Vector3 hitOrigin,
+                out Vector3 targetCenter);
+            Vector3 planarOffset = hitOrigin - freezeWaveOrigin;
+            planarOffset.y = 0f;
+            float distance = planarOffset.magnitude;
+            if (distance > outerRadius)
+                continue;
+
+            Vector3 freezeDirection =
+                targetCenter - freezeWaveOrigin;
+            freezeDirection.y = 0f;
+            if (freezeDirection.sqrMagnitude <= 0.0001f)
+                freezeDirection = playerController.transform.forward;
+            freezeDirection.Normalize();
+
+            frozenEnemies.Add(enemy);
+            bool stunApplied =
+                enemy.ApplyCrowdControlStun(freezeDuration);
+
+            bool freezeVisualPlayed = false;
+            if (stunApplied)
+            {
+                EnemyDirectionalFreezeVfx feedback =
+                    enemy.GetComponent<EnemyDirectionalFreezeVfx>();
+                if (feedback == null)
+                {
+                    feedback = enemy.gameObject.AddComponent<
+                        EnemyDirectionalFreezeVfx>();
+                }
+                freezeVisualPlayed = feedback.Play(
+                    freezeDuration,
+                    hitOrigin,
+                    freezeDirection);
+            }
+
+            EnemyHealth health = enemy.Health;
+            if (health != null && !health.IsDead && damage > 0f)
+            {
+                health.TakeDamage(
+                    damage,
+                    new DamageInfo(
+                        playerController != null
+                            ? playerController.gameObject
+                            : gameObject,
+                        freezeWaveOrigin,
+                        hitOrigin,
+                        freezeDirection));
+            }
+
+            if (freezeVisualPlayed)
+                FreezeHitCount++;
+        }
+    }
+
+    void CollectFreezeTargets()
+    {
+        freezeTargets.Clear();
+        EnemyController[] enemies =
+            FindObjectsByType<EnemyController>(
+                FindObjectsInactive.Exclude,
+                FindObjectsSortMode.None);
+        float maximumRadius = freezeWaveRadius + waveBandThickness;
+
+        foreach (EnemyController enemy in enemies)
+        {
+            if (enemy == null ||
+                !enemy.gameObject.activeInHierarchy ||
+                (enemy.Health != null && enemy.Health.IsDead))
+            {
+                continue;
+            }
+
+            Collider bodyCollider = FindBodyCollider(enemy);
+            ResolveTargetSurface(
+                enemy,
+                bodyCollider,
+                out Vector3 hitOrigin,
+                out _);
+            Vector3 planarOffset = hitOrigin - freezeWaveOrigin;
+            planarOffset.y = 0f;
+            if (planarOffset.magnitude > maximumRadius)
+                continue;
+
+            freezeTargets.Add(new FreezeTarget(enemy, bodyCollider));
+        }
+    }
+
+    static Collider FindBodyCollider(EnemyController enemy)
+    {
+        Collider[] colliders =
+            enemy.GetComponentsInChildren<Collider>(false);
+        foreach (Collider candidate in colliders)
+        {
+            if (candidate != null &&
+                candidate.enabled &&
+                !candidate.isTrigger &&
+                candidate.gameObject.activeInHierarchy)
+            {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    void ResolveTargetSurface(
+        EnemyController enemy,
+        Collider bodyCollider,
+        out Vector3 hitOrigin,
+        out Vector3 targetCenter)
+    {
+        if (bodyCollider != null &&
+            bodyCollider.enabled &&
+            bodyCollider.gameObject.activeInHierarchy)
+        {
+            targetCenter = bodyCollider.bounds.center;
+            Vector3 sampleOrigin = freezeWaveOrigin;
+            sampleOrigin.y = targetCenter.y;
+            hitOrigin = bodyCollider.ClosestPoint(sampleOrigin);
+            return;
+        }
+
+        Renderer[] renderers =
+            enemy.GetComponentsInChildren<Renderer>(false);
+        bool hasBounds = false;
+        Bounds combinedBounds = new(
+            enemy.transform.position + Vector3.up * 0.9f,
+            new Vector3(0.6f, 1.8f, 0.6f));
+        foreach (Renderer renderer in renderers)
+        {
+            if (renderer == null || !renderer.enabled)
+                continue;
+            if (!hasBounds)
+            {
+                combinedBounds = renderer.bounds;
+                hasBounds = true;
+            }
+            else
+            {
+                combinedBounds.Encapsulate(renderer.bounds);
+            }
+        }
+
+        targetCenter = combinedBounds.center;
+        Vector3 boundsSample = freezeWaveOrigin;
+        boundsSample.y = targetCenter.y;
+        hitOrigin = combinedBounds.ClosestPoint(boundsSample);
+    }
+
+    void EndFreezeWave()
+    {
+        freezeWaveActive = false;
+        frozenEnemies.Clear();
+        freezeTargets.Clear();
+    }
+
+    bool IsActiveSorceress()
+    {
+        // A missing host is allowed for isolated prefab/VFX testing. During
+        // gameplay, both the active class and exact visual instance must
+        // match so a disabled or cached class cannot react to Q.
+        if (characterHost == null)
+            return true;
+
+        return
+            characterHost.ActiveCharacter != null &&
+            characterHost.ActiveCharacter.Id == PlayerCharacterId.Sorceress &&
+            characterHost.ActiveVisual == gameObject;
+    }
+
+    Vector3 ResolveGroundPosition(Vector3 ownerPosition)
+    {
+        Vector3 probeOrigin =
+            ownerPosition + Vector3.up * groundProbeHeight;
+        float probeDistance =
+            Mathf.Max(
+                groundProbeDistance,
+                groundProbeHeight + 0.2f);
+        if (Physics.Raycast(
+                probeOrigin,
+                Vector3.down,
+                out RaycastHit hit,
+                probeDistance,
+                groundLayers,
+                QueryTriggerInteraction.Ignore))
+        {
+            return hit.point + hit.normal * groundOffset;
+        }
+
+        return ownerPosition + Vector3.up * groundOffset;
+    }
+
+    readonly struct FreezeTarget
+    {
+        public FreezeTarget(
+            EnemyController enemy,
+            Collider bodyCollider)
+        {
+            Enemy = enemy;
+            BodyCollider = bodyCollider;
+        }
+
+        public EnemyController Enemy { get; }
+        public Collider BodyCollider { get; }
+    }
+}

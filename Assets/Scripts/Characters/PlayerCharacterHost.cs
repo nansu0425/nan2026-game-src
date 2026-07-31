@@ -96,6 +96,7 @@ public sealed class PlayerCharacterHost : MonoBehaviour
             activeVisual.SetActive(false);
 
         ApplyVisualTransform(nextVisual.transform, definition);
+        EnsureCharacterCombat(definition, nextVisual);
         nextVisual.SetActive(true);
 
         Animator animator =
@@ -130,6 +131,17 @@ public sealed class PlayerCharacterHost : MonoBehaviour
 
         CharacterSelected?.Invoke(definition);
         return true;
+    }
+
+    static void EnsureCharacterCombat(
+        CharacterDefinition definition,
+        GameObject visual)
+    {
+        if (definition.Id != PlayerCharacterId.Sorceress)
+            return;
+
+        if (!visual.TryGetComponent<SorceressIceNovaSkill>(out _))
+            visual.AddComponent<SorceressIceNovaSkill>();
     }
 
     GameObject GetOrCreateVisual(CharacterDefinition definition)
