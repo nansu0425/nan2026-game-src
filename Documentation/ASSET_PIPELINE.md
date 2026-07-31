@@ -319,9 +319,27 @@ Unity에서 상하체를 따로 움직이는 것은 **Animator Layer + Avatar Ma
 
 | 항목 | 왜 고정해야 하는가 | 값 |
 | --- | --- | --- |
-| 축·단위 변환 | 틀리면 캐릭터가 눕거나 스케일이 어긋남 | **미정** |
-| in-place / root motion 처리 | §3-4의 전제 | **미정** |
+| 축·단위 변환 (**mesh**) | 틀리면 캐릭터가 눕거나 스케일이 어긋남 | **확정 (확인)** — UE 는 Z-up 으로 내보내므로 Unity 임포터에서 **`bakeAxisConversion = true`** 를 켠다. 나머지는 기본값(`useFileScale = true` · `globalScale = 1` · `animationType = Generic`) |
+| in-place / root motion 처리 | §3-4의 전제 | **미정** (애니메이션 구간 — `run.ps1` 은 travel 을 `root` 에 남긴다) |
 | skeleton 포함 여부 (mesh용 / 애니메이션 전용) | 애니메이션 FBX가 skeleton을 달고 오는지에 따라 Unity의 import 결과가 달라짐 | **미정** |
+
+**mesh 구간의 근거 (확인, 2026-07-31 몽크 파일럿).** UE `FbxExportOption` 을 전부 명시적으로
+지정해(`ascii=False` · `force_front_x_axis=False` · `map_skeletal_motion_to_root=False` ·
+`level_of_detail=False` · `collision=False` · `vertex_color=True` · `export_morph_targets=True` ·
+`export_preview_mesh=False`) 내보낸 FBX 를 임포트 기본값으로 넣으면 **§5-2 의 게이트가
+"Not upright — head Y −0.01 / pelvis −0.02 / foot 0.01" 로 떨어집니다.** 같은 파일에
+`bakeAxisConversion = true` 만 켜면 **head Y 1.63 / pelvis 0.96 / foot 0.08 → 1.54 m** 로
+전사 기준값과 소수점까지 일치하며 통과합니다.
+
+> **이 설정은 `.fbx.meta` 에 저장되어 커밋됩니다** — 에셋과 함께 팀에 전달되므로 각자 다시
+> 켤 필요가 없습니다. 규칙 17 이 걱정하는 "세 사람이 각자 다르게 내보낸다"는 mesh 구간에서는
+> 이것으로 닫힙니다. 저장소의 `SKM_Manny_Simple.fbx` 는 `bakeAxisConversion = false` 로도
+> 통과하는데, 이는 그 파일이 UE export 가 아니거나 다른 경로로 만들어졌다는 뜻입니다(#8 참조).
+>
+> **export 쪽 도구**: `Tools/UnrealTools/Pipeline/skin.ps1 -ExportFbx <경로>` 가 위 옵션을
+> 코드에 박아 내보내고, 되읽어 **본 89 · 단일 `root` · 삼각형 수 보존 · 바운딩 박스**를
+> 검증합니다. 정점 수는 이음매 분할로 늘어나는 것이 정상이라(실측 25,656 → 26,167, +2.0%,
+> tris 불변) 불변량으로 쓰지 않습니다.
 | 애니메이션 샘플링 레이트 | 파일 크기와 정밀도의 트레이드오프 | **미정** |
 
 Unity 쪽에서 이 규약을 사후 검증하는 장치가 §5-2의 **bone 계층 일치 검사**입니다. export가 틀렸다는 사실은 그 검사에서만 드러납니다.
@@ -548,7 +566,7 @@ Editor 메뉴에서 실행하는 검사 하나로 통합합니다. 항목은 **�
 
 | # | 항목 | 상태 | 확인 방법 | 우선순위 |
 | --- | --- | --- | --- | --- |
-| 1 | **UE export 설정 확정 (규칙 17)** | 미정 | 실제로 한 번 export해 §3-5 표의 네 칸을 채운다. 이게 정해져야 팀이 같은 방식으로 에셋을 넣을 수 있다 | **P0** |
+| 1 | **UE export 설정 확정 (규칙 17)** | **mesh 구간 확정 (2026-07-31)** · 애니메이션 구간 미정 | mesh 는 몽크 파일럿으로 실측해 §3-5 표를 채웠다 — `bakeAxisConversion = true`. 남은 것은 in-place/root motion 과 skeleton 포함 여부로, **애니메이션 FBX 를 한 번 반입해 봐야** 채워진다 | **P0** |
 | 2 | 표준 skeleton 규약(규칙 9) 팀 합의 | 대기 | **상하체 블렌딩 작업 중인 팀원과 먼저** 공유 — 표준 skeleton을 벗어난 캐릭터를 쓰면 그 위에 쌓은 마스크가 폐기되며, 폐기 범위는 본인만 안다 | **P0** |
 | 3 | 폴더 컨벤션 확정 | 대기 | 구조를 만든 팀원에게 확인 (§2-1은 그 구조를 그대로 채택) | P0 |
 | 4 | 생성 `.anim` 존치 여부 | 대기 | 규칙 17의 export가 in-place를 보장하면 §3-4의 우회책이 불필요해진다. export 확정 후 판단 | P1 |
