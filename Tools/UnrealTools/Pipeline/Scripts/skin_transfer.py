@@ -213,23 +213,49 @@ def unweighted_count(dm):
 
 # 30 degrees is what the engine's own comment calls "works well in practice", and
 # it is right when the candidate shares the donor's body shape -- that is the case
-# skin_weight_compare.py scores. A generated mesh does not share it, and there the
-# same 30 degrees starves most of the surface: measured on the monk body, coverage
-# was 37.6% at 30 deg and 100% with the normal test off, while the radius barely
-# moved it (16,015 -> 15,526 unweighted, then flat). So try the strict setting
-# first and fall back only if it left holes, recording which one produced the asset.
-NORMAL_DEG = float(os.environ.get("NAN2026_SKIN_NORMAL") or 30.0)
-RADIUS_PCT = float(os.environ.get("NAN2026_SKIN_RADIUS") or 0.05)
+# skin_weight_compare.py scores, and it keeps its own CONFIGS, so nothing here
+# changes that measurement. A generated mesh does not share the donor's shape, and
+# there the same 30 degrees starves most of the surface. Measured on the monk body:
+#
+#   normal   30    45    60    75    90    120    -1
+#   holes  15526 10516  6598  3277     1     0     0
+#
+# Coverage is decided by the normal threshold; the radius saturates almost at once
+# (16,015 -> 15,526, then flat). 120 is the default because it is the first value
+# that leaves no holes, and radius 0.10 because it is the smallest measured value
+# that holds at 120 (r0.05 n120 left 2,241). The pair also reproduces the adopted
+# monk asset without flags, which is what makes a v1/v2 comparison mean anything.
+NORMAL_DEG = float(os.environ.get("NAN2026_SKIN_NORMAL") or 120.0)
+RADIUS_PCT = float(os.environ.get("NAN2026_SKIN_RADIUS") or 0.10)
 AUTO_RELAX = not os.environ.get("NAN2026_SKIN_NO_AUTORELAX")
-# Smoothing blends each vertex's weights toward its neighbours'. It is the knob
-# for tearing: a thin garment hem whose two faces land on different bones rips
-# open when the joint bends, and more smoothing is what closes that gap.
+# Smoothing blends each vertex's weights toward its neighbours'. It is NOT the knob
+# for tearing, despite looking like it: 2/0.25 and 12/0.65 produced byte-different
+# FBXs with identical deformation (edge stretch p99 1.62, max 64.57, 116 edges over
+# 3x, both times). Garment hems that stand off a joint are geometry, not weights.
 SMOOTH_ITERS = int(os.environ.get("NAN2026_SKIN_SMOOTH_ITERS") or 2)
 SMOOTH_STRENGTH = float(os.environ.get("NAN2026_SKIN_SMOOTH_STRENGTH") or 0.25)
 
+# Relaxation ladder, tried in order until nothing is left unweighted. The unbounded
+# rung is last and separate: with no radius limit a vertex can match a surface on
+# the far side of the body, and it did -- ankle-height vertices came back dominated
+# by spine_04. Relaxing the normal threshold first reaches full coverage without
+# that. The radius never shrinks below what the caller asked for.
+RELAX_NORMALS = [90.0, 120.0]
+RADIUS_FLOOR = 0.10
+
 attempts = [(RADIUS_PCT, NORMAL_DEG)]
-if AUTO_RELAX and (RADIUS_PCT >= 0 or NORMAL_DEG >= 0):
-    attempts.append((-1.0, -1.0))
+if AUTO_RELAX:
+    relax_radius = -1.0 if RADIUS_PCT < 0 else max(RADIUS_PCT, RADIUS_FLOOR)
+    # Widen to the floor before touching the normal test: r0.05/n120 leaves 2,241
+    # holes and r0.10/n120 leaves none, so a caller who only tightened the radius
+    # must not be dropped straight to the unbounded rung.
+    if relax_radius > RADIUS_PCT >= 0:
+        attempts.append((relax_radius, NORMAL_DEG))
+    for n in RELAX_NORMALS:
+        if NORMAL_DEG >= 0 and n > NORMAL_DEG:
+            attempts.append((relax_radius, n))
+    if attempts[-1] != (-1.0, -1.0):
+        attempts.append((-1.0, -1.0))
 
 tried = []
 cand_verts_after = 0
@@ -257,7 +283,9 @@ rep.set("transfer_options", {
     "method": "InpaintWeights",
     "normal_threshold_deg": used.get("normal"), "radius_percentage": used.get("radius"),
     "layered_mesh_support": True, "smoothing": [SMOOTH_ITERS, SMOOTH_STRENGTH],
-    "auto_relaxed": len(tried) > 1})
+    "auto_relaxed": len(tried) > 1,
+    # Worth reading before trusting the weights: this rung searches the whole mesh.
+    "unbounded_fallback": used.get("radius") == -1.0 and used.get("normal") == -1.0})
 
 rep.step("transfer_bone_weights_from_mesh returned a mesh", cand_dm is not None, str(cand_dm))
 rep.step("transfer preserved the geometry", cand_verts_after == cand_verts_before,

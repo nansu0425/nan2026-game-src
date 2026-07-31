@@ -107,7 +107,7 @@ Swept on the monk body (25,656 verts):
 
 | setting | unweighted | coverage | bones used |
 |---|---|---|---|
-| `radius 0.05 / normal 30°` (the old fixed default) | **16,015** | **37.58%** | 40 |
+| `radius 0.05 / normal 30°` (the first fixed default) | **16,015** | **37.58%** | 40 |
 | `radius 0.25 / normal 30°` | 15,526 | 39.48% | 48 |
 | `radius 0.50 / normal 30°` | 15,526 | 39.48% | 48 |
 | `radius -1 / normal 30°` | 15,526 | 39.48% | 48 |
@@ -117,12 +117,40 @@ The radius saturates almost immediately; the normal threshold decides everything
 Running the same audit on the donor itself gives **0 unweighted of 48,705**, which is
 what says the measurement is sound rather than the mesh being unusual.
 
-So the stage now tries the requested settings, and if they leave holes it retries
-once with both limits off, recording the attempts (`transfer_attempts`) and which
-settings actually produced the asset (`transfer_options.auto_relaxed`). Coverage is
-a hard step: a vertex with no weight collapses to the origin the moment it is posed.
+#### Full coverage does not need either limit off (확인)
+
+Reading the table as *"turn the normal test off"* is the trap, and the tool fell into
+it. Filling in the gap between 30° and off:
+
+| normal | 30 | 45 | 60 | 75 | **90** | 120 | −1 |
+|---|---|---|---|---|---|---|---|
+| unweighted | 15,526 | 10,516 | 6,598 | 3,277 | **1** | **0** | **0** |
+
+Coverage is already there at 90°. A point whose normal disagrees by more than 90° is
+the *opposite face* of a thin surface, and rejecting it costs nothing.
+
+The unbounded radius is worse than useless. At `radius -1` the residual bad edges
+under a pose were **ankle-height vertices dominated by `spine_04`** — with no limit, a
+vertex on the foot can match a surface on the far side of the body. Bounding it back:
+
+| setting | unweighted | coverage |
+|---|---|---|
+| `radius 0.05 / normal 120°` | 2,241 | 91.27% |
+| **`radius 0.10 / normal 120°`** | **0** | **100%** |
+| `radius 0.25 / normal 120°` | 0 | 100% |
+
+**So the defaults are `radius 0.10 / normal 120°`**, and the relaxation ladder climbs
+`90 → 120 → both off` rather than jumping straight to the bottom. The unbounded rung
+is still there as a last resort and reports itself
+(`transfer_options.unbounded_fallback`) so it cannot be used without anyone noticing.
+Coverage is a hard step: a vertex with no weight collapses to the origin when posed.
 
 `-NoAutoRelax` turns the retry off when you would rather see the failure.
+
+> **`radius 0.10 / normal 120°` did not fix deformation, and was not expected to.**
+> It produces the same posed result as `-1 / -1` to the digit (edge stretch p99 1.62,
+> max 64.57, 116 edges over 3×) on byte-different FBXs. What it fixes is that the
+> weights are now spatially sensible. The residual 116 is garment shape — see below.
 
 > Even at 100% only **48 of 89** bones carry weight. 15 of the 41 idle ones are
 > expected — `ik_*`, `center_of_mass`, `interaction` and `root` are never skinned,
