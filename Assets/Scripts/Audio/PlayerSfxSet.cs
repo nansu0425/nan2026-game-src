@@ -63,6 +63,13 @@ public sealed class PlayerSfxSet : ScriptableObject
     [Tooltip("마우스 우클릭 원형 베기 타이밍에 재생할 효과음")]
     public Entry heavyAttack = new();
 
+    [Header("스킬 효과음")]
+    [Tooltip("마우스 우클릭 강공격이 시작될 때 재생할 기 모으기 효과음")]
+    public Entry heavyAttackCharge = new();
+
+    [Tooltip("E 도약 공격으로 지면을 내려찍는 순간 재생할 충격 효과음")]
+    public Entry eSkillImpact = new();
+
     [Header("이동")]
     [Tooltip("구르기가 실제로 시작될 때 재생할 옷과 장비 마찰음")]
     public Entry dodge = new();
