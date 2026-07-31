@@ -39,16 +39,22 @@
 
 .PARAMETER NormalThreshold
     Degrees. Rejects a nearest point whose normal disagrees with the target's by
-    more than this. Default 30. Use -1 to switch the test off.
+    more than this. Default 120, the lowest measured value that leaves a generated
+    mesh with no unweighted vertices. Use -1 to switch the test off. 30 is better
+    when the candidate already shares the donor's body shape, which is the case
+    -Compare scores -- that path keeps its own settings and is unaffected.
 
 .PARAMETER Radius
-    Search radius as a fraction of the mesh bounds. Default 0.05. Use -1 for
-    unlimited. Measured to matter far less than NormalThreshold.
+    Search radius as a fraction of the mesh bounds. Default 0.10, the smallest
+    measured value that holds at NormalThreshold 120 (0.05 left 2,241 vertices
+    unweighted). Use -1 for unlimited, but read what that did below first.
 
 .PARAMETER NoAutoRelax
     By default, if the requested settings leave any vertex unweighted the stage
-    retries once with the normal test and radius limit off, because an unweighted
-    vertex collapses to the origin when posed. Pass this to fail instead.
+    climbs a relaxation ladder -- normal 90, then 120, then the radius limit and
+    normal test both off -- because an unweighted vertex collapses to the origin
+    when posed. The unbounded rung is last on purpose: with no radius limit,
+    ankle-height vertices came back bound to spine_04. Pass this to fail instead.
 
 .EXAMPLE
     .\Pipeline\skin.ps1
@@ -65,8 +71,8 @@ param(
     [string]$ExportFbx,
     [switch]$SkipYup,
     [string]$BlenderExe,
-    [double]$NormalThreshold = 30.0,
-    [double]$Radius = 0.05,
+    [double]$NormalThreshold = 120.0,
+    [double]$Radius = 0.10,
     [int]$SmoothingIterations = 2,
     [double]$SmoothingStrength = 0.25,
     [switch]$NoAutoRelax
