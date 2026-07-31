@@ -38,6 +38,8 @@ The candidate defaults to the Dark Knight body, imported as a *StaticMesh* so it
 arrives unrigged exactly as a generated mesh would. That choice is deliberate:
 the same body already ships with professional skin weights, so the transfer has
 a ground truth to be compared against rather than only being eyeballed.
+
+Pass a different mesh with `skin.ps1 -Candidate <fbx>` (env: NAN2026_SKIN_CANDIDATE).
 """
 import os, sys
 
@@ -59,10 +61,18 @@ rep = Report("skin_transfer")
 PKG = "/Game/Retarget/SkinTransfer"
 DONOR_ASSET = "%s/SKM_Donor_Mannequin" % PKG
 CANDIDATE_ASSET = "%s/SM_Candidate" % PKG
-OUTPUT_ASSET = "%s/SKM_Candidate_Skinned" % PKG
+# Fixed by default so the existing path and anything referencing it keep working;
+# -OutputName gives each candidate its own asset when several must coexist.
+OUTPUT_NAME = os.environ.get("NAN2026_SKIN_OUTPUT", "").strip() or "SKM_Candidate_Skinned"
+OUTPUT_ASSET = "%s/%s" % (PKG, OUTPUT_NAME)
 
 DONOR_FBX = cfg.TARGET_MESH_FBX()
-CANDIDATE_FBX = cfg.repo_root("Assets", "Dark_Knight", "Meshes", "Male", "SKM_DKM_Full.fbx")
+
+# skin.ps1 -Candidate passes the mesh through the environment; -run=pythonscript
+# leaves no argument slot of our own. Falling back to the Dark Knight keeps the
+# default run identical to what skin_weight_compare.py scores against.
+DEFAULT_CANDIDATE_FBX = cfg.repo_root("Assets", "Dark_Knight", "Meshes", "Male", "SKM_DKM_Full.fbx")
+CANDIDATE_FBX = os.environ.get("NAN2026_SKIN_CANDIDATE", "").strip().strip('"') or DEFAULT_CANDIDATE_FBX
 
 
 def purge(pkg, passes=3):
@@ -128,6 +138,11 @@ def import_fbx(path, dest_pkg, dest_name, as_skeletal):
 
 
 # ------------------------------------------------------------------- inputs
+# Which mesh was skinned belongs in the report: with -Candidate the run is no
+# longer self-evident from the stage name alone.
+rep.set("candidate_fbx", CANDIDATE_FBX)
+rep.set("candidate_source",
+        "default" if CANDIDATE_FBX == DEFAULT_CANDIDATE_FBX else "NAN2026_SKIN_CANDIDATE")
 rep.step("donor fbx found", os.path.isfile(DONOR_FBX), DONOR_FBX)
 rep.step("candidate fbx found", os.path.isfile(CANDIDATE_FBX), CANDIDATE_FBX)
 if not (os.path.isfile(DONOR_FBX) and os.path.isfile(CANDIDATE_FBX)):
@@ -171,28 +186,88 @@ rep.step("candidate -> DynamicMesh", cand_ok == SUCCESS,
          "%s, %d verts" % (cand_ok, cand_verts_before))
 
 # --------------------------------------------------------------- transfer
-opts = unreal.GeometryScriptTransferBoneWeightsOptions()
-opts.set_editor_property("transfer_method",
-                         unreal.TransferBoneWeightsMethod.INPAINT_WEIGHTS)
-opts.set_editor_property("output_target_mesh_bones",
-                         unreal.OutputTargetMeshBones.SOURCE_BONES)
-# 30 degrees is the value the engine's own comment calls "works well in practice".
-opts.set_editor_property("normal_threshold", 30.0)
-opts.set_editor_property("radius_percentage", 0.05)
-opts.set_editor_property("layered_mesh_support", True)
-opts.set_editor_property("num_smoothing_iterations", 2)
-opts.set_editor_property("smoothing_strength", 0.25)
+def make_opts(radius, normal):
+    o = unreal.GeometryScriptTransferBoneWeightsOptions()
+    o.set_editor_property("transfer_method",
+                          unreal.TransferBoneWeightsMethod.INPAINT_WEIGHTS)
+    o.set_editor_property("output_target_mesh_bones",
+                          unreal.OutputTargetMeshBones.SOURCE_BONES)
+    o.set_editor_property("normal_threshold", normal)
+    o.set_editor_property("radius_percentage", radius)
+    o.set_editor_property("layered_mesh_support", True)
+    o.set_editor_property("num_smoothing_iterations", SMOOTH_ITERS)
+    o.set_editor_property("smoothing_strength", SMOOTH_STRENGTH)
+    return o
+
+
+def unweighted_count(dm):
+    """Vertices carrying no non-zero weight. A hole here collapses to the origin
+    the moment the mesh is posed, so it is the one result that must be zero."""
+    n = 0
+    for vid in range(dm.get_vertex_count()):
+        _, bw, valid = GS_WEIGHTS.get_vertex_bone_weights(dm, vid)
+        if not valid or not any(w.weight > 1e-6 for w in bw):
+            n += 1
+    return n
+
+
+# 30 degrees is what the engine's own comment calls "works well in practice", and
+# it is right when the candidate shares the donor's body shape -- that is the case
+# skin_weight_compare.py scores. A generated mesh does not share it, and there the
+# same 30 degrees starves most of the surface: measured on the monk body, coverage
+# was 37.6% at 30 deg and 100% with the normal test off, while the radius barely
+# moved it (16,015 -> 15,526 unweighted, then flat). So try the strict setting
+# first and fall back only if it left holes, recording which one produced the asset.
+NORMAL_DEG = float(os.environ.get("NAN2026_SKIN_NORMAL") or 30.0)
+RADIUS_PCT = float(os.environ.get("NAN2026_SKIN_RADIUS") or 0.05)
+AUTO_RELAX = not os.environ.get("NAN2026_SKIN_NO_AUTORELAX")
+# Smoothing blends each vertex's weights toward its neighbours'. It is the knob
+# for tearing: a thin garment hem whose two faces land on different bones rips
+# open when the joint bends, and more smoothing is what closes that gap.
+SMOOTH_ITERS = int(os.environ.get("NAN2026_SKIN_SMOOTH_ITERS") or 2)
+SMOOTH_STRENGTH = float(os.environ.get("NAN2026_SKIN_SMOOTH_STRENGTH") or 0.25)
+
+attempts = [(RADIUS_PCT, NORMAL_DEG)]
+if AUTO_RELAX and (RADIUS_PCT >= 0 or NORMAL_DEG >= 0):
+    attempts.append((-1.0, -1.0))
+
+tried = []
+cand_verts_after = 0
+cand_tris_after = 0
+for radius, normal in attempts:
+    # Each attempt needs a pristine copy: the transfer writes into the mesh.
+    cand_dm = unreal.DynamicMesh()
+    cand_dm, _ = GS_ASSET.copy_mesh_from_static_mesh(candidate, cand_dm, read_opts, lod0)
+    cand_dm = GS_WEIGHTS.transfer_bone_weights_from_mesh(donor_dm, cand_dm, make_opts(radius, normal))
+    if cand_dm is None:
+        tried.append({"radius": radius, "normal": normal, "error": "transfer returned None"})
+        continue
+    cand_verts_after = cand_dm.get_vertex_count()
+    cand_tris_after = cand_dm.get_triangle_count()
+    holes = unweighted_count(cand_dm)
+    tried.append({"radius": radius, "normal": normal,
+                  "vertices": cand_verts_after, "unweighted": holes,
+                  "coverage_pct": round(100.0 * (cand_verts_after - holes) / max(1, cand_verts_after), 2)})
+    if holes == 0:
+        break
+
+rep.set("transfer_attempts", tried)
+used = tried[-1] if tried else {}
 rep.set("transfer_options", {
-    "method": "InpaintWeights", "normal_threshold_deg": 30.0,
-    "radius_percentage": 0.05, "layered_mesh_support": True,
-    "smoothing": [2, 0.25]})
+    "method": "InpaintWeights",
+    "normal_threshold_deg": used.get("normal"), "radius_percentage": used.get("radius"),
+    "layered_mesh_support": True, "smoothing": [SMOOTH_ITERS, SMOOTH_STRENGTH],
+    "auto_relaxed": len(tried) > 1})
 
-cand_dm = GS_WEIGHTS.transfer_bone_weights_from_mesh(donor_dm, cand_dm, opts)
 rep.step("transfer_bone_weights_from_mesh returned a mesh", cand_dm is not None, str(cand_dm))
-
-cand_verts_after = cand_dm.get_vertex_count() if cand_dm else 0
 rep.step("transfer preserved the geometry", cand_verts_after == cand_verts_before,
          "%d -> %d verts" % (cand_verts_before, cand_verts_after))
+rep.step("no vertex left unweighted", used.get("unweighted") == 0,
+         "%s unweighted at radius=%s normal=%s" %
+         (used.get("unweighted"), used.get("radius"), used.get("normal")))
+if used.get("unweighted") != 0:
+    rep.finish()
+    raise RuntimeError("%s: vertices left unweighted, see report" % rep.name)
 
 # ------------------------------------------------------------ to skeletal
 # Create the asset outright rather than duplicating the donor and overwriting
@@ -225,5 +300,95 @@ if result is not None:
              len(out_bones))
     rep.step("output roots at 'root'", bool(out_bones) and out_bones[0] == "root",
              out_bones[0] if out_bones else None)
+
+# ----------------------------------------------------------------- export
+# Unity cannot read a .uasset, so the skinned mesh has to leave as FBX. Every
+# option is set explicitly rather than left to the engine default: the defaults
+# move between engine versions and a wrong axis or unit does not raise -- it just
+# produces a character lying on its side or 100x too big (ASSET_PIPELINE rule 17).
+EXPORT_FBX = os.environ.get("NAN2026_SKIN_EXPORT", "").strip().strip('"')
+
+if EXPORT_FBX and result is not None:
+    d = os.path.dirname(EXPORT_FBX)
+    if d and not os.path.isdir(d):
+        os.makedirs(d)
+
+    applied = {}
+
+    def opt(o, name, value):
+        try:
+            o.set_editor_property(name, value)
+            applied[name] = str(value)
+        except Exception as e:
+            applied[name] = "UNSUPPORTED (%s)" % e
+
+    fbx_opts = unreal.FbxExportOption()
+    opt(fbx_opts, "ascii", False)
+    opt(fbx_opts, "level_of_detail", False)
+    opt(fbx_opts, "collision", False)
+    opt(fbx_opts, "vertex_color", True)
+    opt(fbx_opts, "export_morph_targets", True)
+    opt(fbx_opts, "export_preview_mesh", False)
+    # Front axis and skeletal-motion baking are the two that silently change the
+    # result's orientation; pin both to the values the donor was authored with.
+    opt(fbx_opts, "force_front_x_axis", False)
+    opt(fbx_opts, "map_skeletal_motion_to_root", False)
+
+    task = unreal.AssetExportTask()
+    task.set_editor_property("object", result)
+    task.set_editor_property("filename", EXPORT_FBX)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("prompt", False)
+    task.set_editor_property("replace_identical", True)
+    task.set_editor_property("options", fbx_opts)
+
+    export_ok = unreal.Exporter.run_asset_export_task(task)
+    rep.set("export_options", applied)
+    rep.set("export_fbx", EXPORT_FBX)
+    rep.step("exported FBX", bool(export_ok) and os.path.isfile(EXPORT_FBX),
+             "%s -> %s" % (export_ok, EXPORT_FBX))
+
+    # --- verify by reading it back. An export that "succeeded" but dropped the
+    # skeleton or halved the mesh still writes a file, so the file existing is
+    # not the check -- these numbers are.
+    if os.path.isfile(EXPORT_FBX):
+        import_fbx(EXPORT_FBX, PKG, "SKM_Export_Verify", True)
+        back = EAL.load_asset("%s/SKM_Export_Verify" % PKG)
+        rep.step("re-imported the exported FBX", back is not None, str(back))
+        if back is not None:
+            back_bones = ue_skel.bone_names(ue_skel.skeleton_of(back))
+            rep.set("export_bone_count", len(back_bones))
+            rep.step("export kept 89 bones", len(back_bones) == 89, len(back_bones))
+            rep.step("export still roots at 'root'",
+                     bool(back_bones) and back_bones[0] == "root",
+                     back_bones[0] if back_bones else None)
+
+            back_dm = unreal.DynamicMesh()
+            back_dm, back_ok = GS_ASSET.copy_mesh_from_skeletal_mesh(
+                back, back_dm, read_opts, lod0)
+            back_verts = back_dm.get_vertex_count() if back_ok == SUCCESS else -1
+            back_tris = back_dm.get_triangle_count() if back_ok == SUCCESS else -1
+            # Triangles, not vertices: FBX splits a vertex wherever the UV or the
+            # normal is discontinuous, so the vertex count legitimately grows on
+            # export (measured: 25,656 -> 26,167, +2.0%, with tris unchanged).
+            # Triangle count is what actually has to survive.
+            rep.set("export_vertex_count", back_verts)
+            rep.set("export_triangle_count", back_tris)
+            rep.set("export_vertex_split", back_verts - cand_verts_after)
+            rep.step("export preserved the triangle count",
+                     back_tris == cand_tris_after,
+                     "%d -> %d tris (verts %d -> %d, seam split)" %
+                     (cand_tris_after, back_tris, cand_verts_after, back_verts))
+
+            # Bounds catch the axis/unit class of failure, which the counts cannot.
+            try:
+                box = unreal.GeometryScript_MeshQueries.get_mesh_bounding_box(back_dm)
+                mn, mx = box.min, box.max
+                rep.set("export_bounds_cm", {
+                    "min": [round(mn.x, 3), round(mn.y, 3), round(mn.z, 3)],
+                    "max": [round(mx.x, 3), round(mx.y, 3), round(mx.z, 3)],
+                    "size": [round(mx.x - mn.x, 3), round(mx.y - mn.y, 3), round(mx.z - mn.z, 3)]})
+            except Exception as e:
+                rep.set("export_bounds_cm", "unavailable: %s" % e)
 
 rep.finish()
