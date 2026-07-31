@@ -64,6 +64,9 @@ public sealed class PlayerSfxSet : ScriptableObject
     public Entry heavyAttack = new();
 
     [Header("이동")]
+    [Tooltip("구르기가 실제로 시작될 때 재생할 옷과 장비 마찰음")]
+    public Entry dodge = new();
+
     [Tooltip("걷기 착지마다 재생할 발소리")]
     public Entry walkFootstep = new();
 

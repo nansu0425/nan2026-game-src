@@ -19,6 +19,7 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
     WebGLTestPlayerController controller;
     AudioClip previousFootstep;
     AudioClip previousArmor;
+    AudioClip previousDodge;
     float previousPhase;
     bool wasStepping;
     int armorSilentStepsRemaining;
@@ -26,7 +27,6 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
     void Awake()
     {
         locomotion = GetComponent<MannyMarkerSyncedLocomotion>();
-        CacheController();
     }
 
     void OnEnable()
@@ -34,13 +34,20 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
         wasStepping = false;
         previousFootstep = null;
         previousArmor = null;
+        previousDodge = null;
         armorSilentStepsRemaining = 0;
+        CacheController();
     }
 
     void OnDisable()
     {
         StopAllCoroutines();
         wasStepping = false;
+
+        if (controller != null)
+            controller.RollStarted -= OnRollStarted;
+
+        controller = null;
     }
 
     void LateUpdate()
@@ -146,7 +153,23 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
 
     void CacheController()
     {
+        if (controller != null)
+            return;
+
         controller = GetComponentInParent<WebGLTestPlayerController>();
+        if (controller != null)
+            controller.RollStarted += OnRollStarted;
+    }
+
+    void OnRollStarted()
+    {
+        PlayerSfxSet.Entry dodge = sfx != null ? sfx.dodge : null;
+        AudioClip clip = dodge?.PickExcluding(previousDodge);
+        if (clip == null)
+            return;
+
+        previousDodge = clip;
+        Play(dodge, clip);
     }
 
     static bool CrossedPhase(float previous, float current, float target)
