@@ -222,6 +222,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public bool HasBufferedAction =>
         IsBufferedActionValid();
     public int RoarPerformedCount { get; private set; }
+    public event Action RollStarted;
     public event Action RoarPerformed;
 
     public void AssignCamera(Transform cameraTransform)
@@ -706,6 +707,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         locomotionMoving = false;
         running = false;
         planarVelocity = Vector3.zero;
+        RollStarted?.Invoke();
     }
 
     void FinishRoll(Vector3 exitPlanarVelocity)
