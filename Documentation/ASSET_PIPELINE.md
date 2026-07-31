@@ -319,9 +319,45 @@ Unity에서 상하체를 따로 움직이는 것은 **Animator Layer + Avatar Ma
 
 | 항목 | 왜 고정해야 하는가 | 값 |
 | --- | --- | --- |
-| 축·단위 변환 | 틀리면 캐릭터가 눕거나 스케일이 어긋남 | **미정** |
-| in-place / root motion 처리 | §3-4의 전제 | **미정** |
+| 축·단위 변환 (**mesh**) | 틀리면 캐릭터가 눕거나 스케일이 어긋남 | **확정 (확인)** — **FBX 자체를 Y-up 으로 만들어 반입하고, Unity 임포트 설정은 전부 기본값으로 둔다** (`bakeAxisConversion = false` · `useFileScale = true` · `globalScale = 1` · `animationType = Generic`). UE 는 Z-up 으로 내보내므로 그 사이에 Blender 재출력 단계를 둔다 |
+| in-place / root motion 처리 | §3-4의 전제 | **미정** (애니메이션 구간 — `run.ps1` 은 travel 을 `root` 에 남긴다) |
 | skeleton 포함 여부 (mesh용 / 애니메이션 전용) | 애니메이션 FBX가 skeleton을 달고 오는지에 따라 Unity의 import 결과가 달라짐 | **미정** |
+
+**mesh 구간의 근거 (확인, 2026-08-01 몽크 파일럿).** 경로는 세 단계입니다.
+
+```
+UE  skin.ps1 -ExportFbx   →  Blender Y-up 재출력  →  Unity 기본 설정 반입
+     (Z-up FBX)                (axis_up=Y)              (bakeAxisConversion = false)
+```
+
+**`bakeAxisConversion` 으로 때우면 안 됩니다.** UE 가 낸 Z-up FBX 를 기본 설정으로 넣으면
+게이트가 *"Not upright — head Y −0.01 / pelvis −0.02 / foot 0.01"* 로 떨어지고, 여기서
+`bakeAxisConversion = true` 를 켜면 **랜드마크는 전사와 소수점까지 일치하며 통과하지만
+메시가 애니메이션에서 산산조각 납니다.** 그 옵션은 정점과 bind pose 를 각각 회전시키는데 둘이
+어긋나고, bind pose 에서는 항등이라 **아무 검사에도 안 걸립니다.** 실측(§5-2 의 모서리 신장):
+
+| 반입 방식 | 모서리 신장 p99 | 3배 초과 | 판정 |
+| --- | --- | --- | --- |
+| Z-up FBX + `bakeAxisConversion = true` | **11.04** | 1,689 | 화면에서 조각남 |
+| **Blender Y-up 재출력 + 기본 설정** | **1.62** | 116 | 정상 |
+| 전사 (기준선) | 1.15 | 0 | — |
+
+> **Blender 재출력에서 반드시 지킬 것**: `add_leaf_bones=False` (기본값 True 는 체인마다
+> `*_end` 본을 붙여 규칙 9 의 89본을 깨뜨립니다) · `axis_forward=-Z` · `axis_up=Y` ·
+> `global_scale=1.0` · `apply_scale_options=FBX_SCALE_NONE` · `bake_anim=False` ·
+> `primary_bone_axis=Y` / `secondary_bone_axis=X` (임포트와 같은 값이어야 본 rest 방향이
+> 안 돌아갑니다 — Generic 클립은 **로컬 회전**을 주므로 rest 가 돌면 같은 커브가 다른 포즈를
+> 냅니다). 왕복 실측: 본 랜드마크 편차 **최대 0.000002 m**, leaf bone 0개, vertex group 48개 유지.
+>
+> **UE export 옵션**은 코드에 박혀 있습니다 — `ascii=False` · `force_front_x_axis=False` ·
+> `map_skeletal_motion_to_root=False` · `level_of_detail=False` · `collision=False` ·
+> `vertex_color=True` · `export_morph_targets=True` · `export_preview_mesh=False`.
+> `skin.ps1` 이 내보낸 뒤 되읽어 **본 89 · 단일 `root` · 삼각형 수 보존 · 바운딩 박스**를
+> 검증합니다. 정점 수는 이음매 분할로 늘어나는 것이 정상이라(실측 25,656 → 26,167, tris 불변)
+> 불변량으로 쓰지 않습니다.
+>
+> 저장소의 `SKM_Manny_Simple.fbx` 가 기본 설정으로 통과하는 것이 이 규약의 방증입니다 —
+> 그 파일이 이미 Y-up 이라는 뜻입니다.
 | 애니메이션 샘플링 레이트 | 파일 크기와 정밀도의 트레이드오프 | **미정** |
 
 Unity 쪽에서 이 규약을 사후 검증하는 장치가 §5-2의 **bone 계층 일치 검사**입니다. export가 틀렸다는 사실은 그 검사에서만 드러납니다.
@@ -548,7 +584,7 @@ Editor 메뉴에서 실행하는 검사 하나로 통합합니다. 항목은 **�
 
 | # | 항목 | 상태 | 확인 방법 | 우선순위 |
 | --- | --- | --- | --- | --- |
-| 1 | **UE export 설정 확정 (규칙 17)** | 미정 | 실제로 한 번 export해 §3-5 표의 네 칸을 채운다. 이게 정해져야 팀이 같은 방식으로 에셋을 넣을 수 있다 | **P0** |
+| 1 | **UE export 설정 확정 (규칙 17)** | **mesh 구간 확정 (2026-08-01)** · 애니메이션 구간 미정 | mesh 는 몽크 파일럿으로 실측해 §3-5 표를 채웠다 — **UE Z-up → Blender Y-up 재출력 → Unity 기본 설정**. `bakeAxisConversion` 은 쓰지 않는다(게이트를 통과하면서 메시가 조각난다). 남은 것은 in-place/root motion 과 skeleton 포함 여부로, **애니메이션 FBX 를 한 번 반입해 봐야** 채워진다 | **P0** |
 | 2 | 표준 skeleton 규약(규칙 9) 팀 합의 | 대기 | **상하체 블렌딩 작업 중인 팀원과 먼저** 공유 — 표준 skeleton을 벗어난 캐릭터를 쓰면 그 위에 쌓은 마스크가 폐기되며, 폐기 범위는 본인만 안다 | **P0** |
 | 3 | 폴더 컨벤션 확정 | 대기 | 구조를 만든 팀원에게 확인 (§2-1은 그 구조를 그대로 채택) | P0 |
 | 4 | 생성 `.anim` 존치 여부 | 대기 | 규칙 17의 export가 in-place를 보장하면 §3-4의 우회책이 불필요해진다. export 확정 후 판단 | P1 |
@@ -562,7 +598,8 @@ Editor 메뉴에서 실행하는 검사 하나로 통합합니다. 항목은 **�
 | 12 | **`MannyAnimationSetup` 을 일반화할 것인가 정리할 것인가** | 대기 | 씬은 DarkKnight 로 갔는데 스크립트는 Manny 경로를 하드코딩한다. 규칙 18 이 피해는 막았지만 간극은 남는다. 규칙 4 대로 캐릭터 무관하게 일반화할지, 부트스트랩 역할이 끝났으니 정리할지 **원작자 판단**. `MannyAnimationPlayModeValidator` 도 Manny 컨트롤러 구조를 기대하므로 함께 판단한다 (§2-7) | P1 |
 | 13 | 고아 에셋 삭제 | **완료 (2026-07-27)** | 현재 `Assets/Animations/` 20개에 포함되지 않는 기존 Manny 애니메이션 34개와 `.meta`를 삭제해 소스 약 326.3MiB를 정리했다. Setup의 Idle 재생성 원본 `MM_Idle.fbx`와 런타임 필수 설정 `MannyLocomotionSyncProfile.asset`은 유지한다. **빌드 용량은 줄지 않는다** — 참조 없는 에셋은 빌드에 포함되지 않으므로 clone·import 무게만 준다 | P2 |
 | 14 | **첫 플레이까지의 로딩 시간** (§4-5 의 1차 지표) | **미측정** | [PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) §6-5 의 절차로 재고 기준선을 세운다. 크기 예산은 이것의 대리 지표일 뿐이므로 이쪽이 상위 기준이다 | **P0** |
-| 15 | **`Assets/Dark_Knight/Textures/` 의 import 설정** | **미조정 (확인)** | 15장이 `maxTextureSize: 4096`·WebGL override 없음이고 씬이 참조한다. 규칙 10 의 고정 상한은 폐지됐으므로 더 이상 "위반"은 아니지만, **4096 은 어떤 판단 기준으로도 정당화되지 않는다** — 쿼터뷰 17.5 m 거리에서 캐릭터(약 1.8 m)의 요구 밀도는 1080p 에서도 75 px/m 이고 4096 은 이를 압도적으로 초과한다. 이 상태로 빌드하면 [PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) §4 의 목표선 55MB 를 초과한다. 규칙 4 의 postprocessor 로 강제할지 개별 조정할지 결정 | **P0** |
+| 15 | **`Assets/Dark_Knight/Textures/` 의 import 설정** | **부분 조정됨 — 2026-07-31 재실측 (확인)** | **실측치가 이전 기록과 다르다.** 프리팹이 참조하는 캐릭터 텍스처 18장 기준 **`maxTextureSize` 4096 은 3장**(`T_DKM_Armor` 의 Albedo·Metallic·Normal)뿐이고 **나머지 15장은 2048** 이다. 이전 기록("15장이 4096")은 그 사이 부분 조정된 상태를 반영하지 못한 것이다. **WebGL override 는 여전히 18장 전부 없음.** 판단은 그대로 유효하다 — 쿼터뷰 17.5 m 에서 캐릭터(약 1.8 m)의 요구 밀도는 1080p 에서도 75 px/m 이라 **2048 도 이미 과하다**. 규칙 4 의 postprocessor 로 강제할지 개별 조정할지 결정 | **P0** |
+| 15-1 | **다크나이트 플레이어의 §4-3 실측 — "(추정)" 갱신용** | **측정 완료 (확인) · 판단 대기** | 2026-07-31 Unity 에서 `DarkKnightMalePlayerVisual.prefab` 직접 측정: **tris 34,519** (SkinnedMeshRenderer 14개 — Armor 5,765 · Gauntlets 7,572 · Helmet 4,054 · Pants 4,624 …), **고유 머티리얼 6개**(슬롯 14), 최대 bindpose 50, 검 `SM_DKM_Sword` 4,268 tris. §4-3 의 상한(주인공 10,000 · 소품 2,000)과 규칙 12(머티리얼 1~2)는 **각각 3.5배 · 2.1배 · 3배 초과**다. **다만 §4-3 은 그 표를 "성능 게이트가 아니라 이상 감지선 (추정 — 실측 전 초기값)" 이라고 스스로 규정했고, 같은 절이 tris 는 병목이 아니라고 적었다** — 즉 이 초과는 규칙 위반이 아니라 **초기값이 실물과 안 맞는다는 신호**다. 숫자를 고치려면 규칙 B 대로 [PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) §4-2 가정 표에서 다시 유도해야 하므로 **여기서는 실측만 기록**한다. ⚠ 신규 캐릭터에 10,000 을 하드 게이트로 걸면 **기준선인 전사보다 3.5배 낮은 디테일**을 강제하게 되므로, 게이트는 절대값이 아니라 전사 대비 배율로 잡을 것 | P1 |
 | 16 | **규칙 9 의 적(enemy) 한정 예외 — 사후 승인 요청** | **결정 필요 (2026-07-28 트랙 B 선적용)** | 스켈레톤 기사 적은 **Auto-Rig Pro 스켈레톤 + Humanoid import + Unity 런타임 리타겟**으로 규칙 9(UE mannequin 표준 + Generic)와 어긋난다. 근거 — 규칙 9 의 보호 대상은 플레이어 캐릭터 간 모션 공유인데, 이 적은 (a) 플레이어와 클립을 공유하지 않고 (b) Avatar Mask 를 쓰지 않으며 (c) 팩에 애니메이션이 없어 Humanoid 리타겟이 유일한 모션 조달 경로였다. 부수 효과: 프로젝트에 Generic 과 Humanoid 가 공존하므로 **규칙 4 일반화 시 `animationType` 을 일괄 강제하면 안 된다** (#12 판단에 반영할 것) | **P1** |
 | 17 | **적 캐릭터의 규칙 10·§4-3 예외 — 사후 승인 요청** | **결정 필요 (2026-07-28 트랙 B 선적용)** | 스켈레톤 기사가 팩 원본 Shader Graph 머티리얼 3종을 쓴다(§4-3 "커스텀 셰이더 0개" 위반). URP/Lit 전환을 시도했으나 원본의 녹색 톤이 그래프의 곡률·오염 마스크 합성이라 단색 틴트로 재현되지 않아 기각. 텍스처는 원본 4096 유지 + import 설정 1024 로 반입(규칙 10 의 512 초과). 다운로드 실측은 D6 에 확인하고 필요 시 그때 줄인다 — 소스를 미리 줄이다 노멀 맵을 망가뜨린 전례(2026-07-28, ai-log 참조)가 근거다 | **P1** |
 

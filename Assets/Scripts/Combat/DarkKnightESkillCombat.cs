@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -69,6 +70,11 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     float shockwaveStartedAt;
     float previousShockwaveRadius;
     float waveDebugUntil;
+
+    /// <summary>
+    /// E 도약 공격이 실제로 지면을 내려찍는 프레임에 발행된다.
+    /// </summary>
+    public event Action ImpactTriggered;
 
     float ImpactTime => impactFrame / Mathf.Max(skillFrameRate, 1f);
 
@@ -144,6 +150,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     void TriggerImpact()
     {
         impactTriggered = true;
+        ImpactTriggered?.Invoke();
         impactForward = playerController.transform.forward;
         impactForward.y = 0f;
         if (impactForward.sqrMagnitude <= 0.0001f)

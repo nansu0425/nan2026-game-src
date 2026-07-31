@@ -179,10 +179,14 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
 
     public void Play()
     {
-        ApplySettings();
+        ResolveComponents();
         if (particles == null || !gameObject.activeInHierarchy)
             return;
 
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        ApplySettings();
         particles.Play(true);
     }
 
