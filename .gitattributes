@@ -104,6 +104,13 @@
 *.[mM][aA]                  filter=lfs diff=lfs merge=lfs -text
 *.[mM][bB]                  filter=lfs diff=lfs merge=lfs -text
 
+# Unreal Engine 에셋 (Tools/Retargeter/)
+# 지금은 커밋되는 .uasset 이 없지만, 규칙이 없는 상태에서 누군가 하나라도
+# 추가하면 위의 `* text=auto eol=lf` 기본값에 노출된다. 이 저장소는 바로 그
+# 경로로 .FBX 5 개·.PNG 11 개가 깨진 전례가 있다(위 주석 참조).
+*.[uU][aA][sS][sS][eE][tT]  filter=lfs diff=lfs merge=lfs -text
+*.[uU][mM][aA][pP]          filter=lfs diff=lfs merge=lfs -text
+
 # 오디오
 *.[wW][aA][vV]              filter=lfs diff=lfs merge=lfs -text
 *.[mM][pP]3                 filter=lfs diff=lfs merge=lfs -text
