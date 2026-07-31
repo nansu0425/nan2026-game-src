@@ -75,6 +75,7 @@ crashlytics-build.properties
 !/Documentation/
 /Documentation/*
 !/Documentation/CHARACTER_CLASSES.md
+!/Documentation/CHARACTER_PIPELINE.md
 /pic/
 /tmp/
 *.[Mm][Pp]4
