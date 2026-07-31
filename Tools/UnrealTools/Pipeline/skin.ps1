@@ -181,28 +181,13 @@ if (-not $r.ok) {
 # vertices and the bind poses separately and the mesh comes apart under any clip,
 # after passing every skeleton check. ASSET_PIPELINE.md rule 17.
 if ($ExportFbx -and -not $SkipYup) {
-    $blender = $BlenderExe
-    if (-not $blender) { $blender = $env:NAN2026_BLENDER }
-    if (-not $blender) {
-        $onPath = Get-Command blender -ErrorAction SilentlyContinue
-        if ($onPath) { $blender = $onPath.Source }
-    }
-    if (-not $blender) {
-        $roots = @("$env:ProgramFiles\Blender Foundation", "${env:ProgramFiles(x86)}\Blender Foundation")
-        foreach ($root in $roots) {
-            if (-not (Test-Path $root)) { continue }
-            $cand = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
-                    Sort-Object Name -Descending |
-                    ForEach-Object { Join-Path $_.FullName "blender.exe" } |
-                    Where-Object { Test-Path $_ } |
-                    Select-Object -First 1
-            if ($cand) { $blender = $cand; break }
-        }
-    }
-    if (-not $blender) {
-        throw "Y-up conversion needs Blender and none was found. Pass -BlenderExe, set " +
-              "NAN2026_BLENDER, or pass -SkipYup and convert the file yourself -- do NOT " +
-              "reach for bakeAxisConversion (ASSET_PIPELINE.md rule 17)."
+    . (Join-Path $PipelineDir "BlenderPath.ps1")
+    try {
+        $blender = Resolve-BlenderExe -Explicit $BlenderExe
+    } catch {
+        throw "Y-up conversion needs Blender. $($_.Exception.Message) Or pass -SkipYup and " +
+              "convert the file yourself -- do NOT reach for bakeAxisConversion " +
+              "(ASSET_PIPELINE.md rule 17)."
     }
 
     $zup = $env:NAN2026_SKIN_EXPORT
