@@ -1,5 +1,18 @@
 # Skinning — unrigged mesh → the project's standard skeleton
 
+> **먼저 `prep.ps1` 로 메시를 준비하세요.** 생성기에서 갓 나온 메시는 폴리곤이
+> 과하고 도너와 크기·위치가 다릅니다. 전이는 최근접 표면 기반이라 그 상태로
+> 넣으면 품질 상한이 정해져 버립니다.
+>
+> ```powershell
+> .\Pipeline\prep.ps1 -Source Monk.glb -Out tmp\Monk_prep.fbx -TextureDir tmp
+> .\Pipeline\skin.ps1 -Candidate tmp\Monk_prep.fbx -ExportFbx tmp\Monk_skinned.fbx
+> ```
+>
+> `prep.ps1` 이 감량 → 도너 높이로 스케일 → **몸통 기준 정렬**(bbox 로 하면 A-pose
+> 손끝이 bbox 를 끌고 가 3.1 cm 밀립니다) → FBX 출력을 하고, 덤으로 **베이스 컬러를
+> 뽑아 줍니다** — 텍스처는 UE 왕복에서 사라지므로 따로 Unity 로 가야 합니다.
+
 Generative 3D tools produce geometry. The rig they optionally produce is **their
 own**, and under rule 9 this project's clips are `Generic` and bind to *transform
 paths*, so a mesh on a foreign skeleton cannot play any of them — and fails

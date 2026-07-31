@@ -129,6 +129,16 @@ Blender 에서 같은 급을 얻으려면 Voxel Heat Diffuse Skinning 또는 Aut
 (`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` — PATH 에는 없으므로 전체 경로로 부른다).
 헤드리스로 씁니다: `blender.exe -b --factory-startup --python <script> -- <args>`.
 
+### 3-0. ③④ 는 `prep.ps1` 이, ⑤⑥ 은 `skin.ps1` 이 한다
+
+```powershell
+.\Pipeline\prep.ps1 -Source <생성물.glb> -Out <준비물.fbx> -TextureDir <폴더>
+.\Pipeline\skin.ps1 -Candidate <준비물.fbx> -ExportFbx <출력.fbx>
+```
+
+`prep.ps1` = ③ 감량 + ④ 정렬 + 베이스 컬러 추출. `skin.ps1` = ⑤ 전이 + ⑥ export
+(Y-up 변환 포함). ⑦ 은 Unity 메뉴입니다. **①② 만 사람이 판단하고 나머지는 두 명령입니다.**
+
 ### 3-1-1. ④ 정렬은 bbox 가 아니라 몸통 슬래브로 한다 (확인)
 
 도너에 맞출 때 **bbox 중심을 기준으로 삼으면 안 됩니다.** Manny 는 A-pose 라 손끝이 몸통보다
