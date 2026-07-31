@@ -72,6 +72,8 @@ public sealed class EnemyHitFeedback : MonoBehaviour
 
     MaterialPropertyBlock block;
     float flashStartUnscaled;
+    float activeFlashSeconds;
+    Color activeFlashColor;
     bool flashing;
 
     void Awake()
@@ -224,11 +226,26 @@ public sealed class EnemyHitFeedback : MonoBehaviour
 
     void Flash()
     {
-        if (renderers.Length == 0 || flashSeconds <= 0f)
-            return;
+        PlayColorFlash(flashColor, flashSeconds);
+    }
 
-        // 실제 시간으로 잰다 — 히트스톱이 걸린 동안 게임 시간은 거의 멎으므로,
-        // 스케일된 시간으로 재면 플래시가 정지에 갇혀 훨씬 길게 남는다.
+    /// <summary>
+    /// 원소 공격처럼 일반 피격과 다른 색이 필요한 경우 같은 플래시 경로를
+    /// 재사용한다. 기존 프로퍼티 블록을 소유한 이 컴포넌트가 처리하므로 서로 다른
+    /// 피격 이펙트가 적 머티리얼 값을 덮어쓰고 남기는 일을 피할 수 있다.
+    /// </summary>
+    public void PlayColorFlash(Color color, float duration)
+    {
+        if (!isActiveAndEnabled ||
+            renderers == null ||
+            renderers.Length == 0 ||
+            duration <= 0f)
+        {
+            return;
+        }
+
+        activeFlashColor = color;
+        activeFlashSeconds = Mathf.Max(0.01f, duration);
         flashStartUnscaled = Time.unscaledTime;
         flashing = true;
         ApplyFlash(flashFalloff.Evaluate(0f));
@@ -239,7 +256,9 @@ public sealed class EnemyHitFeedback : MonoBehaviour
         if (!flashing)
             return;
 
-        float progress = (Time.unscaledTime - flashStartUnscaled) / flashSeconds;
+        float progress =
+            (Time.unscaledTime - flashStartUnscaled) /
+            activeFlashSeconds;
         if (progress >= 1f)
         {
             // 곡선이 정확히 0 으로 끝나지 않을 수도 있으므로, 끝은 블록을 통째로
@@ -271,7 +290,10 @@ public sealed class EnemyHitFeedback : MonoBehaviour
             {
                 block.SetColor(
                     ids[slot],
-                    Color.LerpUnclamped(originals[slot], flashColor, intensity));
+                    Color.LerpUnclamped(
+                        originals[slot],
+                        activeFlashColor,
+                        intensity));
             }
             renderer.SetPropertyBlock(block);
         }

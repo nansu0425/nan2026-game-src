@@ -140,6 +140,8 @@ public sealed class PlayerCharacterHost : MonoBehaviour
         if (definition.Id != PlayerCharacterId.Sorceress)
             return;
 
+        if (!visual.TryGetComponent<SorceressChainLightningCombat>(out _))
+            visual.AddComponent<SorceressChainLightningCombat>();
         if (!visual.TryGetComponent<SorceressIceNovaSkill>(out _))
             visual.AddComponent<SorceressIceNovaSkill>();
     }

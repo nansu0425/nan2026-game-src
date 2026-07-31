@@ -76,6 +76,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     CharacterController characterController;
     MannyMarkerSyncedLocomotion markerSyncedLocomotion;
+    SorceressChainLightningCombat sorceressChainLightning;
     GameFlowController gameFlow;
     PlayerHealth playerHealth;
     Vector3 smoothedCameraFocusPoint;
@@ -114,6 +115,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     bool running;
     bool attackRootMotionHitSide;
     bool attackFacingCommitted;
+    float cameraShakeStrength;
+    float cameraShakeDuration;
+    float cameraShakeRemaining;
+    float cameraShakeSeed;
     int activeAttackIndex = -1;
     int bufferedAttackIndex = -1;
     BufferedActionType bufferedActionType;
@@ -224,6 +229,19 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public int RoarPerformedCount { get; private set; }
     public event Action RoarPerformed;
 
+    public void AddCameraShake(float strength, float duration)
+    {
+        strength = Mathf.Max(0f, strength);
+        duration = Mathf.Max(0f, duration);
+        if (strength <= 0f || duration <= 0f)
+            return;
+
+        cameraShakeStrength = Mathf.Max(cameraShakeStrength, strength);
+        cameraShakeDuration = Mathf.Max(cameraShakeDuration, duration);
+        cameraShakeRemaining = Mathf.Max(cameraShakeRemaining, duration);
+        cameraShakeSeed = UnityEngine.Random.Range(0f, 1000f);
+    }
+
     public void AssignCamera(Transform cameraTransform)
     {
         followCamera = cameraTransform;
@@ -235,6 +253,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         markerSyncedLocomotion?.ClearProceduralBodyInput();
         animator = targetAnimator;
         CacheMarkerSyncedLocomotion();
+        CacheCharacterCombat();
         markerSyncedLocomotion?.ClearProceduralBodyInput();
     }
 
@@ -729,8 +748,30 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (isRolling ||
             isAttacking ||
             isRoaring ||
-            !HasGroundContact ||
-            markerSyncedLocomotion == null ||
+            !HasGroundContact)
+        {
+            return false;
+        }
+
+        if (attackIndex == 1 &&
+            sorceressChainLightning != null &&
+            sorceressChainLightning.isActiveAndEnabled)
+        {
+            if (!sorceressChainLightning.TryCast(
+                    gameObject,
+                    requestedTarget,
+                    requestedAimDirection,
+                    requestedAimWorldPoint,
+                    out Vector3 castDirection))
+            {
+                return false;
+            }
+
+            FaceDirection(castDirection);
+            return true;
+        }
+
+        if (markerSyncedLocomotion == null ||
             !markerSyncedLocomotion.TryPlayAttack(
                 attackIndex,
                 out _))
@@ -1185,10 +1226,41 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 ref cameraVelocity,
                 cameraSmoothTime);
             followCamera.position =
-                smoothedCameraFocusPoint + cameraOffset;
+                smoothedCameraFocusPoint +
+                cameraOffset +
+                EvaluateCameraShakeOffset();
             followCamera.rotation = GetFixedCameraRotation();
         }
 
+    }
+
+    Vector3 EvaluateCameraShakeOffset()
+    {
+        if (cameraShakeRemaining <= 0f ||
+            cameraShakeStrength <= 0f ||
+            cameraShakeDuration <= 0f)
+        {
+            cameraShakeRemaining = 0f;
+            return Vector3.zero;
+        }
+
+        cameraShakeRemaining = Mathf.Max(
+            0f,
+            cameraShakeRemaining - Time.unscaledDeltaTime);
+        float envelope = Mathf.Clamp01(
+            cameraShakeRemaining /
+            Mathf.Max(cameraShakeDuration, 0.0001f));
+        envelope *= envelope;
+        float sampleTime = Time.unscaledTime * 34f + cameraShakeSeed;
+        float horizontal =
+            Mathf.PerlinNoise(sampleTime, 0.17f) * 2f - 1f;
+        float vertical =
+            Mathf.PerlinNoise(0.73f, sampleTime) * 2f - 1f;
+        return
+            (followCamera.right * horizontal +
+             followCamera.up * vertical) *
+            cameraShakeStrength *
+            envelope;
     }
 
     Vector2 ReadMovementInput()
@@ -1579,6 +1651,15 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         markerSyncedLocomotion =
             animator != null
                 ? animator.GetComponent<MannyMarkerSyncedLocomotion>()
+                : null;
+    }
+
+    void CacheCharacterCombat()
+    {
+        sorceressChainLightning =
+            animator != null
+                ? animator.GetComponentInParent<
+                    SorceressChainLightningCombat>()
                 : null;
     }
 
