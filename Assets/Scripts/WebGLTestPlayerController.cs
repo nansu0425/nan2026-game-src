@@ -115,6 +115,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     bool running;
     bool attackRootMotionHitSide;
     bool attackFacingCommitted;
+    MonoBehaviour scriptedActionOwner;
     float cameraShakeStrength;
     float cameraShakeDuration;
     float cameraShakeRemaining;
@@ -179,6 +180,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public bool IsRolling => isRolling;
     public bool IsAttacking => isAttacking;
     public bool IsRoaring => isRoaring;
+    public bool IsPerformingScriptedAction =>
+        scriptedActionOwner != null;
     public bool IsExternalInputBlocked => externalInputBlocked;
     public bool IsInvulnerable => isRolling;
     public bool IsBasicAttackRollCancelWindowOpen =>
@@ -228,6 +231,48 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         IsBufferedActionValid();
     public int RoarPerformedCount { get; private set; }
     public event Action RoarPerformed;
+
+    /// <summary>
+    /// Lets a character-specific skill own the common player action slot
+    /// without masquerading as one of the Warrior animation attacks.
+    /// </summary>
+    public bool TryBeginScriptedAction(MonoBehaviour owner)
+    {
+        if (owner == null ||
+            scriptedActionOwner != null ||
+            isRolling ||
+            isAttacking ||
+            isRoaring ||
+            !IsGameplayInputAllowed())
+        {
+            return false;
+        }
+
+        scriptedActionOwner = owner;
+        ClearBufferedActionInput();
+        running = false;
+        locomotionMoving = false;
+        planarVelocity = Vector3.zero;
+        actualPlanarVelocity = Vector3.zero;
+        return true;
+    }
+
+    public bool OwnsScriptedAction(MonoBehaviour owner)
+    {
+        return owner != null && scriptedActionOwner == owner;
+    }
+
+    public void EndScriptedAction(MonoBehaviour owner)
+    {
+        if (owner == null || scriptedActionOwner != owner)
+            return;
+
+        scriptedActionOwner = null;
+        running = false;
+        locomotionMoving = false;
+        planarVelocity = Vector3.zero;
+        actualPlanarVelocity = Vector3.zero;
+    }
 
     public void AddCameraShake(float strength, float duration)
     {
@@ -284,6 +329,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (!blocked)
             return;
 
+        scriptedActionOwner = null;
         ClearBufferedActionInput();
         EnemyHoverTargetRuntime.ClearTarget(hoveredEnemy);
         hoveredEnemy = null;
@@ -326,6 +372,12 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     void Awake()
     {
         characterController = GetComponent<CharacterController>();
+        // At very high Editor frame rates the accelerated per-frame movement
+        // can be shorter than CharacterController.minMoveDistance. Unity then
+        // discards every step and the velocity feedback below resets movement
+        // to zero forever. Zero is Unity's recommended value and keeps WASD
+        // behavior frame-rate independent.
+        characterController.minMoveDistance = 0f;
         gameFlow = FindFirstObjectByType<GameFlowController>();
         playerHealth = GetComponent<PlayerHealth>();
 
@@ -368,6 +420,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         isRolling = false;
         isAttacking = false;
         isRoaring = false;
+        scriptedActionOwner = null;
         roarEffectPending = false;
         activeAttackIndex = -1;
         activeAttackTarget = null;
@@ -1052,6 +1105,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     {
         return
             !externalInputBlocked &&
+            !IsPerformingScriptedAction &&
             (gameFlow == null ||
              gameFlow.State == GameState.Battle) &&
             (playerHealth == null || !playerHealth.IsDead);
@@ -1060,13 +1114,19 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     void OnGameStateChanged(GameState state)
     {
         if (state != GameState.Battle)
+        {
+            scriptedActionOwner = null;
             ClearBufferedActionInput();
+        }
     }
 
     void OnPlayerHealthChanged(float current, float _)
     {
         if (current <= 0f)
+        {
+            scriptedActionOwner = null;
             ClearBufferedActionInput();
+        }
     }
 
     void FaceAttackDirection()

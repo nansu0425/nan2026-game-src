@@ -1,0 +1,451 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+
+/// <summary>
+/// Sorceress E: snapshot the cursor position, telegraph the area, drop a
+/// heavy meteor, then leave a damaging fire field behind.
+/// </summary>
+[DisallowMultipleComponent]
+[DefaultExecutionOrder(-100)]
+public sealed class SorceressMeteorSkill : MonoBehaviour
+{
+    enum CastPhase
+    {
+        Ready,
+        Warning,
+        Falling,
+        Recovery,
+    }
+
+    const int HitBufferSize = 96;
+
+    [Header("Cast")]
+    [SerializeField, Min(1f)] float maximumCastRange = 12f;
+    [SerializeField, Min(0.05f)] float meteorSpawnDelay = 0.55f;
+    [SerializeField, Min(0.05f)] float meteorFallDuration = 0.58f;
+    [SerializeField, Min(0.05f)] float minimumRecoveryDuration = 0.18f;
+    [SerializeField, Min(0.1f)] float maximumActionDuration = 1.65f;
+    [SerializeField, Min(0f)] float cooldown = 8f;
+    [SerializeField] LayerMask groundLayers =
+        ~((1 << 7) | (1 << 8));
+
+    [Header("Impact")]
+    [SerializeField, Min(0.1f)] float impactRadius = 4f;
+    [SerializeField, Min(0f)] float impactDamage = 40f;
+    [SerializeField] LayerMask enemyLayers = 1 << 8;
+
+    [Header("Burning Ground")]
+    [SerializeField, Min(0.1f)] float burningGroundRadius = 3.5f;
+    [SerializeField, Min(0.1f)] float burningGroundDuration = 4f;
+    [SerializeField, Min(0.05f)] float burningGroundTickInterval = 0.5f;
+    [SerializeField, Min(0f)] float burningGroundTickDamage = 5f;
+
+    [Header("Meteor Presentation")]
+    [SerializeField, Min(1f)] float fallHeight = 13f;
+    [SerializeField, Min(0f)] float cameraFacingApproachOffset = 3.4f;
+    [SerializeField, Min(0.1f)] float meteorDiameter = 2.2f;
+    [SerializeField, Min(0f)] float impactCameraShake = 0.24f;
+    [SerializeField, Min(0f)] float impactCameraShakeDuration = 0.34f;
+
+    [Header("Code-built VFX Assets")]
+    [SerializeField] Mesh meteorMesh;
+    [SerializeField] Material meteorRockMaterial;
+    [SerializeField] Material coreMaterial;
+    [SerializeField] Material shellMaterial;
+    [SerializeField] Material trailMaterial;
+
+    readonly Collider[] hitBuffer = new Collider[HitBufferSize];
+    readonly HashSet<EnemyHealth> damagedEnemies = new();
+
+    PlayerCharacterHost characterHost;
+    WebGLTestPlayerController playerController;
+    MannyMarkerSyncedLocomotion locomotion;
+    SorceressMeteorTelegraph telegraph;
+    SorceressMeteorProjectile activeMeteor;
+    CastPhase phase;
+    Vector3 targetPoint;
+    float castStartedAt;
+    float impactOccurredAt;
+    float nextReadyTime;
+
+    public int CastCount { get; private set; }
+    public int ImpactCount { get; private set; }
+    public Vector3 LastTargetPoint { get; private set; }
+    public Vector3 LastImpactPoint { get; private set; }
+    public SorceressBurningGround LastBurningGround { get; private set; }
+    public bool IsCasting => phase != CastPhase.Ready;
+    public float CooldownRemaining =>
+        Mathf.Max(0f, nextReadyTime - Time.time);
+    public float MaximumCastRange => maximumCastRange;
+    public float ImpactRadius => impactRadius;
+    public float ImpactDamage => impactDamage;
+    public float BurningGroundTickDamage => burningGroundTickDamage;
+    public bool HasValidVisuals =>
+        meteorMesh != null &&
+        meteorRockMaterial != null &&
+        coreMaterial != null &&
+        shellMaterial != null &&
+        trailMaterial != null;
+
+    void Awake()
+    {
+        ResolveOwner();
+    }
+
+    void OnEnable()
+    {
+        ResolveOwner();
+        phase = CastPhase.Ready;
+    }
+
+    void Update()
+    {
+        ResolveOwner();
+
+        if (phase != CastPhase.Ready)
+        {
+            UpdateCast();
+            return;
+        }
+
+        if (Keyboard.current?.eKey.wasPressedThisFrame == true)
+            TryBeginCast(GetRequestedTargetPoint(), bypassCooldown: false);
+    }
+
+    void OnDisable()
+    {
+        CancelCast();
+    }
+
+    public void Configure(
+        Mesh rockMesh,
+        Material rockMaterial,
+        Material fireCoreMaterial,
+        Material fireShellMaterial,
+        Material fireTrailMaterial)
+    {
+        meteorMesh = rockMesh;
+        meteorRockMaterial = rockMaterial;
+        coreMaterial = fireCoreMaterial;
+        shellMaterial = fireShellMaterial;
+        trailMaterial = fireTrailMaterial;
+    }
+
+#if UNITY_EDITOR
+    public bool CastForValidation(Vector3 worldPoint)
+    {
+        ResolveOwner();
+        return TryBeginCast(worldPoint, bypassCooldown: true);
+    }
+#endif
+
+    bool TryBeginCast(Vector3 requestedPoint, bool bypassCooldown)
+    {
+        if (!CanBeginCast(bypassCooldown) ||
+            !playerController.TryBeginScriptedAction(this))
+        {
+            return false;
+        }
+
+        targetPoint = ClampAndGroundTarget(requestedPoint);
+        LastTargetPoint = targetPoint;
+        castStartedAt = Time.time;
+        impactOccurredAt = 0f;
+        phase = CastPhase.Warning;
+        if (!bypassCooldown)
+            nextReadyTime = Time.time + Mathf.Max(0f, cooldown);
+
+        FaceTarget(targetPoint);
+        if (locomotion != null && locomotion.CanPlayRoar)
+            locomotion.TryPlayRoar(out _);
+
+        GameObject telegraphObject = new("SorceressMeteorTelegraph");
+        telegraphObject.transform.position =
+            targetPoint + Vector3.up * 0.035f;
+        telegraph =
+            telegraphObject.AddComponent<SorceressMeteorTelegraph>();
+        telegraph.Initialize(
+            impactRadius,
+            meteorSpawnDelay + meteorFallDuration,
+            trailMaterial,
+            coreMaterial);
+
+        CastCount++;
+        return true;
+    }
+
+    void UpdateCast()
+    {
+        if (playerController == null ||
+            !playerController.OwnsScriptedAction(this))
+        {
+            CancelCast();
+            return;
+        }
+
+        float elapsed = Mathf.Max(0f, Time.time - castStartedAt);
+        if (phase == CastPhase.Warning &&
+            elapsed + 0.0001f >= meteorSpawnDelay)
+        {
+            LaunchMeteor();
+            phase = CastPhase.Falling;
+        }
+
+        if (phase != CastPhase.Recovery)
+            return;
+
+        bool animationFinished =
+            locomotion == null || !locomotion.IsRoaring;
+        bool minimumRecoveryFinished =
+            Time.time - impactOccurredAt >= minimumRecoveryDuration;
+        bool timedOut = elapsed >= maximumActionDuration;
+        if (minimumRecoveryFinished && (animationFinished || timedOut))
+            FinishCast();
+    }
+
+    void LaunchMeteor()
+    {
+        Vector3 approach = Vector3.zero;
+        Transform cameraTransform =
+            playerController != null
+                ? playerController.FollowCamera
+                : null;
+        if (cameraTransform != null)
+        {
+            approach = cameraTransform.position - targetPoint;
+            approach.y = 0f;
+            if (approach.sqrMagnitude > 0.0001f)
+                approach.Normalize();
+        }
+        if (approach.sqrMagnitude <= 0.0001f)
+            approach = -transform.forward;
+
+        Vector3 startPoint =
+            targetPoint +
+            Vector3.up * fallHeight +
+            approach * cameraFacingApproachOffset;
+        GameObject meteorObject = new("SorceressMeteor");
+        activeMeteor =
+            meteorObject.AddComponent<SorceressMeteorProjectile>();
+        activeMeteor.Initialize(
+            startPoint,
+            targetPoint + Vector3.up * 0.08f,
+            meteorFallDuration,
+            meteorDiameter,
+            meteorMesh,
+            meteorRockMaterial,
+            coreMaterial,
+            shellMaterial,
+            trailMaterial,
+            OnMeteorImpact);
+    }
+
+    void OnMeteorImpact(Vector3 point)
+    {
+        activeMeteor = null;
+        LastImpactPoint = point;
+        ImpactCount++;
+        ApplyImpactDamage(point);
+
+        GameObject impactObject = new("SorceressMeteorImpact");
+        impactObject.transform.position = point;
+        SorceressMeteorImpactEffect impact =
+            impactObject.AddComponent<SorceressMeteorImpactEffect>();
+        impact.Initialize(
+            impactRadius,
+            meteorMesh,
+            meteorRockMaterial,
+            coreMaterial,
+            shellMaterial,
+            trailMaterial);
+
+        GameObject burningGroundObject =
+            new("SorceressMeteorBurningGround");
+        burningGroundObject.transform.position = point;
+        LastBurningGround =
+            burningGroundObject.AddComponent<SorceressBurningGround>();
+        LastBurningGround.Initialize(
+            playerController != null
+                ? playerController.gameObject
+                : gameObject,
+            burningGroundRadius,
+            burningGroundDuration,
+            burningGroundTickInterval,
+            burningGroundTickDamage,
+            enemyLayers,
+            meteorRockMaterial,
+            coreMaterial,
+            shellMaterial,
+            trailMaterial);
+
+        telegraph?.CompleteImpact();
+        telegraph = null;
+        playerController?.AddCameraShake(
+            impactCameraShake,
+            impactCameraShakeDuration);
+        impactOccurredAt = Time.time;
+        phase = CastPhase.Recovery;
+    }
+
+    void ApplyImpactDamage(Vector3 point)
+    {
+        damagedEnemies.Clear();
+        int hitCount = Physics.OverlapSphereNonAlloc(
+            point,
+            impactRadius,
+            hitBuffer,
+            enemyLayers,
+            QueryTriggerInteraction.Ignore);
+        for (int index = 0; index < hitCount; index++)
+        {
+            Collider candidate = hitBuffer[index];
+            hitBuffer[index] = null;
+            if (candidate == null)
+                continue;
+
+            EnemyHealth enemy =
+                candidate.GetComponentInParent<EnemyHealth>();
+            if (enemy == null ||
+                enemy.IsDead ||
+                !damagedEnemies.Add(enemy))
+            {
+                continue;
+            }
+
+            Vector3 hitPoint = candidate.ClosestPoint(point);
+            Vector3 direction = hitPoint - point;
+            direction.y = 0f;
+            enemy.TakeDamage(
+                impactDamage,
+                new DamageInfo(
+                    playerController != null
+                        ? playerController.gameObject
+                        : gameObject,
+                    point,
+                    hitPoint,
+                    direction));
+        }
+    }
+
+    bool CanBeginCast(bool bypassCooldown)
+    {
+        if (characterHost == null ||
+            playerController == null ||
+            characterHost.ActiveCharacter == null ||
+            characterHost.ActiveCharacter.Id != PlayerCharacterId.Sorceress ||
+            characterHost.ActiveVisual != gameObject ||
+            playerController.IsExternalInputBlocked ||
+            playerController.IsRolling ||
+            playerController.IsAttacking ||
+            playerController.IsRoaring ||
+            playerController.IsPerformingScriptedAction ||
+            Time.timeScale <= 0f ||
+            (!bypassCooldown && Time.time + 0.0001f < nextReadyTime))
+        {
+            return false;
+        }
+
+        return EventSystem.current == null ||
+               !EventSystem.current.IsPointerOverGameObject();
+    }
+
+    Vector3 GetRequestedTargetPoint()
+    {
+        if (playerController != null)
+            return playerController.CurrentAimWorldPoint;
+
+        return transform.position + transform.forward * maximumCastRange;
+    }
+
+    Vector3 ClampAndGroundTarget(Vector3 requestedPoint)
+    {
+        Vector3 origin =
+            playerController != null
+                ? playerController.transform.position
+                : transform.position;
+        Vector3 planarOffset = requestedPoint - origin;
+        planarOffset.y = 0f;
+        float maximumRange = Mathf.Max(1f, maximumCastRange);
+        if (planarOffset.sqrMagnitude > maximumRange * maximumRange)
+            planarOffset = planarOffset.normalized * maximumRange;
+
+        Vector3 result = origin + planarOffset;
+        Ray groundRay = new(result + Vector3.up * 12f, Vector3.down);
+        if (Physics.Raycast(
+                groundRay,
+                out RaycastHit hit,
+                24f,
+                groundLayers,
+                QueryTriggerInteraction.Ignore))
+        {
+            result.y = hit.point.y;
+        }
+        else
+        {
+            result.y = origin.y;
+        }
+
+        return result;
+    }
+
+    void FaceTarget(Vector3 point)
+    {
+        if (playerController == null)
+            return;
+
+        Vector3 direction = point - playerController.transform.position;
+        direction.y = 0f;
+        if (direction.sqrMagnitude <= 0.0001f)
+            return;
+
+        playerController.transform.rotation =
+            Quaternion.LookRotation(direction.normalized, Vector3.up);
+    }
+
+    void FinishCast()
+    {
+        if (playerController != null &&
+            playerController.OwnsScriptedAction(this))
+        {
+            locomotion?.CancelFullBodyAction();
+            playerController.EndScriptedAction(this);
+        }
+
+        phase = CastPhase.Ready;
+    }
+
+    void CancelCast()
+    {
+        if (phase == CastPhase.Ready &&
+            (playerController == null ||
+             !playerController.OwnsScriptedAction(this)))
+        {
+            return;
+        }
+
+        telegraph?.Cancel();
+        telegraph = null;
+        activeMeteor?.Cancel();
+        activeMeteor = null;
+        if (playerController != null &&
+            playerController.OwnsScriptedAction(this))
+        {
+            locomotion?.CancelFullBodyAction();
+            playerController.EndScriptedAction(this);
+        }
+        phase = CastPhase.Ready;
+    }
+
+    void ResolveOwner()
+    {
+        if (characterHost == null)
+            characterHost = GetComponentInParent<PlayerCharacterHost>();
+        if (playerController == null)
+            playerController =
+                GetComponentInParent<WebGLTestPlayerController>();
+        if (locomotion == null)
+            locomotion = GetComponent<MannyMarkerSyncedLocomotion>();
+    }
+}

@@ -22,6 +22,9 @@ public static class CharacterSelectionSetup
     const string WarriorVisualPath =
         "Assets/Characters/DarkKnight/Prefabs/Default/" +
         "DarkKnightMalePlayerVisual.prefab";
+    const string SorceressVisualPath =
+        "Assets/Sorceress/Prefabs/Placeholder/" +
+        "SorceressPlaceholderVisual.prefab";
 
     static CharacterSelectionSetup()
     {
@@ -43,6 +46,15 @@ public static class CharacterSelectionSetup
                 "Warrior visual prefab was not found.",
                 WarriorVisualPath);
         }
+        GameObject sorceressVisualPrefab =
+            AssetDatabase.LoadAssetAtPath<GameObject>(
+                SorceressVisualPath);
+        if (sorceressVisualPrefab == null)
+        {
+            throw new FileNotFoundException(
+                "Sorceress placeholder visual prefab was not found.",
+                SorceressVisualPath);
+        }
 
         CharacterDefinition warrior = CreateOrUpdateDefinition(
             "Character_Warrior.asset",
@@ -60,9 +72,9 @@ public static class CharacterSelectionSetup
             "Sorceress",
             "Elemental projectiles, chain spells, and battlefield control.",
             new Color(0.48f, 0.38f, 1f, 1f),
-            false,
-            null,
-            Vector3.zero);
+            true,
+            sorceressVisualPrefab,
+            new Vector3(0f, -0.96445894f, 0f));
         CharacterDefinition ranger = CreateOrUpdateDefinition(
             "Character_Ranger.asset",
             PlayerCharacterId.Ranger,
@@ -174,7 +186,7 @@ public static class CharacterSelectionSetup
         ValidateSetup(scene, roster, host, screen);
         Debug.Log(
             "[CharacterSelectionSetup] SampleSceneChanpago is ready. " +
-            "Four cards are configured and only Warrior is selectable.");
+            "Four cards are configured; Warrior and Sorceress are selectable.");
     }
 
     static CharacterDefinition CreateOrUpdateDefinition(
@@ -228,7 +240,7 @@ public static class CharacterSelectionSetup
             roster.Find(PlayerCharacterId.Warrior) == null ||
             !roster.Find(PlayerCharacterId.Warrior).IsSelectable ||
             roster.Find(PlayerCharacterId.Sorceress) == null ||
-            roster.Find(PlayerCharacterId.Sorceress).IsSelectable ||
+            !roster.Find(PlayerCharacterId.Sorceress).IsSelectable ||
             roster.Find(PlayerCharacterId.Ranger) == null ||
             roster.Find(PlayerCharacterId.Ranger).IsSelectable ||
             roster.Find(PlayerCharacterId.Monk) == null ||
