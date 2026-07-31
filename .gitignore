@@ -80,6 +80,13 @@ crashlytics-build.properties
 /tmp/
 *.[Mm][Pp]4
 
+# AI 생성 산출물 임시 영역 — generate_image / generate_model 이 여기에 떨어뜨린다.
+# 비율·포즈를 맞추느라 재시도가 반복되어 churn 이 크고, 채택본은 Blender·UE 를 거쳐
+# Assets/Characters/<Class>/ 로 옮겨 커밋하므로 여기 원본을 남길 이유가 없다.
+# 재현에 필요한 것은 이미지가 아니라 프롬프트다 — Documentation/ai-log.md 에 적는다.
+/[Aa]ssets/[Gg]enerated/
+/[Aa]ssets/[Gg]enerated.meta
+
 # -------------------------------------------------------------
 # Tools/UnrealTools/ — UE 헤드리스 툴 프로젝트 (Unity 는 Assets/ 만 임포트하므로 안전)
 # 리타게팅과 스키닝 두 도구가 한 .uproject 를 공유한다.

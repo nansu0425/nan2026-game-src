@@ -11,9 +11,26 @@ headless in the same project as the retargeting pipeline
 ([README](README.md) · [project README](../README.md)).
 
 ```powershell
-.\Pipeline\skin.ps1            # transfer
+.\Pipeline\skin.ps1            # transfer (candidate = Dark Knight body)
 .\Pipeline\skin.ps1 -Compare   # measure the result against ground truth
+.\Pipeline\skin.ps1 -Candidate <fbx>                 # skin some other unrigged mesh
+.\Pipeline\skin.ps1 -Candidate <fbx> -ExportFbx <out># ...and take it out to Unity
 ```
+
+`-ExportFbx` writes the skinned mesh, reads it back to check bones/root/triangles,
+then converts it to **Y-up** via `Scripts/fbx_yup.py` and writes `<out>_yup.fbx`.
+**That is the file Unity imports, with default import settings.** UE writes Z-up;
+ticking Unity's `bakeAxisConversion` instead rotates the vertices and the bind
+poses separately, which passes every skeleton check and then shreds the mesh the
+moment a clip plays — measured edge stretch p99 11.04 against 1.62 for this path
+(ASSET_PIPELINE.md rule 17). `-SkipYup` leaves the Z-up file alone; Blender is
+found on PATH, under Program Files, or via `-BlenderExe` / `$env:NAN2026_BLENDER`.
+
+`-Candidate` reaches the stage as `NAN2026_SKIN_CANDIDATE`, because
+`-run=pythonscript` owns the commandlet's argument list. It must be **FBX** —
+the stage imports it with `AssetTools.import_asset_tasks`. Leave it off for
+`-Compare`: the Dark Knight is the only mesh in the repo with hand-authored
+weights to score against, so the comparison is meaningless on anything else.
 
 | Script | What it does |
 |---|---|
@@ -65,6 +82,40 @@ generated mesh arrives) and transferred from the mannequin:
 
 A hole would collapse to the origin the moment the mesh is posed, so that last
 row is the one hard pass/fail in the tool.
+
+### Coverage is settled by the normal test, not the radius (확인)
+
+The table above is the Dark Knight, which **shares the donor's body shape** — every
+vertex finds a close enough neighbour, so the only open question there is *which*
+bone it lands on. A generated mesh does not share that shape, and the prior
+question bites first: does the vertex get any weight at all?
+
+Swept on the monk body (25,656 verts):
+
+| setting | unweighted | coverage | bones used |
+|---|---|---|---|
+| `radius 0.05 / normal 30°` (the old fixed default) | **16,015** | **37.58%** | 40 |
+| `radius 0.25 / normal 30°` | 15,526 | 39.48% | 48 |
+| `radius 0.50 / normal 30°` | 15,526 | 39.48% | 48 |
+| `radius -1 / normal 30°` | 15,526 | 39.48% | 48 |
+| **`radius -1 / normal -1`** | **0** | **100%** | 48 |
+
+The radius saturates almost immediately; the normal threshold decides everything.
+Running the same audit on the donor itself gives **0 unweighted of 48,705**, which is
+what says the measurement is sound rather than the mesh being unusual.
+
+So the stage now tries the requested settings, and if they leave holes it retries
+once with both limits off, recording the attempts (`transfer_attempts`) and which
+settings actually produced the asset (`transfer_options.auto_relaxed`). Coverage is
+a hard step: a vertex with no weight collapses to the origin the moment it is posed.
+
+`-NoAutoRelax` turns the retry off when you would rather see the failure.
+
+> Even at 100% only **48 of 89** bones carry weight. 15 of the 41 idle ones are
+> expected — `ik_*`, `center_of_mass`, `interaction` and `root` are never skinned,
+> and `spine_05` / `thigh_*` / `upperarm_*` lose out to their twist children by the
+> donor's own convention. The remaining 26 are finger bones, so fingers do not
+> deform individually.
 
 ### Quality against ground truth (확인)
 

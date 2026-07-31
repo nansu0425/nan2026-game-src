@@ -73,6 +73,26 @@ public static class StandardSkeletonGate
     const float MinHeightMetres = 1.2f;
     const float MaxHeightMetres = 2.5f;
 
+    /// <summary>
+    /// Clip the deform check poses the candidate with. Any clip on the standard
+    /// skeleton will do; a walk moves every limb, which is what we want.
+    /// </summary>
+    const string DeformClipName = "Anim_DKM_Walk_Fwd";
+
+    /// <summary>
+    /// How far a triangle edge may stretch once the mesh is posed, at the 99th
+    /// percentile. A correctly bound skin barely changes edge length: the warrior
+    /// measures 1.14 and a healthy generated mesh 1.51, while a mesh whose vertices
+    /// and bind poses disagree measures 10.8 and comes apart on screen. 2.0 sits in
+    /// the empty space between those, so this catches the real failure without
+    /// policing ordinary deformation.
+    ///
+    /// This exists because every other check here reads the *skeleton* -- bone
+    /// paths, influence counts, landmark heights -- and a mesh can pass all of them
+    /// while being unusable, since the damage is invisible until something poses it.
+    /// </summary>
+    const float MaxEdgeStretchP99 = 2.0f;
+
     public sealed class Result
     {
         public string Subject;
@@ -121,6 +141,128 @@ public static class StandardSkeletonGate
             tris, materials, renderers, BaselineTris, BaselineMaterials));
     }
 
+    // -------------------------------------------------------------- hard: 4
+
+    /// <summary>
+    /// Pose the candidate with a real clip and measure how far triangle edges
+    /// stretch. Bind pose proves nothing here -- a mesh whose vertices and bind
+    /// poses disagree looks perfect until it moves, then tears apart.
+    /// </summary>
+    static void CheckDeformUnderPose(GameObject candidate, Result r)
+    {
+        var clip = FindClip(DeformClipName);
+        if (clip == null)
+        {
+            r.Facts.Add("deform: skipped, no clip named " + DeformClipName + " in the project.");
+            return;
+        }
+
+        var scene = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
+        try
+        {
+            var go = UnityEditor.PrefabUtility.InstantiatePrefab(candidate, scene) as GameObject;
+            if (go == null)
+            {
+                r.Facts.Add("deform: skipped, could not instantiate the candidate.");
+                return;
+            }
+            go.transform.position = Vector3.zero;
+            go.transform.rotation = Quaternion.identity;
+
+            var skins = go.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            if (skins.Length == 0)
+            {
+                r.Facts.Add("deform: skipped, no SkinnedMeshRenderer.");
+                return;
+            }
+
+            var bindVerts = new List<Vector3[]>();
+            var indices = new List<int[]>();
+            foreach (var s in skins)
+            {
+                var m = new Mesh();
+                s.BakeMesh(m, true);
+                bindVerts.Add(m.vertices);
+                indices.Add(m.triangles);
+                Object.DestroyImmediate(m);
+            }
+
+            var ratios = new List<float>();
+            int over3 = 0;
+            float[] fractions = { 0.2f, 0.45f, 0.7f, 0.95f };
+            foreach (var f in fractions)
+            {
+                clip.SampleAnimation(go, clip.length * f);
+                for (int k = 0; k < skins.Length; k++)
+                {
+                    var m = new Mesh();
+                    skins[k].BakeMesh(m, true);
+                    var posed = m.vertices;
+                    Object.DestroyImmediate(m);
+
+                    var bind = bindVerts[k];
+                    var tris = indices[k];
+                    if (posed.Length != bind.Length) continue;
+                    // Stride over triangles: this runs on every import check and the
+                    // defect is never a single edge, so a sample is enough.
+                    for (int i = 0; i + 2 < tris.Length; i += 21)
+                    {
+                        int a = tris[i], b = tris[i + 1];
+                        float rest = Vector3.Distance(bind[a], bind[b]);
+                        if (rest < 1e-5f) continue;
+                        float ratio = Vector3.Distance(posed[a], posed[b]) / rest;
+                        ratios.Add(ratio);
+                        if (ratio > 3f) over3++;
+                    }
+                }
+            }
+            Object.DestroyImmediate(go);
+
+            if (ratios.Count == 0)
+            {
+                r.Facts.Add("deform: skipped, no edges sampled.");
+                return;
+            }
+            ratios.Sort();
+            float p99 = ratios[Mathf.Min(ratios.Count - 1, (int)(ratios.Count * 0.99f))];
+            float max = ratios[ratios.Count - 1];
+
+            r.Facts.Add(string.Format(
+                "deform under {0}: edge stretch p99 {1:F2}, max {2:F2}, {3} edges over 3x (of {4} sampled)",
+                clip.name, p99, max, over3, ratios.Count));
+
+            if (p99 > MaxEdgeStretchP99)
+                r.Failures.Add(string.Format(
+                    "Comes apart when posed: edge stretch p99 {0:F2} exceeds {1:F2}. " +
+                    "The bind pose looks correct and the bones animate correctly, so this is the " +
+                    "skin binding, not the mesh or the clip. The usual cause is an axis conversion " +
+                    "applied to the vertices but not the bind poses -- see ASSET_PIPELINE.md rule 17.",
+                    p99, MaxEdgeStretchP99));
+            else if (over3 > 0)
+                r.Warnings.Add(string.Format(
+                    "{0} edges stretch past 3x when posed (p99 is fine at {1:F2}). Localised, but " +
+                    "worth a look: garment edges standing off the body cannot fold.", over3, p99));
+        }
+        finally
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+        }
+    }
+
+    static AnimationClip FindClip(string name)
+    {
+        foreach (var guid in AssetDatabase.FindAssets(name + " t:AnimationClip"))
+        {
+            var path = AssetDatabase.GUIDToAssetPath(guid);
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path))
+            {
+                var c = o as AnimationClip;
+                if (c != null && c.name == name) return c;
+            }
+        }
+        return null;
+    }
+
     // ------------------------------------------------------------------- api
 
     /// <summary>Validate a model root, prefab root, or scene object.</summary>
@@ -152,6 +294,7 @@ public static class StandardSkeletonGate
         CheckSkeleton(candidate, reference, r);
         CheckSkinWeights(candidate, r);
         CheckScaleAndAxis(candidate, r);
+        CheckDeformUnderPose(candidate, r);
         CheckWeight(candidate, r);
         return r;
     }

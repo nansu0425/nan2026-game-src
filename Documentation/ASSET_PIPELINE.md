@@ -319,9 +319,45 @@ Unity에서 상하체를 따로 움직이는 것은 **Animator Layer + Avatar Ma
 
 | 항목 | 왜 고정해야 하는가 | 값 |
 | --- | --- | --- |
-| 축·단위 변환 | 틀리면 캐릭터가 눕거나 스케일이 어긋남 | **미정** |
-| in-place / root motion 처리 | §3-4의 전제 | **미정** |
+| 축·단위 변환 (**mesh**) | 틀리면 캐릭터가 눕거나 스케일이 어긋남 | **확정 (확인)** — **FBX 자체를 Y-up 으로 만들어 반입하고, Unity 임포트 설정은 전부 기본값으로 둔다** (`bakeAxisConversion = false` · `useFileScale = true` · `globalScale = 1` · `animationType = Generic`). UE 는 Z-up 으로 내보내므로 그 사이에 Blender 재출력 단계를 둔다 |
+| in-place / root motion 처리 | §3-4의 전제 | **미정** (애니메이션 구간 — `run.ps1` 은 travel 을 `root` 에 남긴다) |
 | skeleton 포함 여부 (mesh용 / 애니메이션 전용) | 애니메이션 FBX가 skeleton을 달고 오는지에 따라 Unity의 import 결과가 달라짐 | **미정** |
+
+**mesh 구간의 근거 (확인, 2026-08-01 몽크 파일럿).** 경로는 세 단계입니다.
+
+```
+UE  skin.ps1 -ExportFbx   →  Blender Y-up 재출력  →  Unity 기본 설정 반입
+     (Z-up FBX)                (axis_up=Y)              (bakeAxisConversion = false)
+```
+
+**`bakeAxisConversion` 으로 때우면 안 됩니다.** UE 가 낸 Z-up FBX 를 기본 설정으로 넣으면
+게이트가 *"Not upright — head Y −0.01 / pelvis −0.02 / foot 0.01"* 로 떨어지고, 여기서
+`bakeAxisConversion = true` 를 켜면 **랜드마크는 전사와 소수점까지 일치하며 통과하지만
+메시가 애니메이션에서 산산조각 납니다.** 그 옵션은 정점과 bind pose 를 각각 회전시키는데 둘이
+어긋나고, bind pose 에서는 항등이라 **아무 검사에도 안 걸립니다.** 실측(§5-2 의 모서리 신장):
+
+| 반입 방식 | 모서리 신장 p99 | 3배 초과 | 판정 |
+| --- | --- | --- | --- |
+| Z-up FBX + `bakeAxisConversion = true` | **11.04** | 1,689 | 화면에서 조각남 |
+| **Blender Y-up 재출력 + 기본 설정** | **1.62** | 116 | 정상 |
+| 전사 (기준선) | 1.15 | 0 | — |
+
+> **Blender 재출력에서 반드시 지킬 것**: `add_leaf_bones=False` (기본값 True 는 체인마다
+> `*_end` 본을 붙여 규칙 9 의 89본을 깨뜨립니다) · `axis_forward=-Z` · `axis_up=Y` ·
+> `global_scale=1.0` · `apply_scale_options=FBX_SCALE_NONE` · `bake_anim=False` ·
+> `primary_bone_axis=Y` / `secondary_bone_axis=X` (임포트와 같은 값이어야 본 rest 방향이
+> 안 돌아갑니다 — Generic 클립은 **로컬 회전**을 주므로 rest 가 돌면 같은 커브가 다른 포즈를
+> 냅니다). 왕복 실측: 본 랜드마크 편차 **최대 0.000002 m**, leaf bone 0개, vertex group 48개 유지.
+>
+> **UE export 옵션**은 코드에 박혀 있습니다 — `ascii=False` · `force_front_x_axis=False` ·
+> `map_skeletal_motion_to_root=False` · `level_of_detail=False` · `collision=False` ·
+> `vertex_color=True` · `export_morph_targets=True` · `export_preview_mesh=False`.
+> `skin.ps1` 이 내보낸 뒤 되읽어 **본 89 · 단일 `root` · 삼각형 수 보존 · 바운딩 박스**를
+> 검증합니다. 정점 수는 이음매 분할로 늘어나는 것이 정상이라(실측 25,656 → 26,167, tris 불변)
+> 불변량으로 쓰지 않습니다.
+>
+> 저장소의 `SKM_Manny_Simple.fbx` 가 기본 설정으로 통과하는 것이 이 규약의 방증입니다 —
+> 그 파일이 이미 Y-up 이라는 뜻입니다.
 | 애니메이션 샘플링 레이트 | 파일 크기와 정밀도의 트레이드오프 | **미정** |
 
 Unity 쪽에서 이 규약을 사후 검증하는 장치가 §5-2의 **bone 계층 일치 검사**입니다. export가 틀렸다는 사실은 그 검사에서만 드러납니다.
@@ -548,7 +584,7 @@ Editor 메뉴에서 실행하는 검사 하나로 통합합니다. 항목은 **�
 
 | # | 항목 | 상태 | 확인 방법 | 우선순위 |
 | --- | --- | --- | --- | --- |
-| 1 | **UE export 설정 확정 (규칙 17)** | 미정 | 실제로 한 번 export해 §3-5 표의 네 칸을 채운다. 이게 정해져야 팀이 같은 방식으로 에셋을 넣을 수 있다 | **P0** |
+| 1 | **UE export 설정 확정 (규칙 17)** | **mesh 구간 확정 (2026-08-01)** · 애니메이션 구간 미정 | mesh 는 몽크 파일럿으로 실측해 §3-5 표를 채웠다 — **UE Z-up → Blender Y-up 재출력 → Unity 기본 설정**. `bakeAxisConversion` 은 쓰지 않는다(게이트를 통과하면서 메시가 조각난다). 남은 것은 in-place/root motion 과 skeleton 포함 여부로, **애니메이션 FBX 를 한 번 반입해 봐야** 채워진다 | **P0** |
 | 2 | 표준 skeleton 규약(규칙 9) 팀 합의 | 대기 | **상하체 블렌딩 작업 중인 팀원과 먼저** 공유 — 표준 skeleton을 벗어난 캐릭터를 쓰면 그 위에 쌓은 마스크가 폐기되며, 폐기 범위는 본인만 안다 | **P0** |
 | 3 | 폴더 컨벤션 확정 | 대기 | 구조를 만든 팀원에게 확인 (§2-1은 그 구조를 그대로 채택) | P0 |
 | 4 | 생성 `.anim` 존치 여부 | 대기 | 규칙 17의 export가 in-place를 보장하면 §3-4의 우회책이 불필요해진다. export 확정 후 판단 | P1 |
