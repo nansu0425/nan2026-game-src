@@ -31,6 +31,15 @@
 .PARAMETER TextureDir
     Where to write the extracted base colour. Skipped when not given.
 
+.PARAMETER SkipPoseGate
+    Do not check the prepared mesh against the donor's A-pose. The check is the
+    cheap way to catch a generated mesh whose arms are in the wrong place: weight
+    transfer binds to the nearest donor surface, so an arm that is not where the
+    donor's arm is takes its weights from whatever else is nearby, and none of that
+    shows until a clip plays. Monk v1 got through without it and cost a full
+    generate-skin-import-play round trip to diagnose. Skip only to inspect a mesh
+    you already know is off.
+
 .EXAMPLE
     .\Pipeline\prep.ps1 -Source ..\..\tmp\Monk.glb -Out ..\..\tmp\Monk_prep.fbx -TextureDir ..\..\tmp
 #>
@@ -42,6 +51,7 @@ param(
     [string]$Donor,
     [string]$TextureDir,
     [string]$TextureName = "BaseColor",
+    [switch]$SkipPoseGate,
     [string]$BlenderExe
 )
 
@@ -84,6 +94,31 @@ if (-not ($prep | Select-String -Pattern "^PREP_OK") -or -not (Test-Path $Out)) 
 }
 Write-Host "OK -- prepared: $Out" -ForegroundColor Green
 
+# --- A-pose match. Runs on the prepared FBX, because the depth check only means
+#     something once the mesh sits in the donor's frame.
+$poseFailed = $false
+if (-not $SkipPoseGate) {
+    Write-Host "== A-pose vs donor" -ForegroundColor Cyan
+    $pose = & $blender -b --factory-startup --python (Join-Path $ScriptsDir "pose_probe.py") `
+                       -- $Donor $Out 2>&1
+    $poseJson = Join-Path (Split-Path -Parent $Out) "pose_probe.json"
+    ($pose | Select-String -Pattern "^POSE_JSON " | Select-Object -First 1) -replace "^POSE_JSON ", "" |
+        Set-Content -Path $poseJson -Encoding utf8
+    $pose | Select-String -Pattern "^POSE (ok|WARN|FAIL) " | ForEach-Object {
+        $line = "$_"
+        $colour = if ($line -match "^POSE FAIL") { "Red" }
+                  elseif ($line -match "^POSE WARN") { "Yellow" }
+                  else { "Gray" }
+        Write-Host "  $($line -replace '^POSE ', '')" -ForegroundColor $colour
+    }
+    if (-not ($pose | Select-String -Pattern "^POSE_(OK|FAIL)")) {
+        $pose | Select-Object -Last 25 | ForEach-Object { Write-Host "   $_" -ForegroundColor DarkGray }
+        throw "pose probe did not run"
+    }
+    $poseFailed = [bool]($pose | Select-String -Pattern "^POSE_FAIL")
+    Write-Host "  report: $poseJson" -ForegroundColor Gray
+}
+
 if ($TextureDir) {
     if (-not (Test-Path $TextureDir)) { New-Item -ItemType Directory -Force -Path $TextureDir | Out-Null }
     $TextureDir = (Resolve-Path $TextureDir).Path
@@ -92,4 +127,13 @@ if ($TextureDir) {
     $tex | Select-String -Pattern "^(TEX |TEX_COUNT|TEX_NONE)" |
            ForEach-Object { Write-Host "  $_" -ForegroundColor Gray }
     Write-Host "  Import it with maxTextureSize set (rule 10) and pair it with the skinned mesh." -ForegroundColor Green
+}
+
+# Thrown last on purpose: the FBX and the texture are still written, so a rejected
+# candidate can be looked at rather than only read about.
+if ($poseFailed) {
+    throw ("$Out is not in the donor's A-pose -- do not skin it. " +
+           "This is fixed at the concept and generation steps, not here: the mesh " +
+           "has no rig to rotate. See CHARACTER_PIPELINE.md section 4-3-3 for what " +
+           "the prompt has to say, and pass -SkipPoseGate to override.")
 }
