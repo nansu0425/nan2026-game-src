@@ -337,6 +337,9 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         Image background = card.GetComponent<Image>();
         Button button = card.AddComponent<Button>();
         button.targetGraphic = background;
+        Navigation navigation = button.navigation;
+        navigation.mode = Navigation.Mode.None;
+        button.navigation = navigation;
         ColorBlock colors = button.colors;
         colors.normalColor = Color.white;
         colors.highlightedColor = new Color(1.08f, 1.08f, 1.08f, 1f);
