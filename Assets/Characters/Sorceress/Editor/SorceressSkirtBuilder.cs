@@ -3,18 +3,27 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// 소서리스의 찢긴 스커트를 절차 생성하고 Unity <see cref="Cloth"/> 로 물리를 붙인다.
+/// 소서리스의 찢긴 스커트를 <b>Blender cloth 시뮬 결과에서</b> 조립하고 Unity
+/// <see cref="Cloth"/> 로 런타임 물리를 붙인다.
 ///
 /// <para><b>왜 생성 메시를 그대로 쓰지 않는가 (측정).</b> Meshy 출력은 한 덩어리가 아니라
 /// 조각들이다 — 원본 GLB 가 128 shell · 열린 모서리 16,938, 감량 후에도 166 shell 이다.
 /// 스키닝은 정점마다 본과 가중치만 있으면 되므로 이것이 문제가 안 되지만, Cloth 는
 /// <b>메시의 edge 에서 distance·bending constraint 를 만든다.</b> 조각난 메시를 먹이면
 /// constraint 섬이 조각 수만큼 생겨 서로를 붙잡지 못하고 파편이 따로 떤다. 그래서 시뮬레이션
-/// 대상은 여기서 만든 <b>단일 shell · 단층 · 균일 격자</b>여야 한다.</para>
+/// 대상은 <b>단일 shell · 균일 격자</b>여야 한다.</para>
 ///
-/// <para><b>왜 FBX 를 다시 내보내지 않는가.</b> 스커트를 Hips 하나에 100% 로 매달면 되므로
-/// bindpose 를 코드로 만들 수 있다. Mixamo 원본 FBX 를 Blender 로 왕복시키지 않아도 되고,
-/// 그러면 규칙 17 의 축·단위 사고(ASSET_PIPELINE §3-5) 노출면이 아예 없다.</para>
+/// <para><b>형상을 절차 생성에서 시뮬로 옮긴 이유 (2026-08-02).</b> 예전 판은 두께 0 의 평면
+/// 리본 12장이었고, 주름은 텍스처에 그린 세로 그라디언트가 전부였다. 옆에서 보면 종잇장이고
+/// 스트립 사이로 반바지가 그대로 보였다. <b>천으로 안 읽히는 원인은 음영이 아니라 형태다</b> —
+/// 주름이 지오메트리로 없으면 어떤 조명에서도 평면으로 렌더된다. 그래서 형상은
+/// <c>skirt_sim.py</c>(Blender cloth)가 굽고, 여기서는 <b>조립만</b> 한다.</para>
+///
+/// <para><b>왜 FBX 가 아니라 JSON 인가.</b> 시뮬 결과를 FBX 로 내보냈더니 Unity 에
+/// <b>1/100 스케일 · Z-up</b> 으로 들어왔다 — ASSET_PIPELINE 규칙 17 이 경고하는 축·단위
+/// 사고 그대로다. 좌표를 Unity 좌표계로 <b>변환해서 직접 적는</b> 경로에는 importer 의 숨은
+/// 변환이 개입할 여지가 없다. 아래 <see cref="SkirtSimData"/> 가 그 계약이고,
+/// <c>GateAgainstBody</c> 가 매 실행 대조한다.</para>
 ///
 /// <para>다크나이트 프리팹의 Cloth 2개와 같은 구성이다 — solver 60 Hz(WebGL), 본에 붙인
 /// capsule collider, 정점별 maxDistance. 다만 계수를 팩에서 받아오는 대신 여기서 계산한다.</para>
@@ -34,6 +43,13 @@ public static class SorceressSkirtBuilder
     const string PrefabPath =
         "Assets/Characters/Sorceress/Prefabs/Default/SorceressVisual.prefab";
 
+    /// <summary>Blender cloth 시뮬 산출물. <c>Assets/Characters/Sorceress/Editor/skirt_sim.py</c> 가 만든다.</summary>
+    const string SimDataPath =
+        "Assets/Characters/Sorceress/Models/Default/SM_Sorceress_Skirt_Sim.json";
+
+    /// <summary>시뮬이 잰 허리 높이와 Unity 가 잰 것의 허용 오차. 넘으면 데이터가 낡았다는 뜻이다.</summary>
+    const float SimGateTolerance = 0.003f;
+
     const string HipsBone = "mixamorig:Hips";
     const string SpineBone = "mixamorig:Spine";
     const string LeftUpLegBone = "mixamorig:LeftUpLeg";
@@ -41,38 +57,28 @@ public static class SorceressSkirtBuilder
     const string LeftLegBone = "mixamorig:LeftLeg";
     const string RightLegBone = "mixamorig:RightLeg";
 
-    // ── 형상 — 숫자는 여기만 만진다 ─────────────────────────────────────────
-    const int StripCount = 12;        // 링 분할 수를 정하는 기준값 (실제 스트립 수는 아래에서 불규칙하게 정해진다)
-    const int StripSegments = 3;      // 평균 스트립 폭 (분할 단위)
-    const int GapSegments = 2;        // 평균 간격 (분할 단위)
-    const int StripWidthMin = 2;      // 스트립 폭을 분할 단위로 흔든다 — 폭이 다 같으면 기계로 찍은 것처럼 보인다
-    const int StripWidthMax = 4;
-    const int StripGapMin = 1;
-    const int StripGapMax = 2;
-    const float CrossCurl = 0.011f;   // 폭 방향으로 말린 단면 — 평평한 판이 아니게 보이는 값
-    const float HemWave = 0.009f;     // 밴드 밑단이 일직선이 아니게
-    const int StripRows = 8;          // 스트립 세로 분할 — 적으면 굽을 때 각지게 꺾인다
-    const float BeltAboveHips = 0.035f;   // Hips 본 기준 벨트 윗단 높이
-    const float BandHeight = 0.032f;      // 벨트 밴드 세로 길이 — 몸의 가죽 벨트 아래 살짝만 걸친다
-    const float SurfaceOffset = 0.014f;   // 몸 표면에서 띄우는 거리
-    const float StripLengthMin = 0.30f;
-    const float StripLengthMax = 0.50f;
-    const float StripFlare = 0.05f;       // 끝단이 바깥으로 벌어지는 양
-    const float StripTaperMin = 0.15f;    // 스트립마다 다른 테이퍼 — 폭이 다 같으면 기계로 찍은 것처럼 보인다
-    const float StripTaperMax = 0.55f;
-    const float StripTwist = 0.35f;       // 내려가며 좌우로 도는 정도 (분할 단위)
-    const int RandomSeed = 20260801;      // 고정 — 재실행이 같은 스커트를 낸다
+    // ── 형상 ────────────────────────────────────────────────────────────────
+    // <b>형상 파라미터는 여기 없다.</b> 스트립 폭·길이·테이퍼·주름은 전부
+    // <c>Assets/Characters/Sorceress/Editor/skirt_sim.py</c> 가 갖는다 — 형상을 정하는
+    // 것이 cloth 시뮬이므로, 숫자가 시뮬과 떨어져 있으면 둘이 조용히 어긋난다.
+    // 여기 남는 것은 <b>Unity 쪽 조립에만 쓰는</b> 값뿐이다.
+    const float BeltAboveHips = 0.035f;   // Hips 본 기준 벨트 윗단 높이 — 시뮬과 같은 값이어야 한다
+    const int RandomSeed = 20260801;      // 절차 텍스처의 고정 시드 — 재실행이 같은 그림을 낸다
 
     // ── 절차 텍스처 — 단색 평면이 "색종이"로 보이는 가장 큰 원인이다 ────────
     const int SkirtTextureSize = 256;
     const float ShadowUnderBelt = 0.62f;  // 벨트 바로 아래 접촉 그림자 밝기
     const float TipFade = 0.82f;          // 끝단이 닳아 옅어지는 정도
     const float EdgeDarken = 0.66f;       // 스트립 좌우 가장자리 밝기
-    const float FoldDepth = 0.13f;        // 세로 주름 음영 세기
+    // 주름이 지오메트리로 생긴 뒤로는 <b>그림에 또 그리면 이중</b>이 된다. 예전 판(0.13)은
+    // 평면 리본을 천처럼 보이게 하려던 값이라 지금은 과하다.
+    const float FoldDepth = 0.045f;       // 세로 주름 음영 세기
     const float WeaveNoise = 0.055f;      // 직조 노이즈 세기
 
     // ── Cloth ──────────────────────────────────────────────────────────────
     const float WebGLClothSolverFrequency = 60f;   // 다크나이트와 같은 값
+    /// <summary>밴드 윗단에서 이 깊이까지를 완전히 고정한다. solidify 로 겹친 안쪽 면도 함께 잡힌다.</summary>
+    const float PinnedBandDepth = 0.006f;
     const float BandBottomMaxDistance = 0.010f;
     const float TipMaxDistance = 0.22f;
     const float MaxDistanceCurve = 1.4f;           // 1 보다 크면 허리 쪽이 더 뻣뻣해진다
@@ -180,18 +186,15 @@ public static class SorceressSkirtBuilder
         }
 
         float beltTopY = hips.position.y + BeltAboveHips;
-        float beltBottomY = beltTopY - BandHeight;
 
-        int segments = StripCount * (StripSegments + GapSegments);
-        Vector3 axis = new Vector3(hips.position.x, 0f, hips.position.z);
-        float[] radii = MeasureRadii(worldVerts, axis, beltBottomY, beltTopY, segments);
-        if (radii == null)
-        {
-            Debug.LogError(
-                "SorceressSkirtBuilder: 벨트 높이에서 몸 단면을 못 쟀다. " +
-                "BeltAboveHips 를 확인할 것.");
+        SkirtSimData sim = LoadSimData();
+        if (sim == null)
             return;
-        }
+        if (!GateAgainstBody(sim, hips, beltTopY))
+            return;
+
+        float beltBottomY = sim.beltBottomY;
+        Vector3 axis = new Vector3(sim.axisX, 0f, sim.axisZ);
 
         Material bodyMaterial = body.sharedMaterial;
         Texture2D readable = LoadReadableCopy(
@@ -207,27 +210,24 @@ public static class SorceressSkirtBuilder
         if (readable != null)
             Object.DestroyImmediate(readable);
 
-        Mesh skirt = BuildSkirtMesh(axis, radii, beltTopY, beltBottomY, segments, uvCentre);
+        Mesh skirt = BuildMeshFromSim(sim);
         skirt.name = "SM_Sorceress_Skirt";
 
-        // 법선이 바깥을 보는지 수치로 확인한다. 눈으로 보면 "어둡다"까지만 알 수 있고
-        // 그것이 조명 탓인지 winding 탓인지 갈리지 않는다.
-        Vector3[] skirtVerts = skirt.vertices;
-        Vector3[] skirtNormals = skirt.normals;
-        float outwardDot = 0f;
-        for (int i = 0; i < skirtVerts.Length; i++)
-        {
-            Vector3 radial = skirtVerts[i] - new Vector3(axis.x, skirtVerts[i].y, axis.z);
-            if (radial.sqrMagnitude > 1e-8f)
-                outwardDot += Vector3.Dot(skirtNormals[i], radial.normalized);
-        }
-
-        outwardDot /= Mathf.Max(skirtVerts.Length, 1);
-        if (outwardDot < 0.2f)
+        // <b>winding 이 법선과 맞는지</b> 수치로 확인한다. 눈으로 보면 "어둡다"까지만 알 수
+        // 있고 그것이 조명 탓인지 winding 탓인지 갈리지 않는다.
+        //
+        // <para>예전 판은 "법선이 바깥(반경 방향)을 보는가"로 쟀는데, 그것은 <b>두께 없는
+        // 단층 메시</b>의 기준이다. solidify 로 안쪽 면이 생긴 지금은 안쪽 법선이 설계상
+        // 안을 보므로 평균이 0 근처에서 상쇄되고, 정상 메시도 실패로 찍힌다 (실제로 그렇게
+        // 찍혔다: 평균 dot -0.010). 껍질 모양과 무관한 기준으로 바꾼다 — 삼각형 winding 이
+        // 만든 면 법선이 그 삼각형의 정점 법선과 같은 쪽을 보는가.</para>
+        float windingAgreement = WindingAgreement(skirt);
+        if (windingAgreement < 0.5f)
         {
             Debug.LogError(string.Format(
-                "SorceressSkirtBuilder: 법선이 바깥을 보지 않는다 (평균 dot {0:F3}). " +
-                "삼각형 winding 을 확인할 것 — 뒤집히면 천이 검게 렌더된다.", outwardDot));
+                "SorceressSkirtBuilder: 삼각형 winding 이 법선과 어긋난다 (일치도 {0:F3}). " +
+                "skirt_sim.py 의 winding 변환을 확인할 것 — 뒤집히면 천이 검게 렌더된다.",
+                windingAgreement));
             return;
         }
 
@@ -251,7 +251,7 @@ public static class SorceressSkirtBuilder
         smr.sharedMaterial = BuildSkirtMaterial(patchColour);
 
         Cloth cloth = skirtGo.AddComponent<Cloth>();
-        ConfigureCloth(cloth, smr.sharedMesh, segments,
+        ConfigureCloth(cloth, smr.sharedMesh,
             AddBoneCapsule(leftUpLeg, leftLeg, ThighColliderRadius),
             AddBoneCapsule(rightUpLeg, rightLeg, ThighColliderRadius),
             AddBoneCapsule(hips, spine, PelvisColliderRadius));
@@ -261,78 +261,161 @@ public static class SorceressSkirtBuilder
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         AssetDatabase.SaveAssets();
 
-        float minRadius = float.MaxValue;
-        float maxRadius = 0f;
-        for (int s = 0; s < segments; s++)
-        {
-            minRadius = Mathf.Min(minRadius, radii[s]);
-            maxRadius = Mathf.Max(maxRadius, radii[s]);
-        }
-
         Debug.Log(string.Format(
-            "SorceressSkirtBuilder: 스커트 {0} verts / {1} tris · 몸 높이 {2:F3} m · " +
-            "벨트 y={3:F3} m · 허리 반경 {4:F3}~{5:F3} m · UV ({6:F3}, {7:F3}) " +
-            "패치색 RGB({8:F2}, {9:F2}, {10:F2}) · 법선 바깥 dot {11:F2} -> {12}",
+            "SorceressSkirtBuilder: 스커트 {0} verts / {1} tris (Cloth 가 정점마다 시뮬한다) · " +
+            "몸 높이 {2:F3} m · 벨트 y={3:F3} m · 허리 반경 {4:F3}~{5:F3} m · " +
+            "UV ({6:F3}, {7:F3}) 패치색 RGB({8:F2}, {9:F2}, {10:F2}) · " +
+            "winding 일치도 {11:F2} -> {12}",
             skirt.vertexCount, skirt.triangles.Length / 3, measuredHeight, beltTopY,
-            minRadius, maxRadius, uvCentre.x, uvCentre.y,
-            patchColour.r, patchColour.g, patchColour.b, outwardDot, PrefabPath));
+            sim.radiusMin, sim.radiusMax, uvCentre.x, uvCentre.y,
+            patchColour.r, patchColour.g, patchColour.b, windingAgreement, PrefabPath));
     }
 
-    /// <summary>벨트 높이의 몸 단면을 각도 구간마다 재서, 링이 실제 몸을 따라가게 한다.</summary>
-    static float[] MeasureRadii(
-        Vector3[] worldVerts, Vector3 axis, float yMin, float yMax, int segments)
+    /// <summary>
+    /// Blender cloth 시뮬 산출물(JSON)을 읽는다.
+    ///
+    /// <para>좌표는 <b>이미 Unity 좌표계</b>다 — <c>skirt_sim.py</c> 가
+    /// <c>unity(x,y,z) = blender(x,z,-y)</c> 로 변환해서 적는다. 그 매핑은 추정이 아니라
+    /// 같은 FBX 의 <c>mixamorig:Hips</c> 를 양쪽에서 재서 확인한 값이다.</para>
+    /// </summary>
+    static SkirtSimData LoadSimData()
     {
-        float[] radii = new float[segments];
-        int[] hits = new int[segments];
-        for (int i = 0; i < worldVerts.Length; i++)
+        TextAsset json = AssetDatabase.LoadAssetAtPath<TextAsset>(SimDataPath);
+        if (json == null)
         {
-            Vector3 v = worldVerts[i];
-            if (v.y < yMin || v.y > yMax)
+            Debug.LogError(
+                "SorceressSkirtBuilder: 시뮬 데이터가 없다 — " + SimDataPath +
+                "\nBlender 로 다시 구울 것: blender --background --python " +
+                "Assets/Characters/Sorceress/Editor/skirt_sim.py -- " +
+                "<SKM_Sorceress.fbx> <출력폴더> 70");
+            return null;
+        }
+
+        SkirtSimData data = JsonUtility.FromJson<SkirtSimData>(json.text);
+        if (data == null || data.vertices == null || data.vertices.Length == 0 ||
+            data.triangles == null || data.triangles.Length == 0)
+        {
+            Debug.LogError("SorceressSkirtBuilder: 시뮬 데이터를 파싱하지 못했다 — " + SimDataPath);
+            return null;
+        }
+
+        if (data.vertices.Length % 3 != 0 || data.normals.Length != data.vertices.Length ||
+            data.uvs.Length / 2 != data.vertices.Length / 3 || data.triangles.Length % 3 != 0)
+        {
+            Debug.LogError(string.Format(
+                "SorceressSkirtBuilder: 시뮬 데이터 길이가 어긋난다 — " +
+                "vertices={0} normals={1} uvs={2} triangles={3}",
+                data.vertices.Length, data.normals.Length, data.uvs.Length,
+                data.triangles.Length));
+            return null;
+        }
+
+        return data;
+    }
+
+    /// <summary>
+    /// 시뮬이 잰 허리 위치를 <b>지금 씬의 몸</b>과 대조한다.
+    ///
+    /// <para>모델이 바뀌었는데 JSON 을 다시 굽지 않으면 스커트가 허공이나 몸 속에 생긴다.
+    /// 그 실패는 조용하고(에러 없이 프리팹이 저장된다) 눈으로만 보이므로 여기서 막는다.</para>
+    /// </summary>
+    static bool GateAgainstBody(SkirtSimData sim, Transform hips, float beltTopY)
+    {
+        float dHips = Mathf.Abs(sim.hipsY - hips.position.y);
+        float dBelt = Mathf.Abs(sim.beltTopY - beltTopY);
+        float dAxis = Vector2.Distance(
+            new Vector2(sim.axisX, sim.axisZ),
+            new Vector2(hips.position.x, hips.position.z));
+
+        if (dHips <= SimGateTolerance && dBelt <= SimGateTolerance &&
+            dAxis <= SimGateTolerance)
+            return true;
+
+        Debug.LogError(string.Format(
+            "SorceressSkirtBuilder: 시뮬 데이터가 지금 몸과 안 맞는다 (허용 {0:F3} m) — " +
+            "hips Δ{1:F4} · 벨트 Δ{2:F4} · 축 Δ{3:F4}. " +
+            "모델이 바뀌었으면 skirt_sim.py 를 다시 돌릴 것.",
+            SimGateTolerance, dHips, dBelt, dAxis));
+        return false;
+    }
+
+    /// <summary>
+    /// 삼각형 winding 이 만든 면 법선과 그 삼각형의 정점 법선이 같은 쪽을 보는 비율.
+    /// 1 에 가까우면 정상, 0 에 가까우면 winding 이 뒤집힌 것이다. 껍질이 열렸든 닫혔든,
+    /// 두께가 있든 없든 성립하는 기준이라 solidify 여부에 흔들리지 않는다.
+    /// </summary>
+    static float WindingAgreement(Mesh mesh)
+    {
+        Vector3[] verts = mesh.vertices;
+        Vector3[] normals = mesh.normals;
+        int[] tris = mesh.triangles;
+        int agree = 0;
+        int counted = 0;
+        for (int i = 0; i < tris.Length; i += 3)
+        {
+            Vector3 a = verts[tris[i]];
+            Vector3 b = verts[tris[i + 1]];
+            Vector3 c = verts[tris[i + 2]];
+            Vector3 faceNormal = Vector3.Cross(b - a, c - a);
+            if (faceNormal.sqrMagnitude < 1e-12f)
                 continue;
 
-            float dx = v.x - axis.x;
-            float dz = v.z - axis.z;
-            float r = Mathf.Sqrt(dx * dx + dz * dz);
-            float angle = Mathf.Atan2(dz, dx);
-            if (angle < 0f)
-                angle += Mathf.PI * 2f;
-
-            int s = Mathf.Clamp(
-                Mathf.FloorToInt(angle / (Mathf.PI * 2f) * segments), 0, segments - 1);
-            if (r > radii[s])
-                radii[s] = r;
-            hits[s]++;
+            Vector3 vertexNormal =
+                normals[tris[i]] + normals[tris[i + 1]] + normals[tris[i + 2]];
+            counted++;
+            if (Vector3.Dot(faceNormal.normalized, vertexNormal.normalized) > 0f)
+                agree++;
         }
 
-        // 빈 구간은 이웃에서 채운다 — 단면이 원이 아니어도 링이 끊기지 않게.
-        for (int pass = 0; pass < segments; pass++)
+        return counted == 0 ? 0f : (float)agree / counted;
+    }
+
+    /// <summary>평탄 배열을 <see cref="Mesh"/> 로 조립한다. 법선은 시뮬 것을 쓴다 — 다시 계산하면 주름이 뭉갠다.</summary>
+    static Mesh BuildMeshFromSim(SkirtSimData sim)
+    {
+        int count = sim.vertices.Length / 3;
+        Vector3[] verts = new Vector3[count];
+        Vector3[] normals = new Vector3[count];
+        Vector2[] uvs = new Vector2[count];
+        for (int i = 0; i < count; i++)
         {
-            bool filled = true;
-            for (int s = 0; s < segments; s++)
-            {
-                if (hits[s] > 0)
-                    continue;
-                filled = false;
-                int prev = (s - 1 + segments) % segments;
-                int next = (s + 1) % segments;
-                if (hits[prev] > 0 || hits[next] > 0)
-                {
-                    radii[s] = Mathf.Max(radii[prev], radii[next]);
-                    hits[s] = 1;
-                }
-            }
-
-            if (filled)
-                break;
+            verts[i] = new Vector3(
+                sim.vertices[i * 3], sim.vertices[i * 3 + 1], sim.vertices[i * 3 + 2]);
+            normals[i] = new Vector3(
+                sim.normals[i * 3], sim.normals[i * 3 + 1], sim.normals[i * 3 + 2]);
+            uvs[i] = new Vector2(sim.uvs[i * 2], sim.uvs[i * 2 + 1]);
         }
 
-        for (int s = 0; s < segments; s++)
-        {
-            if (hits[s] == 0)
-                return null;
-        }
+        Mesh mesh = new Mesh();
+        mesh.SetVertices(new List<Vector3>(verts));
+        mesh.SetNormals(new List<Vector3>(normals));
+        mesh.SetUVs(0, new List<Vector2>(uvs));
+        mesh.SetTriangles(sim.triangles, 0);
+        mesh.RecalculateTangents();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
 
-        return radii;
+    /// <summary>
+    /// <c>skirt_sim.py</c> 와의 계약. <see cref="JsonUtility"/> 는 중첩 배열을 못 읽으므로
+    /// 좌표는 전부 평탄 배열이다 (vertices = x,y,z,x,y,z…).
+    /// </summary>
+    [System.Serializable]
+    sealed class SkirtSimData
+    {
+        public string source;
+        public string axisMap;
+        public float beltTopY;
+        public float beltBottomY;
+        public float hipsY;
+        public float axisX;
+        public float axisZ;
+        public float radiusMin;
+        public float radiusMax;
+        public float[] vertices;
+        public float[] normals;
+        public float[] uvs;
+        public int[] triangles;
     }
 
     /// <summary>
@@ -447,154 +530,16 @@ public static class SorceressSkirtBuilder
         return copy.LoadImage(System.IO.File.ReadAllBytes(path)) ? copy : null;
     }
 
-    static Mesh BuildSkirtMesh(
-        Vector3 axis, float[] radii, float topY, float bottomY, int segments,
-        Vector2 uvCentre)
-    {
-        System.Random rng = new System.Random(RandomSeed);
-        List<Vector3> verts = new List<Vector3>();
-        List<Vector2> uvs = new List<Vector2>();
-        List<int> tris = new List<int>();
-
-        Vector3 Ring(int s, float y, float extra)
-        {
-            float angle = (float)s / segments * Mathf.PI * 2f;
-            float r = radii[((s % segments) + segments) % segments] + SurfaceOffset + extra;
-            return new Vector3(
-                axis.x + Mathf.Cos(angle) * r, y, axis.z + Mathf.Sin(angle) * r);
-        }
-
-        // UV 는 스트립 전체를 덮는다 (u = 폭 방향, v = 1 이 허리 · 0 이 끝단).
-        // 예전 판은 아틀라스의 1 cm 패치에 전부 몰아넣어 단색이 됐고, 그래서 천이 아니라
-        // 색종이로 보였다. 음영·주름·가장자리는 아래 절차 텍스처에 구워져 있다.
-        int stride = StripSegments + GapSegments;
-        void Uv(float u, float v)
-        {
-            uvs.Add(new Vector2(u, v));
-        }
-
-        float BandU(int s)
-        {
-            return (float)(((s % stride) + stride) % stride) / StripSegments;
-        }
-
-        // 벨트 밴드 — 두 줄, 링을 한 바퀴 돈다. 스커트 전체가 여기 매달린다.
-        int bandTop = 0;
-        for (int s = 0; s < segments; s++)
-        {
-            verts.Add(Ring(s, topY, 0f));
-            Uv(BandU(s), 1f);
-        }
-
-        int bandBottom = verts.Count;
-        for (int s = 0; s < segments; s++)
-        {
-            // 밑단을 물결지게 — 자로 자른 직선이 남아 있으면 천으로 안 보인다.
-            float wave = Mathf.Sin(s * 1.7f) * 0.6f + Mathf.Sin(s * 0.53f) * 0.4f;
-            Vector3 p = Ring(s, bottomY, 0f);
-            p.y -= HemWave * wave;
-            verts.Add(p);
-            Uv(BandU(s), 0.93f);
-        }
-
-        // winding 은 바깥을 향해야 한다. (top[s], bottom[s], bottom[s+1]) 순서로 감으면
-        // 법선이 몸 안쪽(-반경 방향)을 보고, URP Lit 은 양면이어도 뒷면 법선을 뒤집지
-        // 않으므로 천이 검게 렌더된다 — 첫 판이 그랬다.
-        for (int s = 0; s < segments; s++)
-        {
-            int n = (s + 1) % segments;
-            tris.Add(bandTop + s); tris.Add(bandBottom + n); tris.Add(bandBottom + s);
-            tris.Add(bandTop + s); tris.Add(bandTop + n); tris.Add(bandBottom + n);
-        }
-
-        // 스트립 배치 — 폭과 간격을 분할 단위로 흔들어 링을 한 바퀴 채운다.
-        List<int[]> spans = new List<int[]>();
-        int cursor = 0;
-        while (cursor < segments - StripWidthMin)
-        {
-            int width = StripWidthMin + rng.Next(StripWidthMax - StripWidthMin + 1);
-            int gap = StripGapMin + rng.Next(StripGapMax - StripGapMin + 1);
-            if (cursor + width + gap > segments)
-                break;
-
-            spans.Add(new[] { cursor, width });
-            cursor += width + gap;
-        }
-
-        // 찢긴 스트립 — 밴드 아랫줄에서 이어져 내려간다.
-        for (int k = 0; k < spans.Count; k++)
-        {
-            float length = Mathf.Lerp(
-                StripLengthMin, StripLengthMax, (float)rng.NextDouble());
-            // 스트립마다 테이퍼·비틀림·끝 모양을 다르게 준다. 전부 같으면 폭이 균일한
-            // 직사각형 12장이 되고, 그게 "오려 붙인 색종이"로 읽히는 형태적 원인이다.
-            float taper = Mathf.Lerp(
-                StripTaperMin, StripTaperMax, (float)rng.NextDouble());
-            float twist = ((float)rng.NextDouble() * 2f - 1f) * StripTwist;
-            int tipStyle = rng.Next(3);
-            int first = spans[k][0];
-            int width = spans[k][1];
-            int cols = width + 1;
-
-            int[] prevRow = new int[cols];
-            for (int c = 0; c < cols; c++)
-                prevRow[c] = bandBottom + ((first + c) % segments);
-
-            for (int r = 1; r <= StripRows; r++)
-            {
-                float t = (float)r / StripRows;
-                float ease = t * t * (3f - 2f * t);   // 벨트 쪽은 잡혀 있고 아래로 갈수록 풀린다
-                int[] row = new int[cols];
-                for (int c = 0; c < cols; c++)
-                {
-                    float across = cols == 1 ? 0.5f : (float)c / (cols - 1);
-                    float centred = (across - 0.5f) * (1f - taper * t) + 0.5f;
-                    float segPos = first + centred * width + twist * ease;
-                    int s0 = Mathf.FloorToInt(segPos);
-                    float frac = segPos - s0;
-
-                    // 바깥으로 완만히 휘고(flare), 폭 방향으로도 살짝 말린다(curl).
-                    // curl 이 없으면 어느 각도에서 봐도 빛이 균일해 종잇장으로 읽힌다.
-                    float flare = StripFlare * Mathf.Sin(t * Mathf.PI * 0.75f);
-                    float curl = CrossCurl * Mathf.Sin(across * Mathf.PI) * (0.35f + ease);
-                    Vector3 a = Ring(s0, topY, flare + curl);
-                    Vector3 b = Ring(s0 + 1, topY, flare + curl);
-                    Vector3 p = Vector3.Lerp(a, b, frac);
-
-                    float edge = Mathf.Abs(across - 0.5f) * 2f;
-                    float jitter = 1f - Hash01(k * 7919 + c * 104729 + r * 15485863) * 0.06f;
-                    float ragged =
-                        tipStyle == 0 ? 1f - edge * edge * 0.26f * t :      // 뾰족하게 찢김
-                        tipStyle == 1 ? 1f - (1f - across) * 0.22f * t :    // 비스듬히 잘림
-                                        1f - edge * 0.09f * t;              // 뭉툭
-                    p.y = bottomY - length * t * ragged * jitter;
-
-                    row[c] = verts.Count;
-                    verts.Add(p);
-                    Uv(across, Mathf.Lerp(0.93f, 0f, t));
-                }
-
-                for (int c = 0; c < cols - 1; c++)
-                {
-                    tris.Add(prevRow[c]); tris.Add(row[c + 1]); tris.Add(row[c]);
-                    tris.Add(prevRow[c]); tris.Add(prevRow[c + 1]); tris.Add(row[c + 1]);
-                }
-
-                prevRow = row;
-            }
-        }
-
-        Mesh mesh = new Mesh();
-        mesh.SetVertices(verts);
-        mesh.SetUVs(0, uvs);
-        mesh.SetTriangles(tris, 0);
-        mesh.RecalculateNormals();
-        mesh.RecalculateTangents();
-        return mesh;
-    }
-
+    /// <summary>
+    /// Unity <see cref="Cloth"/> 를 설정한다.
+    ///
+    /// <para><b>고정은 인덱스가 아니라 높이로 판정한다.</b> 예전 판은 "앞 <c>segments</c> 개가
+    /// 밴드 윗줄"이라는 생성 순서를 전제했는데, 형상이 Blender 시뮬로 옮겨가면서 그 순서가
+    /// 사라졌다. 순서를 믿으면 엉뚱한 정점이 고정되고 <b>스커트가 통째로 흘러내린다</b> —
+    /// 에러 없이. 높이로 잡으면 solidify 로 안팎이 겹쳐도 윗줄 두 겹이 함께 고정된다.</para>
+    /// </summary>
     static void ConfigureCloth(
-        Cloth cloth, Mesh mesh, int segments, params CapsuleCollider[] colliders)
+        Cloth cloth, Mesh mesh, params CapsuleCollider[] colliders)
     {
         cloth.clothSolverFrequency = WebGLClothSolverFrequency;
         cloth.useGravity = true;
@@ -626,22 +571,39 @@ public static class SorceressSkirtBuilder
         }
 
         float span = Mathf.Max(bandTopY - lowestY, 1e-4f);
+        int pinned = 0;
         for (int i = 0; i < vertexCount; i++)
         {
-            float drop = Mathf.Clamp01((bandTopY - verts[i].y) / span);
-            float maxDistance =
-                i < segments
+            float below = bandTopY - verts[i].y;
+            float drop = Mathf.Clamp01(below / span);
+            bool onBandTop = below <= PinnedBandDepth;
+            if (onBandTop)
+                pinned++;
+
+            coefficients[i] = new ClothSkinningCoefficient
+            {
+                maxDistance = onBandTop
                     ? 0f
                     : Mathf.Lerp(
                         BandBottomMaxDistance,
                         TipMaxDistance,
-                        Mathf.Pow(drop, MaxDistanceCurve));
-
-            coefficients[i] = new ClothSkinningCoefficient
-            {
-                maxDistance = maxDistance,
+                        Mathf.Pow(drop, MaxDistanceCurve)),
                 collisionSphereDistance = float.MaxValue,
             };
+        }
+
+        // 고정된 정점이 하나도 없으면 스커트가 그대로 떨어진다. 조용히 넘기지 않는다.
+        if (pinned == 0)
+        {
+            Debug.LogError(
+                "SorceressSkirtBuilder: 허리에 고정된 정점이 0 개다 — " +
+                "PinnedBandDepth 가 밴드 두께보다 작다. 스커트가 흘러내린다.");
+        }
+        else
+        {
+            Debug.Log(string.Format(
+                "SorceressSkirtBuilder: Cloth 고정 {0} / {1} 정점 (밴드 윗줄 {2:F3} m 이내)",
+                pinned, vertexCount, PinnedBandDepth));
         }
 
         cloth.coefficients = coefficients;
@@ -777,7 +739,8 @@ public static class SorceressSkirtBuilder
         // 천은 뒤집히면 뒷면이 보인다. 양면으로 두지 않으면 펄럭일 때 사라진다.
         material.SetFloat("_Cull", 0f);
         material.doubleSidedGI = true;
-        material.SetFloat("_Smoothness", 0.12f);
+        // 몸 머티리얼의 '천' 존과 같은 값. 다르면 같은 옷인데 재질이 갈려 보인다.
+        material.SetFloat("_Smoothness", 0.14f);
         EditorUtility.SetDirty(material);
         return material;
     }
@@ -794,11 +757,13 @@ public static class SorceressSkirtBuilder
 
         existing.Clear();
         existing.SetVertices(new List<Vector3>(mesh.vertices));
+        // 법선은 <b>받아쓴다</b>. RecalculateNormals 를 부르면 solidify 로 생긴 얇은 rim 을
+        // 이웃 면과 평균 내 버려서 밑단이 둥글게 뭉개지고, 시뮬이 만든 주름도 함께 옅어진다.
+        existing.SetNormals(new List<Vector3>(mesh.normals));
         existing.SetUVs(0, new List<Vector2>(mesh.uv));
         existing.SetTriangles(mesh.triangles, 0);
         existing.bindposes = mesh.bindposes;
         existing.boneWeights = mesh.boneWeights;
-        existing.RecalculateNormals();
         existing.RecalculateTangents();
         existing.RecalculateBounds();
         EditorUtility.SetDirty(existing);
