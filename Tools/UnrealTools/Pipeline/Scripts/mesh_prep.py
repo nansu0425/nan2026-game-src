@@ -25,6 +25,21 @@ asymmetric by design and would bias the result the same way the fingers do.
 Height comes from the donor MESH (1.8054 m for SKM_Manny_Simple), not from its
 bones. The 1.54 m quoted elsewhere is head bone minus foot bone; scaling to that
 makes the character 15% too short.
+
+Why the hands are decimated separately
+--------------------------------------
+Collapse decimation spends its budget by geometric error, and a hand is small, so
+it loses. Measured on monk v3 at 40,000 triangles: 2,690 in the two hands, 6.7% of
+the mesh, against the donor's 20,588 or 22.3%. Fingers that thin end up sharing
+surface with their neighbours, and weight transfer then cannot tell them apart --
+16 of 38 finger bones came back with no weight at all, all of them in the index,
+middle and ring fingers, while the thumb and pinky (which stick out on their own)
+were fine.
+
+So the hands get their own ratio: one pass that decimates the body while holding
+the hands, then a second that decimates only the hands. Two passes rather than a
+weighted group because the weight only buys all-or-nothing -- at factor 1 and at
+factor 10 the hands came through completely untouched, taking 78.8% of the budget.
 """
 import bpy
 import mathutils
@@ -33,6 +48,16 @@ import sys
 
 # Height fractions and |x| limits for the torso reference bands.
 BANDS = [(0.70, 0.80, 0.14), (0.58, 0.64, 0.14), (0.40, 0.48, 0.16)]
+
+# Radius about each arm's far end that counts as "hand" for the protected pass.
+# Slightly generous: including a little forearm costs nothing, losing fingers does.
+HAND_R = 0.16
+# Share of the triangle budget the hands get. The donor spends 22.3%, and 22 was
+# tried: it buys nothing here and costs the gate. Finger bones carrying weight came
+# out 32/38 either way, while the right palm drifted 24.8 -> 30.4 degrees and failed
+# the A-pose gate, because a denser hand moves the palm estimate that pose_fit
+# aligns on. 15% is what the adopted mesh was built with.
+HAND_TRI_FRACTION = 0.15
 
 
 def meshes():
@@ -78,6 +103,54 @@ def torso_mid_y(objs, zbot, height):
         if ys:
             mids.append((min(ys) + max(ys)) / 2.0)
     return sum(mids) / len(mids) if mids else 0.0
+
+
+def hand_centres(objs):
+    """Centre of each arm's far end -- the hand, found without any rig."""
+    wv = []
+    for o in objs:
+        mw = o.matrix_world
+        for v in o.data.vertices:
+            wv.append(mw @ v.co)
+    out = {}
+    for side, sgn in (("l", 1.0), ("r", -1.0)):
+        ext = max(v.x * sgn for v in wv)
+        tip = [v for v in wv if v.x * sgn >= ext - 0.04]
+        c = mathutils.Vector((0.0, 0.0, 0.0))
+        for v in tip:
+            c += v
+        out[side] = c / len(tip)
+    return out
+
+
+def tag_hands(objs, centres):
+    """Vertex group over both hands, and the triangle count inside it."""
+    n = 0
+    for o in objs:
+        mw = o.matrix_world
+        idx = [i for i, v in enumerate(o.data.vertices)
+               if min((mw @ v.co - centres[s]).length for s in ("l", "r")) < HAND_R]
+        vg = o.vertex_groups.get("hands") or o.vertex_groups.new(name="hands")
+        vg.add(idx, 1.0, "REPLACE")
+        inside = set(idx)
+        o.data.calc_loop_triangles()
+        for t in o.data.loop_triangles:
+            if all(v in inside for v in t.vertices):
+                n += 1
+    return n
+
+
+def decimate(objs, ratio, group=None, invert=False):
+    for o in objs:
+        m = o.modifiers.new("dec", "DECIMATE")
+        m.decimate_type = "COLLAPSE"
+        m.ratio = max(0.0, min(1.0, ratio))
+        m.use_collapse_triangulate = True
+        if group:
+            m.vertex_group = group
+            m.invert_vertex_group = invert
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.modifier_apply(modifier=m.name)
 
 
 def load(path):
@@ -151,15 +224,28 @@ def main():
     print("torso mid-y       : %+.4f -> %+.4f (shift %+.4f m)" % (mid, donor_y, ddy))
 
     # 4) decimate. After scaling, so the ratio is against the final geometry.
-    ratio = min(1.0, float(target_tris) / float(t0))
-    for o in ms:
-        m = o.modifiers.new("dec", "DECIMATE")
-        m.decimate_type = "COLLAPSE"
-        m.ratio = ratio
-        m.use_collapse_triangulate = True
-        bpy.context.view_layer.objects.active = o
-        bpy.ops.object.modifier_apply(modifier=m.name)
-    print("decimate ratio    : %.5f" % ratio)
+    #    Two passes: hold the hands while the body comes down, then bring the
+    #    hands down on their own. See the module docstring for why.
+    centres = hand_centres(ms)
+    hand0 = tag_hands(ms, centres)
+    body0 = t0 - hand0
+    hand_target = int(target_tris * HAND_TRI_FRACTION)
+    body_target = max(1, target_tris - hand_target)
+
+    # Pass 1 keeps every hand triangle, so ask for hand0 + body_target overall.
+    r_body = float(hand0 + body_target) / float(t0)
+    decimate(ms, r_body, group="hands", invert=True)
+    mid = tri_count(ms)
+
+    # Pass 2 touches only the hands. The group survived the first modifier.
+    r_hand = float(hand_target + body_target) / float(max(1, mid))
+    decimate(ms, r_hand, group="hands", invert=False)
+
+    hand1 = tag_hands(ms, centres)
+    print("decimate hands    : %d -> %d tris (target %d, %.1f%% of mesh)"
+          % (hand0, hand1, hand_target,
+             100.0 * hand1 / max(1, tri_count(ms))))
+    print("decimate ratio    : body %.5f then hands %.5f" % (r_body, r_hand))
 
     lo, hi = bbox(ms)
     print("after  : H=%.4f W=%.4f D=%.4f tris=%d footZ=%.4f uv=%s"

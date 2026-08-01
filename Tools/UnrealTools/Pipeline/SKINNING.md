@@ -5,13 +5,20 @@
 > 넣으면 품질 상한이 정해져 버립니다.
 >
 > ```powershell
-> .\Pipeline\prep.ps1 -Source Monk.glb -Out tmp\Monk_prep.fbx -TextureDir tmp
+> .\Pipeline\prep.ps1 -Source Monk.glb -Out tmp\Monk_prep.fbx -TextureDir tmp -FitPose
 > .\Pipeline\skin.ps1 -Candidate tmp\Monk_prep.fbx -ExportFbx tmp\Monk_skinned.fbx
 > ```
 >
-> `prep.ps1` 이 감량 → 도너 높이로 스케일 → **몸통 기준 정렬**(bbox 로 하면 A-pose
-> 손끝이 bbox 를 끌고 가 3.1 cm 밀립니다) → FBX 출력을 하고, 덤으로 **베이스 컬러를
-> 뽑아 줍니다** — 텍스처는 UE 왕복에서 사라지므로 따로 Unity 로 가야 합니다.
+> `prep.ps1` 이 감량(**손은 따로**) → 도너 높이로 스케일 → **몸통 기준 정렬**(bbox 로 하면
+> A-pose 손끝이 bbox 를 끌고 가 3.1 cm 밀립니다) → **A-pose fit**(`-FitPose`) → FBX 출력을
+> 하고, 덤으로 **베이스 컬러를 뽑아 줍니다** — 텍스처는 UE 왕복에서 사라지므로 따로 Unity 로
+> 가야 합니다.
+>
+> **`-FitPose` 를 빼지 마세요.** 생성 AI 는 UE A-pose 의 141° 팔꿈치를 그리지 못합니다 —
+> 프롬프트를 고쳐 컨셉 13종을 만들어도 손이 도너보다 13.3 cm 뒤에 남았고(한계 6 cm), 그
+> 상태로 스킨한 몽크는 **손가락 38본 중 14본만** 웨이트를 받아 클립에서 손이 통째로 굳습니다.
+> `-FitPose` 는 도너의 관절을 빌려 팔을 그 자리로 옮기고, 같은 메시가 **32/38** 로 올라옵니다
+> (CHARACTER_PIPELINE.md §4-3-4).
 
 Generative 3D tools produce geometry. The rig they optionally produce is **their
 own**, and under rule 9 this project's clips are `Generic` and bind to *transform
