@@ -888,8 +888,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             ? attackSource.AttackNormalizedTime
             : 0f;
         float elapsedTime = supportedAttack
-            ? normalizedTime *
-              attackSource.CurrentAttackDuration
+            ? attackSource.CurrentAttackSourceTime
             : 0f;
         bool attackRestarted =
             supportedAttack &&

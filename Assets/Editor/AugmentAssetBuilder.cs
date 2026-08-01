@@ -209,6 +209,7 @@ public static class AugmentAssetBuilder
     {
         GameObject root = new("AugmentSelectionSystem");
         AugmentRunState state = root.AddComponent<AugmentRunState>();
+        PlayerAugmentStats stats = root.AddComponent<PlayerAugmentStats>();
         root.AddComponent<AugmentSelectionScreen>();
 
         SerializedObject stateObject = new(state);
@@ -216,6 +217,10 @@ public static class AugmentAssetBuilder
         stateObject.FindProperty("activeCharacter").objectReferenceValue =
             warrior;
         stateObject.ApplyModifiedPropertiesWithoutUndo();
+
+        SerializedObject statsObject = new(stats);
+        statsObject.FindProperty("runState").objectReferenceValue = state;
+        statsObject.ApplyModifiedPropertiesWithoutUndo();
 
         GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         UnityEngine.Object.DestroyImmediate(root);
@@ -237,6 +242,7 @@ public static class AugmentAssetBuilder
         Scene battleScene = EditorSceneManager.OpenScene(
             BattleScenePath,
             OpenSceneMode.Single);
+        bool sceneChanged = false;
         AugmentRunState existing =
             UnityEngine.Object.FindFirstObjectByType<AugmentRunState>();
         if (existing == null)
@@ -244,6 +250,23 @@ public static class AugmentAssetBuilder
             GameObject instance =
                 (GameObject)PrefabUtility.InstantiatePrefab(prefab, battleScene);
             instance.name = "AugmentSelectionSystem";
+            sceneChanged = true;
+        }
+
+        WebGLTestPlayerController player =
+            UnityEngine.Object.FindFirstObjectByType<WebGLTestPlayerController>();
+        if (player != null && !player.TryGetComponent<PlayerHealth>(out _))
+        {
+            PlayerHealth health = player.gameObject.AddComponent<PlayerHealth>();
+            SerializedObject healthObject = new(health);
+            healthObject.FindProperty("flow").objectReferenceValue =
+                UnityEngine.Object.FindFirstObjectByType<GameFlowController>();
+            healthObject.ApplyModifiedPropertiesWithoutUndo();
+            sceneChanged = true;
+        }
+
+        if (sceneChanged)
+        {
             EditorSceneManager.MarkSceneDirty(battleScene);
             EditorSceneManager.SaveScene(battleScene);
         }

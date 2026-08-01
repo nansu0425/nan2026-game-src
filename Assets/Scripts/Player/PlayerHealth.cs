@@ -17,6 +17,9 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
     [Tooltip("연결하면 사망 시 FailRun 을 부른다 (없어도 동작)")]
     [SerializeField] GameFlowController flow;
 
+    PlayerAugmentStats augmentStats;
+    float maximumHealthMultiplier = 1f;
+
     /// <summary>(현재 체력, 최대 체력). HUD(트랙 C)가 구독할 자리.</summary>
     public event Action<float, float> HealthChanged;
 
@@ -27,7 +30,8 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
     public event Action<PlayerHealth, DamageInfo> Died;
 
     public float Current { get; private set; }
-    public float Max => maxHealth;
+    public float BaseMax => maxHealth;
+    public float Max => maxHealth * maximumHealthMultiplier;
     public bool IsDead => Current <= 0f;
 
     void Awake()
@@ -50,12 +54,22 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
 
         if (flow != null)
             flow.StageStarted += OnStageStarted;
+
+        if (augmentStats == null)
+            augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
+        if (augmentStats != null)
+        {
+            augmentStats.Changed += ApplyAugmentStats;
+            ApplyAugmentStats();
+        }
     }
 
     void OnDisable()
     {
         if (flow != null)
             flow.StageStarted -= OnStageStarted;
+        if (augmentStats != null)
+            augmentStats.Changed -= ApplyAugmentStats;
     }
 
     /// <summary>
@@ -82,8 +96,8 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
     /// </summary>
     public void ResetHealth()
     {
-        Current = maxHealth;
-        HealthChanged?.Invoke(Current, maxHealth);
+        Current = Max;
+        HealthChanged?.Invoke(Current, Max);
     }
 
     public void TakeDamage(float amount, DamageInfo info)
@@ -92,7 +106,7 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
             return;
 
         Current = Mathf.Max(0f, Current - Mathf.Max(0f, amount));
-        HealthChanged?.Invoke(Current, maxHealth);
+        HealthChanged?.Invoke(Current, Max);
 
         if (IsDead)
         {
@@ -105,5 +119,20 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
         }
 
         Damaged?.Invoke(this, info);
+    }
+
+    void ApplyAugmentStats()
+    {
+        float previousMaximum = Max;
+        float healthRatio = previousMaximum > 0f
+            ? Mathf.Clamp01(Current / previousMaximum)
+            : 1f;
+        bool wasDead = IsDead;
+
+        maximumHealthMultiplier = augmentStats != null
+            ? augmentStats.MaximumHealthMultiplier
+            : 1f;
+        Current = wasDead ? 0f : Max * healthRatio;
+        HealthChanged?.Invoke(Current, Max);
     }
 }

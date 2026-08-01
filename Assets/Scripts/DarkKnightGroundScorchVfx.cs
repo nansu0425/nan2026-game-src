@@ -1650,8 +1650,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
                 : 0f;
         float elapsedTime =
             supportedAttack
-                ? normalizedTime *
-                  attackSource.CurrentAttackDuration
+                ? attackSource.CurrentAttackSourceTime
                 : 0f;
         bool attackRestarted =
             supportedAttack &&

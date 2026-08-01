@@ -128,8 +128,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
             attackSource.IsAttacking &&
             attackSource.CurrentAttackIndex == SkillAttackIndex;
         float elapsed = isSkillAttack
-            ? attackSource.AttackNormalizedTime *
-              attackSource.CurrentAttackDuration
+            ? attackSource.CurrentAttackSourceTime
             : 0f;
         bool restarted = isSkillAttack &&
             (!wasSkillAttacking || elapsed + 0.0001f < previousSkillElapsed);
@@ -300,7 +299,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
             // 여러 마리를 때려도 타격 이펙트가 전부 한 점에서 튄다. 각자 맞은
             // 자리와, 파동이 나아간 방향을 함께 넘긴다.
             enemy.TakeDamage(
-                waveDamage,
+                playerController.ScaleOutgoingDamage(waveDamage),
                 new DamageInfo(
                     playerController.gameObject,
                     center,
@@ -382,7 +381,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
             // 충격파는 원점에서 바깥으로 퍼지므로 그 방향이 곧 타격 방향이다.
             // offset 은 위에서 이미 원점 → 표면점으로 구해 둔 것을 재사용한다.
             enemy.TakeDamage(
-                shockwaveDamage,
+                playerController.ScaleOutgoingDamage(shockwaveDamage),
                 new DamageInfo(
                     playerController.gameObject,
                     impactOrigin,
