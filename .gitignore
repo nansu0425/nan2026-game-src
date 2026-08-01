@@ -18,6 +18,14 @@
 # (Unity가 에셋-GUID 매핑에 사용하므로 절대 통째로 무시하면 안 됨)
 !/[Aa]ssets/**/*.meta
 
+# FBX 에 embed 된 텍스처를 Unity 가 임포트 때 꺼내 두는 캐시 폴더.
+# FBX 만 있으면 항상 재생성되고 프로젝트 안에서 참조하는 것이 없다
+# (예: SKM_Sorceress.fbm/Image_0 — 3 MB. 머티리얼은 별도 반입한 PNG 를 쓴다).
+# .meta 까지 같이 무시해야 한다 — 위 negation 이 Assets 아래 .meta 를 되살리므로
+# 반드시 그 뒤에 온다.
+[Aa]ssets/**/*.fbm/
+[Aa]ssets/**/*.fbm.meta
+
 # Visual Studio / Rider / IDE generated project files
 .vs/
 [Aa]ssets/Plugins/Editor/JetBrains*
