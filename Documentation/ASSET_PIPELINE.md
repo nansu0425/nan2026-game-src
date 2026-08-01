@@ -268,6 +268,8 @@ Unity에서 상하체를 따로 움직이는 것은 **Animator Layer + Avatar Ma
 문제의 본질은 "Humanoid냐 Generic이냐"가 아니라 **"캐릭터마다 skeleton이 달라지느냐"** 입니다. Unity Humanoid는 그 차이를 런타임에 흡수해 주는 장치이고, 표준 skeleton은 애초에 차이가 생기지 않게 하는 장치입니다. 이 프로젝트는 후자를 택합니다.
 
 > **규칙 9.** 인간형 캐릭터는 **UE mannequin skeleton을 프로젝트 표준**으로 쓰고, Unity의 import rig type은 **`Generic`** 으로 둔다. 서로 다른 skeleton 사이의 retargeting은 **UE에서 끝내고**, Unity에는 이미 표준 skeleton에 맞춰진 결과만 들어온다. 비인간형(4족·비정형 보스·기계)도 `Generic`이며 표준 skeleton을 따르지 않는다.
+>
+> **예외 (2026-08-01).** **Meshy로 생성해 Mixamo auto-rig으로 반입하는 신규 캐릭터는 Mixamo 표준 skeleton을 쓴다.** 이 경로는 몽크로 검증됐고, 근거·절차·실측은 [CHARACTER_PIPELINE.md](CHARACTER_PIPELINE.md) §3-4에 있다. `Generic` 은 그대로다. **전사(다크나이트)와 기존 클립·Avatar Mask·소켓은 이 규칙 그대로**이며, 예외 대상 캐릭터는 그것들을 **공유하지 못한다** — 자기 클립 세트를 Mixamo에서 따로 조달한다.
 
 | | Unity Humanoid로 흡수 | **표준 skeleton + UE retarget (채택)** |
 | --- | --- | --- |

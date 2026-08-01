@@ -23,14 +23,16 @@
 
 | 구간 | 생성 AI | 조달 방법 |
 | --- | --- | --- |
-| **메시 + 텍스처** (외형) | **쓴다** | 생성 → 감량 → 비율 보정 → 표준 skeleton 으로 weight transfer (§3) |
-| **rig / skinning** | ~~쓰지 않는다~~ → **몽크에서 재검토 중 (§4-3-5)** | 결정론적 전이(아래)로 파일럿을 돌렸고 **몸통 옷이 손 본에 묶이는 파손**에서 막혔다. 몽크에 한해 생성 도구의 auto-rig 을 시험한다. **전사는 그대로** |
-| **애니메이션** | **쓰지 않는다** | Mixamo·Fab·모캡 → UE 리타게팅 (§5) |
+| **메시 + 텍스처** (외형) | **쓴다** | Meshy 생성 → 감량 → **Mixamo auto-rig** (§3-4). 전사는 표준 skeleton weight transfer (§3) |
+| **rig / skinning** | **쓴다 — Mixamo auto-rig (§3-4)** | 신규 캐릭터는 Meshy 로 만든 메시를 Mixamo auto-rigger 에 올려 리깅한다. **전사(다크나이트)는 UE5 마네킹 그대로** |
+| **애니메이션** | **쓰지 않는다** | 신규 캐릭터는 Mixamo 클립을 **리타게팅 없이** 그대로 (§3-4). 전사는 Mixamo·Fab·모캡 → UE 리타게팅 (§5) |
 | **무기·장비 프롭** | **쓴다** | 생성 그대로. 스킨 불필요, `hand_r` 소켓에 부착 |
 
 > **생성 도구의 auto-rig 을 쓰지 않는 이유 (확인).** Meshy·Tripo·Rodin 계열은 자기네 고유 skeleton 을 붙입니다. 규칙 9 에 따라 이 프로젝트의 클립은 **Generic** 이고 Generic 클립은 bone 이름이 아니라 **transform 경로**에 바인딩됩니다. 다른 skeleton 위의 메시는 기존 클립·Avatar Mask·소켓·VFX 본 조회가 **전부 죽습니다.** 그리고 그 실패는 조용합니다 — 임포트도 되고 Animator 도 돌지만 본이 움직이지 않습니다.
 >
-> **이 논거는 여전히 맞고, 그래서 전환의 비용이기도 합니다 (2026-08-01).** 몽크에서 auto-rig 을 시험하기로 한 것은 이 문단이 틀려서가 아니라, 결정론적 전이 쪽이 §4-3-5 의 파손에서 막혔기 때문입니다. **여기 적힌 것들이 그대로 몽크에서 죽습니다** — 무엇이 죽는지 그 절에 목록으로 옮겨 두었습니다.
+> **이 논거는 여전히 맞고, 그래서 전환의 비용이기도 합니다 (2026-08-01).** 신규 캐릭터에 auto-rig 을 쓰기로 한 것은 이 문단이 틀려서가 아닙니다. **여기 적힌 것들이 그대로 신규 캐릭터에서 죽습니다** — 기존 클립·Avatar Mask·소켓·VFX 본 조회가 전부. 그 비용을 알고 치르는 것이고, 목록은 §4-3-5 에 있습니다.
+>
+> **다만 "auto-rig 이면 다 같다"는 틀립니다 (확인, 2026-08-01).** Meshy 의 auto-rig 은 **리토폴로지를 해서 UV 를 새로 만들고 손가락 본을 아예 주지 않습니다.** Mixamo 는 지오메트리를 보존하고 손가락을 줍니다. 실측 대조는 §3-4 에 있습니다 — 채택된 것은 **메시는 Meshy, 리그는 Mixamo** 라는 조합입니다.
 
 ---
 
@@ -79,6 +81,11 @@ UE 마네킹은 A-pose 입니다 — `fbx_probe` 가 `arms_down_a_pose: true`, `
 ---
 
 ## 3. 외형(mesh) 절차
+
+> **⚠ 신규 캐릭터는 이 절차를 따르지 않습니다 — §3-4 를 보십시오 (2026-08-01).** 아래 ①~⑦ 은
+> **전사와 같은 표준 skeleton 에 얹어야 하는 경우**의 절차입니다. Meshy 로 만들어 Mixamo
+> auto-rig 으로 반입하는 신규 캐릭터는 ④ 정렬 · ④′ `pose_fit` · ⑤ UE 스키닝 · ⑥ Y-up 재출력을
+> **쓰지 않습니다.** 공유되는 것은 ①②③ 뿐입니다.
 
 ```
 ① 컨셉 이미지 2D 생성   generate_image (fal / openrouter) — A-pose 정면·측면, 배경 흰색
@@ -172,10 +179,112 @@ Blender 에서 같은 급을 얻으려면 Voxel Heat Diffuse Skinning 또는 Aut
 
 ### 3-3. 라이선스 — 반드시 지킬 것
 
-- **규칙 16** (ASSET_PIPELINE §6-1): 생성 도구를 채택하기 전에 **약관 원문을 열어** 상업권·지역 제한·표기 의무·표기 모순 4가지를 확인하고 ledger 에 근거 URL 을 남깁니다. **Meshy·Tripo 약관은 아직 확인하지 않았습니다 (미확인).**
+- **규칙 16** (ASSET_PIPELINE §6-1): 생성 도구를 채택하기 전에 **약관 원문을 열어** 상업권·지역 제한·표기 의무·표기 모순 4가지를 확인하고 ledger 에 근거 URL 을 남깁니다. **Meshy 는 확인 완료 (2026-08-01, Pro 플랜 기준 — ledger 참조). Tripo 는 미확인이며 쓰지 않았습니다.**
+- **Mixamo 는 사용은 자유롭지만 원본 파일 재배포가 금지됩니다 (확인, 2026-08-01).** 게임·영상 제작은 명시적 허용이라 **빌드 배포는 문제없고**, 금지되는 것은 `.fbx`·`.anim` **원본을 팀 밖으로 내보내는 것**입니다 — *"You may not distribute the files to customers or non-team members"*. §1-3 이 public 저장소 커밋을 배포로 보므로 **Fab 팩들과 같은 P0 이고, 저장소 공개 범위 결정에 묶여 있습니다.** 상세는 ledger 의 Mixamo 행.
 - **Fab 팩을 생성 AI 입력으로 쓰지 않습니다 (확인).** `Dark Knight` · `Medieval Castle` 은 상품 페이지의 `Allows usage with AI` 가 **No** 이고, ledger 에 *"생성형 AI 입력·학습 자료로 사용하지 않는다"* 라고 기록돼 있습니다. 컨셉은 텍스트 프롬프트 또는 자체 제작 이미지에서만 출발합니다.
   - **weight transfer 는 여기 해당하지 않습니다** — 생성형 AI 가 아니라 결정론적 지오메트리 연산이고, 도너를 **Epic Manny**(§1-2 에서 UE EULA 적용 확인 완료)로 두면 Fab 에셋을 건드리지 않습니다.
 - **이점**: 생성 에셋은 재배포 리스크가 없습니다. 유료 팩들이 안고 있는 public repo 노출(P0)과 달리, 3직업을 생성으로 조달하면 오히려 노출 면적이 줄어듭니다 **(추론)**.
+
+### 3-4. 검증된 신규 경로 — Meshy 생성 → Mixamo auto-rig (확인, 2026-08-01)
+
+**신규 인간형 캐릭터는 이 경로로 조달합니다.** 위 §3 의 ①~⑦ 은 **전사와 같은 표준 skeleton 을
+써야 하는 경우에만** 유효하고, 신규 캐릭터에는 아래가 대신 적용됩니다.
+
+```
+① 컨셉 이미지 2D 생성   generate_image — A-pose 정면·측면
+   ↓                    ※ 기준이 바뀌었다 — 아래 "생성 단계의 새 기준"
+② image→3D 생성        Meshy, texture:true
+   ↓
+③ 감량 · 정리          prep.ps1 (손 별도 감량 유지) — 40,000 tris
+   ↓                    ※ 텍스처를 embed 한 FBX 가 여기서 나온다
+④ auto-rig             Mixamo auto-rigger (사람이 업로드)
+   ↓
+⑤ 반입                 Unity 기본 설정 그대로
+```
+
+**빠지는 것**: 기존 ④ 비율·A-pose 정렬 · ④′ `pose_fit` · ⑤ UE 스키닝 · ⑥ Y-up 재출력이
+**전부 불필요합니다.** ④′ 가 §4-3-6 에서 메시를 찢은 그 단계이고, Mixamo 는 rig 을 메시가
+취한 포즈에 맞추므로 도너 A-pose 정합 문제 자체가 사라집니다.
+
+#### 세 경로 실측 대조
+
+같은 GLB(`Monk_Body_v2.glb`)에서 출발한 세 산출물을 같은 방법으로 쟀습니다.
+
+| | 마네킹 전이 v3 | Meshy auto-rig | **Mixamo auto-rig (채택)** |
+| --- | --- | --- | --- |
+| 스켈레톤 | UE5 89본 | 자체 24본 | **Mixamo 표준 65본** |
+| 손가락 관절 웨이트 | 32/38 | **0 — 손가락 본이 없다** | **30/30 (결손 없음)** |
+| bind pose 15 cm 초과 모서리 | **299** | 0 | **1** (입력과 동일) |
+| verts / tris | 27,473 / 40,000 | 20,644 / 39,981 **리메시** | **26,758 / 39,999 — 입력 그대로** |
+| UV · 텍스처 | UE 가 머티리얼 유실 | **깨짐** (새 UV) | **보존** |
+| 웨이트 없는 정점 | 0 | 0 | 0 |
+| 클립 조달 | 마네킹 클립(몸통 파손) | Meshy 전용, 리타겟 필요 | **Mixamo 전체를 리타게팅 없이** |
+
+> **손가락 30/40 은 결손이 아닙니다 (확인).** 웨이트를 가진 것이 `*1`·`*2`·`*3` 관절 전부
+> (5손가락 × 3관절 × 양손 = 30)이고, 빠진 10개는 `LeftHandIndex4` 같은 **팁 본**이라 원래
+> 스킨하지 않습니다.
+
+> **Meshy 의 척추 명명은 Mixamo 와 역순입니다 (확인).** `Hips→Spine02→Spine01→Spine` 로,
+> Mixamo 의 `Hips→Spine→Spine1→Spine2` 와 반대입니다. `fbx_probe` 의 템플릿 매처도 Meshy 를
+> Mixamo **0%** / HumanIK 100% 로 봅니다. 즉 Meshy rig 을 골랐으면 리타게팅 프로파일을 새로
+> 만들어야 했습니다.
+
+#### 생성 단계의 새 기준
+
+**①② 의 판단 기준이 바뀌었습니다.** 예전 기준인 *"마네킹 A-pose 와 정합"* — §4-3-3 이 잰
+141° 팔꿈치, 손바닥 방향 — 은 **이 경로에서 의미가 없습니다.** Mixamo 가 rig 을 메시에
+맞추기 때문입니다. 새 기준은 **"Mixamo auto-rig 이 잘 먹는 형태"** 입니다.
+
+- 팔다리가 **몸통에서 떨어져** 있을 것 (T-pose 가 최적, A-pose 로도 됨 — 몽크는 A-pose 로 통과)
+- **손가락이 벌어져** 있을 것 (Mixamo 안내 문구. 몽크는 못 맞췄고 그래도 30/30 이 나왔다)
+- **단일 메시 · 직립**
+
+손 폴리곤 밀도(§4-3-4 의 `HAND_TRI_FRACTION = 0.15`)는 그대로 유지합니다.
+
+#### 실무 함정 (전부 실제로 겪음)
+
+| 함정 | 내용 |
+| --- | --- |
+| **업로드 형식** | Mixamo 는 **FBX·OBJ·ZIP 만** 받는다. **GLB 는 안 된다** |
+| **텍스처** | `export_scene.fbx(path_mode="COPY", embed_textures=True)` 로 실어 보내야 한다. `mesh_prep.py` 가 이미 그렇게 내보내므로 **prep 산출물**을 올린다 — UE 스키닝을 거친 FBX 는 머티리얼이 이미 없다(§3 의 텍스처 주석) |
+| **모델 다운로드** | Characters 탭 → DOWNLOAD → **Pose = Original Pose**. bind pose 가 A-pose 이므로 T-pose 를 고르면 reference pose ≠ bind pose 불일치가 생긴다 |
+| **애니메이션 다운로드** | **Without Skin** — 메시 없이 클립만. 모델 FBX 1개 + 클립 다수라는 기존 구조(`SKM_Manny_Simple` + `Anim_DKM_*`)와 같다 |
+| **클립이 든 FBX** | 노드 트랜스폼이 **애니메이션 0프레임**으로 저장돼 Unity 의 reference pose 가 그 자세가 된다. `Pipeline/README.md` 가 UE 에서 같은 현상을 이미 기록했다(`Mutant Roaring` 사례). 모델용으로 쓰지 말 것 |
+
+#### 검증 — 무엇으로 판정하는가
+
+**`Validate Standard Skeleton` 은 이 경로의 에셋에 적용하지 않습니다.** 89본 transform 경로와
+마네킹 랜드마크를 기준으로 하므로 설계상 떨어지고, 그 실패는 에셋 결함을 뜻하지 않습니다.
+대신 셋을 씁니다.
+
+1. **`Tools/UnrealTools/Pipeline/look.ps1`** — 클립을 먹여 렌더하고 **눈으로 본다.** A/B 는 한
+   시트에 나란히. 같이 찍히는 수치(`bind_over_15cm`·`hand_region_pct`·`finger_bones_weighted`)는
+   그림 옆에 붙는 것이지 그림을 대체하지 않는다. [LOOK.md](../Tools/UnrealTools/Pipeline/LOOK.md)
+2. **§8 의 본 궤적 A/B** — `AnimationClip.SampleAnimation` 으로 preview scene 에서 샘플링해
+   **누적 이동거리가 0이 아닌지** 본다. 클립이 안 붙는 실패는 조용하다
+3. **`NAN2026/Characters/Diagnose Skin Weights`** — 스켈레톤 무관. bind pose 를 먼저 판정한다
+
+> **`fbx_probe` 의 `POSE` 열을 이 스켈레톤에 쓰지 마세요 (확인).** `pelvis`/`head`/`foot_l` 이
+> 없으면 평가 자체를 못 하는데(`reason: missing pelvis/head/foot_l`), 출력에서는 그것이
+> **`NON-BIND`** 로 찍힙니다. "못 쟀음"이 "실패"로 보이는 것이라 bind 여부의 근거가 되지
+> 못합니다. bind pose 판정은 Blender 로 as-loaded 와 rest pose 를 대조하는 쪽을 씁니다.
+
+#### 반입 결과 (몽크, 2026-08-01)
+
+ASSET_PIPELINE §2-1 의 폴더·네이밍 규약(`Assets/Characters/<이름>/<유형>/Default/`)을 그대로 씁니다.
+**`Assets/Generated/` 아래에 두면 안 됩니다** — `.gitignore` 가 그 폴더를 통째로 무시해서 팀에
+전달되지 않습니다(실제로 한 번 그렇게 반입했다가 옮겼습니다).
+
+| 에셋 | 내용 |
+| --- | --- |
+| `Assets/Characters/Monk/Models/Default/SKM_Monk.fbx` | 기본 모델. 65본 · 노드 포즈 == bind 포즈(편차 0.0000°) · 클립 0 |
+| `Assets/Characters/Monk/Materials/Default/M_Monk_Body.mat` | URP/Lit. FBX 의 `Material_0` 슬롯에 remap |
+| `Assets/Characters/Monk/Textures/Default/T_Monk_Body_D.png` | 512 · sRGB(규칙 10). `_D` 접미사는 import 자동설정의 입력(§2-1) |
+| `Assets/Characters/Monk/Animations/Default/Monk_Idle.anim` | 클립만 추출. **`Assets/Animations/Idle/` 에 두지 않는다** — 마네킹 클립과 섞이면 규칙 9 가 경고한 조용한 실패를 부른다 |
+
+Unity 가 고른 import 설정은 `Generic` · `NoAvatar` · `bakeAxisConversion=False` 로 **손댈 것이
+없었습니다.** 정점당 영향본은 FBX 에서 7이지만 Unity 가 기본값 4로 잘라 들어오고, 잘리는 양은
+정점의 1.49% 에서 평균 0.288%(최악 4.44%)라 **사전 프룬이 불필요합니다.**
 
 ---
 
