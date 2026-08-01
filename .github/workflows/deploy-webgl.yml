@@ -43,6 +43,23 @@ jobs:
       UNITY_IMAGE_REPO: unityci/editor
       UNITY_IMAGE_VERSION: '3'
     steps:
+      # 위 최적화는 디스크 최대 소비자들을 의도적으로 겹쳐 돌린다 — Unity 이미지(압축 6.96 GB,
+      # 푸는 중에는 압축본과 레이어가 함께 있다) · LFS 3.6 GB(작업본 1.8 GB + .git/lfs 사본
+      # 1.8 GB) · Library 캐시 1.88 GB 아카이브와 그 해제본. 기본 러너 여유로는 빠듯해서,
+      # 2026-08-01 run 30696450211 이 캐시 복원과 pull 이 겹친 구간에서 "No space left on
+      # device" 로 러너째 죽었다(워커가 자기 로그도 못 써서 job 로그가 업로드되지 않았다).
+      # WebGL 빌드는 러너에 깔린 Android SDK · .NET · Haskell · boost 를 쓰지 않는다 —
+      # unity-builder 가 도커 안에서 자체 툴체인으로 빌드한다. 지우면 십수 GB 가 난다.
+      # 겹침을 푸는 대신 여유를 만드는 쪽을 택한 건 위 85초 절약을 유지하기 위해서다.
+      # df 를 남기는 건 다음에 또 모자랄 때 실제 여유를 눈으로 보기 위한 것이다.
+      - name: 러너 디스크 확보
+        run: |
+          echo "=== 정리 전 ==="
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          echo "=== 정리 후 ==="
+          df -h /
+
       # 1단계는 LFS 없이 받는다(약 3초). ProjectVersion.txt 만 있으면 이미지 태그를 계산할 수 있고,
       # 무거운 LFS 오브젝트는 pull 이 도는 동안 따로 받는다.
       - name: Checkout (LFS 제외)
