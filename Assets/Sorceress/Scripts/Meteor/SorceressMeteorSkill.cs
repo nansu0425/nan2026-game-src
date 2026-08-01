@@ -24,9 +24,9 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     [Header("Cast")]
     [SerializeField, Min(1f)] float maximumCastRange = 12f;
     [SerializeField, Min(0.05f)] float meteorSpawnDelay = 0.55f;
-    [SerializeField, Min(0.05f)] float meteorFallDuration = 0.58f;
+    [SerializeField, Min(0.05f)] float meteorFallDuration = 0.82f;
     [SerializeField, Min(0.05f)] float minimumRecoveryDuration = 0.18f;
-    [SerializeField, Min(0.1f)] float maximumActionDuration = 1.65f;
+    [SerializeField, Min(0.1f)] float maximumActionDuration = 1.9f;
     [SerializeField, Min(0f)] float cooldown = 8f;
     [SerializeField] LayerMask groundLayers =
         ~((1 << 7) | (1 << 8));
@@ -44,8 +44,8 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
     [Header("Meteor Presentation")]
     [SerializeField, Min(1f)] float fallHeight = 13f;
-    [SerializeField, Min(0f)] float cameraFacingApproachOffset = 3.4f;
-    [SerializeField, Min(0.1f)] float meteorDiameter = 2.2f;
+    [SerializeField, Min(0f)] float cameraFacingApproachOffset = 5.2f;
+    [SerializeField, Min(0.1f)] float meteorDiameter = 3.2f;
     [SerializeField, Min(0f)] float impactCameraShake = 0.24f;
     [SerializeField, Min(0f)] float impactCameraShakeDuration = 0.34f;
 
@@ -55,6 +55,11 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     [SerializeField] Material coreMaterial;
     [SerializeField] Material shellMaterial;
     [SerializeField] Material trailMaterial;
+
+    [Header("Generated Meteor Fall Assets")]
+    [SerializeField] Material meteorSmokeMaterial;
+    [SerializeField] Material meteorFireMaterial;
+    [SerializeField] Material meteorEmberMaterial;
 
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
     readonly HashSet<EnemyHealth> damagedEnemies = new();
@@ -87,7 +92,10 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         meteorRockMaterial != null &&
         coreMaterial != null &&
         shellMaterial != null &&
-        trailMaterial != null;
+        trailMaterial != null &&
+        meteorSmokeMaterial != null &&
+        meteorFireMaterial != null &&
+        meteorEmberMaterial != null;
 
     void Awake()
     {
@@ -124,13 +132,19 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         Material rockMaterial,
         Material fireCoreMaterial,
         Material fireShellMaterial,
-        Material fireTrailMaterial)
+        Material fireTrailMaterial,
+        Material smokeMaterial,
+        Material meteorFlameMaterial,
+        Material emberMaterial)
     {
         meteorMesh = rockMesh;
         meteorRockMaterial = rockMaterial;
         coreMaterial = fireCoreMaterial;
         shellMaterial = fireShellMaterial;
         trailMaterial = fireTrailMaterial;
+        meteorSmokeMaterial = smokeMaterial;
+        meteorFireMaterial = meteorFlameMaterial;
+        meteorEmberMaterial = emberMaterial;
     }
 
 #if UNITY_EDITOR
@@ -238,7 +252,9 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             meteorRockMaterial,
             coreMaterial,
             shellMaterial,
-            trailMaterial,
+            meteorSmokeMaterial,
+            meteorFireMaterial,
+            meteorEmberMaterial,
             OnMeteorImpact);
     }
 

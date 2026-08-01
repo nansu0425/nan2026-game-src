@@ -174,16 +174,29 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
 /// <summary>Accelerating meteor body with a released trail.</summary>
 public sealed class SorceressMeteorProjectile : MonoBehaviour
 {
+    const int MeteorBodySubdivisions = 4;
+    const string SmokeGMaterialResourcePath =
+        "VFX/Meteor/Materials/M_SorceressMeteor_Smoke_G";
+    const string SmokeWispMaterialResourcePath =
+        "VFX/Meteor/Materials/M_SorceressMeteor_Smoke_Wisp";
+
+    static Mesh cachedMeteorBodyMesh;
+
     Vector3 startPoint;
     Vector3 targetPoint;
     Vector3 spinAxis;
     float fallDuration;
     float elapsed;
     Action<Vector3> impactCallback;
-    TrailRenderer trail;
-    ParticleSystem fireTail;
+    readonly List<ParticleSystem> fallParticles = new();
+    readonly List<ParticleSystem> hotSmokeVariants = new();
+    ParticleSystem denseSmoke;
     Transform body;
     float bodyBaseScale = 1f;
+    float visualDiameter = 1f;
+    float smokeSpacing;
+    float distanceUntilNextSmoke;
+    int emittedSmokeGroups;
     bool active;
 
     public float NormalizedFallTime =>
@@ -198,12 +211,15 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         Material rockMaterial,
         Material coreMaterial,
         Material shellMaterial,
-        Material trailMaterial,
+        Material smokeMaterial,
+        Material fireMaterial,
+        Material emberMaterial,
         Action<Vector3> onImpact)
     {
         startPoint = start;
         targetPoint = target;
         fallDuration = Mathf.Max(0.05f, duration);
+        visualDiameter = Mathf.Max(0.1f, diameter);
         impactCallback = onImpact;
         spinAxis = new Vector3(0.73f, 1f, -0.38f).normalized;
         transform.position = startPoint;
@@ -211,12 +227,19 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             (targetPoint - startPoint).normalized,
             Vector3.up);
         BuildBody(
-            Mathf.Max(0.1f, diameter),
+            visualDiameter,
             rockMesh,
             rockMaterial,
             shellMaterial);
-        BuildCore(coreMaterial, diameter);
-        BuildTrail(trailMaterial, diameter);
+        BuildCore(coreMaterial, visualDiameter);
+        BuildFallEffects(
+            smokeMaterial,
+            fireMaterial,
+            emberMaterial,
+            visualDiameter);
+        smokeSpacing = Mathf.Max(0.42f, visualDiameter * 0.42f);
+        distanceUntilNextSmoke = 0f;
+        emittedSmokeGroups = 0;
         BuildLight();
         active = true;
     }
@@ -229,10 +252,13 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         elapsed += Time.deltaTime;
         float normalized = NormalizedFallTime;
         float accelerated = normalized * normalized;
-        transform.position = Vector3.Lerp(
+        Vector3 previousPosition = transform.position;
+        Vector3 nextPosition = Vector3.Lerp(
             startPoint,
             targetPoint,
             accelerated);
+        EmitLayeredSmoke(previousPosition, nextPosition);
+        transform.position = nextPosition;
         body?.Rotate(spinAxis, Time.deltaTime * 240f, Space.Self);
         float arrivalScale = Mathf.Lerp(0.86f, 1.08f, normalized);
         if (body != null)
@@ -257,7 +283,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             return;
         active = false;
         Vector3 point = targetPoint;
-        ReleaseTrail();
+        ReleaseFallEffects();
         Action<Vector3> callback = impactCallback;
         impactCallback = null;
         callback?.Invoke(point);
@@ -270,33 +296,313 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         Material rockMaterial,
         Material shellMaterial)
     {
+        Mesh visualMesh = GetOrCreateMeteorBodyMesh();
+        if (visualMesh == null)
+            visualMesh = rockMesh;
+
         GameObject bodyObject = new("MeteorRockBody");
         bodyObject.transform.SetParent(transform, false);
         body = bodyObject.transform;
         MeshFilter meshFilter = bodyObject.AddComponent<MeshFilter>();
-        meshFilter.sharedMesh = rockMesh;
+        meshFilter.sharedMesh = visualMesh;
         MeshRenderer renderer = bodyObject.AddComponent<MeshRenderer>();
         renderer.sharedMaterial = rockMaterial;
         renderer.shadowCastingMode = ShadowCastingMode.On;
         renderer.receiveShadows = true;
 
-        float largestDimension = rockMesh != null
+        float largestDimension = visualMesh != null
             ? Mathf.Max(
-                rockMesh.bounds.size.x,
-                Mathf.Max(rockMesh.bounds.size.y, rockMesh.bounds.size.z))
+                visualMesh.bounds.size.x,
+                Mathf.Max(
+                    visualMesh.bounds.size.y,
+                    visualMesh.bounds.size.z))
             : 1f;
         bodyBaseScale = diameter / Mathf.Max(largestDimension, 0.01f);
         bodyObject.transform.localScale = Vector3.one * bodyBaseScale;
 
         GameObject glowShell = new("MeteorGlowShell");
         glowShell.transform.SetParent(bodyObject.transform, false);
-        glowShell.transform.localScale = Vector3.one * 1.08f;
+        glowShell.transform.localScale = Vector3.one * 1.018f;
         MeshFilter glowFilter = glowShell.AddComponent<MeshFilter>();
-        glowFilter.sharedMesh = rockMesh;
+        glowFilter.sharedMesh = visualMesh;
         MeshRenderer glowRenderer = glowShell.AddComponent<MeshRenderer>();
         glowRenderer.sharedMaterial = shellMaterial;
         glowRenderer.shadowCastingMode = ShadowCastingMode.Off;
         glowRenderer.receiveShadows = false;
+    }
+
+    static Mesh GetOrCreateMeteorBodyMesh()
+    {
+        if (cachedMeteorBodyMesh != null)
+            return cachedMeteorBodyMesh;
+
+        List<Vector3> sphereVertices = CreateIcosahedronVertices();
+        List<int> sphereTriangles = CreateIcosahedronTriangles();
+        for (int level = 0; level < MeteorBodySubdivisions; level++)
+        {
+            Dictionary<ulong, int> midpointCache = new();
+            List<int> subdivided = new(sphereTriangles.Count * 4);
+            for (int index = 0; index < sphereTriangles.Count; index += 3)
+            {
+                int a = sphereTriangles[index];
+                int b = sphereTriangles[index + 1];
+                int c = sphereTriangles[index + 2];
+                int ab = GetMidpointIndex(
+                    a,
+                    b,
+                    sphereVertices,
+                    midpointCache);
+                int bc = GetMidpointIndex(
+                    b,
+                    c,
+                    sphereVertices,
+                    midpointCache);
+                int ca = GetMidpointIndex(
+                    c,
+                    a,
+                    sphereVertices,
+                    midpointCache);
+
+                AddTriangle(subdivided, a, ab, ca);
+                AddTriangle(subdivided, b, bc, ab);
+                AddTriangle(subdivided, c, ca, bc);
+                AddTriangle(subdivided, ab, bc, ca);
+            }
+            sphereTriangles = subdivided;
+        }
+
+        List<Vector3> vertices = new(sphereTriangles.Count);
+        List<Vector3> normals = new(sphereTriangles.Count);
+        List<Vector2> uvs = new(sphereTriangles.Count);
+        List<int> triangles = new(sphereTriangles.Count);
+        for (int index = 0; index < sphereTriangles.Count; index += 3)
+        {
+            Vector3 directionA =
+                sphereVertices[sphereTriangles[index]].normalized;
+            Vector3 directionB =
+                sphereVertices[sphereTriangles[index + 1]].normalized;
+            Vector3 directionC =
+                sphereVertices[sphereTriangles[index + 2]].normalized;
+            Vector2 uvA = CreateSphericalUv(directionA);
+            Vector2 uvB = CreateSphericalUv(directionB);
+            Vector2 uvC = CreateSphericalUv(directionC);
+            UnwrapTriangleSeam(ref uvA, ref uvB, ref uvC);
+
+            AddMeteorVertex(vertices, normals, uvs, directionA, uvA);
+            AddMeteorVertex(vertices, normals, uvs, directionB, uvB);
+            AddMeteorVertex(vertices, normals, uvs, directionC, uvC);
+            int first = vertices.Count - 3;
+            AddTriangle(triangles, first, first + 1, first + 2);
+        }
+
+        Mesh mesh = new()
+        {
+            name = "SorceressMeteor_IrregularSphere_Runtime",
+            hideFlags = HideFlags.DontSave,
+        };
+        mesh.SetVertices(vertices);
+        mesh.SetNormals(normals);
+        mesh.SetUVs(0, uvs);
+        mesh.SetTriangles(triangles, 0, true);
+        mesh.RecalculateBounds();
+        mesh.UploadMeshData(true);
+        cachedMeteorBodyMesh = mesh;
+        return cachedMeteorBodyMesh;
+    }
+
+    static List<Vector3> CreateIcosahedronVertices()
+    {
+        float goldenRatio = (1f + Mathf.Sqrt(5f)) * 0.5f;
+        List<Vector3> vertices = new()
+        {
+            new Vector3(-1f, goldenRatio, 0f),
+            new Vector3(1f, goldenRatio, 0f),
+            new Vector3(-1f, -goldenRatio, 0f),
+            new Vector3(1f, -goldenRatio, 0f),
+            new Vector3(0f, -1f, goldenRatio),
+            new Vector3(0f, 1f, goldenRatio),
+            new Vector3(0f, -1f, -goldenRatio),
+            new Vector3(0f, 1f, -goldenRatio),
+            new Vector3(goldenRatio, 0f, -1f),
+            new Vector3(goldenRatio, 0f, 1f),
+            new Vector3(-goldenRatio, 0f, -1f),
+            new Vector3(-goldenRatio, 0f, 1f),
+        };
+        for (int index = 0; index < vertices.Count; index++)
+            vertices[index] = vertices[index].normalized;
+        return vertices;
+    }
+
+    static List<int> CreateIcosahedronTriangles()
+    {
+        return new List<int>
+        {
+            0, 11, 5,
+            0, 5, 1,
+            0, 1, 7,
+            0, 7, 10,
+            0, 10, 11,
+            1, 5, 9,
+            5, 11, 4,
+            11, 10, 2,
+            10, 7, 6,
+            7, 1, 8,
+            3, 9, 4,
+            3, 4, 2,
+            3, 2, 6,
+            3, 6, 8,
+            3, 8, 9,
+            4, 9, 5,
+            2, 4, 11,
+            6, 2, 10,
+            8, 6, 7,
+            9, 8, 1,
+        };
+    }
+
+    static int GetMidpointIndex(
+        int first,
+        int second,
+        List<Vector3> vertices,
+        Dictionary<ulong, int> cache)
+    {
+        uint smaller = (uint)Mathf.Min(first, second);
+        uint larger = (uint)Mathf.Max(first, second);
+        ulong key = ((ulong)smaller << 32) | larger;
+        if (cache.TryGetValue(key, out int cachedIndex))
+            return cachedIndex;
+
+        Vector3 midpoint =
+            ((vertices[first] + vertices[second]) * 0.5f).normalized;
+        int index = vertices.Count;
+        vertices.Add(midpoint);
+        cache.Add(key, index);
+        return index;
+    }
+
+    static void AddTriangle(
+        List<int> triangles,
+        int first,
+        int second,
+        int third)
+    {
+        triangles.Add(first);
+        triangles.Add(second);
+        triangles.Add(third);
+    }
+
+    static void AddMeteorVertex(
+        List<Vector3> vertices,
+        List<Vector3> normals,
+        List<Vector2> uvs,
+        Vector3 direction,
+        Vector2 uv)
+    {
+        Vector3 position = CreateMeteorPosition(direction);
+        vertices.Add(position);
+        normals.Add(CreateMeteorNormal(direction, position));
+        uvs.Add(uv);
+    }
+
+    static Vector3 CreateMeteorPosition(Vector3 direction)
+    {
+        float radius = CreateMeteorRadius(direction);
+        return Vector3.Scale(
+            direction * radius,
+            new Vector3(1f, 0.94f, 0.9f));
+    }
+
+    static Vector3 CreateMeteorNormal(
+        Vector3 direction,
+        Vector3 position)
+    {
+        Vector3 reference = Mathf.Abs(direction.y) < 0.92f
+            ? Vector3.up
+            : Vector3.right;
+        Vector3 tangent = Vector3.Cross(reference, direction).normalized;
+        Vector3 bitangent = Vector3.Cross(direction, tangent).normalized;
+        const float NormalSampleStep = 0.008f;
+        Vector3 tangentPoint = CreateMeteorPosition(
+            (direction + tangent * NormalSampleStep).normalized);
+        Vector3 bitangentPoint = CreateMeteorPosition(
+            (direction + bitangent * NormalSampleStep).normalized);
+        Vector3 normal = Vector3.Cross(
+            tangentPoint - position,
+            bitangentPoint - position).normalized;
+        if (Vector3.Dot(normal, direction) < 0f)
+            normal = -normal;
+        return normal;
+    }
+
+    static float CreateMeteorRadius(Vector3 direction)
+    {
+        float broadNoise = Mathf.Sin(
+            direction.x * 4.73f +
+            direction.y * 7.19f -
+            direction.z * 5.41f);
+        float mediumNoise = Mathf.Sin(
+            direction.x * 11.17f -
+            direction.y * 8.63f +
+            direction.z * 13.37f);
+        float fineNoise = Mathf.Cos(
+            direction.x * 19.31f +
+            direction.y * 17.53f +
+            direction.z * 15.79f);
+        float radius =
+            1f +
+            broadNoise * 0.075f +
+            mediumNoise * 0.038f +
+            fineNoise * 0.018f;
+
+        radius -= CreateCrater(
+            direction,
+            new Vector3(0.42f, 0.22f, 0.88f).normalized,
+            0.055f,
+            0.065f);
+        radius -= CreateCrater(
+            direction,
+            new Vector3(-0.68f, 0.62f, -0.39f).normalized,
+            0.038f,
+            0.045f);
+        return radius;
+    }
+
+    static float CreateCrater(
+        Vector3 direction,
+        Vector3 center,
+        float angularSize,
+        float depth)
+    {
+        float distance = 1f - Vector3.Dot(direction, center);
+        float normalized = Mathf.Clamp01(distance / angularSize);
+        float bowl = 1f - Mathf.SmoothStep(0f, 1f, normalized);
+        return bowl * bowl * depth;
+    }
+
+    static Vector2 CreateSphericalUv(Vector3 direction)
+    {
+        return new Vector2(
+            Mathf.Atan2(direction.z, direction.x) /
+                (Mathf.PI * 2f) + 0.5f,
+            Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) /
+                Mathf.PI + 0.5f);
+    }
+
+    static void UnwrapTriangleSeam(
+        ref Vector2 first,
+        ref Vector2 second,
+        ref Vector2 third)
+    {
+        float minimum = Mathf.Min(first.x, Mathf.Min(second.x, third.x));
+        float maximum = Mathf.Max(first.x, Mathf.Max(second.x, third.x));
+        if (maximum - minimum <= 0.5f)
+            return;
+        if (first.x < 0.5f)
+            first.x += 1f;
+        if (second.x < 0.5f)
+            second.x += 1f;
+        if (third.x < 0.5f)
+            third.x += 1f;
     }
 
     void BuildCore(Material material, float diameter)
@@ -305,7 +611,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         core.name = "MeteorWhiteHotCore";
         core.transform.SetParent(transform, false);
         core.transform.localPosition = Vector3.forward * diameter * 0.23f;
-        core.transform.localScale = Vector3.one * diameter * 0.42f;
+        core.transform.localScale = Vector3.one * diameter * 0.32f;
         Collider collider = core.GetComponent<Collider>();
         if (collider != null)
             Destroy(collider);
@@ -315,64 +621,622 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         renderer.receiveShadows = false;
     }
 
-    void BuildTrail(Material material, float diameter)
+    void BuildFallEffects(
+        Material smokeMaterial,
+        Material fireMaterial,
+        Material emberMaterial,
+        float diameter)
     {
-        GameObject trailObject = new("MeteorFlameRibbon");
-        trailObject.transform.SetParent(transform, false);
-        trail = trailObject.AddComponent<TrailRenderer>();
-        trail.sharedMaterial = material;
-        trail.time = 0.48f;
-        trail.minVertexDistance = 0.035f;
-        trail.widthMultiplier = Mathf.Max(0.2f, diameter);
-        trail.widthCurve = new AnimationCurve(
-            new Keyframe(0f, 0f),
-            new Keyframe(0.35f, 0.62f),
-            new Keyframe(1f, 1f));
-        trail.colorGradient = SorceressMeteorVfxUtility.CreateFireGradient();
-        trail.alignment = LineAlignment.View;
-        trail.textureMode = LineTextureMode.Stretch;
-        trail.numCornerVertices = 3;
-        trail.numCapVertices = 3;
-        trail.shadowCastingMode = ShadowCastingMode.Off;
-        trail.receiveShadows = false;
+        CreateLeadingFire(fireMaterial, diameter);
+        CreateDenseSmoke(smokeMaterial, diameter);
+        CreateHotSmokeVariants(smokeMaterial, diameter);
+        CreateFireWake(fireMaterial, diameter);
+        CreateEmbers(emberMaterial, diameter);
+    }
 
-        GameObject particlesObject = new("MeteorFireTailParticles");
-        particlesObject.transform.SetParent(transform, false);
-        fireTail = particlesObject.AddComponent<ParticleSystem>();
-        ParticleSystem.MainModule main = fireTail.main;
+    void CreateLeadingFire(Material material, float diameter)
+    {
+        ParticleSystem particles = CreateFallParticleSystem(
+            "MeteorLeadingFire",
+            material,
+            Vector3.forward * diameter * 0.34f,
+            sortingFudge: -3f);
+        ParticleSystem.MainModule main = particles.main;
         main.loop = true;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.58f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.15f, 0.65f);
+        main.duration = 1f;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.09f, 0.16f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0f, 0.16f);
         main.startSize = new ParticleSystem.MinMaxCurve(
-            diameter * 0.12f,
-            diameter * 0.36f);
-        main.startColor = new ParticleSystem.MinMaxGradient(
-            new Color(4f, 0.75f, 0.05f, 0.9f),
-            new Color(1.3f, 0.015f, 0.001f, 0.55f));
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 160;
-        ParticleSystem.EmissionModule emission = fireTail.emission;
-        emission.rateOverTime = 82f;
-        ParticleSystem.ShapeModule shape = fireTail.shape;
+            diameter * 0.72f,
+            diameter * 1.02f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = Color.white;
+        main.simulationSpace = ParticleSystemSimulationSpace.Local;
+        main.maxParticles = 12;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 26f;
+        emission.rateOverDistance = 0f;
+        ParticleSystem.ShapeModule shape = particles.shape;
         shape.shapeType = ParticleSystemShapeType.Sphere;
-        shape.radius = diameter * 0.22f;
-        ParticleSystem.ColorOverLifetimeModule color = fireTail.colorOverLifetime;
-        color.enabled = true;
-        color.color = SorceressMeteorVfxUtility.CreateFireGradient();
-        ParticleSystem.SizeOverLifetimeModule size = fireTail.sizeOverLifetime;
+        shape.radius = diameter * 0.13f;
+        shape.radiusThickness = 1f;
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
         size.enabled = true;
         size.size = new ParticleSystem.MinMaxCurve(
             1f,
             new AnimationCurve(
-                new Keyframe(0f, 1f),
-                new Keyframe(1f, 0f)));
-        ParticleSystemRenderer particleRenderer =
-            fireTail.GetComponent<ParticleSystemRenderer>();
-        particleRenderer.sharedMaterial = material;
-        particleRenderer.renderMode = ParticleSystemRenderMode.Billboard;
-        particleRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        particleRenderer.receiveShadows = false;
-        fireTail.Play();
+                new Keyframe(0f, 0.72f),
+                new Keyframe(0.3f, 1f),
+                new Keyframe(1f, 0.45f)));
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateFireFadeGradient(1f);
+        ConfigureTextureSheetAnimation(
+            particles,
+            columns: 6,
+            rows: 6,
+            frameTravel: 0.42f);
+        particles.Play();
+    }
+
+    void CreateDenseSmoke(Material material, float diameter)
+    {
+        denseSmoke = CreateFallParticleSystem(
+            "MeteorDenseSmokeClumps",
+            material,
+            -Vector3.forward * diameter * 0.18f,
+            sortingFudge: 1.5f);
+        ParticleSystem particles = denseSmoke;
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = true;
+        main.duration = 1f;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.95f, 1.45f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.04f, 0.22f);
+        main.startSize = new ParticleSystem.MinMaxCurve(
+            diameter * 1.2f,
+            diameter * 1.72f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = Color.white;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 72;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 0f;
+        emission.rateOverDistance = 0f;
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = diameter * 0.14f;
+        shape.radiusThickness = 1f;
+
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 0.82f),
+                new Keyframe(0.28f, 1.24f),
+                new Keyframe(1f, 1.72f)));
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateSmokeGradient();
+        ParticleSystem.NoiseModule noise = particles.noise;
+        noise.enabled = true;
+        noise.quality = ParticleSystemNoiseQuality.Low;
+        noise.strength = new ParticleSystem.MinMaxCurve(
+            diameter * 0.12f,
+            diameter * 0.27f);
+        noise.frequency = 0.72f;
+        noise.scrollSpeed = 0.34f;
+        noise.damping = true;
+        ParticleSystem.VelocityOverLifetimeModule velocity =
+            particles.velocityOverLifetime;
+        velocity.enabled = true;
+        velocity.space = ParticleSystemSimulationSpace.World;
+        velocity.x = new ParticleSystem.MinMaxCurve(-0.3f, 0.3f);
+        velocity.y = new ParticleSystem.MinMaxCurve(0.2f, 0.68f);
+        velocity.z = new ParticleSystem.MinMaxCurve(-0.3f, 0.3f);
+        ParticleSystem.RotationOverLifetimeModule rotation =
+            particles.rotationOverLifetime;
+        rotation.enabled = true;
+        rotation.z = new ParticleSystem.MinMaxCurve(-0.58f, 0.58f);
+        ConfigureTextureSheetAnimation(
+            particles,
+            columns: 8,
+            rows: 8,
+            frameTravel: 0.94f);
+        particles.Play();
+    }
+
+    void CreateHotSmokeVariants(Material material, float diameter)
+    {
+        hotSmokeVariants.Clear();
+        hotSmokeVariants.Add(CreateHotSmoke(
+            "MeteorHotSmoke_A",
+            material,
+            diameter,
+            sizeScale: 1f,
+            lifetimeScale: 1f,
+            frameTravel: 0.8f,
+            colorStyle: 0,
+            sortingFudge: -2.5f));
+        TryAddHotSmokeVariant(
+            "MeteorHotSmoke_G",
+            SmokeGMaterialResourcePath,
+            diameter,
+            sizeScale: 1.08f,
+            lifetimeScale: 1.08f,
+            frameTravel: 0.92f,
+            colorStyle: 1,
+            sortingFudge: -2.58f);
+        TryAddHotSmokeVariant(
+            "MeteorHotSmoke_Wisp",
+            SmokeWispMaterialResourcePath,
+            diameter,
+            sizeScale: 0.82f,
+            lifetimeScale: 1.18f,
+            frameTravel: 0.7f,
+            colorStyle: 2,
+            sortingFudge: -2.66f);
+    }
+
+    void TryAddHotSmokeVariant(
+        string objectName,
+        string materialResourcePath,
+        float diameter,
+        float sizeScale,
+        float lifetimeScale,
+        float frameTravel,
+        int colorStyle,
+        float sortingFudge)
+    {
+        Material material = Resources.Load<Material>(materialResourcePath);
+        if (material == null)
+            return;
+        hotSmokeVariants.Add(CreateHotSmoke(
+            objectName,
+            material,
+            diameter,
+            sizeScale,
+            lifetimeScale,
+            frameTravel,
+            colorStyle,
+            sortingFudge));
+    }
+
+    ParticleSystem CreateHotSmoke(
+        string objectName,
+        Material material,
+        float diameter,
+        float sizeScale,
+        float lifetimeScale,
+        float frameTravel,
+        int colorStyle,
+        float sortingFudge)
+    {
+        ParticleSystem particles = CreateFallParticleSystem(
+            objectName,
+            material,
+            -Vector3.forward * diameter * 0.08f,
+            sortingFudge);
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = true;
+        main.duration = 1f;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(
+            0.72f * lifetimeScale,
+            1.12f * lifetimeScale);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.03f, 0.24f);
+        main.startSize = new ParticleSystem.MinMaxCurve(
+            diameter * 0.72f * sizeScale,
+            diameter * 1.08f * sizeScale);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = Color.white;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 28;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 0f;
+        emission.rateOverDistance = 0f;
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = diameter * 0.11f;
+        shape.radiusThickness = 1f;
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 0.76f),
+                new Keyframe(0.28f, 1.18f),
+                new Keyframe(1f, 1.58f)));
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateHotSmokeGradient(colorStyle);
+        ParticleSystem.NoiseModule noise = particles.noise;
+        noise.enabled = true;
+        noise.quality = ParticleSystemNoiseQuality.Low;
+        noise.strength = diameter * 0.15f;
+        noise.frequency = 1.1f;
+        ParticleSystem.VelocityOverLifetimeModule velocity =
+            particles.velocityOverLifetime;
+        velocity.enabled = true;
+        velocity.space = ParticleSystemSimulationSpace.World;
+        velocity.x = new ParticleSystem.MinMaxCurve(-0.18f, 0.18f);
+        velocity.y = new ParticleSystem.MinMaxCurve(0.14f, 0.46f);
+        velocity.z = new ParticleSystem.MinMaxCurve(-0.18f, 0.18f);
+        ParticleSystem.RotationOverLifetimeModule rotation =
+            particles.rotationOverLifetime;
+        rotation.enabled = true;
+        rotation.z = new ParticleSystem.MinMaxCurve(-0.42f, 0.42f);
+        ConfigureTextureSheetAnimation(
+            particles,
+            columns: 8,
+            rows: 8,
+            frameTravel: frameTravel);
+        particles.Play();
+        return particles;
+    }
+
+    void CreateFireWake(Material material, float diameter)
+    {
+        ParticleSystem particles = CreateFallParticleSystem(
+            "MeteorFireWake",
+            material,
+            -Vector3.forward * diameter * 0.05f,
+            sortingFudge: -2f);
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = true;
+        main.duration = 1f;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.2f, 0.38f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.3f);
+        main.startSize = new ParticleSystem.MinMaxCurve(
+            diameter * 0.16f,
+            diameter * 0.28f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = Color.white;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 28;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 0f;
+        emission.rateOverDistance = 0.18f;
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = diameter * 0.16f;
+        shape.radiusThickness = 1f;
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 0.5f),
+                new Keyframe(0.25f, 1f),
+                new Keyframe(1f, 0.2f)));
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateFireFadeGradient(0.82f);
+        ConfigureTextureSheetAnimation(
+            particles,
+            columns: 6,
+            rows: 6,
+            frameTravel: 0.68f);
+        particles.Play();
+    }
+
+    void CreateEmbers(Material material, float diameter)
+    {
+        ParticleSystem particles = CreateFallParticleSystem(
+            "MeteorEmbers",
+            material,
+            -Vector3.forward * diameter * 0.04f,
+            sortingFudge: -4f);
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = true;
+        main.duration = 1f;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.32f, 0.78f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.45f, 1.45f);
+        main.startSize = new ParticleSystem.MinMaxCurve(
+            diameter * 0.008f,
+            diameter * 0.028f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startColor = new ParticleSystem.MinMaxGradient(
+            new Color(1.8f, 0.72f, 0.09f, 1f),
+            new Color(1.2f, 0.045f, 0.004f, 0.85f));
+        main.gravityModifier = 0.28f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 96;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 1.5f;
+        emission.rateOverDistance = 2.8f;
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Sphere;
+        shape.radius = diameter * 0.22f;
+        shape.radiusThickness = 1f;
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        color.color = CreateEmberGradient();
+        ParticleSystem.NoiseModule noise = particles.noise;
+        noise.enabled = true;
+        noise.quality = ParticleSystemNoiseQuality.Low;
+        noise.strength = new ParticleSystem.MinMaxCurve(0.18f, 0.52f);
+        noise.frequency = 1.25f;
+        particles.Play();
+    }
+
+    void EmitLayeredSmoke(Vector3 from, Vector3 to)
+    {
+        if (denseSmoke == null || hotSmokeVariants.Count == 0)
+            return;
+
+        Vector3 delta = to - from;
+        float distance = delta.magnitude;
+        if (distance <= 0.0001f)
+            return;
+
+        Vector3 direction = delta / distance;
+        int safety = 0;
+        while (distanceUntilNextSmoke <= distance && safety++ < 16)
+        {
+            Vector3 center =
+                from + direction * distanceUntilNextSmoke;
+            float angle = emittedSmokeGroups * 2.399963f;
+            Vector3 lobeOffset =
+                (transform.right * Mathf.Cos(angle) +
+                 transform.up * Mathf.Sin(angle)) *
+                visualDiameter * 0.11f;
+
+            EmitSmokeAt(denseSmoke, center + lobeOffset);
+            EmitSmokeAt(denseSmoke, center - lobeOffset * 0.52f);
+
+            float redEmissionRoll = SmokeHash01(
+                emittedSmokeGroups * 7 + 3);
+            if (redEmissionRoll < 0.78f)
+            {
+                int variantIndex = Mathf.Min(
+                    hotSmokeVariants.Count - 1,
+                    Mathf.FloorToInt(
+                        SmokeHash01(emittedSmokeGroups * 11 + 5) *
+                        hotSmokeVariants.Count));
+                float offsetDirection = Mathf.Lerp(
+                    -0.28f,
+                    0.3f,
+                    SmokeHash01(emittedSmokeGroups * 13 + 7));
+                EmitSmokeAt(
+                    hotSmokeVariants[variantIndex],
+                    center + lobeOffset * offsetDirection);
+
+                if (hotSmokeVariants.Count > 1 &&
+                    SmokeHash01(emittedSmokeGroups * 17 + 9) < 0.2f)
+                {
+                    int secondVariant =
+                        (variantIndex + 1 + emittedSmokeGroups) %
+                        hotSmokeVariants.Count;
+                    EmitSmokeAt(
+                        hotSmokeVariants[secondVariant],
+                        center - lobeOffset * 0.24f);
+                }
+            }
+
+            emittedSmokeGroups++;
+            distanceUntilNextSmoke += smokeSpacing;
+        }
+
+        distanceUntilNextSmoke -= distance;
+    }
+
+    static void EmitSmokeAt(
+        ParticleSystem particles,
+        Vector3 worldPosition)
+    {
+        ParticleSystem.EmitParams parameters = new();
+        parameters.position = worldPosition;
+        particles.Emit(parameters, 1);
+    }
+
+    static float SmokeHash01(int value)
+    {
+        unchecked
+        {
+            uint hash = (uint)value + 0x9E3779B9u;
+            hash ^= hash >> 16;
+            hash *= 0x7FEB352Du;
+            hash ^= hash >> 15;
+            hash *= 0x846CA68Bu;
+            hash ^= hash >> 16;
+            return (hash & 0x00FFFFFFu) / 16777216f;
+        }
+    }
+
+    ParticleSystem CreateFallParticleSystem(
+        string objectName,
+        Material material,
+        Vector3 localPosition,
+        float sortingFudge)
+    {
+        GameObject particlesObject = new(objectName);
+        particlesObject.transform.SetParent(transform, false);
+        particlesObject.transform.localPosition = localPosition;
+        ParticleSystem particles =
+            particlesObject.AddComponent<ParticleSystem>();
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        ParticleSystemRenderer renderer =
+            particles.GetComponent<ParticleSystemRenderer>();
+        renderer.sharedMaterial = material;
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.sortMode = ParticleSystemSortMode.Distance;
+        renderer.sortingFudge = sortingFudge;
+        fallParticles.Add(particles);
+        return particles;
+    }
+
+    static void ConfigureTextureSheetAnimation(
+        ParticleSystem particles,
+        int columns,
+        int rows,
+        float frameTravel)
+    {
+        ParticleSystem.TextureSheetAnimationModule sheet =
+            particles.textureSheetAnimation;
+        sheet.enabled = true;
+        sheet.mode = ParticleSystemAnimationMode.Grid;
+        sheet.animation = ParticleSystemAnimationType.WholeSheet;
+        sheet.timeMode = ParticleSystemAnimationTimeMode.Lifetime;
+        sheet.numTilesX = Mathf.Max(1, columns);
+        sheet.numTilesY = Mathf.Max(1, rows);
+        sheet.cycleCount = 1;
+        sheet.startFrame = new ParticleSystem.MinMaxCurve(0f, 0.98f);
+        sheet.frameOverTime = new ParticleSystem.MinMaxCurve(
+            1f,
+            AnimationCurve.Linear(
+                0f,
+                0f,
+                1f,
+                Mathf.Clamp01(frameTravel)));
+    }
+
+    static Gradient CreateSmokeGradient()
+    {
+        Gradient gradient = new();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(
+                    new Color(0.22f, 0.16f, 0.15f),
+                    0f),
+                new GradientColorKey(
+                    new Color(0.12f, 0.075f, 0.07f),
+                    0.22f),
+                new GradientColorKey(
+                    new Color(0.052f, 0.036f, 0.038f),
+                    0.62f),
+                new GradientColorKey(
+                    new Color(0.022f, 0.02f, 0.024f),
+                    1f),
+            },
+            new[]
+            {
+                new GradientAlphaKey(0.88f, 0f),
+                new GradientAlphaKey(0.96f, 0.18f),
+                new GradientAlphaKey(0.8f, 0.72f),
+                new GradientAlphaKey(0f, 1f),
+            });
+        return gradient;
+    }
+
+    static Gradient CreateHotSmokeGradient(int style)
+    {
+        Color startColor;
+        Color middleColor;
+        Color coolingColor;
+        switch (style)
+        {
+            case 1:
+                startColor = new Color(1.35f, 0.038f, 0.005f);
+                middleColor = new Color(0.92f, 0.018f, 0.003f);
+                coolingColor = new Color(0.2f, 0.04f, 0.018f);
+                break;
+            case 2:
+                startColor = new Color(1.25f, 0.13f, 0.012f);
+                middleColor = new Color(0.86f, 0.052f, 0.006f);
+                coolingColor = new Color(0.16f, 0.045f, 0.025f);
+                break;
+            case 3:
+                startColor = new Color(1.5f, 0.025f, 0.012f);
+                middleColor = new Color(0.78f, 0.012f, 0.008f);
+                coolingColor = new Color(0.24f, 0.028f, 0.03f);
+                break;
+            default:
+                startColor = new Color(1.6f, 0.065f, 0.008f);
+                middleColor = new Color(1.15f, 0.025f, 0.004f);
+                coolingColor = new Color(0.26f, 0.055f, 0.027f);
+                break;
+        }
+
+        Gradient gradient = new();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(startColor, 0f),
+                new GradientColorKey(middleColor, 0.28f),
+                new GradientColorKey(coolingColor, 0.72f),
+                new GradientColorKey(
+                    new Color(0.045f, 0.024f, 0.024f),
+                    1f),
+            },
+            new[]
+            {
+                new GradientAlphaKey(0.98f, 0f),
+                new GradientAlphaKey(0.94f, 0.3f),
+                new GradientAlphaKey(0.62f, 0.78f),
+                new GradientAlphaKey(0f, 1f),
+            });
+        return gradient;
+    }
+
+    static Gradient CreateFireFadeGradient(float startingAlpha)
+    {
+        Gradient gradient = new();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(
+                    new Color(1.45f, 0.42f, 0.035f),
+                    0.38f),
+                new GradientColorKey(
+                    new Color(0.9f, 0.025f, 0.003f),
+                    1f),
+            },
+            new[]
+            {
+                new GradientAlphaKey(startingAlpha, 0f),
+                new GradientAlphaKey(startingAlpha * 0.72f, 0.62f),
+                new GradientAlphaKey(0f, 1f),
+            });
+        return gradient;
+    }
+
+    static Gradient CreateEmberGradient()
+    {
+        Gradient gradient = new();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(
+                    new Color(1.7f, 0.24f, 0.018f),
+                    0.45f),
+                new GradientColorKey(
+                    new Color(0.8f, 0.012f, 0.001f),
+                    1f),
+            },
+            new[]
+            {
+                new GradientAlphaKey(1f, 0f),
+                new GradientAlphaKey(0.82f, 0.52f),
+                new GradientAlphaKey(0f, 1f),
+            });
+        return gradient;
     }
 
     void BuildLight()
@@ -385,25 +1249,21 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         light.shadows = LightShadows.None;
     }
 
-    void ReleaseTrail()
+    void ReleaseFallEffects()
     {
-        if (trail != null)
+        foreach (ParticleSystem particles in fallParticles)
         {
-            trail.emitting = false;
-            trail.transform.SetParent(null, true);
-            Destroy(trail.gameObject, trail.time + 0.08f);
-            trail = null;
-        }
-
-        if (fireTail != null)
-        {
-            ParticleSystem.MainModule main = fireTail.main;
+            if (particles == null)
+                continue;
+            ParticleSystem.MainModule main = particles.main;
             float lifetime = main.startLifetime.constantMax;
-            fireTail.Stop(true, ParticleSystemStopBehavior.StopEmitting);
-            fireTail.transform.SetParent(null, true);
-            Destroy(fireTail.gameObject, lifetime + 0.1f);
-            fireTail = null;
+            particles.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            particles.transform.SetParent(null, true);
+            Destroy(particles.gameObject, lifetime + 0.12f);
         }
+        fallParticles.Clear();
+        denseSmoke = null;
+        hotSmokeVariants.Clear();
     }
 }
 

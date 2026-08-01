@@ -24,6 +24,44 @@ public static class SorceressPlaceholderSetup
         "Assets/Environment/MedCastle/Prefabs/SM_Rock9.prefab";
     const string MeteorCastClipPath =
         "Assets/Animations/Attack/Roar_Combo1Hands.anim";
+    const string MeteorVfxFolder =
+        "Assets/Sorceress/Resources/VFX/Meteor";
+    const string MeteorMaterialFolder = MeteorVfxFolder + "/Materials";
+    const string MeteorTextureFolder = MeteorVfxFolder + "/Textures";
+    const string MeteorImportedTextureFolder =
+        MeteorVfxFolder + "/Imported/P_Fire_Big/Textures";
+    const string MeteorRockTexturePath =
+        MeteorTextureFolder + "/T_MeteorRock_Generated.png";
+    const string MeteorSmokeTexturePath =
+        MeteorImportedTextureFolder + "/T_Smoke_A.png";
+    const string MeteorFireTexturePath =
+        MeteorImportedTextureFolder + "/T_Fire_F.png";
+    const string MeteorEmberTexturePath =
+        MeteorImportedTextureFolder + "/T_Flare_A.png";
+    const string MeteorSmokeGTexturePath =
+        MeteorImportedTextureFolder + "/T_Smoke_G.png";
+    const string MeteorSmokeWispTexturePath =
+        MeteorImportedTextureFolder + "/T_Smoke_Wisp.png";
+    const string MeteorSmokePuffTexturePath =
+        MeteorImportedTextureFolder + "/T_Smoke_Puff_color.exr";
+    const string MeteorRockMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_Rock.mat";
+    const string MeteorCoreMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_Core.mat";
+    const string MeteorShellMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_Shell.mat";
+    const string MeteorSmokeMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_Smoke.mat";
+    const string MeteorFireMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_Fire.mat";
+    const string MeteorEmberMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_Ember.mat";
+    const string MeteorSmokeGMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_Smoke_G.mat";
+    const string MeteorSmokeWispMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_Smoke_Wisp.mat";
+    const string MeteorSmokePuffMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_Smoke_Puff.mat";
     const string PlaceholderAssetFolder =
         "Assets/Sorceress/Prefabs/Placeholder";
     const string FireBoltAssetFolder =
@@ -59,6 +97,12 @@ public static class SorceressPlaceholderSetup
         "NAN2026/VFX/SorceressFireBolt";
     const string FireBoltTrailShaderName =
         "NAN2026/VFX/SorceressFireBoltTrail";
+    const string MeteorRockShaderName =
+        "NAN2026/VFX/SorceressMeteorRock";
+    const string MeteorSmokeShaderName =
+        "NAN2026/VFX/SorceressMeteorSmoke";
+    const string MeteorAdditiveShaderName =
+        "NAN2026/VFX/SorceressMeteorAdditive";
     const float WarriorVisualGroundOffset = -0.96445894f;
 
     [MenuItem("NAN2026/Characters/Build Sorceress Placeholder")]
@@ -106,11 +150,20 @@ public static class SorceressPlaceholderSetup
 
         EnsureFolder(PlaceholderAssetFolder);
         EnsureFolder(FireBoltAssetFolder);
+        EnsureFolder(MeteorMaterialFolder);
+        ConfigureMeteorTextureImporters();
         Material coreMaterial = CreateFireBoltCoreMaterial();
         Material shellMaterial = CreateFireBoltShellMaterial();
         Material trailMaterial = CreateFireBoltTrailMaterial();
         Material projectileTrailMaterial =
             CreateFireBoltProjectileTrailMaterial();
+        Material meteorRockMaterial = CreateMeteorRockMaterial();
+        Material meteorCoreMaterial = CreateMeteorCoreMaterial();
+        Material meteorShellMaterial = CreateMeteorShellMaterial();
+        Material meteorSmokeMaterial = CreateMeteorSmokeMaterial();
+        CreateMeteorSmokeVariantMaterials();
+        Material meteorFireMaterial = CreateMeteorFireMaterial();
+        Material meteorEmberMaterial = CreateMeteorEmberMaterial();
         GameObject burningHitPrefab =
             AssetDatabase.LoadAssetAtPath<GameObject>(
                 VefectsBurningHitPrefabPath);
@@ -160,10 +213,13 @@ public static class SorceressPlaceholderSetup
             ConfigureMeteor(
                 instance,
                 meteorRockFilter.sharedMesh,
-                meteorRockRenderer.sharedMaterial,
-                coreMaterial,
-                shellMaterial,
-                trailMaterial);
+                meteorRockMaterial,
+                meteorCoreMaterial,
+                meteorShellMaterial,
+                trailMaterial,
+                meteorSmokeMaterial,
+                meteorFireMaterial,
+                meteorEmberMaterial);
             ConfigureChainLightning(instance);
             ConfigureIceNova(instance);
 
@@ -208,6 +264,18 @@ public static class SorceressPlaceholderSetup
 
     static int RemoveWarriorSkillComponents(GameObject root)
     {
+        MonoBehaviour[] dependentAudio =
+            root.GetComponentsInChildren<MonoBehaviour>(true);
+        foreach (MonoBehaviour behaviour in dependentAudio)
+        {
+            if (behaviour is PlayerAttackAudio or
+                PlayerSkillAudio or
+                PlayerVoiceAudio)
+            {
+                UnityEngine.Object.DestroyImmediate(behaviour);
+            }
+        }
+
         MonoBehaviour[] behaviours =
             root.GetComponentsInChildren<MonoBehaviour>(true);
         int removed = 0;
@@ -288,7 +356,10 @@ public static class SorceressPlaceholderSetup
         Material meteorRockMaterial,
         Material coreMaterial,
         Material shellMaterial,
-        Material trailMaterial)
+        Material trailMaterial,
+        Material smokeMaterial,
+        Material meteorFireMaterial,
+        Material emberMaterial)
     {
         SorceressMeteorSkill skill =
             root.GetComponent<SorceressMeteorSkill>();
@@ -300,7 +371,10 @@ public static class SorceressPlaceholderSetup
             meteorRockMaterial,
             coreMaterial,
             shellMaterial,
-            trailMaterial);
+            trailMaterial,
+            smokeMaterial,
+            meteorFireMaterial,
+            emberMaterial);
         EditorUtility.SetDirty(skill);
     }
 
@@ -484,6 +558,387 @@ public static class SorceressPlaceholderSetup
         material.SetFloat("_FlowSpeed", 0.8f);
         material.SetFloat("_FlowTiling", 1.65f);
         material.SetFloat("_FlowStrength", 0.85f);
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    static void ConfigureMeteorTextureImporters()
+    {
+        ConfigureMeteorTextureImporter(
+            MeteorRockTexturePath,
+            TextureWrapMode.Repeat,
+            anisoLevel: 4,
+            useSourceAlpha: false,
+            sRgb: true,
+            maxTextureSize: 1024,
+            webGlMaxTextureSize: 1024,
+            compression: TextureImporterCompression.CompressedHQ);
+        ConfigureMeteorTextureImporter(
+            MeteorSmokeTexturePath,
+            TextureWrapMode.Clamp,
+            anisoLevel: 0,
+            useSourceAlpha: true,
+            sRgb: true,
+            maxTextureSize: 4096,
+            webGlMaxTextureSize: 2048,
+            compression: TextureImporterCompression.CompressedHQ);
+        ConfigureMeteorTextureImporter(
+            MeteorFireTexturePath,
+            TextureWrapMode.Clamp,
+            anisoLevel: 0,
+            useSourceAlpha: false,
+            sRgb: true,
+            maxTextureSize: 512,
+            webGlMaxTextureSize: 512,
+            compression: TextureImporterCompression.CompressedHQ);
+        ConfigureMeteorTextureImporter(
+            MeteorEmberTexturePath,
+            TextureWrapMode.Clamp,
+            anisoLevel: 0,
+            useSourceAlpha: false,
+            sRgb: true,
+            maxTextureSize: 128,
+            webGlMaxTextureSize: 128,
+            compression: TextureImporterCompression.CompressedHQ);
+        ConfigureMeteorTextureImporter(
+            MeteorSmokeGTexturePath,
+            TextureWrapMode.Clamp,
+            anisoLevel: 0,
+            useSourceAlpha: true,
+            sRgb: true,
+            maxTextureSize: 2048,
+            webGlMaxTextureSize: 1024,
+            compression: TextureImporterCompression.CompressedHQ);
+        ConfigureMeteorTextureImporter(
+            MeteorSmokeWispTexturePath,
+            TextureWrapMode.Clamp,
+            anisoLevel: 0,
+            useSourceAlpha: true,
+            sRgb: true,
+            maxTextureSize: 1024,
+            webGlMaxTextureSize: 1024,
+            compression: TextureImporterCompression.CompressedHQ);
+        ConfigureMeteorTextureImporter(
+            MeteorSmokePuffTexturePath,
+            TextureWrapMode.Clamp,
+            anisoLevel: 0,
+            useSourceAlpha: true,
+            sRgb: false,
+            maxTextureSize: 1024,
+            webGlMaxTextureSize: 1024,
+            compression: TextureImporterCompression.Uncompressed);
+    }
+
+    static void ConfigureMeteorTextureImporter(
+        string assetPath,
+        TextureWrapMode wrapMode,
+        int anisoLevel,
+        bool useSourceAlpha,
+        bool sRgb,
+        int maxTextureSize,
+        int webGlMaxTextureSize,
+        TextureImporterCompression compression)
+    {
+        TextureImporter importer =
+            AssetImporter.GetAtPath(assetPath) as TextureImporter;
+        if (importer == null)
+        {
+            throw new InvalidOperationException(
+                $"Generated Meteor texture was not found at {assetPath}.");
+        }
+
+        bool changed = false;
+        changed |= SetIfDifferent(
+            importer.textureType,
+            TextureImporterType.Default,
+            value => importer.textureType = value);
+        changed |= SetIfDifferent(
+            importer.textureShape,
+            TextureImporterShape.Texture2D,
+            value => importer.textureShape = value);
+        changed |= SetIfDifferent(
+            importer.wrapMode,
+            wrapMode,
+            value => importer.wrapMode = value);
+        changed |= SetIfDifferent(
+            importer.filterMode,
+            FilterMode.Trilinear,
+            value => importer.filterMode = value);
+        changed |= SetIfDifferent(
+            importer.alphaSource,
+            useSourceAlpha
+                ? TextureImporterAlphaSource.FromInput
+                : TextureImporterAlphaSource.None,
+            value => importer.alphaSource = value);
+        changed |= SetIfDifferent(
+            importer.alphaIsTransparency,
+            false,
+            value => importer.alphaIsTransparency = value);
+        changed |= SetIfDifferent(
+            importer.anisoLevel,
+            anisoLevel,
+            value => importer.anisoLevel = value);
+        if (importer.sRGBTexture != sRgb)
+        {
+            importer.sRGBTexture = sRgb;
+            changed = true;
+        }
+        if (!importer.mipmapEnabled)
+        {
+            importer.mipmapEnabled = true;
+            changed = true;
+        }
+        if (importer.isReadable)
+        {
+            importer.isReadable = false;
+            changed = true;
+        }
+        if (importer.maxTextureSize != maxTextureSize)
+        {
+            importer.maxTextureSize = maxTextureSize;
+            changed = true;
+        }
+        if (importer.textureCompression != compression)
+        {
+            importer.textureCompression = compression;
+            changed = true;
+        }
+
+        TextureImporterPlatformSettings webGlSettings =
+            importer.GetPlatformTextureSettings("WebGL");
+        bool overrideWebGl = webGlMaxTextureSize < maxTextureSize;
+        if (webGlSettings.overridden != overrideWebGl ||
+            webGlSettings.maxTextureSize != webGlMaxTextureSize ||
+            webGlSettings.textureCompression != compression)
+        {
+            webGlSettings.overridden = overrideWebGl;
+            webGlSettings.maxTextureSize = webGlMaxTextureSize;
+            webGlSettings.textureCompression = compression;
+            importer.SetPlatformTextureSettings(webGlSettings);
+            changed = true;
+        }
+
+        if (changed)
+            importer.SaveAndReimport();
+    }
+
+    static bool SetIfDifferent<T>(
+        T current,
+        T expected,
+        Action<T> setter)
+    {
+        if (Equals(current, expected))
+            return false;
+        setter(expected);
+        return true;
+    }
+
+    static Material CreateMeteorRockMaterial()
+    {
+        Material material = CreateOrLoadMaterial(
+            MeteorRockMaterialPath,
+            MeteorRockShaderName);
+        material.SetTexture(
+            "_BaseMap",
+            LoadRequiredTexture(MeteorRockTexturePath));
+        material.SetColor(
+            "_RockTint",
+            new Color(0.52f, 0.42f, 0.4f, 1f));
+        material.SetColor(
+            "_LavaTint",
+            new Color(1.55f, 0.055f, 0.006f, 1f));
+        material.SetFloat("_EmissionIntensity", 3.4f);
+        material.SetFloat("_HeatThreshold", 0.38f);
+        material.SetFloat("_FlickerAmount", 0.08f);
+        material.SetFloat("_FlickerSpeed", 5.5f);
+        material.SetFloat("_RockTiling", 0.72f);
+        material.SetFloat("_TriplanarSharpness", 5f);
+        material.SetFloat("_AmbientStrength", 0.2f);
+        material.SetFloat("_CavityStrength", 0.42f);
+        material.SetFloat("_Roughness", 0.78f);
+        material.SetFloat("_RimStrength", 0.14f);
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    static Material CreateMeteorCoreMaterial()
+    {
+        Material material = CreateOrLoadMaterial(
+            MeteorCoreMaterialPath,
+            FireBoltShaderName);
+        material.SetTexture(
+            "_NoiseTex",
+            LoadRequiredTexture(GeneratedFireNoiseTexturePath));
+        material.SetColor(
+            "_CoreColor",
+            new Color(2.4f, 0.035f, 0.002f, 1f));
+        material.SetColor(
+            "_EdgeColor",
+            new Color(1.15f, 0.018f, 0.003f, 1f));
+        material.SetFloat("_Intensity", 0.82f);
+        material.SetFloat("_Opacity", 0.72f);
+        material.SetFloat("_NoiseScale", 9f);
+        material.SetFloat("_NoiseStrength", 0.28f);
+        material.SetFloat("_ScrollSpeed", 2.6f);
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    static Material CreateMeteorShellMaterial()
+    {
+        Material material = CreateOrLoadMaterial(
+            MeteorShellMaterialPath,
+            FireBoltShaderName);
+        material.SetTexture(
+            "_NoiseTex",
+            LoadRequiredTexture(GeneratedFireNoiseTexturePath));
+        material.SetColor(
+            "_CoreColor",
+            new Color(1.6f, 0.055f, 0.006f, 1f));
+        material.SetColor(
+            "_EdgeColor",
+            new Color(0.75f, 0.008f, 0.003f, 1f));
+        material.SetFloat("_Intensity", 0.65f);
+        material.SetFloat("_Opacity", 0.28f);
+        material.SetFloat("_NoiseScale", 14f);
+        material.SetFloat("_NoiseStrength", 0.5f);
+        material.SetFloat("_ScrollSpeed", -3.2f);
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    static Material CreateMeteorSmokeMaterial()
+    {
+        Material material = CreateOrLoadMaterial(
+            MeteorSmokeMaterialPath,
+            MeteorSmokeShaderName);
+        material.SetTexture(
+            "_BaseMap",
+            LoadRequiredTexture(MeteorSmokeTexturePath));
+        material.SetColor("_TintColor", Color.white);
+        material.SetFloat("_Brightness", 1f);
+        material.SetFloat("_Opacity", 1.24f);
+        material.SetFloat("_AlphaCutoff", 0.008f);
+        material.SetFloat("_Softness", 0.055f);
+        material.SetFloat("_MaskFromLuminance", 0f);
+        material.SetColor(
+            "_HeatColor",
+            new Color(2.4f, 0.035f, 0.002f, 1f));
+        material.SetFloat("_HeatIntensity", 2.15f);
+        material.SetFloat("_HeatThreshold", 0.18f);
+        material.SetFloat("_EmbeddedHeat", 0.32f);
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    static void CreateMeteorSmokeVariantMaterials()
+    {
+        CreateMeteorSmokeVariantMaterial(
+            MeteorSmokeGMaterialPath,
+            MeteorSmokeGTexturePath,
+            brightness: 1.4f,
+            opacity: 1.35f,
+            alphaCutoff: 0.004f,
+            softness: 0.045f,
+            heatColor: new Color(2.15f, 0.03f, 0.002f, 1f),
+            heatIntensity: 1.85f,
+            heatThreshold: 0.18f,
+            embeddedHeat: 0.28f,
+            maskFromLuminance: false);
+        CreateMeteorSmokeVariantMaterial(
+            MeteorSmokeWispMaterialPath,
+            MeteorSmokeWispTexturePath,
+            brightness: 1f,
+            opacity: 1.3f,
+            alphaCutoff: 0.003f,
+            softness: 0.04f,
+            heatColor: new Color(2.1f, 0.03f, 0.002f, 1f),
+            heatIntensity: 1.95f,
+            heatThreshold: 0.18f,
+            embeddedHeat: 0.24f,
+            maskFromLuminance: false);
+        CreateMeteorSmokeVariantMaterial(
+            MeteorSmokePuffMaterialPath,
+            MeteorSmokePuffTexturePath,
+            brightness: 0.8f,
+            opacity: 1.05f,
+            alphaCutoff: 0.002f,
+            softness: 0.035f,
+            heatColor: new Color(1.8f, 0.025f, 0.0015f, 1f),
+            heatIntensity: 1.35f,
+            heatThreshold: 0.2f,
+            embeddedHeat: 0.18f,
+            maskFromLuminance: true);
+    }
+
+    static void CreateMeteorSmokeVariantMaterial(
+        string materialPath,
+        string texturePath,
+        float brightness,
+        float opacity,
+        float alphaCutoff,
+        float softness,
+        Color heatColor,
+        float heatIntensity,
+        float heatThreshold,
+        float embeddedHeat,
+        bool maskFromLuminance)
+    {
+        Material material = CreateOrLoadMaterial(
+            materialPath,
+            MeteorSmokeShaderName);
+        material.SetTexture(
+            "_BaseMap",
+            LoadRequiredTexture(texturePath));
+        material.SetColor("_TintColor", Color.white);
+        material.SetFloat("_Brightness", brightness);
+        material.SetFloat("_Opacity", opacity);
+        material.SetFloat("_AlphaCutoff", alphaCutoff);
+        material.SetFloat("_Softness", softness);
+        material.SetFloat(
+            "_MaskFromLuminance",
+            maskFromLuminance ? 1f : 0f);
+        material.SetColor("_HeatColor", heatColor);
+        material.SetFloat("_HeatIntensity", heatIntensity);
+        material.SetFloat("_HeatThreshold", heatThreshold);
+        material.SetFloat("_EmbeddedHeat", embeddedHeat);
+        EditorUtility.SetDirty(material);
+    }
+
+    static Material CreateMeteorFireMaterial()
+    {
+        Material material = CreateOrLoadMaterial(
+            MeteorFireMaterialPath,
+            MeteorAdditiveShaderName);
+        material.SetTexture(
+            "_BaseMap",
+            LoadRequiredTexture(MeteorFireTexturePath));
+        material.SetColor(
+            "_TintColor",
+            new Color(1.15f, 0.72f, 0.42f, 1f));
+        material.SetFloat("_Intensity", 1.65f);
+        material.SetFloat("_Opacity", 0.9f);
+        material.SetFloat("_BlackCutoff", 0.01f);
+        material.SetFloat("_Softness", 0.09f);
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    static Material CreateMeteorEmberMaterial()
+    {
+        Material material = CreateOrLoadMaterial(
+            MeteorEmberMaterialPath,
+            MeteorAdditiveShaderName);
+        material.SetTexture(
+            "_BaseMap",
+            LoadRequiredTexture(MeteorEmberTexturePath));
+        material.SetColor(
+            "_TintColor",
+            new Color(1.55f, 0.26f, 0.018f, 1f));
+        material.SetFloat("_Intensity", 2.8f);
+        material.SetFloat("_Opacity", 0.82f);
+        material.SetFloat("_BlackCutoff", 0.025f);
+        material.SetFloat("_Softness", 0.08f);
         EditorUtility.SetDirty(material);
         return material;
     }
