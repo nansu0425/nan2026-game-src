@@ -40,8 +40,24 @@
     generate-skin-import-play round trip to diagnose. Skip only to inspect a mesh
     you already know is off.
 
+.PARAMETER FitPose
+    Move the arms onto the donor's A-pose before the gate looks at them, using the
+    donor's own joints (pose_fit.py). Off by default so a run says plainly whether
+    the mesh arrived in the right pose or was put there.
+
+    Expect to need it. This step used to be refused on the grounds that "the mesh
+    has no rig to rotate" and that the pose is fixed at the concept and generation
+    steps -- and monk v2 tested that: the prompt was rewritten from the v1
+    measurement and thirteen concepts were generated. Palm angle came down from
+    83 to 30 degrees; hand depth, which is the one that comes from the UE A-pose
+    bending the elbow 141 degrees, went 15.2 cm to 13.3 against a 6 cm limit. An
+    image generator does not draw that elbow. The candidate has no rig but the
+    donor does, so its arms can be moved there directly.
+
 .EXAMPLE
     .\Pipeline\prep.ps1 -Source ..\..\tmp\Monk.glb -Out ..\..\tmp\Monk_prep.fbx -TextureDir ..\..\tmp
+.EXAMPLE
+    .\Pipeline\prep.ps1 -Source Monk_v2.glb -Out tmp\Monk_v3_prep.fbx -FitPose
 #>
 [CmdletBinding()]
 param(
@@ -52,6 +68,7 @@ param(
     [string]$TextureDir,
     [string]$TextureName = "BaseColor",
     [switch]$SkipPoseGate,
+    [switch]$FitPose,
     [string]$BlenderExe
 )
 
@@ -93,6 +110,27 @@ if (-not ($prep | Select-String -Pattern "^PREP_OK") -or -not (Test-Path $Out)) 
     throw "mesh prep did not produce $Out"
 }
 Write-Host "OK -- prepared: $Out" -ForegroundColor Green
+
+# --- Arms onto the donor's A-pose. Between alignment and the gate on purpose: the
+#     fit needs the mesh already in the donor's frame, and the gate has to judge
+#     what will actually be skinned.
+if ($FitPose) {
+    Write-Host "== fit arms to donor A-pose" -ForegroundColor Cyan
+    $fitted = Join-Path (Split-Path -Parent $Out) ("_fit_" + (Split-Path -Leaf $Out))
+    $fit = & $blender -b --factory-startup --python (Join-Path $ScriptsDir "pose_fit.py") `
+                      -- $Donor $Out $fitted 2>&1
+    $fit | Select-String -Pattern "^FIT " | ForEach-Object { Write-Host "  $_" -ForegroundColor Gray }
+    if (-not ($fit | Select-String -Pattern "^FIT_OK") -or -not (Test-Path $fitted)) {
+        $fit | Select-Object -Last 25 | ForEach-Object { Write-Host "   $_" -ForegroundColor DarkGray }
+        throw "pose fit did not produce $fitted"
+    }
+    $fitJson = Join-Path (Split-Path -Parent $Out) "pose_fit.json"
+    ($fit | Select-String -Pattern "^FIT_JSON " | Select-Object -First 1) -replace "^FIT_JSON ", "" |
+        Set-Content -Path $fitJson -Encoding utf8
+    Move-Item -Path $fitted -Destination $Out -Force
+    Write-Host "  report: $fitJson" -ForegroundColor Gray
+    Write-Host "OK -- fitted: $Out" -ForegroundColor Green
+}
 
 # --- A-pose match. Runs on the prepared FBX, because the depth check only means
 #     something once the mesh sits in the donor's frame.
