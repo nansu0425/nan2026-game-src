@@ -85,7 +85,7 @@ public static class MixamoClipRetarget
 
     /// <summary>
     /// Keyframe reduction tolerance. Baking every source frame onto every curve
-    /// produced 120 MB of YAML for these twenty clips, against 29 MB for every
+    /// produced 120 MB of YAML for these twenty clips, against 42.3 MB for every
     /// `.anim` already in the repository -- most of it spent on bones that do not
     /// move (a locomotion clip barely animates the fingers, and each one still
     /// cost 228 keys x 4 components).
@@ -102,8 +102,8 @@ public static class MixamoClipRetarget
     /// budget is spent at whatever radius the bone happens to have, and the eleven
     /// joints between the hips and a fingertip each spend theirs over the full
     /// 0.75 m. So each bone instead gets the angle that puts <see
-    /// cref="ReachErrorBudgetM"/> at the far end of its own subtree -- 0.08 deg for
-    /// the hips, several degrees for a finger joint. That both bounds the error
+    /// cref="ReachErrorBudgetM"/> at the far end of its own subtree -- 0.06 deg at
+    /// the hips, 4.5 at a fingertip joint. That both bounds the error
     /// where it is visible and spends keys where they matter, since thirty of the
     /// fifty-two bones are finger joints that barely move in a locomotion clip.
     /// </summary>
