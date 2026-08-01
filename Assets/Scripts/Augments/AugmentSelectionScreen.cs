@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
@@ -73,29 +72,6 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
 
         RestorePlaceholder();
         RestorePlayerInput();
-    }
-
-    void Update()
-    {
-        if (!IsVisible || Keyboard.current == null || VisibleCardCount == 0)
-            return;
-
-        if (Keyboard.current.aKey.wasPressedThisFrame ||
-            Keyboard.current.leftArrowKey.wasPressedThisFrame)
-        {
-            MoveSelection(-1);
-        }
-        else if (Keyboard.current.dKey.wasPressedThisFrame ||
-                 Keyboard.current.rightArrowKey.wasPressedThisFrame)
-        {
-            MoveSelection(1);
-        }
-
-        if (Keyboard.current.enterKey.wasPressedThisFrame ||
-            Keyboard.current.numpadEnterKey.wasPressedThisFrame)
-        {
-            ChooseSelected();
-        }
     }
 
     public void Show()
@@ -178,9 +154,37 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
                 OnCardChosen);
         }
 
+        ConfigureNavigation(offers.Count);
+
         emptyMessage.gameObject.SetActive(offers.Count == 0);
         if (offers.Count > 0)
             SelectCard(Mathf.Clamp(selectedIndex, 0, offers.Count - 1));
+    }
+
+    void ConfigureNavigation(int activeCardCount)
+    {
+        activeCardCount = Mathf.Clamp(activeCardCount, 0, cards.Count);
+        for (int index = 0; index < cards.Count; index++)
+        {
+            Button button = cards[index].Button;
+            Navigation navigation = button.navigation;
+            if (index >= activeCardCount || activeCardCount <= 0)
+            {
+                navigation.mode = Navigation.Mode.None;
+            }
+            else
+            {
+                navigation.mode = Navigation.Mode.Explicit;
+                navigation.selectOnLeft =
+                    cards[(index - 1 + activeCardCount) % activeCardCount]
+                        .Button;
+                navigation.selectOnRight =
+                    cards[(index + 1) % activeCardCount].Button;
+                navigation.selectOnUp = null;
+                navigation.selectOnDown = null;
+            }
+            button.navigation = navigation;
+        }
     }
 
     void OnCardChosen(AugmentDefinition definition)
@@ -337,9 +341,6 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         Image background = card.GetComponent<Image>();
         Button button = card.AddComponent<Button>();
         button.targetGraphic = background;
-        Navigation navigation = button.navigation;
-        navigation.mode = Navigation.Mode.None;
-        button.navigation = navigation;
         ColorBlock colors = button.colors;
         colors.normalColor = Color.white;
         colors.highlightedColor = new Color(1.08f, 1.08f, 1.08f, 1f);
