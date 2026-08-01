@@ -47,7 +47,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
 
     [Header("Visuals")]
     [SerializeField] LayerMask groundLayers = 1 << 6;
-    [SerializeField, Min(0.5f)] float firstStrikeHeight = 6f;
+    [SerializeField, Min(0.5f)] float firstStrikeHeight = 12f;
     [SerializeField, Min(0.01f)] float boltWidth = 0.72f;
     [SerializeField, Min(1f)] float projectileSpeed = 43.4f;
     [SerializeField, Min(0.1f)] float projectileSegmentLength = 5.2f;
