@@ -1,0 +1,116 @@
+using System;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+[DisallowMultipleComponent]
+public sealed class AugmentCardView : MonoBehaviour,
+    IPointerEnterHandler,
+    ISelectHandler
+{
+    Button button;
+    Image background;
+    Outline outline;
+    Text categoryText;
+    Text emblemText;
+    Text titleText;
+    Text descriptionText;
+    Text stackText;
+    Text skillBadgeText;
+
+    AugmentDefinition definition;
+    Color baseBackground;
+    Color categoryColor;
+    Action<AugmentDefinition> selected;
+
+    public event Action<AugmentCardView> Focused;
+
+    public Button Button => button;
+    public AugmentDefinition Definition => definition;
+    public bool HasDefinition => definition != null;
+
+    public void Configure(
+        Button cardButton,
+        Image cardBackground,
+        Outline cardOutline,
+        Text categoryLabel,
+        Text emblem,
+        Text title,
+        Text description,
+        Text stack,
+        Text skillBadge)
+    {
+        button = cardButton;
+        background = cardBackground;
+        outline = cardOutline;
+        categoryText = categoryLabel;
+        emblemText = emblem;
+        titleText = title;
+        descriptionText = description;
+        stackText = stack;
+        skillBadgeText = skillBadge;
+    }
+
+    public void Bind(
+        AugmentDefinition augment,
+        int currentStack,
+        Action<AugmentDefinition> onSelected)
+    {
+        definition = augment;
+        selected = onSelected;
+        gameObject.SetActive(definition != null);
+        if (definition == null)
+            return;
+
+        categoryColor = definition.CategoryColor;
+        baseBackground = Color.Lerp(
+            new Color(0.035f, 0.026f, 0.025f, 1f),
+            categoryColor,
+            0.16f);
+        background.color = baseBackground;
+        outline.effectColor =
+            new Color(categoryColor.r, categoryColor.g, categoryColor.b, 0.82f);
+        categoryText.text = definition.CategoryLabel;
+        categoryText.color = categoryColor;
+        emblemText.text = definition.Emblem;
+        emblemText.color = categoryColor;
+        titleText.text = definition.DisplayName.ToUpperInvariant();
+        descriptionText.text = definition.Description;
+        stackText.text = $"STACK {currentStack} / {definition.MaxStack}";
+        skillBadgeText.text = definition.TargetSkill switch
+        {
+            AugmentTargetSkill.Q => "Q",
+            AugmentTargetSkill.E => "E",
+            _ => string.Empty,
+        };
+        skillBadgeText.gameObject.SetActive(
+            definition.TargetSkill != AugmentTargetSkill.None);
+
+        button.onClick.RemoveAllListeners();
+        button.onClick.AddListener(() => selected?.Invoke(definition));
+        SetSelected(false);
+    }
+
+    public void SetSelected(bool value)
+    {
+        if (definition == null)
+            return;
+
+        outline.effectDistance = value
+            ? new Vector2(5f, -5f)
+            : new Vector2(2f, -2f);
+        background.color = value
+            ? Color.Lerp(baseBackground, categoryColor, 0.16f)
+            : baseBackground;
+    }
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        Focused?.Invoke(this);
+    }
+
+    public void OnSelect(BaseEventData eventData)
+    {
+        Focused?.Invoke(this);
+    }
+}
