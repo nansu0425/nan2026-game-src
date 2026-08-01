@@ -6,8 +6,11 @@ Unity 프로젝트가 쓰는 **UE mannequin skeleton**(규칙 9)을 상대로, U
 | --- | --- | --- | --- |
 | **Retarget** | FBX 애니메이션을 표준 skeleton 으로 리타게팅해 Unity 가 Generic 으로 읽을 FBX 로 내보낸다 | `.\Pipeline\run.ps1` | [Pipeline/README.md](Pipeline/README.md) |
 | **Skinning** | 리깅 없는 메시를 표준 skeleton 에 스키닝한다. 그리고 그 결과를 ground truth 와 비교한다 | `.\Pipeline\skin.ps1` | [Pipeline/SKINNING.md](Pipeline/SKINNING.md) |
+| **Look** | 리깅된 FBX 를 클립을 먹여 렌더한다. 여러 개를 주면 같은 카메라로 A/B 시트 한 장을 낸다 | `.\Pipeline\look.ps1` | [Pipeline/LOOK.md](Pipeline/LOOK.md) |
 
-두 도구를 어떤 순서로 쓰는지는 [`Documentation/CHARACTER_PIPELINE.md`](../../Documentation/CHARACTER_PIPELINE.md) 가 답합니다. 여기는 **도구의 사용법과 내부 동작**만 담습니다.
+이 도구들을 어떤 순서로 쓰는지는 [`Documentation/CHARACTER_PIPELINE.md`](../../Documentation/CHARACTER_PIPELINE.md) 가 답합니다. 여기는 **도구의 사용법과 내부 동작**만 담습니다.
+
+> **Look 은 UE 를 쓰지 않습니다** — Blender 만 필요하고 `.uproject` 에 의존하지 않으므로, 아래 "전제" 의 UE 5.8 요구가 이 도구에는 적용되지 않습니다. 나머지 둘과 달리 **판정 도구가 아니라 관찰 도구**입니다: 수치 게이트가 구조적으로 못 보는 것(bind pose 에 구워진 손상)을 사람이 보게 하는 것이 목적입니다.
 
 ## 왜 한 .uproject 를 공유하는가
 
