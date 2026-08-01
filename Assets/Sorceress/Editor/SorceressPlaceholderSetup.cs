@@ -32,6 +32,8 @@ public static class SorceressPlaceholderSetup
         MeteorVfxFolder + "/Imported/P_Fire_Big/Textures";
     const string MeteorRockTexturePath =
         MeteorTextureFolder + "/T_MeteorRock_Generated.png";
+    const string MeteorMagicCircleTexturePath =
+        MeteorTextureFolder + "/T_MeteorMagicCircle_Generated.png";
     const string MeteorSmokeTexturePath =
         MeteorImportedTextureFolder + "/T_Smoke_A.png";
     const string MeteorFireTexturePath =
@@ -42,14 +44,14 @@ public static class SorceressPlaceholderSetup
         MeteorImportedTextureFolder + "/T_Smoke_G.png";
     const string MeteorSmokeWispTexturePath =
         MeteorImportedTextureFolder + "/T_Smoke_Wisp.png";
-    const string MeteorSmokePuffTexturePath =
-        MeteorImportedTextureFolder + "/T_Smoke_Puff_color.exr";
     const string MeteorRockMaterialPath =
         MeteorMaterialFolder + "/M_SorceressMeteor_Rock.mat";
     const string MeteorCoreMaterialPath =
         MeteorMaterialFolder + "/M_SorceressMeteor_Core.mat";
     const string MeteorShellMaterialPath =
         MeteorMaterialFolder + "/M_SorceressMeteor_Shell.mat";
+    const string MeteorMagicCircleMaterialPath =
+        MeteorMaterialFolder + "/M_SorceressMeteor_MagicCircle.mat";
     const string MeteorSmokeMaterialPath =
         MeteorMaterialFolder + "/M_SorceressMeteor_Smoke.mat";
     const string MeteorFireMaterialPath =
@@ -60,8 +62,6 @@ public static class SorceressPlaceholderSetup
         MeteorMaterialFolder + "/M_SorceressMeteor_Smoke_G.mat";
     const string MeteorSmokeWispMaterialPath =
         MeteorMaterialFolder + "/M_SorceressMeteor_Smoke_Wisp.mat";
-    const string MeteorSmokePuffMaterialPath =
-        MeteorMaterialFolder + "/M_SorceressMeteor_Smoke_Puff.mat";
     const string PlaceholderAssetFolder =
         "Assets/Sorceress/Prefabs/Placeholder";
     const string FireBoltAssetFolder =
@@ -103,6 +103,8 @@ public static class SorceressPlaceholderSetup
         "NAN2026/VFX/SorceressMeteorSmoke";
     const string MeteorAdditiveShaderName =
         "NAN2026/VFX/SorceressMeteorAdditive";
+    const string MeteorMagicCircleShaderName =
+        "NAN2026/VFX/SorceressMeteorMagicCircle";
     const float WarriorVisualGroundOffset = -0.96445894f;
 
     [MenuItem("NAN2026/Characters/Build Sorceress Placeholder")]
@@ -154,12 +156,13 @@ public static class SorceressPlaceholderSetup
         ConfigureMeteorTextureImporters();
         Material coreMaterial = CreateFireBoltCoreMaterial();
         Material shellMaterial = CreateFireBoltShellMaterial();
-        Material trailMaterial = CreateFireBoltTrailMaterial();
         Material projectileTrailMaterial =
             CreateFireBoltProjectileTrailMaterial();
         Material meteorRockMaterial = CreateMeteorRockMaterial();
         Material meteorCoreMaterial = CreateMeteorCoreMaterial();
         Material meteorShellMaterial = CreateMeteorShellMaterial();
+        Material meteorMagicCircleMaterial =
+            CreateMeteorMagicCircleMaterial();
         Material meteorSmokeMaterial = CreateMeteorSmokeMaterial();
         CreateMeteorSmokeVariantMaterials();
         Material meteorFireMaterial = CreateMeteorFireMaterial();
@@ -214,9 +217,10 @@ public static class SorceressPlaceholderSetup
                 instance,
                 meteorRockFilter.sharedMesh,
                 meteorRockMaterial,
+                meteorRockRenderer.sharedMaterial,
                 meteorCoreMaterial,
                 meteorShellMaterial,
-                trailMaterial,
+                meteorMagicCircleMaterial,
                 meteorSmokeMaterial,
                 meteorFireMaterial,
                 meteorEmberMaterial);
@@ -354,9 +358,10 @@ public static class SorceressPlaceholderSetup
         GameObject root,
         Mesh meteorMesh,
         Material meteorRockMaterial,
+        Material impactRockMaterial,
         Material coreMaterial,
         Material shellMaterial,
-        Material trailMaterial,
+        Material magicCircleMaterial,
         Material smokeMaterial,
         Material meteorFireMaterial,
         Material emberMaterial)
@@ -369,9 +374,10 @@ public static class SorceressPlaceholderSetup
         skill.Configure(
             meteorMesh,
             meteorRockMaterial,
+            impactRockMaterial,
             coreMaterial,
             shellMaterial,
-            trailMaterial,
+            magicCircleMaterial,
             smokeMaterial,
             meteorFireMaterial,
             emberMaterial);
@@ -574,6 +580,15 @@ public static class SorceressPlaceholderSetup
             webGlMaxTextureSize: 1024,
             compression: TextureImporterCompression.CompressedHQ);
         ConfigureMeteorTextureImporter(
+            MeteorMagicCircleTexturePath,
+            TextureWrapMode.Clamp,
+            anisoLevel: 0,
+            useSourceAlpha: true,
+            sRgb: false,
+            maxTextureSize: 1024,
+            webGlMaxTextureSize: 1024,
+            compression: TextureImporterCompression.CompressedHQ);
+        ConfigureMeteorTextureImporter(
             MeteorSmokeTexturePath,
             TextureWrapMode.Clamp,
             anisoLevel: 0,
@@ -618,15 +633,6 @@ public static class SorceressPlaceholderSetup
             maxTextureSize: 1024,
             webGlMaxTextureSize: 1024,
             compression: TextureImporterCompression.CompressedHQ);
-        ConfigureMeteorTextureImporter(
-            MeteorSmokePuffTexturePath,
-            TextureWrapMode.Clamp,
-            anisoLevel: 0,
-            useSourceAlpha: true,
-            sRgb: false,
-            maxTextureSize: 1024,
-            webGlMaxTextureSize: 1024,
-            compression: TextureImporterCompression.Uncompressed);
     }
 
     static void ConfigureMeteorTextureImporter(
@@ -743,11 +749,12 @@ public static class SorceressPlaceholderSetup
             LoadRequiredTexture(MeteorRockTexturePath));
         material.SetColor(
             "_RockTint",
-            new Color(0.52f, 0.42f, 0.4f, 1f));
+            new Color(3.8f, 1.65f, 0.22f, 1f));
+        material.SetFloat("_SurfaceEmission", 1.35f);
         material.SetColor(
             "_LavaTint",
-            new Color(1.55f, 0.055f, 0.006f, 1f));
-        material.SetFloat("_EmissionIntensity", 3.4f);
+            new Color(4.2f, 1.05f, 0.045f, 1f));
+        material.SetFloat("_EmissionIntensity", 2.4f);
         material.SetFloat("_HeatThreshold", 0.38f);
         material.SetFloat("_FlickerAmount", 0.08f);
         material.SetFloat("_FlickerSpeed", 5.5f);
@@ -771,15 +778,40 @@ public static class SorceressPlaceholderSetup
             LoadRequiredTexture(GeneratedFireNoiseTexturePath));
         material.SetColor(
             "_CoreColor",
-            new Color(2.4f, 0.035f, 0.002f, 1f));
+            new Color(6.5f, 4.2f, 0.9f, 1f));
         material.SetColor(
             "_EdgeColor",
-            new Color(1.15f, 0.018f, 0.003f, 1f));
+            new Color(4.2f, 1.05f, 0.045f, 1f));
         material.SetFloat("_Intensity", 0.82f);
         material.SetFloat("_Opacity", 0.72f);
         material.SetFloat("_NoiseScale", 9f);
         material.SetFloat("_NoiseStrength", 0.28f);
         material.SetFloat("_ScrollSpeed", 2.6f);
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    static Material CreateMeteorMagicCircleMaterial()
+    {
+        Material material = CreateOrLoadMaterial(
+            MeteorMagicCircleMaterialPath,
+            MeteorMagicCircleShaderName);
+        material.SetTexture(
+            "_BaseMap",
+            LoadRequiredTexture(MeteorMagicCircleTexturePath));
+        material.SetColor(
+            "_Color",
+            new Color(1.55f, 0.055f, 0.006f, 1f));
+        material.SetFloat("_Intensity", 3.4f);
+        material.SetFloat("_Opacity", 1f);
+        material.SetFloat("_OuterAngle", 0f);
+        material.SetFloat("_InnerAngle", 0f);
+        material.SetVector(
+            "_OuterBand",
+            new Vector4(0.386f, 0.445f, 0.003f, 0f));
+        material.SetVector(
+            "_InnerBand",
+            new Vector4(0.284f, 0.329f, 0.003f, 0f));
         EditorUtility.SetDirty(material);
         return material;
     }
@@ -794,10 +826,10 @@ public static class SorceressPlaceholderSetup
             LoadRequiredTexture(GeneratedFireNoiseTexturePath));
         material.SetColor(
             "_CoreColor",
-            new Color(1.6f, 0.055f, 0.006f, 1f));
+            new Color(4.2f, 1.05f, 0.045f, 1f));
         material.SetColor(
             "_EdgeColor",
-            new Color(0.75f, 0.008f, 0.003f, 1f));
+            new Color(1.55f, 0.075f, 0.003f, 1f));
         material.SetFloat("_Intensity", 0.65f);
         material.SetFloat("_Opacity", 0.28f);
         material.SetFloat("_NoiseScale", 14f);
@@ -857,18 +889,6 @@ public static class SorceressPlaceholderSetup
             heatThreshold: 0.18f,
             embeddedHeat: 0.24f,
             maskFromLuminance: false);
-        CreateMeteorSmokeVariantMaterial(
-            MeteorSmokePuffMaterialPath,
-            MeteorSmokePuffTexturePath,
-            brightness: 0.8f,
-            opacity: 1.05f,
-            alphaCutoff: 0.002f,
-            softness: 0.035f,
-            heatColor: new Color(1.8f, 0.025f, 0.0015f, 1f),
-            heatIntensity: 1.35f,
-            heatThreshold: 0.2f,
-            embeddedHeat: 0.18f,
-            maskFromLuminance: true);
     }
 
     static void CreateMeteorSmokeVariantMaterial(

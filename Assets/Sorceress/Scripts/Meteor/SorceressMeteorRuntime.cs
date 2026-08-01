@@ -6,14 +6,19 @@ using UnityEngine.Rendering;
 /// <summary>Code-built target marker used while the meteor is in flight.</summary>
 public sealed class SorceressMeteorTelegraph : MonoBehaviour
 {
-    readonly List<LineRenderer> lines = new();
+    const float OuterRuneAngularSpeed = 0.48f;
+    const float InnerRuneAngularSpeed = -0.62f;
 
+    MeshRenderer circleRenderer;
+    MaterialPropertyBlock circleProperties;
     MeshRenderer centerGlowRenderer;
     MaterialPropertyBlock centerGlowProperties;
     float radius;
     float warningDuration;
     float elapsed;
     float fadeRemaining;
+    float outerRuneAngle;
+    float innerRuneAngle;
     bool impactCompleted;
 
     public float Radius => radius;
@@ -21,38 +26,14 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
     public void Initialize(
         float effectRadius,
         float duration,
-        Material lineMaterial,
+        Material circleMaterial,
         Material glowMaterial)
     {
         radius = Mathf.Max(0.1f, effectRadius);
         warningDuration = Mathf.Max(0.1f, duration);
-
-        LineRenderer outer = SorceressMeteorVfxUtility.CreateRing(
-            transform,
-            "MeteorWarningOuterRing",
-            lineMaterial,
-            radius,
-            72,
-            0.085f);
-        LineRenderer inner = SorceressMeteorVfxUtility.CreateRing(
-            transform,
-            "MeteorWarningInnerRing",
-            lineMaterial,
-            radius * 0.72f,
-            64,
-            0.045f);
-        LineRenderer star = SorceressMeteorVfxUtility.CreateStar(
-            transform,
-            "MeteorWarningRune",
-            lineMaterial,
-            radius * 0.63f,
-            0.035f);
-        lines.Add(outer);
-        lines.Add(inner);
-        lines.Add(star);
-        CreateTicks(lineMaterial);
+        CreateMagicCircle(circleMaterial);
         CreateCenterGlow(glowMaterial);
-        SetLineAlpha(0f);
+        UpdateMagicCircle(0f);
     }
 
     void Update()
@@ -63,14 +44,15 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
 
         if (!impactCompleted)
         {
+            outerRuneAngle += Time.deltaTime * OuterRuneAngularSpeed;
+            innerRuneAngle += Time.deltaTime * InnerRuneAngularSpeed;
             float reveal = Mathf.Clamp01(progress / 0.18f);
             float urgentPulse =
                 0.74f +
                 Mathf.Sin(elapsed * Mathf.Lerp(7f, 18f, progress)) * 0.18f;
-            SetLineAlpha(reveal * urgentPulse);
+            UpdateMagicCircle(reveal * urgentPulse);
             float scale = Mathf.Lerp(0.82f, 1f, 1f - Mathf.Pow(1f - progress, 3f));
             transform.localScale = Vector3.one * scale;
-            transform.Rotate(0f, Time.deltaTime * 34f, 0f, Space.World);
             UpdateCenterGlow(progress, reveal);
             return;
         }
@@ -78,7 +60,7 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
         fadeRemaining -= Time.deltaTime;
         float fade = Mathf.Clamp01(fadeRemaining / 0.18f);
         transform.localScale = Vector3.one * Mathf.Lerp(1.18f, 1f, fade);
-        SetLineAlpha(fade);
+        UpdateMagicCircle(fade);
         UpdateCenterGlow(1f, fade);
         if (fadeRemaining <= 0f)
             Destroy(gameObject);
@@ -96,32 +78,22 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
             Destroy(gameObject);
     }
 
-    void CreateTicks(Material material)
+    void CreateMagicCircle(Material material)
     {
-        const int TickCount = 16;
-        for (int index = 0; index < TickCount; index++)
-        {
-            float angle = index / (float)TickCount * Mathf.PI * 2f;
-            Vector3 direction = new(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
-            GameObject tickObject = new($"MeteorRuneTick_{index:00}");
-            tickObject.transform.SetParent(transform, false);
-            LineRenderer tick = tickObject.AddComponent<LineRenderer>();
-            tick.sharedMaterial = material;
-            tick.useWorldSpace = false;
-            tick.alignment = LineAlignment.View;
-            tick.textureMode = LineTextureMode.Stretch;
-            tick.positionCount = 2;
-            tick.startWidth = index % 4 == 0 ? 0.075f : 0.035f;
-            tick.endWidth = 0.018f;
-            tick.numCapVertices = 2;
-            tick.shadowCastingMode = ShadowCastingMode.Off;
-            tick.receiveShadows = false;
-            tick.SetPosition(0, direction * radius * 0.78f);
-            tick.SetPosition(
-                1,
-                direction * radius * (index % 4 == 0 ? 0.98f : 0.9f));
-            lines.Add(tick);
-        }
+        GameObject circle = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        circle.name = "MeteorWarningMagicCircle";
+        circle.transform.SetParent(transform, false);
+        circle.transform.localPosition = Vector3.up * 0.012f;
+        circle.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        circle.transform.localScale = Vector3.one * radius * 2.17f;
+        Collider collider = circle.GetComponent<Collider>();
+        if (collider != null)
+            Destroy(collider);
+        circleRenderer = circle.GetComponent<MeshRenderer>();
+        circleRenderer.sharedMaterial = material;
+        circleRenderer.shadowCastingMode = ShadowCastingMode.Off;
+        circleRenderer.receiveShadows = false;
+        circleProperties = new MaterialPropertyBlock();
     }
 
     void CreateCenterGlow(Material material)
@@ -156,18 +128,389 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
         centerGlowRenderer.SetPropertyBlock(centerGlowProperties);
     }
 
-    void SetLineAlpha(float alpha)
+    void UpdateMagicCircle(float alpha)
     {
-        Color color = new(1f, 0.12f, 0.008f, Mathf.Clamp01(alpha));
-        Color hotColor = new(1f, 0.72f, 0.08f, Mathf.Clamp01(alpha));
-        for (int index = 0; index < lines.Count; index++)
+        if (circleRenderer == null)
+            return;
+
+        circleRenderer.GetPropertyBlock(circleProperties);
+        circleProperties.SetFloat("_Opacity", Mathf.Clamp01(alpha));
+        circleProperties.SetFloat("_OuterAngle", outerRuneAngle);
+        circleProperties.SetFloat("_InnerAngle", innerRuneAngle);
+        circleRenderer.SetPropertyBlock(circleProperties);
+    }
+}
+
+/// <summary>
+/// Feeds the shared URP distortion pass with meteor-specific screen data.
+/// The falling body uses a compact heat haze, while impact uses a
+/// ground-projected expanding wave.
+/// </summary>
+static class SorceressMeteorDistortionUtility
+{
+    const float WarriorRoarReferenceRadius = 5f;
+    const float MeteorWaveForwardToRightPixelRatio = 0.52f;
+    const string DistortionTextureRoot =
+        "VFX/GroundImpact/Dark/SourceAssets/Textures/" +
+        "ShockwaveDistortion/";
+
+    static Texture baseTexture;
+    static Texture intensityMask;
+    static Texture normalTexture;
+    static Texture noiseTexture;
+    static Texture opacityMask;
+    static bool texturesLoaded;
+
+    public static Camera ResolveCamera(Transform preferredTransform)
+    {
+        Camera camera = null;
+        if (preferredTransform != null)
         {
-            LineRenderer line = lines[index];
-            if (line == null)
-                continue;
-            line.startColor = index == 0 ? hotColor : color;
-            line.endColor = color;
+            camera = preferredTransform.GetComponent<Camera>();
+            if (camera == null)
+            {
+                camera = preferredTransform.GetComponentInChildren<Camera>(
+                    true);
+            }
         }
+
+        return camera != null ? camera : Camera.main;
+    }
+
+    public static void SubmitHeatHaze(
+        UnityEngine.Object owner,
+        Camera camera,
+        Vector3 worldCenter,
+        float worldRadius,
+        float normalizedFallTime)
+    {
+        if (!DarkKnightImpactDistortionRendererFeature.IsAvailable ||
+            owner == null ||
+            camera == null)
+        {
+            DarkKnightImpactDistortionRuntime.Clear(owner);
+            return;
+        }
+
+        Vector3 viewportPoint = camera.WorldToViewportPoint(worldCenter);
+        float screenRadius = ProjectWorldRadius(
+            camera,
+            viewportPoint.z,
+            worldRadius);
+        if (!IsVisible(camera, viewportPoint, screenRadius))
+        {
+            DarkKnightImpactDistortionRuntime.Clear(owner);
+            return;
+        }
+
+        EnsureTextures();
+        float progress = Mathf.Clamp01(normalizedFallTime);
+        float fadeIn = Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.Clamp01(progress / 0.1f));
+        float opacity = fadeIn * Mathf.Lerp(0.76f, 1f, progress);
+        float strength = Mathf.Lerp(0.021f, 0.035f, progress);
+        DarkKnightImpactDistortionRuntime.Set(
+            new DarkKnightImpactDistortionData
+            {
+                Owner = owner,
+                Camera = camera,
+                Center = new Vector2(viewportPoint.x, viewportPoint.y),
+                Aspect = GetAspect(camera),
+                Progress = progress,
+                Opacity = 0f,
+                MaximumRadius = 0.001f,
+                RingWidth = 0.1f,
+                Strength = 0f,
+                RefractionHighlightColor = Color.clear,
+                RefractionHighlightStrength = 0f,
+                HeatHazeEnabled = true,
+                HeatHazeOpacity = opacity,
+                HeatHazeRadius = Mathf.Clamp(
+                    screenRadius * 1.48f,
+                    0.03f,
+                    0.4f),
+                HeatHazeStrength = strength,
+                Seed = 0.371f,
+                BaseTexture = baseTexture,
+                IntensityMask = intensityMask,
+                NormalTexture = normalTexture,
+                NoiseTexture = noiseTexture,
+                OpacityMask = opacityMask
+            });
+    }
+
+    public static void SubmitImpactWave(
+        UnityEngine.Object owner,
+        Camera camera,
+        Vector3 worldCenter,
+        Vector3 projectionReferenceCenter,
+        float worldRadius,
+        float progress,
+        float seed)
+    {
+        if (!DarkKnightImpactDistortionRendererFeature.IsAvailable ||
+            owner == null ||
+            camera == null)
+        {
+            DarkKnightImpactDistortionRuntime.Clear(owner);
+            return;
+        }
+
+        Vector3 viewportPoint = camera.WorldToViewportPoint(worldCenter);
+        float maximumScreenRadius = ProjectWorldRadius(
+            camera,
+            viewportPoint.z,
+            worldRadius);
+        if (!IsVisible(camera, viewportPoint, maximumScreenRadius))
+        {
+            DarkKnightImpactDistortionRuntime.Clear(owner);
+            return;
+        }
+
+        bool hasGroundProjection = TryBuildGroundProjectionAxes(
+            camera,
+            projectionReferenceCenter,
+            Vector3.up,
+            Mathf.Min(worldRadius, WarriorRoarReferenceRadius),
+            out Vector2 groundAxisRight,
+            out Vector2 groundAxisForward);
+        if (hasGroundProjection &&
+            worldRadius > WarriorRoarReferenceRadius)
+        {
+            float radiusScale =
+                worldRadius / WarriorRoarReferenceRadius;
+            groundAxisRight *= radiusScale;
+            groundAxisForward *= radiusScale;
+        }
+        if (hasGroundProjection)
+        {
+            SetGroundAxisPixelRatio(
+                camera,
+                ref groundAxisRight,
+                ref groundAxisForward,
+                MeteorWaveForwardToRightPixelRatio);
+        }
+        EnsureTextures();
+        float normalized = Mathf.Clamp01(progress);
+        DarkKnightImpactDistortionRuntime.Set(
+            new DarkKnightImpactDistortionData
+            {
+                Owner = owner,
+                Camera = camera,
+                Center = new Vector2(viewportPoint.x, viewportPoint.y),
+                Aspect = GetAspect(camera),
+                GroundAxisRight = groundAxisRight,
+                GroundAxisForward = groundAxisForward,
+                UseGroundProjection = hasGroundProjection,
+                Progress = normalized,
+                Opacity = normalized < 1f ? 1f : 0f,
+                MaximumRadius = Mathf.Clamp(
+                    maximumScreenRadius,
+                    0.001f,
+                    2f),
+                RingWidth = 0.28f,
+                Strength = 0.1f,
+                RefractionHighlightColor =
+                    new Color(0.8f, 0.82f, 0.85f, 1f),
+                RefractionHighlightStrength = 0.03f,
+                RenderBeforeTransparents = true,
+                HeatHazeEnabled = false,
+                LinearEnabled = false,
+                Seed = Mathf.Repeat(seed, 1f),
+                BaseTexture = baseTexture,
+                IntensityMask = intensityMask,
+                NormalTexture = normalTexture,
+                NoiseTexture = noiseTexture,
+                OpacityMask = opacityMask
+            });
+    }
+
+    public static void Clear(UnityEngine.Object owner)
+    {
+        DarkKnightImpactDistortionRuntime.Clear(owner);
+    }
+
+    static void EnsureTextures()
+    {
+        if (texturesLoaded)
+            return;
+
+        texturesLoaded = true;
+        baseTexture = Resources.Load<Texture2D>(
+            DistortionTextureRoot +
+            "T_VFX_Easy_Shockwaves_Noise_03");
+        intensityMask = Resources.Load<Texture2D>(
+            DistortionTextureRoot +
+            "T_VFX_Easy_Shockwaves_Linear_Mask_01");
+        normalTexture = Resources.Load<Texture2D>(
+            DistortionTextureRoot +
+            "T_VFX_Easy_Shockwaves_Noise_01_Normal");
+        noiseTexture = Resources.Load<Texture2D>(
+            DistortionTextureRoot +
+            "T_VFX_Easy_Shockwaves_Noise_01");
+        opacityMask = Resources.Load<Texture2D>(
+            DistortionTextureRoot +
+            "T_VFX_Linear_Gradient_DT");
+    }
+
+    static float ProjectWorldRadius(
+        Camera camera,
+        float depth,
+        float worldRadius)
+    {
+        float projectedHalfHeight = camera.orthographic
+            ? camera.orthographicSize
+            : depth * Mathf.Tan(
+                camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        return Mathf.Max(worldRadius, 0.01f) /
+               Mathf.Max(2f * projectedHalfHeight, 0.001f);
+    }
+
+    static float GetAspect(Camera camera)
+    {
+        Rect pixelRect = camera.pixelRect;
+        return Mathf.Max(
+            pixelRect.width / Mathf.Max(pixelRect.height, 1f),
+            0.0001f);
+    }
+
+    static bool IsVisible(
+        Camera camera,
+        Vector3 viewportPoint,
+        float supportRadius)
+    {
+        if (viewportPoint.z < camera.nearClipPlane ||
+            viewportPoint.z > camera.farClipPlane ||
+            !IsFinite(viewportPoint.x) ||
+            !IsFinite(viewportPoint.y) ||
+            !IsFinite(supportRadius))
+        {
+            return false;
+        }
+
+        float padding = Mathf.Clamp(supportRadius * 1.5f, 0.02f, 0.5f);
+        return viewportPoint.x >= -padding &&
+               viewportPoint.x <= 1f + padding &&
+               viewportPoint.y >= -padding &&
+               viewportPoint.y <= 1f + padding;
+    }
+
+    static bool TryBuildGroundProjectionAxes(
+        Camera camera,
+        Vector3 center,
+        Vector3 groundNormal,
+        float worldRadius,
+        out Vector2 rightAxis,
+        out Vector2 forwardAxis)
+    {
+        rightAxis = Vector2.zero;
+        forwardAxis = Vector2.zero;
+        if (camera == null ||
+            worldRadius <= 0f ||
+            groundNormal.sqrMagnitude <= 0.0001f)
+        {
+            return false;
+        }
+
+        groundNormal.Normalize();
+        Vector3 groundRight = Vector3.ProjectOnPlane(
+            camera.transform.right,
+            groundNormal);
+        if (groundRight.sqrMagnitude <= 0.0001f)
+        {
+            groundRight = Vector3.Cross(
+                groundNormal,
+                camera.transform.forward);
+        }
+        if (groundRight.sqrMagnitude <= 0.0001f)
+            return false;
+        groundRight.Normalize();
+
+        Vector3 groundForward =
+            Vector3.Cross(groundNormal, groundRight);
+        if (groundForward.sqrMagnitude <= 0.0001f)
+            return false;
+        groundForward.Normalize();
+
+        Vector3 rightPositive = camera.WorldToViewportPoint(
+            center + groundRight * worldRadius);
+        Vector3 rightNegative = camera.WorldToViewportPoint(
+            center - groundRight * worldRadius);
+        Vector3 forwardPositive = camera.WorldToViewportPoint(
+            center + groundForward * worldRadius);
+        Vector3 forwardNegative = camera.WorldToViewportPoint(
+            center - groundForward * worldRadius);
+        if (!IsUsableProjection(camera, rightPositive) ||
+            !IsUsableProjection(camera, rightNegative) ||
+            !IsUsableProjection(camera, forwardPositive) ||
+            !IsUsableProjection(camera, forwardNegative))
+        {
+            return false;
+        }
+
+        rightAxis = new Vector2(
+            rightPositive.x - rightNegative.x,
+            rightPositive.y - rightNegative.y) * 0.5f;
+        forwardAxis = new Vector2(
+            forwardPositive.x - forwardNegative.x,
+            forwardPositive.y - forwardNegative.y) * 0.5f;
+
+        float determinant =
+            rightAxis.x * forwardAxis.y -
+            forwardAxis.x * rightAxis.y;
+        return IsFinite(rightAxis.x) &&
+               IsFinite(rightAxis.y) &&
+               IsFinite(forwardAxis.x) &&
+               IsFinite(forwardAxis.y) &&
+               rightAxis.sqrMagnitude > 0.0000001f &&
+               forwardAxis.sqrMagnitude > 0.0000001f &&
+               Mathf.Abs(determinant) > 0.0000001f;
+    }
+
+    static bool IsUsableProjection(
+        Camera camera,
+        Vector3 viewportPoint)
+    {
+        return viewportPoint.z >= camera.nearClipPlane &&
+               viewportPoint.z <= camera.farClipPlane &&
+               IsFinite(viewportPoint.x) &&
+               IsFinite(viewportPoint.y);
+    }
+
+    static void SetGroundAxisPixelRatio(
+        Camera camera,
+        ref Vector2 rightAxis,
+        ref Vector2 forwardAxis,
+        float forwardToRightRatio)
+    {
+        Rect pixelRect = camera.pixelRect;
+        Vector2 pixelScale = new(
+            Mathf.Max(pixelRect.width, 1f),
+            Mathf.Max(pixelRect.height, 1f));
+        float rightPixelLength =
+            Vector2.Scale(rightAxis, pixelScale).magnitude;
+        float forwardPixelLength =
+            Vector2.Scale(forwardAxis, pixelScale).magnitude;
+        if (rightPixelLength <= 0.0001f ||
+            forwardPixelLength <= 0.0001f)
+        {
+            return;
+        }
+
+        float targetForwardPixelLength =
+            rightPixelLength * Mathf.Clamp(
+                forwardToRightRatio,
+                0.1f,
+                1f);
+        forwardAxis *=
+            targetForwardPixelLength / forwardPixelLength;
+    }
+
+    static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
     }
 }
 
@@ -179,8 +522,12 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         "VFX/Meteor/Materials/M_SorceressMeteor_Smoke_G";
     const string SmokeWispMaterialResourcePath =
         "VFX/Meteor/Materials/M_SorceressMeteor_Smoke_Wisp";
+    const string SmokeTrailShaderResourcePath =
+        "VFX/Meteor/Shaders/SorceressMeteorSmokeTrail";
 
     static Mesh cachedMeteorBodyMesh;
+    static Shader smokeTrailShader;
+    static Material outerSmokeTrailMaterial;
 
     Vector3 startPoint;
     Vector3 targetPoint;
@@ -190,7 +537,11 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
     Action<Vector3> impactCallback;
     readonly List<ParticleSystem> fallParticles = new();
     readonly List<ParticleSystem> hotSmokeVariants = new();
+    readonly List<TrailRenderer> smokeRibbons = new();
+    readonly List<Material> projectileRenderMaterials = new();
     ParticleSystem denseSmoke;
+    ParticleSystem foregroundSmoke;
+    Camera distortionCamera;
     Transform body;
     float bodyBaseScale = 1f;
     float visualDiameter = 1f;
@@ -214,12 +565,14 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         Material smokeMaterial,
         Material fireMaterial,
         Material emberMaterial,
+        Camera effectCamera,
         Action<Vector3> onImpact)
     {
         startPoint = start;
         targetPoint = target;
         fallDuration = Mathf.Max(0.05f, duration);
         visualDiameter = Mathf.Max(0.1f, diameter);
+        distortionCamera = effectCamera;
         impactCallback = onImpact;
         spinAxis = new Vector3(0.73f, 1f, -0.38f).normalized;
         transform.position = startPoint;
@@ -237,11 +590,12 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             fireMaterial,
             emberMaterial,
             visualDiameter);
-        smokeSpacing = Mathf.Max(0.42f, visualDiameter * 0.42f);
+        smokeSpacing = Mathf.Max(0.32f, visualDiameter * 0.2f);
         distanceUntilNextSmoke = 0f;
         emittedSmokeGroups = 0;
         BuildLight();
         active = true;
+        UpdateHeatHaze(0f);
     }
 
     void Update()
@@ -263,6 +617,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         float arrivalScale = Mathf.Lerp(0.86f, 1.08f, normalized);
         if (body != null)
             body.localScale = Vector3.one * bodyBaseScale * arrivalScale;
+        UpdateHeatHaze(normalized);
 
         if (normalized >= 1f)
             Impact();
@@ -273,6 +628,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         if (!active)
             return;
         active = false;
+        SorceressMeteorDistortionUtility.Clear(this);
         impactCallback = null;
         Destroy(gameObject);
     }
@@ -282,12 +638,39 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         if (!active)
             return;
         active = false;
+        SorceressMeteorDistortionUtility.Clear(this);
         Vector3 point = targetPoint;
         ReleaseFallEffects();
         Action<Vector3> callback = impactCallback;
         impactCallback = null;
         callback?.Invoke(point);
         Destroy(gameObject);
+    }
+
+    void OnDisable()
+    {
+        SorceressMeteorDistortionUtility.Clear(this);
+    }
+
+    void OnDestroy()
+    {
+        for (int index = 0; index < projectileRenderMaterials.Count; index++)
+        {
+            Material material = projectileRenderMaterials[index];
+            if (material != null)
+                Destroy(material);
+        }
+        projectileRenderMaterials.Clear();
+    }
+
+    void UpdateHeatHaze(float normalized)
+    {
+        SorceressMeteorDistortionUtility.SubmitHeatHaze(
+            this,
+            distortionCamera,
+            transform.position,
+            visualDiameter * 1.28f,
+            normalized);
     }
 
     void BuildBody(
@@ -306,7 +689,10 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         MeshFilter meshFilter = bodyObject.AddComponent<MeshFilter>();
         meshFilter.sharedMesh = visualMesh;
         MeshRenderer renderer = bodyObject.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial = rockMaterial;
+        renderer.sharedMaterial = CreateProjectileRenderMaterial(
+            rockMaterial,
+            "M_SorceressMeteor_Rock_Front_Runtime",
+            3024);
         renderer.shadowCastingMode = ShadowCastingMode.On;
         renderer.receiveShadows = true;
 
@@ -326,7 +712,10 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         MeshFilter glowFilter = glowShell.AddComponent<MeshFilter>();
         glowFilter.sharedMesh = visualMesh;
         MeshRenderer glowRenderer = glowShell.AddComponent<MeshRenderer>();
-        glowRenderer.sharedMaterial = shellMaterial;
+        glowRenderer.sharedMaterial = CreateProjectileRenderMaterial(
+            shellMaterial,
+            "M_SorceressMeteor_Shell_Front_Runtime",
+            3026);
         glowRenderer.shadowCastingMode = ShadowCastingMode.Off;
         glowRenderer.receiveShadows = false;
     }
@@ -509,7 +898,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         float radius = CreateMeteorRadius(direction);
         return Vector3.Scale(
             direction * radius,
-            new Vector3(1f, 0.94f, 0.9f));
+            new Vector3(1f, 0.975f, 0.955f));
     }
 
     static Vector3 CreateMeteorNormal(
@@ -521,7 +910,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             : Vector3.right;
         Vector3 tangent = Vector3.Cross(reference, direction).normalized;
         Vector3 bitangent = Vector3.Cross(direction, tangent).normalized;
-        const float NormalSampleStep = 0.008f;
+        const float NormalSampleStep = 0.018f;
         Vector3 tangentPoint = CreateMeteorPosition(
             (direction + tangent * NormalSampleStep).normalized);
         Vector3 bitangentPoint = CreateMeteorPosition(
@@ -550,20 +939,20 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             direction.z * 15.79f);
         float radius =
             1f +
-            broadNoise * 0.075f +
-            mediumNoise * 0.038f +
-            fineNoise * 0.018f;
+            broadNoise * 0.034f +
+            mediumNoise * 0.015f +
+            fineNoise * 0.006f;
 
         radius -= CreateCrater(
             direction,
             new Vector3(0.42f, 0.22f, 0.88f).normalized,
-            0.055f,
-            0.065f);
+            0.08f,
+            0.026f);
         radius -= CreateCrater(
             direction,
             new Vector3(-0.68f, 0.62f, -0.39f).normalized,
-            0.038f,
-            0.045f);
+            0.06f,
+            0.018f);
         return radius;
     }
 
@@ -616,9 +1005,33 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         if (collider != null)
             Destroy(collider);
         MeshRenderer renderer = core.GetComponent<MeshRenderer>();
-        renderer.sharedMaterial = material;
+        renderer.sharedMaterial = CreateProjectileRenderMaterial(
+            material,
+            "M_SorceressMeteor_Core_Front_Runtime",
+            3027);
         renderer.shadowCastingMode = ShadowCastingMode.Off;
         renderer.receiveShadows = false;
+    }
+
+    Material CreateProjectileRenderMaterial(
+        Material source,
+        string materialName,
+        int renderQueue)
+    {
+        if (source == null)
+            return null;
+
+        Material material = new(source)
+        {
+            name = materialName,
+            hideFlags = HideFlags.HideAndDontSave,
+            // Falling smoke ends at queue 3005. Rendering the meteor body
+            // afterward guarantees that no billboard can paint over it even
+            // when the billboard plane happens to be closer to the camera.
+            renderQueue = renderQueue
+        };
+        projectileRenderMaterials.Add(material);
+        return material;
     }
 
     void BuildFallEffects(
@@ -628,27 +1041,160 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         float diameter)
     {
         CreateLeadingFire(fireMaterial, diameter);
+        CreateSmokeRibbons(diameter);
         CreateDenseSmoke(smokeMaterial, diameter);
         CreateHotSmokeVariants(smokeMaterial, diameter);
         CreateFireWake(fireMaterial, diameter);
         CreateEmbers(emberMaterial, diameter);
     }
 
+    void CreateSmokeRibbons(float diameter)
+    {
+        if (!EnsureSmokeTrailMaterials())
+            return;
+
+        smokeRibbons.Clear();
+        smokeRibbons.Add(CreateSmokeRibbon(
+            "MeteorSmokeRibbonOuter",
+            outerSmokeTrailMaterial,
+            diameter * 0.82f,
+            0.32f,
+            0));
+    }
+
+    TrailRenderer CreateSmokeRibbon(
+        string objectName,
+        Material material,
+        float width,
+        float lifetime,
+        int sortingOrder)
+    {
+        GameObject ribbonObject = new(objectName);
+        ribbonObject.transform.SetParent(transform, false);
+        ribbonObject.transform.localPosition =
+            -Vector3.forward * visualDiameter * 0.24f;
+
+        TrailRenderer trail = ribbonObject.AddComponent<TrailRenderer>();
+        trail.sharedMaterial = material;
+        trail.time = lifetime;
+        trail.minVertexDistance = Mathf.Max(
+            0.12f,
+            visualDiameter * 0.055f);
+        trail.widthMultiplier = width;
+        trail.widthCurve = new AnimationCurve(
+            new Keyframe(0f, 0.08f),
+            new Keyframe(0.16f, 0.68f),
+            new Keyframe(0.58f, 1f),
+            new Keyframe(1f, 0.62f));
+        trail.colorGradient = CreateSmokeRibbonGradient();
+        trail.alignment = LineAlignment.View;
+        trail.textureMode = LineTextureMode.Stretch;
+        trail.numCornerVertices = 2;
+        trail.numCapVertices = 3;
+        trail.generateLightingData = false;
+        trail.shadowCastingMode = ShadowCastingMode.Off;
+        trail.receiveShadows = false;
+        trail.sortingOrder = sortingOrder;
+        trail.autodestruct = false;
+        trail.Clear();
+        trail.emitting = true;
+        return trail;
+    }
+
+    static Gradient CreateSmokeRibbonGradient()
+    {
+        Gradient gradient = new();
+        gradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(Color.white, 1f),
+            },
+            new[]
+            {
+                new GradientAlphaKey(0f, 0f),
+                new GradientAlphaKey(0.72f, 0.14f),
+                new GradientAlphaKey(1f, 0.58f),
+                new GradientAlphaKey(0.76f, 1f),
+            });
+        return gradient;
+    }
+
+    static bool EnsureSmokeTrailMaterials()
+    {
+        if (outerSmokeTrailMaterial != null)
+        {
+            return true;
+        }
+
+        smokeTrailShader = Resources.Load<Shader>(
+            SmokeTrailShaderResourcePath);
+        if (smokeTrailShader == null)
+        {
+            smokeTrailShader = Shader.Find(
+                "NAN2026/VFX/SorceressMeteorSmokeTrail");
+        }
+        if (smokeTrailShader == null)
+        {
+            Debug.LogWarning(
+                "[SorceressMeteorProjectile] Smoke trail shader " +
+                "could not be loaded.");
+            return false;
+        }
+
+        outerSmokeTrailMaterial = CreateSmokeTrailMaterial(
+            "M_SorceressMeteor_SmokeTrailOuter_Runtime",
+            new Color(0.065f, 0.01f, 0.014f, 1f),
+            0.3f,
+            1.08f,
+            0.58f,
+            1.28f,
+            3.7f,
+            3003);
+        return true;
+    }
+
+    static Material CreateSmokeTrailMaterial(
+        string materialName,
+        Color tint,
+        float opacity,
+        float noiseScale,
+        float flowSpeed,
+        float edgePower,
+        float seed,
+        int renderQueue)
+    {
+        Material material = new(smokeTrailShader)
+        {
+            name = materialName,
+            hideFlags = HideFlags.HideAndDontSave,
+            renderQueue = renderQueue
+        };
+        material.SetColor("_TintColor", tint);
+        material.SetFloat("_Opacity", opacity);
+        material.SetFloat("_NoiseScale", noiseScale);
+        material.SetFloat("_FlowSpeed", flowSpeed);
+        material.SetFloat("_EdgePower", edgePower);
+        material.SetFloat("_DepthFadeDistance", 0.8f);
+        material.SetFloat("_LayerSeed", seed);
+        return material;
+    }
+
     void CreateLeadingFire(Material material, float diameter)
     {
         ParticleSystem particles = CreateFallParticleSystem(
-            "MeteorLeadingFire",
+            "MeteorRearFireCorona",
             material,
-            Vector3.forward * diameter * 0.34f,
+            -Vector3.forward * diameter * 0.44f,
             sortingFudge: -3f);
         ParticleSystem.MainModule main = particles.main;
         main.loop = true;
         main.duration = 1f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.09f, 0.16f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.1f, 0.18f);
         main.startSpeed = new ParticleSystem.MinMaxCurve(0f, 0.16f);
         main.startSize = new ParticleSystem.MinMaxCurve(
-            diameter * 0.72f,
-            diameter * 1.02f);
+            diameter * 0.56f,
+            diameter * 0.8f);
         main.startRotation = new ParticleSystem.MinMaxCurve(
             0f,
             Mathf.PI * 2f);
@@ -657,11 +1203,11 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         main.maxParticles = 12;
 
         ParticleSystem.EmissionModule emission = particles.emission;
-        emission.rateOverTime = 26f;
+        emission.rateOverTime = 30f;
         emission.rateOverDistance = 0f;
         ParticleSystem.ShapeModule shape = particles.shape;
         shape.shapeType = ParticleSystemShapeType.Sphere;
-        shape.radius = diameter * 0.13f;
+        shape.radius = diameter * 0.09f;
         shape.radiusThickness = 1f;
         ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
         size.enabled = true;
@@ -685,20 +1231,54 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
 
     void CreateDenseSmoke(Material material, float diameter)
     {
-        denseSmoke = CreateFallParticleSystem(
-            "MeteorDenseSmokeClumps",
+        denseSmoke = CreateDenseSmokeLayer(
+            "MeteorDenseSmokeBack",
+            material,
+            diameter,
+            sizeScale: 1.1f,
+            lifetimeScale: 1.02f,
+            sortingFudge: 1.8f,
+            volumeLightResponse: 0.58f,
+            volumeShadowStrength: 1.08f,
+            continuousHeatStrength: 0.18f);
+        foregroundSmoke = CreateDenseSmokeLayer(
+            "MeteorDenseSmokeFront",
+            material,
+            diameter,
+            sizeScale: 0.84f,
+            lifetimeScale: 0.82f,
+            sortingFudge: -3.1f,
+            volumeLightResponse: 0.42f,
+            volumeShadowStrength: 1.2f,
+            continuousHeatStrength: 0.12f);
+    }
+
+    ParticleSystem CreateDenseSmokeLayer(
+        string objectName,
+        Material material,
+        float diameter,
+        float sizeScale,
+        float lifetimeScale,
+        float sortingFudge,
+        float volumeLightResponse,
+        float volumeShadowStrength,
+        float continuousHeatStrength)
+    {
+        ParticleSystem particles = CreateFallParticleSystem(
+            objectName,
             material,
             -Vector3.forward * diameter * 0.18f,
-            sortingFudge: 1.5f);
-        ParticleSystem particles = denseSmoke;
+            sortingFudge);
         ParticleSystem.MainModule main = particles.main;
         main.loop = true;
         main.duration = 1f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.95f, 1.45f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(
+            0.46f * lifetimeScale,
+            0.68f * lifetimeScale);
         main.startSpeed = new ParticleSystem.MinMaxCurve(0.04f, 0.22f);
         main.startSize = new ParticleSystem.MinMaxCurve(
-            diameter * 1.2f,
-            diameter * 1.72f);
+            diameter * 1.2f * sizeScale,
+            diameter * 1.72f * sizeScale);
         main.startRotation = new ParticleSystem.MinMaxCurve(
             0f,
             Mathf.PI * 2f);
@@ -720,8 +1300,8 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             1f,
             new AnimationCurve(
                 new Keyframe(0f, 0.82f),
-                new Keyframe(0.28f, 1.24f),
-                new Keyframe(1f, 1.72f)));
+                new Keyframe(0.28f, 1.12f),
+                new Keyframe(1f, 1.35f)));
         ParticleSystem.ColorOverLifetimeModule color =
             particles.colorOverLifetime;
         color.enabled = true;
@@ -751,7 +1331,13 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             columns: 8,
             rows: 8,
             frameTravel: 0.94f);
+        ConfigureSmokeVolumeLighting(
+            particles,
+            volumeLightResponse,
+            volumeShadowStrength,
+            continuousHeatStrength);
         particles.Play();
+        return particles;
     }
 
     void CreateHotSmokeVariants(Material material, float diameter)
@@ -771,7 +1357,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             SmokeGMaterialResourcePath,
             diameter,
             sizeScale: 1.08f,
-            lifetimeScale: 1.08f,
+            lifetimeScale: 1f,
             frameTravel: 0.92f,
             colorStyle: 1,
             sortingFudge: -2.58f);
@@ -780,7 +1366,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             SmokeWispMaterialResourcePath,
             diameter,
             sizeScale: 0.82f,
-            lifetimeScale: 1.18f,
+            lifetimeScale: 1.05f,
             frameTravel: 0.7f,
             colorStyle: 2,
             sortingFudge: -2.66f);
@@ -829,8 +1415,8 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         main.loop = true;
         main.duration = 1f;
         main.startLifetime = new ParticleSystem.MinMaxCurve(
-            0.72f * lifetimeScale,
-            1.12f * lifetimeScale);
+            0.4f * lifetimeScale,
+            0.58f * lifetimeScale);
         main.startSpeed = new ParticleSystem.MinMaxCurve(0.03f, 0.24f);
         main.startSize = new ParticleSystem.MinMaxCurve(
             diameter * 0.72f * sizeScale,
@@ -855,8 +1441,8 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             1f,
             new AnimationCurve(
                 new Keyframe(0f, 0.76f),
-                new Keyframe(0.28f, 1.18f),
-                new Keyframe(1f, 1.58f)));
+                new Keyframe(0.28f, 1.08f),
+                new Keyframe(1f, 1.3f)));
         ParticleSystem.ColorOverLifetimeModule color =
             particles.colorOverLifetime;
         color.enabled = true;
@@ -882,6 +1468,11 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             columns: 8,
             rows: 8,
             frameTravel: frameTravel);
+        ConfigureSmokeVolumeLighting(
+            particles,
+            lightResponse: 1f,
+            shadowStrength: 0.82f,
+            continuousHeatStrength: 1f);
         particles.Play();
         return particles;
     }
@@ -896,24 +1487,24 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         ParticleSystem.MainModule main = particles.main;
         main.loop = true;
         main.duration = 1f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.2f, 0.38f);
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.3f, 0.54f);
         main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.3f);
         main.startSize = new ParticleSystem.MinMaxCurve(
-            diameter * 0.16f,
-            diameter * 0.28f);
+            diameter * 0.38f,
+            diameter * 0.66f);
         main.startRotation = new ParticleSystem.MinMaxCurve(
             0f,
             Mathf.PI * 2f);
         main.startColor = Color.white;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 28;
+        main.maxParticles = 72;
 
         ParticleSystem.EmissionModule emission = particles.emission;
         emission.rateOverTime = 0f;
-        emission.rateOverDistance = 0.18f;
+        emission.rateOverDistance = 3.6f;
         ParticleSystem.ShapeModule shape = particles.shape;
         shape.shapeType = ParticleSystemShapeType.Sphere;
-        shape.radius = diameter * 0.16f;
+        shape.radius = diameter * 0.12f;
         shape.radiusThickness = 1f;
         ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
         size.enabled = true;
@@ -981,7 +1572,9 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
 
     void EmitLayeredSmoke(Vector3 from, Vector3 to)
     {
-        if (denseSmoke == null || hotSmokeVariants.Count == 0)
+        if (denseSmoke == null ||
+            foregroundSmoke == null ||
+            hotSmokeVariants.Count == 0)
             return;
 
         Vector3 delta = to - from;
@@ -991,7 +1584,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
 
         Vector3 direction = delta / distance;
         int safety = 0;
-        while (distanceUntilNextSmoke <= distance && safety++ < 16)
+        while (distanceUntilNextSmoke <= distance && safety++ < 32)
         {
             Vector3 center =
                 from + direction * distanceUntilNextSmoke;
@@ -999,10 +1592,23 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             Vector3 lobeOffset =
                 (transform.right * Mathf.Cos(angle) +
                  transform.up * Mathf.Sin(angle)) *
-                visualDiameter * 0.11f;
+                visualDiameter * 0.075f;
+            Vector3 cameraDepthDirection = GetCameraDepthDirection(center);
+            float depthSpread = visualDiameter * Mathf.Lerp(
+                0.12f,
+                0.2f,
+                SmokeHash01(emittedSmokeGroups * 19 + 1));
 
-            EmitSmokeAt(denseSmoke, center + lobeOffset);
-            EmitSmokeAt(denseSmoke, center - lobeOffset * 0.52f);
+            // Keep both dark layers behind the opaque meteor. They still use
+            // different depth bands for volume, but neither layer is pulled
+            // toward the camera far enough to paint over the rock body.
+            EmitSmokeAt(
+                denseSmoke,
+                center + cameraDepthDirection * depthSpread + lobeOffset);
+            EmitSmokeAt(
+                foregroundSmoke,
+                center + cameraDepthDirection * depthSpread * 0.18f -
+                    lobeOffset * 0.52f);
 
             float redEmissionRoll = SmokeHash01(
                 emittedSmokeGroups * 7 + 3);
@@ -1038,6 +1644,19 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         }
 
         distanceUntilNextSmoke -= distance;
+    }
+
+    Vector3 GetCameraDepthDirection(Vector3 worldPosition)
+    {
+        if (distortionCamera != null)
+        {
+            Vector3 cameraToSmoke =
+                worldPosition - distortionCamera.transform.position;
+            if (cameraToSmoke.sqrMagnitude > 0.0001f)
+                return cameraToSmoke.normalized;
+        }
+
+        return transform.forward;
     }
 
     static void EmitSmokeAt(
@@ -1114,6 +1733,42 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
                 Mathf.Clamp01(frameTravel)));
     }
 
+    void ConfigureSmokeVolumeLighting(
+        ParticleSystem particles,
+        float lightResponse,
+        float shadowStrength,
+        float continuousHeatStrength)
+    {
+        if (particles == null)
+            return;
+
+        ParticleSystemRenderer renderer =
+            particles.GetComponent<ParticleSystemRenderer>();
+        if (renderer == null)
+            return;
+
+        Vector3 smokeToMeteorDirection = targetPoint - startPoint;
+        if (smokeToMeteorDirection.sqrMagnitude <= 0.0001f)
+            smokeToMeteorDirection = transform.forward;
+        smokeToMeteorDirection.Normalize();
+
+        MaterialPropertyBlock properties = new();
+        renderer.GetPropertyBlock(properties);
+        properties.SetVector(
+            "_MeteorLightDirectionWS",
+            smokeToMeteorDirection);
+        properties.SetFloat(
+            "_VolumeLightResponse",
+            Mathf.Max(0f, lightResponse));
+        properties.SetFloat(
+            "_VolumeShadowStrength",
+            Mathf.Max(0f, shadowStrength));
+        properties.SetFloat(
+            "_ContinuousHeatStrength",
+            Mathf.Max(0f, continuousHeatStrength));
+        renderer.SetPropertyBlock(properties);
+    }
+
     static Gradient CreateSmokeGradient()
     {
         Gradient gradient = new();
@@ -1151,24 +1806,24 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         switch (style)
         {
             case 1:
-                startColor = new Color(1.35f, 0.038f, 0.005f);
-                middleColor = new Color(0.92f, 0.018f, 0.003f);
-                coolingColor = new Color(0.2f, 0.04f, 0.018f);
+                startColor = new Color(1.95f, 0.28f, 0.018f);
+                middleColor = new Color(1.34f, 0.12f, 0.008f);
+                coolingColor = new Color(0.28f, 0.055f, 0.018f);
                 break;
             case 2:
-                startColor = new Color(1.25f, 0.13f, 0.012f);
-                middleColor = new Color(0.86f, 0.052f, 0.006f);
-                coolingColor = new Color(0.16f, 0.045f, 0.025f);
+                startColor = new Color(2.1f, 0.48f, 0.038f);
+                middleColor = new Color(1.42f, 0.22f, 0.016f);
+                coolingColor = new Color(0.24f, 0.065f, 0.026f);
                 break;
             case 3:
-                startColor = new Color(1.5f, 0.025f, 0.012f);
-                middleColor = new Color(0.78f, 0.012f, 0.008f);
-                coolingColor = new Color(0.24f, 0.028f, 0.03f);
+                startColor = new Color(2.15f, 0.24f, 0.018f);
+                middleColor = new Color(1.3f, 0.095f, 0.01f);
+                coolingColor = new Color(0.3f, 0.045f, 0.026f);
                 break;
             default:
-                startColor = new Color(1.6f, 0.065f, 0.008f);
-                middleColor = new Color(1.15f, 0.025f, 0.004f);
-                coolingColor = new Color(0.26f, 0.055f, 0.027f);
+                startColor = new Color(2.25f, 0.38f, 0.026f);
+                middleColor = new Color(1.55f, 0.16f, 0.01f);
+                coolingColor = new Color(0.34f, 0.07f, 0.024f);
                 break;
         }
 
@@ -1201,10 +1856,10 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             {
                 new GradientColorKey(Color.white, 0f),
                 new GradientColorKey(
-                    new Color(1.45f, 0.42f, 0.035f),
+                    new Color(1.85f, 1.08f, 0.2f),
                     0.38f),
                 new GradientColorKey(
-                    new Color(0.9f, 0.025f, 0.003f),
+                    new Color(1.18f, 0.18f, 0.012f),
                     1f),
             },
             new[]
@@ -1243,9 +1898,9 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
     {
         Light light = gameObject.AddComponent<Light>();
         light.type = LightType.Point;
-        light.color = new Color(1f, 0.21f, 0.025f);
-        light.intensity = 7f;
-        light.range = 8f;
+        light.color = new Color(1f, 0.42f, 0.075f);
+        light.intensity = 10f;
+        light.range = 10f;
         light.shadows = LightShadows.None;
     }
 
@@ -1262,192 +1917,357 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             Destroy(particles.gameObject, lifetime + 0.12f);
         }
         fallParticles.Clear();
+
+        foreach (TrailRenderer trail in smokeRibbons)
+        {
+            if (trail == null)
+                continue;
+            trail.emitting = false;
+            trail.transform.SetParent(null, true);
+            Destroy(trail.gameObject, trail.time + 0.12f);
+        }
+        smokeRibbons.Clear();
         denseSmoke = null;
+        foregroundSmoke = null;
         hotSmokeVariants.Clear();
     }
 }
 
-/// <summary>One-shot flash, shockwave, embers, and rock fragments.</summary>
+/// <summary>
+/// Stable entry point for the imported Niagara reconstruction. Keeping the
+/// entry point in the established meteor compilation unit prevents a newly
+/// added implementation file from breaking Unity's first Safe Mode compile
+/// while its asset metadata is still being imported.
+/// </summary>
+public static partial class SorceressMeteorLargeSubUvImpact
+{
+    public static void Spawn(
+        Transform root,
+        float effectRadius,
+        float meteorDiameter)
+    {
+        SpawnInternal(root, effectRadius, meteorDiameter);
+    }
+
+    static partial void SpawnInternal(
+        Transform root,
+        float effectRadius,
+        float meteorDiameter);
+}
+
+/// <summary>
+/// Meteor impact distortion wave and rock fragments.
+/// </summary>
 public sealed class SorceressMeteorImpactEffect : MonoBehaviour
 {
-    MeshRenderer flashRenderer;
-    MaterialPropertyBlock flashProperties;
-    LineRenderer shockwave;
-    float radius;
-    float elapsed;
-    const float Duration = 0.72f;
+    const float ImpactVisualDuration = 3.4f;
+    const float DistortionDuration = 0.82f;
+    const float FragmentMinimumLifetime = 0.9f;
+    const float FragmentMaximumLifetime = 1.7f;
+    const int FragmentCount = 30;
+    const int LargeRimRockCount = 11;
+
+    Camera distortionCamera;
+    Vector3 distortionProjectionReferenceCenter;
+    float maximumDistortionRadius;
+    float distortionElapsed;
+    float distortionSeed;
+    public float MaximumDistortionRadius => maximumDistortionRadius;
+    public int RockFragmentCount => FragmentCount;
 
     public void Initialize(
         float effectRadius,
+        float meteorDiameter,
         Mesh rockMesh,
         Material rockMaterial,
-        Material coreMaterial,
-        Material shellMaterial,
-        Material trailMaterial)
+        Camera effectCamera,
+        Vector3 projectionReferenceCenter)
     {
-        radius = Mathf.Max(0.1f, effectRadius);
-        CreateFlash(coreMaterial);
-        shockwave = SorceressMeteorVfxUtility.CreateRing(
+        float safeRadius = Mathf.Max(0.1f, effectRadius);
+        float safeDiameter = Mathf.Max(0.1f, meteorDiameter);
+        maximumDistortionRadius = Mathf.Max(
+            safeRadius * 3.3f,
+            safeDiameter * 4f);
+        distortionCamera = effectCamera;
+        distortionProjectionReferenceCenter =
+            projectionReferenceCenter;
+        distortionSeed = Mathf.Repeat(
+            Time.unscaledTime * 0.6180339f,
+            1f);
+
+        SorceressMeteorLargeSubUvImpact.Spawn(
             transform,
-            "MeteorImpactShockwave",
-            trailMaterial,
-            0.12f,
-            72,
-            0.19f);
-        CreateBurstParticles(trailMaterial);
-        CreateDebris(rockMesh, rockMaterial);
-        CreateRisingFire(trailMaterial);
-        Destroy(gameObject, Duration + 1.1f);
+            safeRadius,
+            safeDiameter);
+        Material rockOccluderMaterial = CreateRockOccluderMaterial(
+            rockMaterial);
+        CreateLargeRimRocks(
+            rockMesh,
+            rockOccluderMaterial,
+            safeRadius,
+            safeDiameter);
+        CreateRockFragments(
+            rockMesh,
+            rockOccluderMaterial,
+            safeRadius,
+            safeDiameter);
+        if (rockOccluderMaterial != null)
+        {
+            Destroy(
+                rockOccluderMaterial,
+                ImpactVisualDuration + 0.2f);
+        }
+        UpdateDistortionWave(0f);
+        Destroy(gameObject, ImpactVisualDuration + 0.15f);
     }
 
     void Update()
     {
-        elapsed += Time.deltaTime;
-        float normalized = Mathf.Clamp01(elapsed / Duration);
-        float expansion = 1f - Mathf.Pow(1f - normalized, 3f);
-        float fade = Mathf.Pow(1f - normalized, 2f);
-
-        if (flashRenderer != null)
-        {
-            flashRenderer.transform.localScale =
-                Vector3.one * Mathf.Lerp(0.2f, radius * 1.35f, expansion);
-            flashRenderer.GetPropertyBlock(flashProperties);
-            flashProperties.SetFloat("_Opacity", fade * 0.92f);
-            flashRenderer.SetPropertyBlock(flashProperties);
-        }
-
-        if (shockwave != null)
-        {
-            SorceressMeteorVfxUtility.SetRingRadius(
-                shockwave,
-                Mathf.Lerp(0.12f, radius * 1.22f, expansion),
-                72);
-            Color color = new(1f, 0.32f, 0.025f, fade);
-            shockwave.startColor = color;
-            shockwave.endColor = color;
-        }
+        distortionElapsed += Time.unscaledDeltaTime;
+        float progress = Mathf.Clamp01(
+            distortionElapsed / DistortionDuration);
+        UpdateDistortionWave(progress);
     }
 
-    void CreateFlash(Material material)
+    void OnDisable()
     {
-        GameObject flash = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        flash.name = "MeteorImpactFlash";
-        flash.transform.SetParent(transform, false);
-        flash.transform.localPosition = Vector3.up * 0.18f;
-        flash.transform.localScale = Vector3.one * 0.2f;
-        Collider collider = flash.GetComponent<Collider>();
-        if (collider != null)
-            Destroy(collider);
-        flashRenderer = flash.GetComponent<MeshRenderer>();
-        flashRenderer.sharedMaterial = material;
-        flashRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        flashRenderer.receiveShadows = false;
-        flashProperties = new MaterialPropertyBlock();
+        SorceressMeteorDistortionUtility.Clear(this);
     }
 
-    void CreateBurstParticles(Material material)
+    void UpdateDistortionWave(float progress)
     {
-        ParticleSystem particles = gameObject.AddComponent<ParticleSystem>();
-        ParticleSystem.MainModule main = particles.main;
+        SorceressMeteorDistortionUtility.SubmitImpactWave(
+            this,
+            distortionCamera,
+            transform.position + Vector3.up * 0.08f,
+            distortionProjectionReferenceCenter,
+            maximumDistortionRadius,
+            progress,
+            distortionSeed);
+    }
+
+    static Material CreateRockOccluderMaterial(Material sourceMaterial)
+    {
+        if (sourceMaterial == null)
+            return null;
+
+        Material material = new(sourceMaterial)
+        {
+            name = sourceMaterial.name + "_MeteorLateOccluder",
+            hideFlags = HideFlags.HideAndDontSave,
+            // The main SubUV ignores ground depth at queue 3002. Draw real
+            // rock geometry later so it still masks the 2D explosion volume.
+            renderQueue = 3020
+        };
+        return material;
+    }
+
+    void CreateLargeRimRocks(
+        Mesh rockMesh,
+        Material rockMaterial,
+        float effectRadius,
+        float meteorDiameter)
+    {
+        if (rockMesh == null || rockMaterial == null)
+            return;
+
+        GameObject rockObject = new("MeteorImpactRimLargeRocks");
+        rockObject.transform.SetParent(transform, false);
+        rockObject.transform.localPosition = Vector3.up * 0.1f;
+        rockObject.transform.localRotation =
+            Quaternion.Euler(-90f, 0f, 0f);
+
+        ParticleSystem rocks = rockObject.AddComponent<ParticleSystem>();
+        rocks.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        float meshSize = Mathf.Max(
+            rockMesh.bounds.size.x,
+            Mathf.Max(
+                rockMesh.bounds.size.y,
+                rockMesh.bounds.size.z));
+        float minimumWorldSize = Mathf.Max(
+            0.52f,
+            meteorDiameter * 0.18f);
+        float maximumWorldSize = Mathf.Max(
+            0.92f,
+            meteorDiameter * 0.31f);
+
+        ParticleSystem.MainModule main = rocks.main;
         main.loop = false;
-        main.duration = 0.12f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.28f, 0.72f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(3.5f, 9f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.22f);
-        main.startColor = new ParticleSystem.MinMaxGradient(
-            new Color(5f, 0.9f, 0.08f, 1f),
-            new Color(1.2f, 0.01f, 0.001f, 0.7f));
-        main.gravityModifier = 0.4f;
+        main.playOnAwake = false;
+        main.duration = 0.14f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 96;
-        ParticleSystem.EmissionModule emission = particles.emission;
-        emission.rateOverTime = 0f;
-        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 72) });
-        ParticleSystem.ShapeModule shape = particles.shape;
-        shape.shapeType = ParticleSystemShapeType.Hemisphere;
-        shape.radius = 0.3f;
-        ParticleSystem.ColorOverLifetimeModule color = particles.colorOverLifetime;
-        color.enabled = true;
-        color.color = SorceressMeteorVfxUtility.CreateFireGradient();
-        ParticleSystemRenderer renderer =
-            particles.GetComponent<ParticleSystemRenderer>();
-        renderer.sharedMaterial = material;
-        renderer.renderMode = ParticleSystemRenderMode.Billboard;
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        particles.Play();
-    }
-
-    void CreateDebris(Mesh rockMesh, Material rockMaterial)
-    {
-        GameObject debrisObject = new("MeteorRockFragments");
-        debrisObject.transform.SetParent(transform, false);
-        ParticleSystem debris = debrisObject.AddComponent<ParticleSystem>();
-        ParticleSystem.MainModule main = debris.main;
-        main.loop = false;
-        main.duration = 0.1f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 1.05f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(2.2f, 6.5f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.2f);
+        main.maxParticles = 14;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(1.42f, 1.82f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(3.8f, 7.2f);
+        main.startSize = new ParticleSystem.MinMaxCurve(
+            minimumWorldSize / Mathf.Max(meshSize, 0.01f),
+            maximumWorldSize / Mathf.Max(meshSize, 0.01f));
         main.startRotation3D = true;
-        main.startRotationX = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-        main.startRotationY = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-        main.startRotationZ = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-        main.gravityModifier = 1.8f;
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 32;
-        ParticleSystem.EmissionModule emission = debris.emission;
+        main.startRotationX = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startRotationY = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startRotationZ = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.gravityModifier = 1.08f;
+
+        ParticleSystem.EmissionModule emission = rocks.emission;
         emission.rateOverTime = 0f;
-        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 24) });
-        ParticleSystem.ShapeModule shape = debris.shape;
-        shape.shapeType = ParticleSystemShapeType.Hemisphere;
-        shape.radius = 0.35f;
+        emission.SetBursts(
+            new[]
+            {
+                new ParticleSystem.Burst(
+                    0f,
+                    (short)(LargeRimRockCount - 4)),
+                new ParticleSystem.Burst(0.12f, 4)
+            });
+
+        ParticleSystem.ShapeModule shape = rocks.shape;
+        shape.enabled = true;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 43f;
+        shape.radius = Mathf.Max(
+            effectRadius * 0.86f,
+            meteorDiameter * 0.5f);
+        shape.radiusThickness = 0.06f;
+
         ParticleSystem.RotationOverLifetimeModule rotation =
-            debris.rotationOverLifetime;
+            rocks.rotationOverLifetime;
         rotation.enabled = true;
-        rotation.x = new ParticleSystem.MinMaxCurve(-5f, 5f);
-        rotation.y = new ParticleSystem.MinMaxCurve(-5f, 5f);
-        rotation.z = new ParticleSystem.MinMaxCurve(-5f, 5f);
+        rotation.separateAxes = true;
+        rotation.x = new ParticleSystem.MinMaxCurve(-3.8f, 3.8f);
+        rotation.y = new ParticleSystem.MinMaxCurve(-4.6f, 4.6f);
+        rotation.z = new ParticleSystem.MinMaxCurve(-4.1f, 4.1f);
+
+        ParticleSystem.SizeOverLifetimeModule size =
+            rocks.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 0.58f),
+                new Keyframe(0.12f, 1f),
+                new Keyframe(0.78f, 0.94f),
+                new Keyframe(1f, 0.5f)));
+
         ParticleSystemRenderer renderer =
-            debris.GetComponent<ParticleSystemRenderer>();
+            rocks.GetComponent<ParticleSystemRenderer>();
         renderer.renderMode = ParticleSystemRenderMode.Mesh;
         renderer.mesh = rockMesh;
         renderer.sharedMaterial = rockMaterial;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
         renderer.receiveShadows = false;
-        debris.Play();
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        rocks.Play();
     }
 
-    void CreateRisingFire(Material material)
+    void CreateRockFragments(
+        Mesh rockMesh,
+        Material rockMaterial,
+        float effectRadius,
+        float meteorDiameter)
     {
-        GameObject fireObject = new("MeteorImpactFireColumn");
-        fireObject.transform.SetParent(transform, false);
-        ParticleSystem fire = fireObject.AddComponent<ParticleSystem>();
-        ParticleSystem.MainModule main = fire.main;
+        if (rockMesh == null || rockMaterial == null)
+            return;
+
+        GameObject fragmentObject = new("MeteorRockFragments");
+        fragmentObject.transform.SetParent(transform, false);
+        fragmentObject.transform.localPosition = Vector3.up * 0.08f;
+        fragmentObject.transform.localRotation =
+            Quaternion.Euler(-90f, 0f, 0f);
+
+        ParticleSystem fragments =
+            fragmentObject.AddComponent<ParticleSystem>();
+        fragments.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        float meshSize = Mathf.Max(
+            rockMesh.bounds.size.x,
+            Mathf.Max(
+                rockMesh.bounds.size.y,
+                rockMesh.bounds.size.z));
+        float minimumWorldSize = Mathf.Max(
+            0.28f,
+            meteorDiameter * 0.09f);
+        float maximumWorldSize = Mathf.Max(
+            0.62f,
+            meteorDiameter * 0.19f);
+
+        ParticleSystem.MainModule main = fragments.main;
         main.loop = false;
-        main.duration = 0.32f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.28f, 0.62f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(2f, 5f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.55f, 1.4f);
-        main.startColor = new ParticleSystem.MinMaxGradient(
-            new Color(3f, 0.25f, 0.01f, 0.8f),
-            new Color(1.2f, 0.015f, 0.001f, 0.45f));
+        main.playOnAwake = false;
+        main.duration = 0.1f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 72;
-        ParticleSystem.EmissionModule emission = fire.emission;
+        main.maxParticles = 40;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(
+            FragmentMinimumLifetime,
+            FragmentMaximumLifetime);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(6f, 11.5f);
+        main.startSize = new ParticleSystem.MinMaxCurve(
+            minimumWorldSize / Mathf.Max(meshSize, 0.01f),
+            maximumWorldSize / Mathf.Max(meshSize, 0.01f));
+        main.startRotation3D = true;
+        main.startRotationX = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startRotationY = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.startRotationZ = new ParticleSystem.MinMaxCurve(
+            0f,
+            Mathf.PI * 2f);
+        main.gravityModifier = 1.15f;
+
+        ParticleSystem.EmissionModule emission = fragments.emission;
         emission.rateOverTime = 0f;
-        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 52) });
-        ParticleSystem.ShapeModule shape = fire.shape;
+        emission.SetBursts(
+            new[] { new ParticleSystem.Burst(0f, FragmentCount) });
+
+        ParticleSystem.ShapeModule shape = fragments.shape;
+        shape.enabled = true;
         shape.shapeType = ParticleSystemShapeType.Cone;
-        shape.radius = radius * 0.42f;
-        shape.angle = 16f;
+        shape.angle = 52f;
+        shape.radius = Mathf.Max(
+            effectRadius * 0.86f,
+            meteorDiameter * 0.5f);
+        shape.radiusThickness = 0.06f;
+
+        ParticleSystem.RotationOverLifetimeModule rotation =
+            fragments.rotationOverLifetime;
+        rotation.enabled = true;
+        rotation.separateAxes = true;
+        rotation.x = new ParticleSystem.MinMaxCurve(-4.5f, 4.5f);
+        rotation.y = new ParticleSystem.MinMaxCurve(-5.5f, 5.5f);
+        rotation.z = new ParticleSystem.MinMaxCurve(-4.8f, 4.8f);
+
+        ParticleSystem.SizeOverLifetimeModule size =
+            fragments.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 1f),
+                new Keyframe(0.72f, 0.92f),
+                new Keyframe(1f, 0.45f)));
+
         ParticleSystemRenderer renderer =
-            fire.GetComponent<ParticleSystemRenderer>();
-        renderer.sharedMaterial = material;
-        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+            fragments.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Mesh;
+        renderer.mesh = rockMesh;
+        renderer.sharedMaterial = rockMaterial;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
         renderer.receiveShadows = false;
-        fire.Play();
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        fragments.Play();
     }
 }
 
@@ -1466,10 +2286,6 @@ public sealed class SorceressBurningGround : MonoBehaviour
     float tickDamage;
     float startedAt;
     float nextTickAt;
-    MeshRenderer groundRenderer;
-    MaterialPropertyBlock groundProperties;
-    LineRenderer edgeRing;
-    ParticleSystem flames;
 
     public int DamageTickCount { get; private set; }
     public float Radius => radius;
@@ -1481,11 +2297,7 @@ public sealed class SorceressBurningGround : MonoBehaviour
         float effectDuration,
         float damageInterval,
         float damagePerTick,
-        LayerMask damageableLayers,
-        Material groundMaterial,
-        Material coreMaterial,
-        Material shellMaterial,
-        Material particleMaterial)
+        LayerMask damageableLayers)
     {
         instigator = source;
         radius = Mathf.Max(0.1f, effectRadius);
@@ -1495,52 +2307,17 @@ public sealed class SorceressBurningGround : MonoBehaviour
         enemyLayers = damageableLayers;
         startedAt = Time.time;
         nextTickAt = startedAt + tickInterval;
-
-        CreateGroundDisc(groundMaterial, shellMaterial);
-        edgeRing = SorceressMeteorVfxUtility.CreateRing(
-            transform,
-            "BurningGroundEdge",
-            particleMaterial,
-            radius,
-            72,
-            0.08f);
-        CreateFlames(particleMaterial);
-        CreateHotSpots(coreMaterial);
-        Destroy(gameObject, duration + 0.35f);
+        Destroy(gameObject, duration + 0.05f);
     }
 
     void Update()
     {
-        float age = Mathf.Max(0f, Time.time - startedAt);
-        float normalized = Mathf.Clamp01(age / Mathf.Max(duration, 0.01f));
-        float fade = normalized < 0.78f
-            ? 1f
-            : Mathf.Clamp01((1f - normalized) / 0.22f);
-        float pulse = 0.72f + Mathf.Sin(age * 9f) * 0.12f;
-
-        if (groundRenderer != null)
-        {
-            groundRenderer.GetPropertyBlock(groundProperties);
-            groundProperties.SetFloat("_Opacity", fade * 0.32f * pulse);
-            groundRenderer.SetPropertyBlock(groundProperties);
-        }
-        if (edgeRing != null)
-        {
-            Color color = new(1f, 0.14f, 0.005f, fade * pulse);
-            edgeRing.startColor = color;
-            edgeRing.endColor = color;
-            edgeRing.transform.Rotate(0f, Time.deltaTime * -12f, 0f);
-        }
-
         while (Time.time + 0.0001f >= nextTickAt &&
                nextTickAt <= startedAt + duration + 0.0001f)
         {
             ApplyDamageTick();
             nextTickAt += tickInterval;
         }
-
-        if (normalized >= 1f && flames != null && flames.isEmitting)
-            flames.Stop(true, ParticleSystemStopBehavior.StopEmitting);
     }
 
     void ApplyDamageTick()
@@ -1584,201 +2361,4 @@ public sealed class SorceressBurningGround : MonoBehaviour
         }
     }
 
-    void CreateGroundDisc(Material groundMaterial, Material glowMaterial)
-    {
-        GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-        disc.name = "MeteorScorchedGround";
-        disc.transform.SetParent(transform, false);
-        disc.transform.localPosition = Vector3.up * 0.025f;
-        disc.transform.localScale = new Vector3(radius * 2f, 0.012f, radius * 2f);
-        Collider collider = disc.GetComponent<Collider>();
-        if (collider != null)
-            Destroy(collider);
-        groundRenderer = disc.GetComponent<MeshRenderer>();
-        // The source rock material is intentionally not used on the flat disc:
-        // its tiled stone texture reads as a solid platform from quarter view.
-        groundRenderer.sharedMaterial = glowMaterial;
-        groundRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        groundRenderer.receiveShadows = false;
-        groundProperties = new MaterialPropertyBlock();
-    }
-
-    void CreateFlames(Material material)
-    {
-        GameObject flamesObject = new("BurningGroundFlames");
-        flamesObject.transform.SetParent(transform, false);
-        flames = flamesObject.AddComponent<ParticleSystem>();
-        ParticleSystem.MainModule main = flames.main;
-        main.loop = true;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.24f, 0.68f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.35f, 1.35f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.16f, 0.58f);
-        main.startColor = new ParticleSystem.MinMaxGradient(
-            new Color(3.5f, 0.45f, 0.025f, 0.85f),
-            new Color(1.2f, 0.012f, 0.001f, 0.45f));
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 160;
-        ParticleSystem.EmissionModule emission = flames.emission;
-        emission.rateOverTime = Mathf.Lerp(30f, 56f, Mathf.Clamp01(radius / 4f));
-        ParticleSystem.ShapeModule shape = flames.shape;
-        shape.shapeType = ParticleSystemShapeType.Circle;
-        shape.radius = radius * 0.88f;
-        ParticleSystem.VelocityOverLifetimeModule velocity =
-            flames.velocityOverLifetime;
-        velocity.enabled = true;
-        // Unity requires all three velocity axes to use the same curve mode.
-        velocity.x = new ParticleSystem.MinMaxCurve(0f, 0f);
-        velocity.y = new ParticleSystem.MinMaxCurve(0.45f, 1.5f);
-        velocity.z = new ParticleSystem.MinMaxCurve(0f, 0f);
-        ParticleSystem.ColorOverLifetimeModule color = flames.colorOverLifetime;
-        color.enabled = true;
-        color.color = SorceressMeteorVfxUtility.CreateFireGradient();
-        ParticleSystem.SizeOverLifetimeModule size = flames.sizeOverLifetime;
-        size.enabled = true;
-        size.size = new ParticleSystem.MinMaxCurve(
-            1f,
-            new AnimationCurve(
-                new Keyframe(0f, 0.2f),
-                new Keyframe(0.35f, 1f),
-                new Keyframe(1f, 0f)));
-        ParticleSystemRenderer renderer =
-            flames.GetComponent<ParticleSystemRenderer>();
-        renderer.sharedMaterial = material;
-        renderer.renderMode = ParticleSystemRenderMode.Billboard;
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        flames.Play();
-    }
-
-    void CreateHotSpots(Material material)
-    {
-        const int HotSpotCount = 7;
-        for (int index = 0; index < HotSpotCount; index++)
-        {
-            float angle = index / (float)HotSpotCount * Mathf.PI * 2f + 0.37f;
-            float distance = radius * (0.18f + 0.09f * (index % 4));
-            GameObject hotSpot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            hotSpot.name = $"BurningGroundHotSpot_{index:00}";
-            hotSpot.transform.SetParent(transform, false);
-            hotSpot.transform.localPosition = new Vector3(
-                Mathf.Cos(angle) * distance,
-                0.045f,
-                Mathf.Sin(angle) * distance);
-            float size = radius * (0.08f + 0.018f * (index % 3));
-            hotSpot.transform.localScale = new Vector3(size, 0.028f, size);
-            Collider collider = hotSpot.GetComponent<Collider>();
-            if (collider != null)
-                Destroy(collider);
-            MeshRenderer renderer = hotSpot.GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = material;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
-        }
-    }
-}
-
-static class SorceressMeteorVfxUtility
-{
-    public static LineRenderer CreateRing(
-        Transform parent,
-        string objectName,
-        Material material,
-        float radius,
-        int segmentCount,
-        float width)
-    {
-        GameObject ringObject = new(objectName);
-        ringObject.transform.SetParent(parent, false);
-        LineRenderer ring = ringObject.AddComponent<LineRenderer>();
-        ring.sharedMaterial = material;
-        ring.useWorldSpace = false;
-        ring.loop = true;
-        ring.alignment = LineAlignment.View;
-        ring.textureMode = LineTextureMode.Stretch;
-        ring.startWidth = width;
-        ring.endWidth = width;
-        ring.numCornerVertices = 2;
-        ring.numCapVertices = 2;
-        ring.shadowCastingMode = ShadowCastingMode.Off;
-        ring.receiveShadows = false;
-        SetRingRadius(ring, radius, segmentCount);
-        return ring;
-    }
-
-    public static void SetRingRadius(
-        LineRenderer ring,
-        float radius,
-        int segmentCount)
-    {
-        if (ring == null)
-            return;
-        int count = Mathf.Max(12, segmentCount);
-        ring.positionCount = count;
-        for (int index = 0; index < count; index++)
-        {
-            float angle = index / (float)count * Mathf.PI * 2f;
-            ring.SetPosition(
-                index,
-                new Vector3(
-                    Mathf.Cos(angle) * radius,
-                    0f,
-                    Mathf.Sin(angle) * radius));
-        }
-    }
-
-    public static LineRenderer CreateStar(
-        Transform parent,
-        string objectName,
-        Material material,
-        float radius,
-        float width)
-    {
-        GameObject starObject = new(objectName);
-        starObject.transform.SetParent(parent, false);
-        LineRenderer star = starObject.AddComponent<LineRenderer>();
-        star.sharedMaterial = material;
-        star.useWorldSpace = false;
-        star.loop = false;
-        star.alignment = LineAlignment.View;
-        star.textureMode = LineTextureMode.Stretch;
-        star.startWidth = width;
-        star.endWidth = width;
-        star.numCornerVertices = 2;
-        star.numCapVertices = 2;
-        star.shadowCastingMode = ShadowCastingMode.Off;
-        star.receiveShadows = false;
-        star.positionCount = 6;
-        int[] order = { 0, 2, 4, 1, 3, 0 };
-        for (int index = 0; index < order.Length; index++)
-        {
-            float angle =
-                order[index] / 5f * Mathf.PI * 2f - Mathf.PI * 0.5f;
-            star.SetPosition(
-                index,
-                new Vector3(
-                    Mathf.Cos(angle) * radius,
-                    0.006f,
-                    Mathf.Sin(angle) * radius));
-        }
-        return star;
-    }
-
-    public static Gradient CreateFireGradient()
-    {
-        Gradient gradient = new();
-        gradient.SetKeys(
-            new[]
-            {
-                new GradientColorKey(new Color(5f, 1.1f, 0.15f), 0f),
-                new GradientColorKey(new Color(3f, 0.3f, 0.018f), 0.45f),
-                new GradientColorKey(new Color(0.45f, 0.005f, 0.001f), 1f),
-            },
-            new[]
-            {
-                new GradientAlphaKey(1f, 0f),
-                new GradientAlphaKey(0.78f, 0.42f),
-                new GradientAlphaKey(0f, 1f),
-            });
-        return gradient;
-    }
 }
