@@ -27,7 +27,7 @@
 | **rig / skinning** | **쓴다 — Mixamo auto-rig (§3-4)** | 신규 캐릭터는 Meshy 로 만든 메시를 Mixamo auto-rigger 에 올려 리깅한다. **전사(다크나이트)는 UE5 마네킹 그대로** |
 | **애니메이션** | **쓰지 않는다** | 신규 캐릭터는 Mixamo 클립을 **리타게팅 없이** 그대로 (§3-4). 전사는 Mixamo·Fab·모캡 → UE 리타게팅 (§5) |
 | **공용 로코모션** (Idle·Roll·Run·Walk) | **쓰지 않는다** | 저장소의 마네킹 클립 20개를 **Unity 안에서 Mixamo 스켈레톤으로 리타게팅** (§5-4). `Attack` 은 직업별이라 공유하지 않으므로 제외 |
-| **무기·장비 프롭** | **쓴다** | 생성 그대로. 스킨 불필요, 손 소켓에 부착 — 전사는 `hand_r`, **Meshy→Mixamo 경로 캐릭터는 `mixamorig:RightHand`**. 실제 사례와 측정치는 **§3-7** (몽크 봉) |
+| **무기·장비 프롭** | **쓴다** | 생성 그대로. 스킨 불필요, 손 소켓에 부착 — 전사는 `hand_r`, **Meshy→Mixamo 경로 캐릭터는 `mixamorig:RightHand`**. **양손 무기는 소켓만으로 안 되고 반대손에 런타임 IK 가 붙습니다.** 실제 사례와 측정치는 **§3-7** (몽크 봉) |
 
 > **생성 도구의 auto-rig 을 쓰지 않는 이유 (확인).** Meshy·Tripo·Rodin 계열은 자기네 고유 skeleton 을 붙입니다. 규칙 9 에 따라 이 프로젝트의 클립은 **Generic** 이고 Generic 클립은 bone 이름이 아니라 **transform 경로**에 바인딩됩니다. 다른 skeleton 위의 메시는 기존 클립·Avatar Mask·소켓·VFX 본 조회가 **전부 죽습니다.** 그리고 그 실패는 조용합니다 — 임포트도 되고 Animator 도 돌지만 본이 움직이지 않습니다.
 >
@@ -286,13 +286,39 @@ ASSET_PIPELINE §2-1 의 폴더·네이밍 규약(`Assets/Characters/<이름>/<�
 | `Assets/Characters/Monk/Models/Default/SKM_Monk.fbx` | 기본 모델. 65본 · 노드 포즈 == bind 포즈(편차 0.0000°) · 클립 0 |
 | `Assets/Characters/Monk/Materials/Default/M_Monk_Body.mat` | URP/Lit. FBX 의 `Material_0` 슬롯에 remap |
 | `Assets/Characters/Monk/Textures/Default/T_Monk_Body_D.png` | 512 · sRGB(규칙 10). `_D` 접미사는 import 자동설정의 입력(§2-1) |
-| `Assets/Characters/Monk/Animations/Default/Monk_Idle.anim` | 클립만 추출. **`Assets/Animations/Idle/` 에 두지 않는다** — 마네킹 클립과 섞이면 규칙 9 가 경고한 조용한 실패를 부른다 |
-| `Assets/Characters/Monk/Animations/Default/Monk@*.fbx` **4개** (2026-08-02) | 공격 클립 — `BayonetStab` 3.27 s · `HeavyWeaponSwing` 5.20 s · `SlashAdvance` 2.50 s · `Smash` 3.00 s. 전부 30 fps · in-place(Hips 순이동 XZ **0.00 cm**) · 클립당 커브 355 (rot 208 / scale 144 / pos 3) · 경로 52 가 `SKM_Monk` 에서 **전부 해결(미해결 0)**. 나머지 13본은 `*_End`·손가락 `*4` 팁이라 Mixamo 가 원래 애니메이션하지 않는다. import 설정은 `MonkAssetPostprocessor` 가 강제(규칙 2-2) |
+| `Assets/Characters/Monk/Animations/Default/Monk@Idle.fbx` (2026-08-02) | **대기 클립.** 2.53 s · 30 fps · 76프레임 · in-place(Hips XZ 순이동 **0.00 cm**) · 커브 355 · 경로 52 가 `SKM_Monk` 에서 **전부 해결(마네킹 0)** · 루프 이음새 첫↔끝 프레임 **0.000°**(Hips 0.003 cm) — Mixamo 가 루프로 만든 클립이다. 본 세그먼트 길이 대조 **0.00054 mm**(대조군 `Monk@Smash` 0.00050 mm). 출처는 Mixamo `Sword And Shield Idle` 이고, 봉 그립 IK 가 해제되지 않는다 — **§3-7** A/B 표 참조. 먼저 있던 `Monk_Idle.anim` 을 대체하며 그것은 지웠다. **`Assets/Animations/Idle/` 에 두지 않는다** — 마네킹 클립과 섞이면 규칙 9 가 경고한 조용한 실패를 부른다 |
+| `Assets/Characters/Monk/Animations/Default/Monk@*.fbx` **공격 4개** (2026-08-02) | 공격 클립 — `BayonetStab` 3.27 s · `HeavyWeaponSwing` 5.20 s · `SlashAdvance` 2.50 s · `Smash` 3.00 s. 전부 30 fps · in-place(Hips 순이동 XZ **0.00 cm**) · 클립당 커브 355 (rot 208 / scale 144 / pos 3) · 경로 52 가 `SKM_Monk` 에서 **전부 해결(미해결 0)**. 나머지 13본은 `*_End`·손가락 `*4` 팁이라 Mixamo 가 원래 애니메이션하지 않는다. import 설정은 `MonkAssetPostprocessor` 가 강제(규칙 2-2). **`loopTime` 은 클립 이름으로 정한다** — Mixamo 는 루프용 클립도 `loopTime` 을 끈 채 내보내서 파일만 봐서는 구분되지 않으므로, `MonkAssetPostprocessor.IsLooping` 이 `Idle`·`Walk`·`Run` 으로 끝나는 이름만 켠다 |
 | `Assets/Characters/Monk/Models/Default/SM_MonkStaff.fbx` · `Materials/Default/M_MonkStaff.mat` · `Textures/Default/T_MonkStaff_D.png` · `Prefabs/Default/MonkVisual.prefab` (2026-08-02) | **봉 무기 + 부착 프리팹.** 스킨 없는 프롭이라 이 절의 경로를 타지 않는다 — 절차·실측·함정은 **§3-7** |
 
 Unity 가 고른 import 설정은 `Generic` · `NoAvatar` · `bakeAxisConversion=False` 로 **손댈 것이
 없었습니다.** 정점당 영향본은 FBX 에서 7이지만 Unity 가 기본값 4로 잘라 들어오고, 잘리는 양은
 정점의 1.49% 에서 평균 0.288%(최악 4.44%)라 **사전 프룬이 불필요합니다.**
+
+#### 반입 결과 (소서리스 대기 클립, 2026-08-02)
+
+`Assets/Characters/Sorceress/Animations/Default/Sorceress@Idle.fbx` — Mixamo `Standing Idle`,
+소서리스 rig 으로 내려받음. 1.87 s · 30 fps · 56프레임 · 경로 34 가 `SKM_Sorceress` 에서
+**전부 해결(마네킹 0)** · in-place(Hips XZ 순이동 **0.00 cm**, 범위 6.81 cm) · 루프 이음새
+첫↔끝 프레임 **0.000°** · 최저 발가락 Y **0.28 cm**. 본 세그먼트 길이 대조 **0.00057 mm**
+(위 4번 방법). **아직 배선하지 않았습니다** — 쓸지 여부는 미정입니다.
+
+`loopTime` 은 `SorceressAssetPostprocessor.IsLooping` 이 클립 이름으로 정합니다(`Idle`·`Walk`·
+`Run` 으로 끝나면 켬). Mixamo 는 루프용으로 만든 클립도 `loopTime` 을 끈 채 내보내서
+**파일만 봐서는 구분되지 않기** 때문이고, 사람이 에디터에서 체크하는 방식은 규칙 2-2 가
+금지합니다. `MonkAssetPostprocessor` 가 같은 규칙을 씁니다.
+
+> **⚠ 기존 소서리스 공격 6종은 위 길이 대조를 통과하지 못합니다 (실측).** `SKM_Sorceress`
+> 와 최대 **58.5 mm** 어긋나고(손목→검지 밑마디 7.99 cm 대 소서리스 3.16 cm) 6개가 전부 같은
+> 값입니다. 재고 rig 에서 받았는지 그 뒤 모델을 다시 auto-rig 했는지는 **미확인**입니다.
+> **다만 깨져 있다는 뜻은 아닙니다** — 클립이 회전 136 + Hips 위치 3개뿐이고 본별 위치
+> 커브가 없어, 재생 중 모델의 세그먼트 길이 변화가 **0.0004 mm** 이고 발도 바닥 위
+> 0.83~1.78 cm 로 뚫지 않습니다. 대가는 다른 비율의 몸에서 만든 회전이라는 것, 즉 **끝점
+> 위치**뿐입니다(양손이 만나야 하는 포즈 등).
+>
+> 이 실측은 §3-4 함정표의 *"Generic 클립은 본마다 `m_LocalPosition` 커브를 들고 있어 재생 중
+> 그 비율이 몽크를 덮어쓴다"* 는 서술과 맞지 않습니다 — 같은 문서가 기록한 몽크 실측도
+> `pos 3` 입니다. **결론("그 캐릭터 rig 으로 받아라")은 그대로 옳지만 근거 문장이 틀렸고,
+> 이 커밋에서 고치지 않았습니다.**
 
 ### 3-5. 감량이 표면을 망가뜨린다 — normal 을 원본에서 구워 되돌린다 (확인, 2026-08-02)
 
@@ -480,6 +506,8 @@ albedo 검정 + 채도(보라 천 배제)로 하고, **원본 존과 대조하�
 ④ FBX 출력             Blender — 원점 = 그립 지점, 단위·축을 메시에 굽는다 (아래)
    ↓
 ⑤ 소켓 부착            클립에서 잰 주먹 중심·무기축으로 소켓 transform 을 정한다 (아래)
+   ↓
+⑥ 양손 파지            양손 무기만. 반대손은 런타임 IK 로 붙인다 — 소켓 하나로는 안 된다
 ```
 
 #### 게이트를 싼 쪽에 둔다
@@ -537,12 +565,77 @@ albedo 검정 + 채도(보라 천 배제)로 하고, **원본 존과 대조하�
 > 구조적으로 대칭이 되지 않습니다.** 평균에 섞으면 +37 과 −27 이 상쇄돼 값이 무의미해지므로
 > **대칭 계산에서 뺍니다.**
 
-#### 남은 것 — 왼손이 무기에 완전히 붙지 않는다
+#### ⑥ 양손 파지는 런타임 IK 로 닫는다 — `TwoHandWeaponGrip` (확인, 2026-08-02)
 
-Mixamo 공격 클립은 양손 봉 그립으로 만들어진 것이 아니라, 강체 소켓에서 왼주먹이 **평균
-5.6~13.9 cm(최악 25.6 cm)** 뜹니다. 쿼터뷰 17.5 m 에서 25 cm 는 약 19 px 이라 안 보이지
-않습니다. `LateUpdate` 에서 무기를 왼주먹 쪽으로 겨누는 컴포넌트로 없앨 수 있으나 **런타임
-코드라 미적용**입니다.
+강체 소켓 하나로는 **두 손을 동시에 만족시킬 수 없습니다.** 오른손은 정확하고 왼주먹은
+**평균 5.6~13.9 cm(최악 26.1 cm)** 뜹니다. 쿼터뷰 17.5 m 에서 25 cm 는 약 19 px 이라 보입니다.
+Mixamo 공격 클립이 양손 봉 그립으로 만들어진 것이 아니기 때문입니다.
+
+`Assets/Scripts/Characters/TwoHandWeaponGrip.cs` 가 **매 `LateUpdate` 왼팔을 봉으로 당깁니다.**
+디스크는 아무것도 안 바뀝니다 — 클립도 skeleton 도 그대로고, 바뀌는 것은 그 프레임의 왼팔
+3본(+필요할 때 소켓) transform 뿐입니다. 컴포넌트를 끄면 다음 프레임에 원래 포즈로 돌아옵니다.
+
+**왜 클립 수정(§C)이 아니라 런타임인가.** 앞으로 붙일 공용 로코모션 클립(§5-4)도 같은 문제를
+가집니다. 클립을 고치면 그 20+개를 전부 고쳐야 하지만, 런타임 IK 는 클립이 늘어나도 그대로
+먹습니다. 대신 **에디터 프리뷰 창에는 안 보입니다** — 검증은 play mode 로 합니다.
+
+네 가지가 맞물려 돌아갑니다. 각각 실측이 근거입니다.
+
+| 장치 | 하는 일 | 없으면 |
+| --- | --- | --- |
+| **미끄러지는 그립** | 봉축 위 **왼주먹 최근접점**을 잡는다 | `HeavyWeaponSwing`(반전 그립, u −32~−21 cm)에 예외 처리가 필요해진다. 축을 ray 가 아니라 **line** 으로 다루면 부호가 알아서 맞는다 |
+| **적응형 봉 조준** | 팔이 못 닿을 때만 봉을 오른손 안에서 돌린다 (bisection, 상한 30°) | α 고정이 불가능하다 — `HeavyWeaponSwing` 은 α=1.0 이 필요한데 같은 α 면 `BayonetStab` 에서 봉이 **40.5°** 돌아간다. 적응형이면 각각 21.4° / 5.3° 로 끝난다 |
+| **접힘 회피 슬라이드** | 팔꿈치가 `minElbowDegrees`(45°) 아래로 접히면 손을 봉 **바깥쪽으로** 미끄러뜨린다 | `SlashAdvance` 0.4~0.8 s 에서 팔꿈치가 **18°** 까지 접힌다. 실제 사람이 봉을 잡고 하는 대응이 그것이라 결과도 자연스럽다 |
+| **도달 불가 시 자동 해제** | 신장률이 1.05 를 넘으면 weight 를 0 으로 뺀다 | 봉을 든 적 없는 클립(무장 안 한 idle 등, 신장률 1.7)에서 팔이 뽑힌다. 해제되면 **한손 파지**로 남아 자연스럽다. 다만 **모든 무장 없는 클립이 해제되는 것은 아니다** — 출하 중인 `Monk@Idle` 은 왼손이 봉에서 47.6 cm 떨어져 있는데도 신장률이 0.97 이라 해제되지 않고 양손으로 잡는다 |
+
+**손목은 bind pose 대칭에서 뽑습니다.** 봉축을 오른손 local 로 옮긴 값을 캐릭터 시상면에 대해
+미러링해 왼손 local 그립축(`0.8810, 0.4482, −0.1512`)을 얻습니다. bind pose 대칭 잔차는
+**0.03 cm** 라 이 미러링이 유효합니다. 결과 너클라인–봉축 각은 **왼손 21° / 오른손 16°** 로,
+독립적으로 계산된 소켓과 같은 자세가 됩니다.
+
+> **⚠ 손목 정렬을 도달 판정에서 빼지 마십시오 (실측).** 손목→주먹 오프셋이 13 cm 라 손을
+> 비틀면 손목 타깃이 **최대 10 cm** 움직입니다. 도달 판정과 실제 타깃이 다른 식을 쓰면
+> 닿는다고 판정하고 못 닿습니다.
+
+##### A/B (프리팹 그대로, 클립당 90 샘플)
+
+| 클립 | 왼주먹↔봉축 전 → 후 | 팔꿈치 최소 전 → 후 | 봉 조준 최대 | weight 최소 |
+| --- | --- | --- | --- | --- |
+| `Smash` | 5.7 / 10.9 cm → **0.00 cm** | 49° → 50° | 0.0° | 1.00 |
+| `SlashAdvance` | 5.7 / 26.0 cm → **0.00 cm** | 48° → 45° | 0.0° | 1.00 |
+| `BayonetStab` | 13.8 / 24.1 cm → **0.00 cm** | 54° → 68° | 5.3° | 1.00 |
+| `HeavyWeaponSwing` | 5.5 / 12.1 cm → **0.01 cm** | 88° → 109° | 21.4° | 0.83 |
+| `Idle` (2026-08-02) | 47.6 cm → **0.00 cm** | — | 27.0° | 1.00 |
+
+`Idle` 은 검+방패 클립(Mixamo `Sword And Shield Idle`)이라 왼손이 봉에서 **47.6 cm** 떨어진
+채로 들어옵니다. 그런데도 **해제되지 않습니다** — 신장률이 0.97 로 `releaseStretch`(1.05)
+아래라 weight 가 1.00 로 유지되고, 봉을 오른손 안에서 27.0° 돌려서 닿습니다. 공격 4종의
+최대치(21.4°)보다 크지만 상한 30° 안이고, 결과는 양손 파지로 읽힙니다.
+
+프레임 간 왼손 이동량은 `Smash` 11.1 → 12.3 cm, `SlashAdvance` 30.5 → **29.9** cm 로 원본 클립
+수준입니다 — IK 가 튀지 않습니다. play mode 에서도 확인했습니다: 켜면 **0.00002 cm**, 같은
+세션에서 끄면 **4.06 cm**, 끌 때 소켓이 authored 값 `(351.40, 354.74, 62.82)` 으로 복원됩니다.
+
+**손가락은 못 건드립니다.** Mixamo 는 클립마다 손 모양을 하나로 굳혀 넣습니다(클립 내 변화
+0.0 cm). 다행히 왼손이 오른손과 비슷하게 쥐어져 있어(`Smash` 16.0 vs 14.8 cm) 그립으로
+읽히지만, **손이 펴진 클립을 가져오면 봉을 편 손으로 통과하게 됩니다.**
+
+##### 눈으로 보려면 — `Assets/Scenes/MonkStaffGripPreview.unity`
+
+**에디터 애니메이션 프리뷰 창에서는 절대 안 보입니다.** MonoBehaviour 가 안 돌기 때문입니다.
+그래서 씬을 하나 둡니다. 열고 **Play** 를 누르면 됩니다.
+
+| 키 | 하는 일 |
+| --- | --- |
+| `1`~`5` | 클립 전환 (`Smash` · `SlashAdvance` · `BayonetStab` · `HeavyWeaponSwing` · `Idle`) |
+| `Space` | **IK on/off — 같은 프레임에서 A/B** |
+| `Tab` · `,` `.` | 일시정지 · 한 프레임씩 |
+| `[` `]` | 재생 속도 |
+| 방향키 / 우클릭 드래그 / 휠 | 궤도 회전 · 줌 |
+
+화면 왼쪽 위에 **왼주먹↔봉축 거리(cm)** 와 weight · 신장률 · 봉 조준각이 실시간으로 뜹니다.
+`Space` 로 껐다 켜면 `Smash` 기준 **4.06 cm ↔ 0.00 cm** 로 바뀝니다 — 이게 A/B 의 근거입니다.
+컨트롤러는 `Monk_StaffGripPreview.controller`(프리뷰 전용, 게임에서 안 씀).
 
 #### ⚠ FBX 출력 — 단위·축을 메시에 굽지 않으면 루트에 `scale=100` 이 남는다 (확인)
 
