@@ -14,6 +14,16 @@ public sealed class PlayerAugmentStats : MonoBehaviour
     public float AttackSpeedMultiplier { get; private set; } = 1f;
     public float MoveSpeedMultiplier { get; private set; } = 1f;
     public float SkillCooldownMultiplier { get; private set; } = 1f;
+    public float QStunRadiusMultiplier { get; private set; } = 1f;
+    public float QStunDurationMultiplier { get; private set; } = 1f;
+    public int EWaveStage { get; private set; }
+    public int EWaveCount => EWaveStage <= 0
+        ? 1
+        : EWaveStage == 1
+            ? 3
+            : 5;
+    public float EAuxiliaryWaveDamageMultiplier =>
+        EWaveStage >= 3 ? 0.8f : 0.65f;
 
     void Awake()
     {
@@ -49,6 +59,9 @@ public sealed class PlayerAugmentStats : MonoBehaviour
         float attackSpeedPercent = 0f;
         float moveSpeedPercent = 0f;
         float skillCooldownPercent = 0f;
+        float qStunRadiusPercent = 0f;
+        float qStunDurationPercent = 0f;
+        int eWaveStage = 0;
 
         if (runState != null && runState.Catalog != null)
         {
@@ -64,29 +77,51 @@ public sealed class PlayerAugmentStats : MonoBehaviour
 
                 foreach (AugmentEffect effect in definition.Effects)
                 {
-                    if (effect == null ||
-                        effect.Operation != AugmentOperation.AddBasePercent)
-                    {
+                    if (effect == null)
                         continue;
-                    }
 
                     float value = effect.Value * stack;
                     switch (effect.EffectType)
                     {
                         case AugmentEffectType.MaximumHealthPercent:
+                            if (effect.Operation != AugmentOperation.AddBasePercent)
+                                break;
                             maximumHealthPercent += value;
                             break;
                         case AugmentEffectType.DamagePercent:
+                            if (effect.Operation != AugmentOperation.AddBasePercent)
+                                break;
                             damagePercent += value;
                             break;
                         case AugmentEffectType.AttackSpeedPercent:
+                            if (effect.Operation != AugmentOperation.AddBasePercent)
+                                break;
                             attackSpeedPercent += value;
                             break;
                         case AugmentEffectType.MoveSpeedPercent:
+                            if (effect.Operation != AugmentOperation.AddBasePercent)
+                                break;
                             moveSpeedPercent += value;
                             break;
                         case AugmentEffectType.SkillCooldownPercent:
+                            if (effect.Operation != AugmentOperation.AddBasePercent)
+                                break;
                             skillCooldownPercent += value;
+                            break;
+                        case AugmentEffectType.QStunRadiusPercent:
+                            if (effect.Operation != AugmentOperation.AddBasePercent)
+                                break;
+                            qStunRadiusPercent += value;
+                            break;
+                        case AugmentEffectType.QStunDurationPercent:
+                            if (effect.Operation != AugmentOperation.AddBasePercent)
+                                break;
+                            qStunDurationPercent += value;
+                            break;
+                        case AugmentEffectType.EWaveStage:
+                            if (effect.Operation != AugmentOperation.AddInteger)
+                                break;
+                            eWaveStage += Mathf.RoundToInt(value);
                             break;
                     }
                 }
@@ -98,6 +133,9 @@ public sealed class PlayerAugmentStats : MonoBehaviour
         AttackSpeedMultiplier = Mathf.Max(0.1f, 1f + attackSpeedPercent);
         MoveSpeedMultiplier = Mathf.Max(0.1f, 1f + moveSpeedPercent);
         SkillCooldownMultiplier = Mathf.Clamp(1f + skillCooldownPercent, 0.1f, 1f);
+        QStunRadiusMultiplier = Mathf.Max(0.1f, 1f + qStunRadiusPercent);
+        QStunDurationMultiplier = Mathf.Max(0.1f, 1f + qStunDurationPercent);
+        EWaveStage = Mathf.Max(0, eWaveStage);
         Changed?.Invoke();
     }
 

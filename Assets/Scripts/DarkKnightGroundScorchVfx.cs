@@ -249,6 +249,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
 
     MannyMarkerSyncedLocomotion attackSource;
     WebGLTestPlayerController playerController;
+    PlayerAugmentStats augmentStats;
     DarkKnightEGroundSlashVfx groundSlashVfx;
     Transform sword;
     Transform runtimeRoot;
@@ -533,7 +534,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     public float RoarImpactDistortionDuration =>
         roarImpactDistortionDuration;
     public float RoarImpactDistortionMaximumRadius =>
-        roarImpactDistortionMaximumRadius;
+        roarImpactDistortionMaximumRadius *
+        (augmentStats != null ? augmentStats.QStunRadiusMultiplier : 1f);
     public float RoarImpactDistortionStrength =>
         roarImpactDistortionStrength;
     /// <summary>
@@ -839,6 +841,8 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             playerController =
                 GetComponentInParent<WebGLTestPlayerController>();
         }
+        if (augmentStats == null)
+            augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
         if (groundSlashVfx == null)
             groundSlashVfx =
                 GetComponent<DarkKnightEGroundSlashVfx>();
@@ -2163,7 +2167,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             Time.unscaledTime,
             roarImpactDistortionDelay,
             roarImpactDistortionDuration,
-            roarImpactDistortionMaximumRadius,
+            RoarImpactDistortionMaximumRadius,
             roarImpactDistortionRingWidth,
             roarImpactDistortionStrength,
             true,

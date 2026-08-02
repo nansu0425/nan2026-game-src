@@ -108,7 +108,7 @@ public static class AugmentAssetBuilder
                 "Augment_QSkill",
                 "warrior-q-dominion",
                 "Roar of Dominion",
-                "Q stun radius +20%. Stun duration +10%.",
+                "Q stun radius +10%. Stun duration +10%.",
                 AugmentCategory.QSkill,
                 AugmentScope.Character,
                 warrior,
@@ -117,7 +117,7 @@ public static class AugmentAssetBuilder
                 new EffectSpec(
                     AugmentEffectType.QStunRadiusPercent,
                     AugmentOperation.AddBasePercent,
-                    0.20f),
+                    0.10f),
                 new EffectSpec(
                     AugmentEffectType.QStunDurationPercent,
                     AugmentOperation.AddBasePercent,
@@ -126,7 +126,7 @@ public static class AugmentAssetBuilder
                 "Augment_ESkill",
                 "warrior-e-shattered-earth",
                 "Shattered Earth",
-                "E ground waves advance by one stage.",
+                "E waves: 3, then 5. Final stack empowers side waves.",
                 AugmentCategory.ESkill,
                 AugmentScope.Character,
                 warrior,
