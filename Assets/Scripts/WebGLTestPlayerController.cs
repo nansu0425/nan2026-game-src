@@ -1833,12 +1833,21 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             smoothedDeltaTime > 0f
                 ? 1f / smoothedDeltaTime
                 : 0f;
+        // 렌더 해상도는 창 해상도와 다를 수 있다 — RenderPixelBudget 이 3D 패스만 줄인다.
+        // 숲 프레임이 픽셀 수에 거의 정비례하므로, 이 값이 보여야 저하를 읽을 수 있다.
+        float renderScale = RenderPixelBudget.CurrentScale;
+        string resolution =
+            renderScale < 0.999f
+                ? $"{Screen.width} x {Screen.height} -> " +
+                  $"{Mathf.RoundToInt(Screen.width * renderScale)} x " +
+                  $"{Mathf.RoundToInt(Screen.height * renderScale)}"
+                : $"{Screen.width} x {Screen.height}";
         string status =
-            $"{Screen.width} x {Screen.height}   " +
+            $"{resolution}   " +
             $"{fps:0} FPS   Quality: " +
             $"{QualitySettings.names[QualitySettings.GetQualityLevel()]}";
         GUI.Label(
-            new Rect(30f, 147f, 290f, 24f),
+            new Rect(30f, 147f, 390f, 24f),
             status,
             labelStyle);
     }
