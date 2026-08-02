@@ -12,7 +12,7 @@
 | **이 문서** | **캐릭터를 어떤 순서로 만들고 반입하는가 + 그 각 단계에서 측정된 사실** |
 | [ASSET_PIPELINE.md](ASSET_PIPELINE.md) | **규약이 무엇인가** — 규칙 9(표준 skeleton)·15·16(생성 도구 게이트)·10~12(예산)·17(export) |
 | [asset-ledger.md](asset-ledger.md) | 반입한 것의 **출처와 라이선스** |
-| `Documentation/ai-log.md` (§1-5) | **AI 생성 시도 기록** — 채택/기각 무관. 제출물 #4의 증거 |
+| `Documentation/ai-log.md` (§1-5) | **AI 생성 시도 기록** — 채택/기각 무관. 제출물 #4의 증거. **⚠ 아직 존재하지 않습니다 (2026-08-02).** 생성할 때마다 조금씩 쓰지 않고, **로컬에 저장된 프롬프트 기록을 모아 나중에 한 번에 작성**하기로 했습니다. 그때까지 생성 시도의 근거는 이 문서와 [asset-ledger.md](asset-ledger.md) 에 남습니다 — **작성 시점에 그 둘을 소스로 쓰십시오** |
 | [`Tools/UnrealTools/`](../Tools/UnrealTools/README.md) | **도구의 사용법과 내부 동작** — 리타게팅([Pipeline/README.md](../Tools/UnrealTools/Pipeline/README.md))과 스키닝([Pipeline/SKINNING.md](../Tools/UnrealTools/Pipeline/SKINNING.md)) |
 
 **규칙을 여기서 새로 만들지 않습니다.** 규칙이 필요하면 ASSET_PIPELINE 에 두고 여기서는 그것을 가리킵니다. 반대로 **측정치는 여기 모읍니다** — 흩어지면 다음 사람이 다시 잽니다.
@@ -27,7 +27,7 @@
 | **rig / skinning** | **쓴다 — Mixamo auto-rig (§3-4)** | 신규 캐릭터는 Meshy 로 만든 메시를 Mixamo auto-rigger 에 올려 리깅한다. **전사(다크나이트)는 UE5 마네킹 그대로** |
 | **애니메이션** | **쓰지 않는다** | 신규 캐릭터는 Mixamo 클립을 **리타게팅 없이** 그대로 (§3-4). 전사는 Mixamo·Fab·모캡 → UE 리타게팅 (§5) |
 | **공용 로코모션** (Idle·Roll·Run·Walk) | **쓰지 않는다** | 저장소의 마네킹 클립 20개를 **Unity 안에서 Mixamo 스켈레톤으로 리타게팅** (§5-4). `Attack` 은 직업별이라 공유하지 않으므로 제외 |
-| **무기·장비 프롭** | **쓴다** | 생성 그대로. 스킨 불필요, `hand_r` 소켓에 부착 |
+| **무기·장비 프롭** | **쓴다** | 생성 그대로. 스킨 불필요, 손 소켓에 부착 — 전사는 `hand_r`, **Meshy→Mixamo 경로 캐릭터는 `mixamorig:RightHand`**. 실제 사례와 측정치는 **§3-7** (몽크 봉) |
 
 > **생성 도구의 auto-rig 을 쓰지 않는 이유 (확인).** Meshy·Tripo·Rodin 계열은 자기네 고유 skeleton 을 붙입니다. 규칙 9 에 따라 이 프로젝트의 클립은 **Generic** 이고 Generic 클립은 bone 이름이 아니라 **transform 경로**에 바인딩됩니다. 다른 skeleton 위의 메시는 기존 클립·Avatar Mask·소켓·VFX 본 조회가 **전부 죽습니다.** 그리고 그 실패는 조용합니다 — 임포트도 되고 Animator 도 돌지만 본이 움직이지 않습니다.
 >
@@ -124,8 +124,8 @@ UE 마네킹은 A-pose 입니다 — `fbx_probe` 가 `arms_down_a_pose: true`, `
 
 | 구간 | 도구 | 근거 |
 | --- | --- | --- |
-| 2D 컨셉 | `generate_image` — fal / openrouter | unity-mcp 에 이미 붙어 있음. **키 미등록 (확인)** |
-| image→3D | `generate_model` — meshy / tripo | 동상. **키 미등록 (확인)** · 약관 미확인 |
+| 2D 컨셉 | `generate_image` — fal / openrouter | unity-mcp 에 이미 붙어 있음. **fal 키 등록됨 · openrouter 미등록** (확인, 2026-08-02 — `generate_image action=list_providers`). ⚠ **fal 약관은 규칙 16 의 4항목을 확인하지 않았다** |
+| image→3D | `generate_model` — meshy / tripo | 동상. **meshy 키 등록됨 · tripo 미등록** (확인, 2026-08-02). 약관은 **meshy 확인 완료**(§3-3) · tripo 미확인 |
 | 감량·비율 보정·UV·클린업 | **Blender** | UE Modeling Mode 는 모델링 패키지가 아니다. **비율 보정은 UE 로 못 한다** — 이것이 Blender 가 필요한 유일하고 결정적인 이유 |
 | **스키닝** | **UE 5.8** | 아래 |
 
@@ -288,6 +288,7 @@ ASSET_PIPELINE §2-1 의 폴더·네이밍 규약(`Assets/Characters/<이름>/<�
 | `Assets/Characters/Monk/Textures/Default/T_Monk_Body_D.png` | 512 · sRGB(규칙 10). `_D` 접미사는 import 자동설정의 입력(§2-1) |
 | `Assets/Characters/Monk/Animations/Default/Monk_Idle.anim` | 클립만 추출. **`Assets/Animations/Idle/` 에 두지 않는다** — 마네킹 클립과 섞이면 규칙 9 가 경고한 조용한 실패를 부른다 |
 | `Assets/Characters/Monk/Animations/Default/Monk@*.fbx` **4개** (2026-08-02) | 공격 클립 — `BayonetStab` 3.27 s · `HeavyWeaponSwing` 5.20 s · `SlashAdvance` 2.50 s · `Smash` 3.00 s. 전부 30 fps · in-place(Hips 순이동 XZ **0.00 cm**) · 클립당 커브 355 (rot 208 / scale 144 / pos 3) · 경로 52 가 `SKM_Monk` 에서 **전부 해결(미해결 0)**. 나머지 13본은 `*_End`·손가락 `*4` 팁이라 Mixamo 가 원래 애니메이션하지 않는다. import 설정은 `MonkAssetPostprocessor` 가 강제(규칙 2-2) |
+| `Assets/Characters/Monk/Models/Default/SM_MonkStaff.fbx` · `Materials/Default/M_MonkStaff.mat` · `Textures/Default/T_MonkStaff_D.png` · `Prefabs/Default/MonkVisual.prefab` (2026-08-02) | **봉 무기 + 부착 프리팹.** 스킨 없는 프롭이라 이 절의 경로를 타지 않는다 — 절차·실측·함정은 **§3-7** |
 
 Unity 가 고른 import 설정은 `Generic` · `NoAvatar` · `bakeAxisConversion=False` 로 **손댈 것이
 없었습니다.** 정점당 영향본은 FBX 에서 7이지만 Unity 가 기본값 4로 잘라 들어오고, 잘리는 양은
@@ -463,6 +464,126 @@ albedo 검정 + 채도(보라 천 배제)로 하고, **원본 존과 대조하�
 - `SorceressSkirtBuilder.cs` — 스키닝 · Unity `Cloth` · 콜라이더 · 프리팹. 형상은 갖지 않는다.
 - 둘 사이 계약은 `SM_Sorceress_Skirt_Sim.json` 이다. **FBX 를 쓰지 않는다** — 시뮬 결과를 FBX 로
   내보냈더니 Unity 에 1/100 스케일 · Z-up 으로 들어왔다(규칙 17).
+
+### 3-7. 무기 프롭은 ①② 로 끝난다 — 몽크 봉 (확인, 2026-08-02)
+
+**스킨이 없는 프롭은 §3-4 의 ①② 만 쓴다.** 감량 · Mixamo auto-rig · UE 스키닝이 전부
+불필요하고, 남는 일은 **손 소켓에 어떤 자세로 붙이느냐** 다. 몽크 봉이 첫 사례다.
+
+```
+① 컨셉 이미지 2D 생성   generate_image (fal) — 흰 배경 · 전신 정측면
+   ↓                    ※ 여기서 사람 승인을 받는다 (아래 "게이트를 싼 쪽에")
+② image→3D 생성        Meshy, texture:true · 감량 없음
+   ↓
+③ 알베도 후보정         필요할 때만. 제자리 변환 (아래)
+   ↓
+④ FBX 출력             Blender — 원점 = 그립 지점, 단위·축을 메시에 굽는다 (아래)
+   ↓
+⑤ 소켓 부착            클립에서 잰 주먹 중심·무기축으로 소켓 transform 을 정한다 (아래)
+```
+
+#### 게이트를 싼 쪽에 둔다
+
+**②를 돌리기 전에 ①을 사람에게 보입니다.** 컨셉을 검토 없이 Meshy 로 넘겼다가 산출물이
+통째로 기각됐습니다(v1 — *"마법 지팡이 같아서 별로"*). 3D 의 아트 디렉션은 사실상 입력 컨셉이
+정하므로 **컨셉이 틀리면 3D 도 반드시 틀리고**, 그때는 크레딧·시간·렌더 검증이 함께 버려집니다.
+컨셉은 싸고 3D 는 비쌉니다. 방향이 갈릴 수 있으면 변형 2~3종을 한 번에 뽑아 함께 보입니다.
+
+#### 산출물 실측 (`SM_MonkStaff`)
+
+| 항목 | 값 |
+| --- | --- |
+| 전장 · 봉대 직경 | **1.899 m** · **5.06 cm** |
+| tris / verts | **26,702** / 14,605 — 감량 없음(**에셋 예산 미적용**, 사용자 지시) |
+| 머티리얼 · UV · 텍스처 | 1 · 1세트 · 2048 1장 — 규칙 12 를 손대지 않고 통과 |
+| 봉대 직진성 | 축 중심 최대 이탈 **0.21%** (4 mm / 1.899 m) |
+
+> **"길고 가는 물체는 생성 AI 가 휘게 만든다"는 우려는 근거가 없었습니다.** v1 0.38% ·
+> v2c 0.21% 로 둘 다 곧게 나왔습니다. 다만 **재지는 말고 측정은 남기십시오** — 아래 `zmap` 을
+> 구우면 같이 나옵니다.
+
+#### 소켓은 클립에서 계산한다 — 손목이 아니라 **주먹 중심**으로
+
+무기의 위치·회전을 눈대중으로 잡지 않습니다. `AnimationClip.SampleAnimation` 으로 클립을
+샘플링해 아래를 뽑고 그대로 소켓에 넣습니다.
+
+- **주먹 중심** = `Index1`·`Middle1`·`Ring1`·`Pinky1`·`Thumb2` 5본의 평균 위치
+- **무기축** = (왼주먹 − 오른주먹) 을 오른손 local 로 변환해 클립 전체 평균
+- 소켓 `localPosition` = 오른주먹 중심(오른손 local) · `localRotation` = `FromToRotation(up, 무기축)`
+
+몽크 실측: `localPosition (-0.0074, 0.1294, 0.0055)` · `localRotation euler (351.4, 354.7, 62.8)`.
+
+> **⚠ `mixamorig:*Hand`(손목)로 재면 부호까지 뒤집힙니다 (실측).** 손목→주먹 오프셋이 **13 cm**
+> 인데 양손 간격이 **24~43 cm** 라 크기가 비슷합니다. 손목 기준으로는 `HeavyWeaponSwing` 이
+> "축 **131°** 이탈"로 보였으나 주먹 중심으로 다시 재니 **21°** 였습니다. 그립 계산은 **반드시
+> 주먹 중심**으로 하십시오.
+
+#### 그립 위치 = 양손이 무기 중심에서 등거리가 되는 지점
+
+메시 원점을 무기의 어디에 둘지는 임의 선택이 아닙니다. **무기축 방향 손 간격의 절반을
+기하중심에서 뺀 지점**에 두면 양손이 중심에서 등거리로 잡힙니다.
+
+| 클립 | 무기축 방향 손 간격 |
+| --- | --- |
+| `BayonetStab` | 36.7 cm |
+| `SlashAdvance` | 38.1 cm |
+| `Smash` | 36.0 cm |
+| `HeavyWeaponSwing` | **−27.1 cm** — 부호가 반대다 |
+
+평균 36.9 cm → 그립 = 0.9495 − 0.185 = **물미에서 0.765 m**. 결과 비대칭 **0.0~0.4 cm**.
+
+> **⚠ `HeavyWeaponSwing` 은 그립이 반전입니다.** 왼손이 오른손보다 **물미 쪽**을 잡습니다
+> (양손검 그립). 그래서 이 클립만 양손이 중심 한쪽(−18.5 / −45.7 cm)에 몰리고 **소켓 하나로는
+> 구조적으로 대칭이 되지 않습니다.** 평균에 섞으면 +37 과 −27 이 상쇄돼 값이 무의미해지므로
+> **대칭 계산에서 뺍니다.**
+
+#### 남은 것 — 왼손이 무기에 완전히 붙지 않는다
+
+Mixamo 공격 클립은 양손 봉 그립으로 만들어진 것이 아니라, 강체 소켓에서 왼주먹이 **평균
+5.6~13.9 cm(최악 25.6 cm)** 뜹니다. 쿼터뷰 17.5 m 에서 25 cm 는 약 19 px 이라 안 보이지
+않습니다. `LateUpdate` 에서 무기를 왼주먹 쪽으로 겨누는 컴포넌트로 없앨 수 있으나 **런타임
+코드라 미적용**입니다.
+
+#### ⚠ FBX 출력 — 단위·축을 메시에 굽지 않으면 루트에 `scale=100` 이 남는다 (확인)
+
+Blender 기본값(`apply_scale_options='FBX_SCALE_NONE'`)으로 내보내면 FBX 에 cm 단위가 박혀
+Unity 루트가 `scale=(100,100,100)` · `rot=(270,0,0)` 이 됩니다. **월드 크기는 맞지만** 소켓 자식으로
+붙일 때 그 값이 그대로 노출돼 나중에 누가 "고치려다" 깨뜨립니다. **Unity 쪽 `globalScale` 로는
+고쳐지지 않습니다**(실측 — 파일에 박힌 단위가 이깁니다). export 에서 굽습니다:
+
+```python
+apply_scale_options='FBX_SCALE_ALL',
+bake_space_transform=True,
+axis_forward='-Z', axis_up='Y',
+```
+
+이러면 루트가 `pos=0 · rot=0 · scale=1` 이고 메시 로컬 = 월드가 됩니다. §3-6 이 스커트에서 겪은
+*"1/100 스케일 · Z-up"* 과 같은 뿌리입니다(규칙 17).
+
+#### 알베도 후보정 — 색은 **공간**으로 가른다
+
+Meshy 가 채도를 과하게 굽습니다(붉은 칠 **S=0.940**, 컨셉 실측 **0.582**). 되돌릴 때 **색만으로는
+"나무의 붉은색"과 "금속에 번진 붉은색"을 가를 수 없습니다** — 둘 다 red hue 입니다. 금속은 봉의
+양 끝에만 있으므로 **메시의 길이축(z)을 UV 로 구운 `zmap`** 으로 공간 분리합니다. z 구간별 채도
+프로파일이 금속 구간(**z<0.13 · z>0.87**)을 깨끗하게 보여 줍니다.
+
+| 대상 | 전 → 후 |
+| --- | --- |
+| 나무 붉은 칠 채도 | 0.940 → **0.582** (컨셉 실측값) |
+| 금속에 번진 붉은기 | 0.442 → **0.079** |
+| 뜨거운 주황 반점(0.96%) | S 0.745 → 0.409 |
+
+> **경계는 z 만으로 자르면 안 됩니다.** z 임계값이 나무를 가로질러 **창백한 띠**가 생깁니다
+> (실제로 한 번 만들었습니다). 나무 붉은색 S≈0.94 와 번진 붉은기 S≈0.44 는 채도로 깨끗이
+> 갈리므로 **z 구간 + 채도(S 0.75 분기)** 를 함께 씁니다.
+
+입력이 (Meshy 원본 텍스처, `zmap`) 둘뿐이라 **재실행이 멱등합니다**(규칙 18). 소서리스
+`hair_matte.py` 와 같은 제자리 변환 방식입니다(§3-5).
+
+> **⚠ 색 판정은 `Standard` view transform 으로 합니다.** Blender 5 의 기본 **AgX 는 채도를 크게
+> 깎아 에셋이 멀쩡한데도 색이 빠져 보입니다** — 실제로 한 번 오판했습니다.
+> `scene.view_settings.view_transform = 'Standard'` 로 두고 보십시오. (형태를 볼 때 무채색
+> 렌더를 쓰는 §3-5 의 규칙과는 별개입니다.)
 
 ---
 
