@@ -91,6 +91,90 @@ public static class BattleStageLayouts
     }
 
     /// <summary>
+    /// 카메라 세로 시야각. <c>WebGLTestPlayerController.cameraFieldOfView</c> 와 같아야 한다.
+    /// </summary>
+    public const float CameraFieldOfView = 45f;
+
+    /// <summary>
+    /// 카메라가 무는 초점이 플레이어 발보다 높은 만큼 —
+    /// <c>WebGLTestPlayerController</c> 는 <c>transform.position + up * 0.8</c> 를 따라간다.
+    /// <b>여기가 높으면 카메라도 그만큼 높아져 지면을 더 멀리까지 본다.</b>
+    /// </summary>
+    public const float CameraFocusLift = 0.8f;
+
+    /// <summary>
+    /// 설계가 감당하기로 한 <b>가장 넓은 창 비율</b>. 카메라 FOV 는 세로 기준이라
+    /// 창이 옆으로 넓어질수록 가로로 더 멀리 본다. WebGL 은 캔버스 비율이 정해져 있지 않으므로
+    /// 21:9(2.33)보다 넉넉한 값을 전제로 못 박는다 — 이보다 넓은 창에서는 맵 끝이 보일 수 있다.
+    /// </summary>
+    public const float WidestAspect = 2.4f;
+
+    /// <summary>
+    /// 플레이어를 원점으로 봤을 때 <b>지면이 화면에 들어오는 사각형</b>(x = X, y = Z).
+    ///
+    /// <para>이것이 필요한 이유 — 카메라가 남동 위에서 내려다보므로 <b>플레이어보다 한참
+    /// 북서쪽 지면까지 프레임에 들어온다</b>. 지금 값으로 서·북 38.2m, 동·남 14.1m 다.
+    /// 지면이 거기까지 깔려 있지 않으면 <b>지면의 가장자리가 화면 안에서 끊겨</b> 맵이
+    /// 덜 만들어진 것으로 보인다(실측 — 경계선을 79곳 훑어 62곳에서 샜고 최악은 화면의 23.6%).
+    /// <see cref="Layout.TerrainMin"/>·<see cref="Layout.TerrainMax"/> 가 이 범위를 덮어야 하고,
+    /// 규칙 ⑩ 이 그것을 기계로 지킨다.</para>
+    ///
+    /// <para><b>네 모서리만 보면 된다</b> — 시야 사각뿔이 지면을 자른 단면은 볼록사각형이라
+    /// 축 방향 최대·최소가 반드시 모서리에서 난다.</para>
+    /// </summary>
+    public static Rect CameraGroundReach()
+    {
+        float cameraHeight = CameraOffset.y + CameraFocusLift;
+        float tanVertical = Mathf.Tan(CameraFieldOfView * 0.5f * Mathf.Deg2Rad);
+        float tanHorizontal = tanVertical * WidestAspect;
+
+        // 카메라는 초점을 정확히 겨눈다 — 방향이 −CameraOffset 이다.
+        Quaternion rotation = Quaternion.LookRotation(-CameraOffset, Vector3.up);
+        Vector3 forward = rotation * Vector3.forward;
+        Vector3 up = rotation * Vector3.up;
+        Vector3 right = rotation * Vector3.right;
+
+        float minX = 0f, maxX = 0f, minZ = 0f, maxZ = 0f;
+        for (int corner = 0; corner < 4; corner++)
+        {
+            float vertical = (corner & 1) == 0 ? 1f : -1f;
+            float horizontal = (corner & 2) == 0 ? -1f : 1f;
+            Vector3 ray =
+                forward + up * (tanVertical * vertical) + right * (tanHorizontal * horizontal);
+
+            // 위를 향하는 모서리가 하나라도 있으면 지면이 무한히 멀리까지 보이므로
+            // "덮을 수 있는 범위"가 성립하지 않는다. 조용히 넘어가면 규칙 ⑩ 이
+            // 아무 뜻 없는 수를 검사하게 되므로 여기서 멈춘다.
+            if (ray.y >= -0.0001f)
+            {
+                throw new System.InvalidOperationException(
+                    "카메라 시야의 윗변이 수평 위를 향한다 — 지면 범위를 정의할 수 없다. " +
+                    $"CameraOffset({CameraOffset}) · FOV({CameraFieldOfView}°) 를 확인하라.");
+            }
+
+            float travel = cameraHeight / -ray.y;
+            Vector2 hit = new(
+                CameraOffset.x + ray.x * travel,
+                CameraOffset.z + ray.z * travel);
+
+            minX = Mathf.Min(minX, hit.x);
+            maxX = Mathf.Max(maxX, hit.x);
+            minZ = Mathf.Min(minZ, hit.y);
+            maxZ = Mathf.Max(maxZ, hit.y);
+        }
+
+        return Rect.MinMaxRect(minX, minZ, maxX, maxZ);
+    }
+
+    /// <summary>
+    /// <see cref="CameraGroundReach"/> 위에 더 두는 지면 여유. 카메라 흔들림
+    /// (<c>WebGLTestPlayerController.EvaluateCameraShakeOffset</c>)과 좌표를 정수로 맞추는
+    /// 반올림을 흡수한다. <b>규칙 ⑩ 은 이 여유를 요구하지 않는다</b> — 여유는 데이터를 적는
+    /// 사람의 몫이고, 규칙은 진짜 최소선만 지킨다.
+    /// </summary>
+    public const float TerrainReachSlack = 2.5f;
+
+    /// <summary>
     /// 경사로 각도. <c>CharacterController.slopeLimit</c>(50°)와 NavMesh 기본 에이전트의
     /// <c>maxSlope</c>(45°) <b>양쪽 아래</b>여야 사람과 적이 같은 지형을 같게 읽는다.
     /// </summary>
@@ -847,8 +931,28 @@ public static class BattleStageLayouts
             // <b>넓어진 띠가 화면에 빈 땅으로 남지는 않는다.</b> 카메라가 남동에서 북서를
             // 보므로 성벽의 <b>안쪽 면</b>이 보이고, 그 바깥의 지면은 성벽과 능선이 가린다.
             // 플레이어가 갈 수 있는 범위는 경계 박스가 정하므로 바뀌지 않는다.
-            TerrainMin = new Vector2(-31f, -44f),
-            TerrainMax = new Vector2(31f, 38f),
+            //
+            // ---- 지금 값을 정하는 것은 드레싱이 아니라 <b>카메라</b>다 ----
+            //
+            // 위의 계산은 전부 "밑동이 지면을 벗어나지 않는가"였고, 그 요건은 5~15m 면
+            // 충분했다. 그런데 그렇게 정한 지면은 <b>플레이 중 가장자리가 화면 안에 들어온다</b> —
+            // 카메라가 남동 위에서 내려다보므로 플레이어보다 서·북으로 38.2m 앞의 지면까지
+            // 프레임에 있는데(<see cref="CameraGroundReach"/>), 여유가 13~15m 뿐이었다.
+            // 실측: 경계선을 79곳 훑어 62곳에서 지면 밖이 보였고 최악은 화면의 23.65% 였다.
+            //
+            // 그래서 지금 값은 <b>경계 폴리곤 bbox + 카메라 도달 범위 + 여유</b>다.
+            // x[−18, 16] · z[−36, 33] 에 서·북 38.20 / 동·남 14.05 를 더하고
+            // <see cref="TerrainReachSlack"/> 만큼 더 둔 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
+            //
+            // <b>넓어진 띠가 화면에 빈 땅으로 남지는 않는다</b> — 카메라가 남동에서 북서를
+            // 보므로 성벽의 안쪽 면이 보이고 그 바깥의 지면은 성벽과 능선이 가린다. 플레이어가
+            // 갈 수 있는 범위는 경계 박스가 정하므로 바뀌지 않는다.
+            //
+            // <b>텍스처가 늘어나 흐려지지 않는다</b> — tiling 이 <c>TerrainSize / BigCoverMeters</c>
+            // 라 월드 반복 주기(40m)가 크기와 무관하다. 지면을 62×82 → 92×127 로 키우고 같은
+            // 카메라 5곳을 렌더해 고주파 에너지를 재 봤을 때 −1.1% ~ +7.6% 로 변화가 없었다.
+            TerrainMin = new Vector2(-59f, -53f),
+            TerrainMax = new Vector2(33f, 74f),
 
             // Terrain 이던 동안 이 값은 <b>길 밑에 깔린 바탕</b>이었고, 실제로 화면을 채운
             // 것은 그 위에 칠한 흙길과 자갈 얼룩이었다. 지면이 mesh 가 되며 재질이 한 장으로
@@ -1044,8 +1148,13 @@ public static class BattleStageLayouts
 
             // 남동 대각 변은 카메라를 정면으로 마주보므로 이격이 가장 크다(5.57m).
             // 두께까지 9.75m 가 그 방향으로 나간다 — 동쪽·남쪽 여유가 그만큼 필요하다.
-            TerrainMin = new Vector2(-34f, -37f),
-            TerrainMax = new Vector2(35f, 32f),
+            //
+            // 다만 지금 값을 정하는 것은 그 요건이 아니라 <b>카메라</b>다(스테이지 1 의 같은
+            // 자리 주석 참조). 경계 폴리곤 bbox x[−28, 26] · z[−28, 26] 에 카메라 도달 범위
+            // (서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
+            // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
+            TerrainMin = new Vector2(-69f, -45f),
+            TerrainMax = new Vector2(43f, 67f),
 
             // <b>성벽 안쪽은 포장된 안뜰이다.</b> 성벽·건물이 전부 석재인데 바닥만 흙이면
             // (예전 <c>RockyPath</c>) 성 안에 들어왔다는 것이 바닥에서 부정된다 — 성벽과
@@ -1164,8 +1273,16 @@ public static class BattleStageLayouts
 
             // 남쪽 회랑 벽(z=−30)과 동쪽 벽(x=42)이 카메라 쪽이라 8m 씩 필요하다.
             // 옛 값은 각각 8m 로 딱 맞아떨어져 여유가 0 이었다.
-            TerrainMin = new Vector2(-38f, -39f),
-            TerrainMax = new Vector2(51f, 52f),
+            //
+            // 다만 지금 값을 정하는 것은 그 요건이 아니라 <b>카메라</b>다(스테이지 1 의 같은
+            // 자리 주석 참조). 경계 폴리곤 bbox x[−30, 42] · z[−30, 44] 에 카메라 도달 범위
+            // (서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
+            // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
+            //
+            // <b>ㄱ자 안쪽 모서리 바깥(x −4~42, z −4~44)까지 지면이 깔린다</b> — 플레이
+            // 영역은 아니지만 남쪽 회랑에서 북을 볼 때 프레임에 들어오는 자리다.
+            TerrainMin = new Vector2(-71f, -47f),
+            TerrainMax = new Vector2(59f, 85f),
             BaseLayer = "Cobblestone",
 
             // ㄱ자 — 남쪽 팔(z −30~−4)과 서쪽 팔(x −30~−4)이 모서리에서 만난다.
@@ -1428,6 +1545,38 @@ public static class BattleStageLayouts
             problems.Add("PlayerStart 가 Terrain 범위 밖이다.");
         if (!bounds.Contains(new Vector3(layout.Portal.x, 0f, layout.Portal.z)))
             problems.Add("Portal 이 Terrain 범위 밖이다.");
+
+        // ⑩ 지면이 <b>카메라가 보는 범위</b>를 덮는가. ⑨-b 가 "드레싱 밑동이 지면 안인가"를
+        //    보는 것과 다른 요건이다 — 그쪽은 5~15m 면 통과하는데, 카메라는 플레이어보다
+        //    서·북으로 38m 앞의 지면까지 프레임에 담는다. 이 규칙이 없던 동안 세 맵 모두
+        //    <b>가장자리로 가면 지면이 화면 안에서 끊겨</b> 맵이 덜 만들어진 것으로 보였다
+        //    (실측 2026-08-02 — 스테이지 1 경계선 79곳 중 62곳, 최악은 화면의 23.65%).
+        //
+        //    기준점은 <b>플레이어가 갈 수 있는 자리</b>, 즉 경계 폴리곤이다. 경계를 옮기면
+        //    필요한 지면도 따라 움직이므로 여기서 매번 다시 계산한다.
+        Rect reach = CameraGroundReach();
+        Vector2 reachMin = new(float.MaxValue, float.MaxValue);
+        Vector2 reachMax = new(float.MinValue, float.MinValue);
+        foreach (Wall wall in layout.Walls)
+        {
+            foreach (Vector2 end in new[] { wall.A, wall.B })
+            {
+                reachMin = Vector2.Min(reachMin, end + reach.min);
+                reachMax = Vector2.Max(reachMax, end + reach.max);
+            }
+        }
+
+        if (reachMin.x < layout.TerrainMin.x || reachMin.y < layout.TerrainMin.y ||
+            reachMax.x > layout.TerrainMax.x || reachMax.y > layout.TerrainMax.y)
+        {
+            problems.Add(
+                $"지면이 카메라 시야를 덮지 못한다: 경계까지 간 플레이어의 화면에는 " +
+                $"({reachMin.x:0.0}~{reachMax.x:0.0}, {reachMin.y:0.0}~{reachMax.y:0.0}) 이 " +
+                $"들어오는데 Terrain 은 " +
+                $"({layout.TerrainMin.x:0.0}~{layout.TerrainMax.x:0.0}, " +
+                $"{layout.TerrainMin.y:0.0}~{layout.TerrainMax.y:0.0}) 뿐이다. " +
+                "가장자리가 화면 안에서 끊겨 맵이 잘려 보인다 — TerrainMin/Max 를 넓혀라.");
+        }
 
         // ⑦ 경사로 각도가 CharacterController·NavMesh 양쪽 아래인가.
         foreach (Ramp ramp in layout.Ramps)
