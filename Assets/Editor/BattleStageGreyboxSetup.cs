@@ -73,6 +73,7 @@ public static class BattleStageGreyboxSetup
     const string PlacedEnemiesName = "PlacedEnemies";
     const string InteractionsName = "Interactions";
     const string StagePortalName = "StagePortal";
+    const string HazardPadName = "HazardPad";
     const int GroundLayer = 6;
 
     /// <summary>
@@ -1339,43 +1340,32 @@ public static class BattleStageGreyboxSetup
         GameObject interactions = EnsureChild(stageRoot, InteractionsName);
         ResetLocal(interactions.transform);
 
-        // 옛 필드 전리품을 치운다. 이름으로만 지우므로 사람이 추가한 것은 남는다.
-        for (int i = 0; i < 8; i++)
-        {
-            Transform stale = interactions.transform.Find($"Loot_{i + 1:00}");
-            if (stale != null)
-                UnityEngine.Object.DestroyImmediate(stale.gameObject);
-        }
+        HashSet<string> expected = new() { StagePortalName };
 
         EnsurePortal(
-            interactions.transform, StagePortalName, layout.Portal, flow);
+            interactions.transform,
+            StagePortalName,
+            layout.Portal,
+            layout.PortalYaw,
+            flow);
 
-        // 게임 오버 화면도 걸어서 확인할 수 있게 위험 지대를 하나 둔다. 첫 구역에만 두면
-        // 충분하고, 지우고 싶으면 이 호출만 지우면 된다.
-        if (layout.Index == 1)
+        // 게임 오버 화면도 걸어서 확인할 수 있게 위험 지대를 둔다. 어느 구역에 두는지는
+        // 데이터가 정하고(<c>Hazard</c> 가 null 이면 없다), 여기서는 있는 대로 세운다.
+        if (layout.Hazard.HasValue)
         {
+            expected.Add(HazardPadName);
             EnsureHazard(
                 interactions.transform,
-                "HazardPad",
-                new Vector3(11f, 0f, -32f),
+                HazardPadName,
+                layout.Hazard.Value,
                 flow,
                 materials.Hazard);
         }
-    }
 
-    /// <summary>
-    /// 포탈 원반이 바라보는 방향(도). <b>세 구역이 같은 값인 것은 카메라가 고정
-    /// 쿼터뷰이기 때문</b>이다 — <see cref="WebGLTestPlayerController"/> 의
-    /// <c>cameraOffset (9, 12, −9)</c> 가 시선을 <c>(−1, 0, +1)</c> 로 못 박으므로,
-    /// 원반이 카메라를 정면으로 보는 각도 하나로 결정된다(쿼드의 법선은 로컬 −Z 라
-    /// yaw 315° 에서 법선이 <c>(+0.71, 0, −0.71)</c>, 즉 카메라 쪽을 향한다).
-    ///
-    /// <para>세로로 선 원반이라 이 각이 어긋나면 <b>모서리만 보여 사라진다.</b>
-    /// 구역마다 다른 각(예: 벽에 붙여 세우기)이 필요해지면 그때
-    /// <see cref="BattleStageLayouts.Layout"/> 로 올린다 — 지금 데이터에 두면 같은
-    /// 숫자를 세 번 적게 된다.</para>
-    /// </summary>
-    const float PortalFacingYaw = 315f;
+        // 다른 컨테이너와 <b>같은 방식</b>으로 정리한다 — 옛 필드 전리품(Loot_NN)처럼 데이터가
+        // 모르는 자식은 여기서 사라지고, 그 사실을 Diff 가 미리 알린다.
+        PruneChildren(interactions.transform, expected);
+    }
 
     /// <summary>
     /// 스테이지 출구. <b>적을 전멸시켜야 열린다</b>(§4-3 — "배치된 적 전멸 = 클리어").
@@ -1392,16 +1382,24 @@ public static class BattleStageGreyboxSetup
     /// <c>Closed</c>/<c>Open</c> 갈래로 그대로 옮겨 갔으므로,
     /// <see cref="TempStageTrigger"/> 배선(잠금·<c>unlockedVisual</c>)도 밟는 판정
     /// (트리거 박스)도 바뀌지 않는다 — 바뀐 것은 보이는 것뿐이다.</para>
+    ///
+    /// <para><b>회전은 자식이 아니라 이 루트가 갖는다.</b> 겉모습만 놓고 보면 어느 쪽이든
+    /// 같아 보이지만, 감시·백포트가 <b>컨테이너의 직계 자식 transform 하나</b>를 단위로
+    /// 삼기 때문이다(<see cref="BattleStageSceneDiff"/>) — 회전이 <c>Visual</c> 자식에
+    /// 있으면 씬에서 포탈을 돌린 손편집을 아무도 보지 못하고 다음 생성에서 조용히
+    /// 사라진다. 위치와 회전이 한 transform 에 모여야 엄폐물·프롭과 같은 취급을 받는다.
+    /// 트리거는 정육면체(3×3×3)라 돌아도 밟는 판정이 사실상 같다.</para>
     /// </summary>
     static void EnsurePortal(
         Transform parent,
         string name,
         Vector3 groundPosition,
+        float yaw,
         GameFlowController flow)
     {
         GameObject portal = EnsureChild(parent, name);
         portal.transform.localPosition = groundPosition;
-        portal.transform.localRotation = Quaternion.identity;
+        portal.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
         portal.transform.localScale = Vector3.one;
 
         BoxCollider trigger = EnsureComponent<BoxCollider>(portal);
@@ -1430,7 +1428,7 @@ public static class BattleStageGreyboxSetup
             StagePortalVfxPrefabPath,
             "Visual");
         visual.transform.localPosition = Vector3.zero;
-        visual.transform.localRotation = Quaternion.Euler(0f, PortalFacingYaw, 0f);
+        visual.transform.localRotation = Quaternion.identity;   // 방향은 루트가 갖는다
         visual.transform.localScale = Vector3.one;
 
         Transform open = visual.transform.Find(StagePortalOpenName);
