@@ -10,6 +10,7 @@ public sealed class AugmentCardView : MonoBehaviour,
 {
     Button button;
     Image background;
+    Image accentBar;
     Outline outline;
     Text categoryText;
     Image iconImage;
@@ -33,6 +34,7 @@ public sealed class AugmentCardView : MonoBehaviour,
     public void Configure(
         Button cardButton,
         Image cardBackground,
+        Image cardAccent,
         Outline cardOutline,
         Text categoryLabel,
         Image icon,
@@ -44,6 +46,7 @@ public sealed class AugmentCardView : MonoBehaviour,
     {
         button = cardButton;
         background = cardBackground;
+        accentBar = cardAccent;
         outline = cardOutline;
         categoryText = categoryLabel;
         iconImage = icon;
@@ -66,11 +69,14 @@ public sealed class AugmentCardView : MonoBehaviour,
             return;
 
         categoryColor = definition.CategoryColor;
-        baseBackground = Color.Lerp(
-            new Color(0.035f, 0.026f, 0.025f, 1f),
-            categoryColor,
-            0.16f);
+        baseBackground = background.sprite != null
+            ? Color.Lerp(Color.white, categoryColor, 0.08f)
+            : Color.Lerp(
+                new Color(0.035f, 0.026f, 0.025f, 1f),
+                categoryColor,
+                0.16f);
         background.color = baseBackground;
+        accentBar.color = categoryColor;
         outline.effectColor =
             new Color(categoryColor.r, categoryColor.g, categoryColor.b, 0.82f);
         categoryText.text = definition.CategoryLabel;

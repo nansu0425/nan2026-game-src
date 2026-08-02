@@ -22,7 +22,8 @@ public sealed class CombatHud : MonoBehaviour
 
     [SerializeField] GameFlowController flow;
     [SerializeField] AugmentRunState runState;
-    [Header("Icons")]
+    [Header("Artwork")]
+    [SerializeField] Sprite panelFrame;
     [SerializeField] Sprite vitalityIcon;
     [SerializeField] Sprite damageIcon;
     [SerializeField] Sprite agilityIcon;
@@ -412,7 +413,7 @@ public sealed class CombatHud : MonoBehaviour
 
     void BuildHealth()
     {
-        GameObject panel = CreatePanel(
+        GameObject panel = CreateFramedPanel(
             "HealthPanel",
             hudRoot.transform,
             new Color(0.025f, 0.02f, 0.025f, 0.9f));
@@ -452,7 +453,7 @@ public sealed class CombatHud : MonoBehaviour
 
     void BuildStage()
     {
-        GameObject panel = CreatePanel(
+        GameObject panel = CreateFramedPanel(
             "StagePanel", hudRoot.transform,
             new Color(0.025f, 0.02f, 0.025f, 0.9f));
         Place(panel.GetComponent<RectTransform>(),
@@ -477,7 +478,7 @@ public sealed class CombatHud : MonoBehaviour
 
     void BuildStacks()
     {
-        GameObject panel = CreatePanel(
+        GameObject panel = CreateFramedPanel(
             "AugmentStacks", hudRoot.transform,
             new Color(0.02f, 0.018f, 0.022f, 0.88f));
         Place(panel.GetComponent<RectTransform>(),
@@ -548,20 +549,20 @@ public sealed class CombatHud : MonoBehaviour
         Sprite iconSprite,
         float x)
     {
-        GameObject panel = CreatePanel(
+        GameObject panel = CreateFramedPanel(
             name, hudRoot.transform,
             new Color(0.022f, 0.019f, 0.024f, 0.94f));
         Place(panel.GetComponent<RectTransform>(),
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(0.5f, 0f), new Vector2(x, 30f),
-            new Vector2(146f, 126f));
+            new Vector2(0.5f, 0f), new Vector2(x, 26f),
+            new Vector2(156f, 146f));
         AddOutline(panel, accent, 2f);
 
         Image icon = CreateIcon(
             "Icon", panel.transform, iconSprite,
-            new Vector2(0f, 19f), new Vector2(82f, 82f),
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f));
+            new Vector2(0f, -10f), new Vector2(78f, 78f),
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+            new Vector2(0.5f, 1f));
 
         GameObject cooldown = CreatePanel(
             "Cooldown", panel.transform,
@@ -581,7 +582,7 @@ public sealed class CombatHud : MonoBehaviour
             "Timer", panel.transform, "READY",
             16, FontStyle.Bold, TextAnchor.MiddleCenter,
             new Color(0.92f, 0.86f, 0.68f),
-            new Vector2(0f, 35f), new Vector2(130f, 24f),
+            new Vector2(0f, 34f), new Vector2(130f, 24f),
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
             new Vector2(0.5f, 0f));
         CreateText(
@@ -636,6 +637,24 @@ public sealed class CombatHud : MonoBehaviour
         Image image = panel.GetComponent<Image>();
         image.color = color;
         image.raycastTarget = false;
+        return panel;
+    }
+
+    GameObject CreateFramedPanel(
+        string name,
+        Transform parent,
+        Color fallbackColor)
+    {
+        GameObject panel = CreatePanel(
+            name,
+            parent,
+            panelFrame != null ? Color.white : fallbackColor);
+        if (panelFrame != null)
+        {
+            Image image = panel.GetComponent<Image>();
+            image.sprite = panelFrame;
+            image.type = Image.Type.Sliced;
+        }
         return panel;
     }
 

@@ -14,6 +14,8 @@ public static class AugmentAssetBuilder
     const string WarriorPath =
         "Assets/Characters/Definitions/Character_Warrior.asset";
     const string HudIconFolder = "Assets/UI/Icons/CombatHud/";
+    const string PanelFramePath =
+        "Assets/UI/Frames/dark-fantasy-panel-frame.png";
 
     readonly struct EffectSpec
     {
@@ -235,8 +237,10 @@ public static class AugmentAssetBuilder
         GameObject root = new("AugmentSelectionSystem");
         AugmentRunState state = root.AddComponent<AugmentRunState>();
         PlayerAugmentStats stats = root.AddComponent<PlayerAugmentStats>();
-        root.AddComponent<AugmentSelectionScreen>();
+        AugmentSelectionScreen selection =
+            root.AddComponent<AugmentSelectionScreen>();
         CombatHud hud = root.AddComponent<CombatHud>();
+        RunResultScreen result = root.AddComponent<RunResultScreen>();
 
         SerializedObject stateObject = new(state);
         stateObject.FindProperty("catalog").objectReferenceValue = catalog;
@@ -249,6 +253,7 @@ public static class AugmentAssetBuilder
         statsObject.ApplyModifiedPropertiesWithoutUndo();
 
         SerializedObject hudObject = new(hud);
+        AssignSprite(hudObject, "panelFrame", PanelFramePath);
         AssignIcon(hudObject, "vitalityIcon", "augment-vitality.png");
         AssignIcon(hudObject, "damageIcon", "augment-damage.png");
         AssignIcon(hudObject, "agilityIcon", "augment-agility.png");
@@ -258,6 +263,21 @@ public static class AugmentAssetBuilder
         AssignIcon(hudObject, "qSkillIcon", "cooldown-q.png");
         AssignIcon(hudObject, "eSkillIcon", "cooldown-e.png");
         hudObject.ApplyModifiedPropertiesWithoutUndo();
+
+        SerializedObject selectionObject = new(selection);
+        AssignSprite(selectionObject, "panelFrame", PanelFramePath);
+        selectionObject.ApplyModifiedPropertiesWithoutUndo();
+
+        SerializedObject resultObject = new(result);
+        resultObject.FindProperty("runState").objectReferenceValue = state;
+        AssignSprite(resultObject, "panelFrame", PanelFramePath);
+        AssignIcon(resultObject, "vitalityIcon", "augment-vitality.png");
+        AssignIcon(resultObject, "damageIcon", "augment-damage.png");
+        AssignIcon(resultObject, "agilityIcon", "augment-agility.png");
+        AssignIcon(resultObject, "cooldownIcon", "augment-cooldown.png");
+        AssignIcon(resultObject, "qIcon", "skill-q.png");
+        AssignIcon(resultObject, "eIcon", "skill-e.png");
+        resultObject.ApplyModifiedPropertiesWithoutUndo();
 
         GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         UnityEngine.Object.DestroyImmediate(root);
@@ -271,12 +291,19 @@ public static class AugmentAssetBuilder
         string propertyName,
         string fileName)
     {
-        Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(
-            HudIconFolder + fileName);
+        AssignSprite(target, propertyName, HudIconFolder + fileName);
+    }
+
+    static void AssignSprite(
+        SerializedObject target,
+        string propertyName,
+        string assetPath)
+    {
+        Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
         if (sprite == null)
         {
             throw new InvalidOperationException(
-                $"HUD icon is missing or is not a Sprite: {fileName}");
+                $"UI artwork is missing or is not a Sprite: {assetPath}");
         }
         target.FindProperty(propertyName).objectReferenceValue = sprite;
     }

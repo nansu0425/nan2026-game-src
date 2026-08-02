@@ -1872,7 +1872,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void OnGUI()
     {
-        if (hideDebugHud || externalInputBlocked)
+        if (hideDebugHud ||
+            externalInputBlocked ||
+            !IsGameplayInputAllowed())
             return;
 
         EnsureGuiStyles();

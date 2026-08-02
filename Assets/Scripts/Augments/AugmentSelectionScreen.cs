@@ -14,6 +14,8 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
 
     [SerializeField] AugmentRunState runState;
     [SerializeField] GameFlowController flow;
+    [Header("Artwork")]
+    [SerializeField] Sprite panelFrame;
 
     readonly List<AugmentCardView> cards = new(CardCount);
 
@@ -251,6 +253,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             "Content",
             selectionRoot.transform,
             new Color(0.035f, 0.024f, 0.023f, 0.98f));
+        ApplyFrame(content);
         RectTransform contentRect = content.GetComponent<RectTransform>();
         contentRect.anchorMin = new Vector2(0.5f, 0.5f);
         contentRect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -339,6 +342,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         layout.flexibleWidth = 1f;
 
         Image background = card.GetComponent<Image>();
+        ApplyFrame(card);
         Button button = card.AddComponent<Button>();
         button.targetGraphic = background;
         ColorBlock colors = button.colors;
@@ -351,6 +355,8 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
 
         Outline outline = card.AddComponent<Outline>();
         outline.effectDistance = new Vector2(2f, -2f);
+
+        Image accent = CreateAccentBar(card.transform);
 
         Text category = CreateText(
             "Category",
@@ -419,6 +425,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         view.Configure(
             button,
             background,
+            accent,
             outline,
             category,
             icon,
@@ -429,6 +436,35 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             badge);
         view.Focused += OnCardFocused;
         return view;
+    }
+
+    static Image CreateAccentBar(Transform parent)
+    {
+        GameObject accentObject = new(
+            "CategoryAccent",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image));
+        accentObject.transform.SetParent(parent, false);
+        RectTransform rect = accentObject.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = new Vector2(1f, 1f);
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.anchoredPosition = new Vector2(0f, -10f);
+        rect.sizeDelta = new Vector2(-38f, 7f);
+        Image accent = accentObject.GetComponent<Image>();
+        accent.raycastTarget = false;
+        return accent;
+    }
+
+    void ApplyFrame(GameObject target)
+    {
+        if (panelFrame == null)
+            return;
+        Image image = target.GetComponent<Image>();
+        image.sprite = panelFrame;
+        image.type = Image.Type.Sliced;
+        image.color = Color.white;
     }
 
     static Image CreateCardIcon(Transform parent)
