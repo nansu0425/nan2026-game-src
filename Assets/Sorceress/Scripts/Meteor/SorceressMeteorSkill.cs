@@ -24,10 +24,10 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     [Header("Cast")]
     [SerializeField, Min(1f)] float maximumCastRange = 12f;
     [SerializeField, Min(0.05f)] float meteorSpawnDelay = 0.55f;
-    [SerializeField, Min(0.05f)] float meteorFallDuration = 0.58f;
+    [SerializeField, Min(0.05f)] float meteorFallDuration = 0.82f;
     [SerializeField, Min(0.05f)] float minimumRecoveryDuration = 0.18f;
-    [SerializeField, Min(0.1f)] float maximumActionDuration = 1.65f;
-    [SerializeField, Min(0f)] float cooldown = 8f;
+    [SerializeField, Min(0.1f)] float maximumActionDuration = 1.9f;
+    [SerializeField, Min(0f)] float cooldown = 0f;
     [SerializeField] LayerMask groundLayers =
         ~((1 << 7) | (1 << 8));
 
@@ -43,18 +43,22 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     [SerializeField, Min(0f)] float burningGroundTickDamage = 5f;
 
     [Header("Meteor Presentation")]
-    [SerializeField, Min(1f)] float fallHeight = 13f;
-    [SerializeField, Min(0f)] float cameraFacingApproachOffset = 3.4f;
-    [SerializeField, Min(0.1f)] float meteorDiameter = 2.2f;
-    [SerializeField, Min(0f)] float impactCameraShake = 0.24f;
-    [SerializeField, Min(0f)] float impactCameraShakeDuration = 0.34f;
+    [SerializeField, Min(1f)] float fallHeight = 8f;
+    [SerializeField, Min(0f)] float cameraRightSpawnOffset = 12f;
+    [SerializeField, Min(0.1f)] float meteorDiameter = 3.2f;
 
     [Header("Code-built VFX Assets")]
     [SerializeField] Mesh meteorMesh;
     [SerializeField] Material meteorRockMaterial;
+    [SerializeField] Material impactRockMaterial;
     [SerializeField] Material coreMaterial;
     [SerializeField] Material shellMaterial;
-    [SerializeField] Material trailMaterial;
+    [SerializeField] Material magicCircleMaterial;
+
+    [Header("Generated Meteor Fall Assets")]
+    [SerializeField] Material meteorSmokeMaterial;
+    [SerializeField] Material meteorFireMaterial;
+    [SerializeField] Material meteorEmberMaterial;
 
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
     readonly HashSet<EnemyHealth> damagedEnemies = new();
@@ -85,9 +89,13 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     public bool HasValidVisuals =>
         meteorMesh != null &&
         meteorRockMaterial != null &&
+        impactRockMaterial != null &&
         coreMaterial != null &&
         shellMaterial != null &&
-        trailMaterial != null;
+        magicCircleMaterial != null &&
+        meteorSmokeMaterial != null &&
+        meteorFireMaterial != null &&
+        meteorEmberMaterial != null;
 
     void Awake()
     {
@@ -122,15 +130,23 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     public void Configure(
         Mesh rockMesh,
         Material rockMaterial,
+        Material fragmentRockMaterial,
         Material fireCoreMaterial,
         Material fireShellMaterial,
-        Material fireTrailMaterial)
+        Material meteorMagicCircleMaterial,
+        Material smokeMaterial,
+        Material meteorFlameMaterial,
+        Material emberMaterial)
     {
         meteorMesh = rockMesh;
         meteorRockMaterial = rockMaterial;
+        impactRockMaterial = fragmentRockMaterial;
         coreMaterial = fireCoreMaterial;
         shellMaterial = fireShellMaterial;
-        trailMaterial = fireTrailMaterial;
+        magicCircleMaterial = meteorMagicCircleMaterial;
+        meteorSmokeMaterial = smokeMaterial;
+        meteorFireMaterial = meteorFlameMaterial;
+        meteorEmberMaterial = emberMaterial;
     }
 
 #if UNITY_EDITOR
@@ -169,7 +185,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         telegraph.Initialize(
             impactRadius,
             meteorSpawnDelay + meteorFallDuration,
-            trailMaterial,
+            magicCircleMaterial,
             coreMaterial);
 
         CastCount++;
@@ -207,25 +223,29 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
     void LaunchMeteor()
     {
-        Vector3 approach = Vector3.zero;
+        Vector3 screenRight = transform.right;
         Transform cameraTransform =
             playerController != null
                 ? playerController.FollowCamera
                 : null;
         if (cameraTransform != null)
         {
-            approach = cameraTransform.position - targetPoint;
-            approach.y = 0f;
-            if (approach.sqrMagnitude > 0.0001f)
-                approach.Normalize();
+            screenRight = cameraTransform.right;
+            screenRight.y = 0f;
+            if (screenRight.sqrMagnitude > 0.0001f)
+                screenRight.Normalize();
         }
-        if (approach.sqrMagnitude <= 0.0001f)
-            approach = -transform.forward;
+        if (screenRight.sqrMagnitude <= 0.0001f)
+            screenRight = transform.right;
 
+        // Offsetting along the camera-to-target direction only changes depth,
+        // so the meteor still projects over the cursor and looks vertical.
+        // Camera right creates a real screen-space diagonal from upper-right
+        // into the selected ground point.
         Vector3 startPoint =
             targetPoint +
             Vector3.up * fallHeight +
-            approach * cameraFacingApproachOffset;
+            screenRight * cameraRightSpawnOffset;
         GameObject meteorObject = new("SorceressMeteor");
         activeMeteor =
             meteorObject.AddComponent<SorceressMeteorProjectile>();
@@ -238,7 +258,13 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             meteorRockMaterial,
             coreMaterial,
             shellMaterial,
-            trailMaterial,
+            meteorSmokeMaterial,
+            meteorFireMaterial,
+            meteorEmberMaterial,
+            SorceressMeteorDistortionUtility.ResolveCamera(
+                playerController != null
+                    ? playerController.FollowCamera
+                    : null),
             OnMeteorImpact);
     }
 
@@ -251,15 +277,21 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
         GameObject impactObject = new("SorceressMeteorImpact");
         impactObject.transform.position = point;
-        SorceressMeteorImpactEffect impact =
+        SorceressMeteorImpactEffect impactEffect =
             impactObject.AddComponent<SorceressMeteorImpactEffect>();
-        impact.Initialize(
+        impactEffect.Initialize(
             impactRadius,
+            meteorDiameter,
             meteorMesh,
-            meteorRockMaterial,
-            coreMaterial,
-            shellMaterial,
-            trailMaterial);
+            impactRockMaterial,
+            SorceressMeteorDistortionUtility.ResolveCamera(
+                playerController != null
+                    ? playerController.FollowCamera
+                    : null),
+            playerController != null
+                ? playerController.transform.position +
+                    Vector3.up * 0.08f
+                : point + Vector3.up * 0.08f);
 
         GameObject burningGroundObject =
             new("SorceressMeteorBurningGround");
@@ -274,17 +306,10 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             burningGroundDuration,
             burningGroundTickInterval,
             burningGroundTickDamage,
-            enemyLayers,
-            meteorRockMaterial,
-            coreMaterial,
-            shellMaterial,
-            trailMaterial);
+            enemyLayers);
 
         telegraph?.CompleteImpact();
         telegraph = null;
-        playerController?.AddCameraShake(
-            impactCameraShake,
-            impactCameraShakeDuration);
         impactOccurredAt = Time.time;
         phase = CastPhase.Recovery;
     }

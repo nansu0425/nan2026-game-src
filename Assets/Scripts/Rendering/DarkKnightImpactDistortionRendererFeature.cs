@@ -20,6 +20,11 @@ public struct DarkKnightImpactDistortionData
     public float Strength;
     public Color RefractionHighlightColor;
     public float RefractionHighlightStrength;
+    public bool RenderBeforeTransparents;
+    public bool HeatHazeEnabled;
+    public float HeatHazeOpacity;
+    public float HeatHazeRadius;
+    public float HeatHazeStrength;
     public bool LinearEnabled;
     public Vector2 LinearDirection;
     public float LinearProgress;
@@ -59,8 +64,10 @@ public static class DarkKnightImpactDistortionRuntime
             data.Owner != null &&
             data.Camera != null &&
             ((data.Opacity > 0.0001f &&
-              data.Progress >= 0f &&
+             data.Progress >= 0f &&
               data.Progress < 1f) ||
+             (data.HeatHazeEnabled &&
+              data.HeatHazeOpacity > 0.0001f) ||
              (data.LinearEnabled &&
               data.LinearOpacity > 0.0001f));
     }
@@ -148,6 +155,9 @@ public sealed class DarkKnightImpactDistortionRendererFeature
             return;
         }
 
+        pass.renderPassEvent = data.RenderBeforeTransparents
+            ? RenderPassEvent.BeforeRenderingTransparents
+            : RenderPassEvent.AfterRenderingTransparents;
         pass.Setup(data);
         renderer.EnqueuePass(pass);
     }
@@ -199,6 +209,14 @@ public sealed class DarkKnightImpactDistortionRendererFeature
             Shader.PropertyToID("_RefractionHighlightColor");
         static readonly int RefractionHighlightStrengthProperty =
             Shader.PropertyToID("_RefractionHighlightStrength");
+        static readonly int HeatHazeEnabledProperty =
+            Shader.PropertyToID("_HeatHazeEnabled");
+        static readonly int HeatHazeOpacityProperty =
+            Shader.PropertyToID("_HeatHazeOpacity");
+        static readonly int HeatHazeRadiusProperty =
+            Shader.PropertyToID("_HeatHazeRadius");
+        static readonly int HeatHazeStrengthProperty =
+            Shader.PropertyToID("_HeatHazeStrength");
         static readonly int LinearEnabledProperty =
             Shader.PropertyToID("_LinearEnabled");
         static readonly int LinearDirectionProperty =
@@ -394,6 +412,18 @@ public sealed class DarkKnightImpactDistortionRendererFeature
             material.SetFloat(
                 RefractionHighlightStrengthProperty,
                 data.RefractionHighlightStrength);
+            material.SetFloat(
+                HeatHazeEnabledProperty,
+                data.HeatHazeEnabled ? 1f : 0f);
+            material.SetFloat(
+                HeatHazeOpacityProperty,
+                data.HeatHazeOpacity);
+            material.SetFloat(
+                HeatHazeRadiusProperty,
+                data.HeatHazeRadius);
+            material.SetFloat(
+                HeatHazeStrengthProperty,
+                data.HeatHazeStrength);
             material.SetFloat(
                 LinearEnabledProperty,
                 data.LinearEnabled ? 1f : 0f);

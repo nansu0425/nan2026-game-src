@@ -12,6 +12,7 @@ using UnityEngine.Rendering;
 [RequireComponent(typeof(EnemyHealth))]
 public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
 {
+    const int GroundLayer = 6;
     const string FreezeShellMaterialPath =
         "VFX/Freeze/M_Sorceress_DirectionalFreezeShell";
     const string IcicleMaterialPath =
@@ -40,9 +41,15 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     [SerializeField, Min(0.02f)] float minimumIcicleHeight = 0.147f;
     [SerializeField, Min(0.04f)] float maximumIcicleHeight = 0.2744f;
 
+    [Header("Icicle drop")]
+    [SerializeField, Range(0.05f, 0.4f)] float dropTrigger = 0.16f;
+    [SerializeField, Min(0.1f)] float droppedCrystalLifetime = 1.65f;
+    [SerializeField, Min(0f)] float dropReleaseSpeed = 0.28f;
+
     readonly List<ShellBinding> shells = new();
     readonly List<SkinnedMeshRenderer> skinnedSources = new();
     readonly List<IcicleBinding> icicles = new();
+    readonly List<DroppedIcicleBinding> droppedIcicles = new();
     readonly List<SurfacePoint> surfacePoints = new();
     readonly List<Renderer> hiddenDeathRenderers = new();
 
@@ -57,6 +64,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     bool healthSubscribed;
     bool playing;
     bool deathShattered;
+    bool icicleDropPlayed;
     float elapsed;
     float totalDuration;
     float resolvedFreezeInDuration;
@@ -90,6 +98,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     {
         UnsubscribeHealth();
         StopVisual();
+        DestroyDroppedIcicles();
         RestoreHiddenDeathRenderers();
     }
 
@@ -98,6 +107,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         UnsubscribeHealth();
         DestroyShells();
         DestroyIcicles();
+        DestroyDroppedIcicles();
         DestroyFrostParticles();
         DestroyUnityObject(icicleMesh);
         icicleMesh = null;
@@ -107,6 +117,8 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
 
     void Update()
     {
+        UpdateDroppedIcicles();
+
         if (!playing)
             return;
 
@@ -183,6 +195,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         elapsed = 0f;
         FreezeProgress = 0f;
         ThawProgress = 0f;
+        icicleDropPlayed = false;
         playing = true;
         PlayCount++;
 
@@ -667,6 +680,13 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
 
     void UpdateIcicles()
     {
+        float safeDropTrigger = Mathf.Max(0.05f, dropTrigger);
+        if (!icicleDropPlayed && ThawProgress >= safeDropTrigger)
+        {
+            DropIcicles();
+            return;
+        }
+
         foreach (IcicleBinding icicle in icicles)
         {
             if (icicle.Transform == null)
@@ -677,17 +697,73 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
                 Mathf.Min(1f, icicle.StartProgress + 0.18f),
                 FreezeProgress);
             float easedGrow = 1f - Mathf.Pow(1f - grow, 3f);
-            float thawScale = 1f - Mathf.SmoothStep(0f, 1f, ThawProgress);
+            float releaseAnticipation =
+                ThawProgress > 0f
+                    ? Mathf.Sin(
+                        Mathf.Clamp01(
+                            ThawProgress / safeDropTrigger) *
+                        Mathf.PI) * 0.05f
+                    : 0f;
             icicle.Transform.localScale =
-                icicle.TargetScale * easedGrow * thawScale;
+                icicle.TargetScale *
+                easedGrow *
+                (1f + releaseAnticipation);
 
             MaterialPropertyBlock block = icicle.PropertyBlock;
             block.Clear();
-            block.SetFloat(
-                OpacityId,
-                Mathf.Clamp01(easedGrow * (1f - ThawProgress)));
+            block.SetFloat(OpacityId, Mathf.Clamp01(easedGrow));
             icicle.Renderer.SetPropertyBlock(block);
         }
+    }
+
+    void DropIcicles()
+    {
+        icicleDropPlayed = true;
+        Bounds bodyBounds = CalculateIcicleBounds();
+        System.Random random = new(
+            gameObject.GetInstanceID() ^ (PlayCount * 48611));
+        foreach (IcicleBinding icicle in icicles)
+        {
+            if (icicle.GameObject == null ||
+                icicle.Transform == null ||
+                icicle.Renderer == null)
+            {
+                continue;
+            }
+
+            Vector3 radial =
+                icicle.Transform.position - bodyBounds.center;
+            radial.y = 0f;
+            if (radial.sqrMagnitude <= 0.0001f)
+                radial = freezeDirection;
+            radial.Normalize();
+            Vector3 velocity =
+                radial * Range(
+                    random,
+                    dropReleaseSpeed * 0.35f,
+                    dropReleaseSpeed) +
+                Vector3.up * Range(random, 0.04f, 0.14f);
+
+            // Detach the exact renderer that was attached to the body. No
+            // particle conversion means its mesh, material and property block
+            // remain byte-for-byte identical while it falls.
+            icicle.Transform.SetParent(null, true);
+            icicle.GameObject.name += "_Dropped";
+            droppedIcicles.Add(new DroppedIcicleBinding(
+                icicle.GameObject,
+                icicle.Transform,
+                velocity,
+                new Vector3(
+                    Range(random, -220f, 220f),
+                    Range(random, -280f, 280f),
+                    Range(random, -220f, 220f)),
+                Range(
+                    random,
+                    droppedCrystalLifetime * 0.9f,
+                    droppedCrystalLifetime * 1.12f)));
+        }
+
+        icicles.Clear();
     }
 
     void BuildFrostParticles()
@@ -907,6 +983,82 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             }
         }
         icicles.Clear();
+    }
+
+    void UpdateDroppedIcicles()
+    {
+        float deltaTime = Time.deltaTime;
+        if (deltaTime <= 0f || droppedIcicles.Count == 0)
+            return;
+
+        for (int index = droppedIcicles.Count - 1; index >= 0; index--)
+        {
+            DroppedIcicleBinding dropped = droppedIcicles[index];
+            if (dropped.GameObject == null || dropped.Transform == null)
+            {
+                droppedIcicles.RemoveAt(index);
+                continue;
+            }
+
+            dropped.RemainingLifetime -= deltaTime;
+            if (dropped.RemainingLifetime <= 0f)
+            {
+                DestroyUnityObject(dropped.GameObject);
+                droppedIcicles.RemoveAt(index);
+                continue;
+            }
+            if (dropped.Grounded)
+                continue;
+
+            dropped.Velocity += Physics.gravity * deltaTime;
+            Vector3 displacement = dropped.Velocity * deltaTime;
+            float travelDistance = displacement.magnitude;
+            RaycastHit hit = default;
+            bool hitGround =
+                travelDistance > 0.0001f &&
+                Physics.Raycast(
+                    dropped.Transform.position,
+                    displacement / travelDistance,
+                    out hit,
+                    travelDistance + 0.025f,
+                    1 << GroundLayer,
+                    QueryTriggerInteraction.Ignore);
+            if (hitGround)
+            {
+                dropped.Transform.position =
+                    hit.point + hit.normal * 0.018f;
+                dropped.Velocity =
+                    Vector3.Reflect(dropped.Velocity, hit.normal) * 0.24f;
+                dropped.AngularVelocity *= 0.52f;
+                if (dropped.Velocity.sqrMagnitude < 0.12f)
+                {
+                    dropped.Velocity = Vector3.zero;
+                    dropped.AngularVelocity = Vector3.zero;
+                    dropped.Grounded = true;
+                }
+            }
+            else
+            {
+                dropped.Transform.position += displacement;
+            }
+
+            if (!dropped.Grounded)
+            {
+                dropped.Transform.Rotate(
+                    dropped.AngularVelocity * deltaTime,
+                    Space.World);
+            }
+        }
+    }
+
+    void DestroyDroppedIcicles()
+    {
+        foreach (DroppedIcicleBinding dropped in droppedIcicles)
+        {
+            if (dropped.GameObject != null)
+                DestroyUnityObject(dropped.GameObject);
+        }
+        droppedIcicles.Clear();
     }
 
     void DestroyFrostParticles()
@@ -1480,6 +1632,30 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         public Vector3 TargetScale { get; }
         public float StartProgress { get; }
         public MaterialPropertyBlock PropertyBlock { get; }
+    }
+
+    sealed class DroppedIcicleBinding
+    {
+        public DroppedIcicleBinding(
+            GameObject gameObject,
+            Transform transform,
+            Vector3 velocity,
+            Vector3 angularVelocity,
+            float remainingLifetime)
+        {
+            GameObject = gameObject;
+            Transform = transform;
+            Velocity = velocity;
+            AngularVelocity = angularVelocity;
+            RemainingLifetime = remainingLifetime;
+        }
+
+        public GameObject GameObject { get; }
+        public Transform Transform { get; }
+        public Vector3 Velocity { get; set; }
+        public Vector3 AngularVelocity { get; set; }
+        public float RemainingLifetime { get; set; }
+        public bool Grounded { get; set; }
     }
 
     readonly struct SurfacePoint
