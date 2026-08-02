@@ -429,6 +429,9 @@ public static class BattleStageDressing
     /// 구조</b>가 뒤집힌다. 같은 세기라도 hero 쪽이 <see cref="HeroLightOffset"/> 만큼 높아
     /// 퍼지므로 국소 최대 밝기는 등불이 계속 가져간다(실측 — 화로 옆 구도에서 화로가 여전히
     /// 가장 밝다).
+    ///
+    /// <para><b>그 실측은 <see cref="HeroLightOffset"/> 이 5.5m 이던 때 것이다.</b> 지금은
+    /// 2.32m 라 hero 쪽 국소 최대가 더 높다 — 화로 옆에서 역전이 보이면 내릴 값은 이것이다.</para>
     /// </summary>
     const float HeroLightIntensity = 15f;
 
@@ -441,12 +444,21 @@ public static class BattleStageDressing
 
     /// <summary>
     /// <b>웅덩이의 넓이를 정하는 값이다</b>(위 <see cref="EnsureHeroLight"/> 요약 참조).
-    /// 5.5m 는 반경 4m 까지 지면이 확실히 읽히고 10m 에서 ambient 로 수렴하는 선.
+    /// 낮출수록 웅덩이가 좁아지고 진해진다. 2.32m 는 씬에서 눈으로 정해 백포트한 값이다
+    /// (이전 5.5m 는 반경 4m 까지 지면이 읽히고 10m 에서 ambient 로 수렴하는 선이었다 —
+    /// 지금은 그보다 <b>좁고 진한 웅덩이</b>를 택한 것이다).
+    ///
+    /// <para><b>이 값은 <see cref="HeroLightIntensity"/> 와 묶여 있다.</b> 낮추면 국소 최대
+    /// 밝기가 올라가므로, 등불보다 플레이어가 밝아 보이면 손댈 곳은 여기가 아니라 세기다.</para>
     ///
     /// <para><b>수평 오프셋을 주지 않는다.</b> 이 오브젝트는 플레이어의 자식이라 수평으로
     /// 밀면 <b>플레이어가 회전할 때 웅덩이가 같이 돈다.</b> 순수 수직이면 회전과 무관하다.</para>
+    ///
+    /// <para><b>여기가 유일한 자리다.</b> 이 오브젝트는 <c>Basic Character</c> 의 자식이라
+    /// <see cref="BattleStageSceneDiff"/> 의 감시 컨테이너 밖이다 — 씬에서 손으로 옮겨도
+    /// diff 에 안 잡히고 가드도 안 막으며, 다음 <see cref="Apply"/> 가 이 값으로 되돌린다.</para>
     /// </summary>
-    static readonly Vector3 HeroLightOffset = new(0f, 5.5f, 0f);
+    static readonly Vector3 HeroLightOffset = new(0f, 2.32f, 0f);
 
     /// <summary>창백한 청색. <see cref="SunColor"/> 와 같은 계열이다(위 요약 참조).</summary>
     static readonly Color HeroLightColor = new(0.68f, 0.76f, 0.95f, 1f);
