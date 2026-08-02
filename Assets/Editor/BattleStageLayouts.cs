@@ -1330,8 +1330,13 @@ public static class BattleStageLayouts
 
             PlayerStart = new Vector3(6f, 0f, -32f),
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 화면 안쪽
-            Portal = new Vector3(-6f, 0f, 29f),
-            PortalYaw = CameraFacingYaw,
+            // 씬에서 눈으로 잡은 자리를 그대로 받아쓴 값이다(백포트, 2026-08-03).
+            // yaw 가 <see cref="CameraFacingYaw"/>(315°) 가 아니라 거의 정남(0°)인 것은
+            // 실수가 아니다 — 이 포탈은 성문 아치 안에 서 있어서 아치와 나란한 각이
+            // 따로 있다. 카메라 정면보다 15% 쯤 좁게 보이는 대신 문틀 안에 반듯하게
+            // 담긴다. 되돌리지 말 것.
+            Portal = new Vector3(-5.943f, 0f, 28.632f),
+            PortalYaw = 0.15f,
             // 게임 오버 화면을 걸어서 확인할 자리. 첫 구역에만 둔다.
             Hazard = new Vector3(11f, 0f, -32f),
             LootDropCount = 3,
