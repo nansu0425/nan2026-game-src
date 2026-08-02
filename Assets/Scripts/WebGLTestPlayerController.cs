@@ -505,7 +505,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             hasMoveInput &&
             runRequested &&
             runDirectionAllowed;
-        float targetSpeed = running ? runSpeed : moveSpeed;
+        float locomotionDistanceScale =
+            markerSyncedLocomotion != null
+                ? markerSyncedLocomotion.WorldMovementDistanceScale
+                : 1f;
+        float targetSpeed =
+            (running ? runSpeed : moveSpeed) *
+            locomotionDistanceScale;
         Vector3 targetPlanarVelocity =
             desiredMoveDirection * targetSpeed;
 
@@ -594,7 +600,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         else
         {
             float velocityChangeRate =
-                hasMoveInput ? moveAcceleration : moveDeceleration;
+                (hasMoveInput ? moveAcceleration : moveDeceleration) *
+                locomotionDistanceScale;
             planarVelocity = Vector3.MoveTowards(
                 planarVelocity,
                 targetPlanarVelocity,
@@ -1235,9 +1242,16 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             return;
 
         float currentSpeed = worldPlanarVelocity.magnitude;
+        float locomotionDistanceScale =
+            markerSyncedLocomotion != null
+                ? markerSyncedLocomotion.WorldMovementDistanceScale
+                : 1f;
+        float animationSpeed =
+            currentSpeed /
+            Mathf.Max(locomotionDistanceScale, 0.01f);
         float blendMagnitude =
             Mathf.Clamp01(
-                currentSpeed / Mathf.Max(runSpeed, 0.001f));
+                animationSpeed / Mathf.Max(runSpeed, 0.001f));
         Vector2 targetLocalMove = Vector2.zero;
         float targetDirection = 0f;
         if (currentSpeed > 0.001f)
@@ -1260,7 +1274,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         localMoveInput = targetLocalMove;
         currentLocomotionDirectionAngle = targetDirection;
         currentGroundSpeed = Mathf.Clamp(
-            currentSpeed * 100f,
+            animationSpeed * 100f,
             0f,
             600f);
         animator.SetFloat(

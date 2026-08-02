@@ -77,6 +77,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     [Header("Marker-synchronised locomotion")]
     [SerializeField] MannyLocomotionSyncProfile syncProfile;
     [SerializeField] float targetWeightInterpolationSpeed = 5f;
+    [SerializeField, Min(0.01f)] float worldMovementDistanceScale = 1f;
 
     [Header("Directional stability")]
     [SerializeField] float directionSectorHysteresis = 6f;
@@ -195,6 +196,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     AvatarMask runtimeUpperBodyAttackMask;
 
     public MannyLocomotionSyncProfile SyncProfile => syncProfile;
+    public float WorldMovementDistanceScale =>
+        Mathf.Max(worldMovementDistanceScale, 0.01f);
     public bool IsGraphReady => graphReady;
     public bool HasValidSyncProfile =>
         syncProfile != null && syncProfile.IsValid;
@@ -420,6 +423,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             0,
             roarPlaybackEndFrame);
         roarEarlySpeedMultiplier = Mathf.Max(1f, earlySpeedMultiplier);
+    }
+
+    public void ConfigureWorldMovementDistanceScale(float scale)
+    {
+        worldMovementDistanceScale = Mathf.Max(scale, 0.01f);
     }
 
     public bool TryPlayRoll(

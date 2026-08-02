@@ -46,6 +46,7 @@ public static class SorceressRuntimeSetup
         "/SorceressMagicAttack1H01_UpperBody.anim";
     const string HipsPath = "mixamorig:Hips";
     const string SpinePath = HipsPath + "/mixamorig:Spine";
+    const float SorceressWorldMovementDistanceScale = 0.7f;
     const string RequestPath =
         "Library/SorceressRuntimeSetup.request";
 
@@ -207,6 +208,8 @@ public static class SorceressRuntimeSetup
             Array.Empty<AnimationClip>(),
             roarClip,
             upperBodyAttackClip);
+        locomotion.ConfigureWorldMovementDistanceScale(
+            SorceressWorldMovementDistanceScale);
         locomotion.ConfigureRoarPlayback(
             playbackEndFrame: 64,
             playbackDuration: 1.5f,
@@ -674,6 +677,9 @@ public static class SorceressRuntimeSetup
             locomotion.HasValidAttackClips ||
             !locomotion.HasValidRoarClip ||
             !locomotion.HasValidUpperBodyAttackClip ||
+            !Mathf.Approximately(
+                locomotion.WorldMovementDistanceScale,
+                SorceressWorldMovementDistanceScale) ||
             AssetDatabase.GetAssetPath(locomotion.SyncProfile) !=
                 SorceressLocomotionProfilePath ||
             AssetDatabase.GetAssetPath(locomotion.RoarClip) !=
