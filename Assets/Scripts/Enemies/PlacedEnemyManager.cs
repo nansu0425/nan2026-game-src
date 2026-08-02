@@ -87,19 +87,7 @@ public sealed class PlacedEnemyManager : MonoBehaviour
             return;
         }
 
-        GetComponentsInChildren(includeInactive: true, placed);
-        if (placed.Count == 0)
-        {
-            Debug.LogWarning(
-                "[PlacedEnemyManager] 자식에 배치된 적이 없습니다 — 클리어 판정이 " +
-                "돌지 않습니다.", this);
-        }
-
-        foreach (EnemyController enemy in placed)
-        {
-            initialPoses.Add(new Pose(
-                enemy.transform.position, enemy.transform.rotation));
-        }
+        CachePlacedEnemies();
     }
 
     /// <summary>
@@ -117,6 +105,9 @@ public sealed class PlacedEnemyManager : MonoBehaviour
     /// </summary>
     void OnEnable()
     {
+        if (placed.Count == 0)
+            CachePlacedEnemies();
+
         if (gameFlow == null)
             return;
 
@@ -142,6 +133,26 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         // 시작한다.
         if (gameFlow == null)
             InitializeEnemies();
+    }
+
+    void CachePlacedEnemies()
+    {
+        placed.Clear();
+        initialPoses.Clear();
+        GetComponentsInChildren(includeInactive: true, placed);
+        if (placed.Count == 0)
+        {
+            Debug.LogWarning(
+                "[PlacedEnemyManager] 자식에 배치된 적이 없습니다 — 클리어 판정이 " +
+                "돌지 않습니다.", this);
+            return;
+        }
+
+        foreach (EnemyController enemy in placed)
+        {
+            initialPoses.Add(new Pose(
+                enemy.transform.position, enemy.transform.rotation));
+        }
     }
 
     /// <summary>

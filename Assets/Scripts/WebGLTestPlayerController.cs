@@ -37,6 +37,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     [SerializeField, Min(0f)] float qCooldown = 8f;
     [SerializeField, Min(0f)] float eCooldown = 10f;
 
+    [Header("Debug")]
+    [SerializeField] bool hideDebugHud;
+
     [Header("Mouse Aim")]
     [SerializeField] float maxUpperBodyAimYaw = 75f;
     [SerializeField] float upperBodyAimBlendSpeed = 8f;
@@ -1869,14 +1872,17 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void OnGUI()
     {
-        if (externalInputBlocked)
+        if (hideDebugHud || externalInputBlocked)
             return;
 
         EnsureGuiStyles();
 
         const float panelWidth = 330f;
         const float panelHeight = 174f;
-        Rect panel = new(16f, 16f, panelWidth, panelHeight);
+        float panelY = Mathf.Max(
+            16f,
+            Screen.height - panelHeight - 16f);
+        Rect panel = new(16f, panelY, panelWidth, panelHeight);
 
         Color previousColor = GUI.color;
         GUI.color =
@@ -1885,23 +1891,23 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         GUI.color = previousColor;
 
         GUI.Label(
-            new Rect(30f, 26f, 290f, 26f),
+            new Rect(30f, panelY + 10f, 290f, 26f),
             "WEBGL QUALITY TEST",
             titleStyle);
         GUI.Label(
-            new Rect(30f, 55f, 290f, 24f),
+            new Rect(30f, panelY + 39f, 290f, 24f),
             "Move: WASD / Arrows   Aim: Mouse",
             labelStyle);
         GUI.Label(
-            new Rect(30f, 78f, 290f, 24f),
+            new Rect(30f, panelY + 62f, 290f, 24f),
             "Roll: WASD + Space   Run: Shift",
             labelStyle);
         GUI.Label(
-            new Rect(30f, 101f, 290f, 24f),
+            new Rect(30f, panelY + 85f, 290f, 24f),
             "Attack: LMB Combo3   RMB Combo5",
             labelStyle);
         GUI.Label(
-            new Rect(30f, 124f, 290f, 24f),
+            new Rect(30f, panelY + 108f, 290f, 24f),
             "Skill: Q Roar   E Jump",
             labelStyle);
 
@@ -1914,7 +1920,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             $"{fps:0} FPS   Quality: " +
             $"{QualitySettings.names[QualitySettings.GetQualityLevel()]}";
         GUI.Label(
-            new Rect(30f, 147f, 290f, 24f),
+            new Rect(30f, panelY + 131f, 290f, 24f),
             status,
             labelStyle);
     }

@@ -47,7 +47,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
         new(1f, 0.78f, 0.12f, 1f);
 
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
-    readonly HashSet<EnemyHealth> waveHitEnemies = new();
+    readonly HashSet<int> waveHitTargetIds = new();
     readonly HashSet<EnemyHealth> shockwaveHitEnemies = new();
     readonly Vector3[] activeWaveForwards = new Vector3[5];
 
@@ -174,7 +174,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
                 : playerController.transform.position + impactForward * 0.6f;
         impactOrigin.y += 0.04f;
 
-        waveHitEnemies.Clear();
+        waveHitTargetIds.Clear();
         shockwaveHitEnemies.Clear();
 
         float travelEndRatio = groundSlashVfx != null
@@ -315,7 +315,15 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
 
             EnemyHealth enemy =
                 candidate.GetComponentInParent<EnemyHealth>();
-            if (enemy == null || !waveHitEnemies.Add(enemy))
+            if (enemy == null)
+                continue;
+
+            EnemyController logicalEnemy =
+                enemy.GetComponentInParent<EnemyController>();
+            int targetId = logicalEnemy != null
+                ? logicalEnemy.GetInstanceID()
+                : enemy.GetInstanceID();
+            if (!waveHitTargetIds.Add(targetId))
                 continue;
 
             // 광역기는 모든 적에게 같은 기준점(파동 중심)을 넘긴다 — 그대로 두면

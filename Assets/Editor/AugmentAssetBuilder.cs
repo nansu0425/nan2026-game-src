@@ -211,6 +211,7 @@ public static class AugmentAssetBuilder
         AugmentRunState state = root.AddComponent<AugmentRunState>();
         PlayerAugmentStats stats = root.AddComponent<PlayerAugmentStats>();
         root.AddComponent<AugmentSelectionScreen>();
+        root.AddComponent<CombatHud>();
 
         SerializedObject stateObject = new(state);
         stateObject.FindProperty("catalog").objectReferenceValue = catalog;
