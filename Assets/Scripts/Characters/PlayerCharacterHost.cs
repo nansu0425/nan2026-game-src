@@ -39,10 +39,7 @@ public sealed class PlayerCharacterHost : MonoBehaviour
         if (initialVisual == null)
             initialVisual = FindInitialVisual();
 
-        if (initialCharacter != null && initialVisual != null)
-        {
-            visualInstances[initialCharacter.Id] = initialVisual;
-        }
+        RegisterInitialVisual();
 
         BeginSelection();
     }
@@ -58,8 +55,28 @@ public sealed class PlayerCharacterHost : MonoBehaviour
     /// </summary>
     public void BeginSelection()
     {
+        RegisterInitialVisual();
         selectionPending = true;
         activeCharacter = null;
+
+        // Enter Play Mode/domain reload combinations can clear the runtime
+        // dictionary while leaving a previously created visual under this
+        // host. Disable every character visual in the hierarchy, not only
+        // the entries currently remembered by the dictionary.
+        for (int index = 0; index < transform.childCount; index++)
+        {
+            GameObject child = transform.GetChild(index).gameObject;
+            if (child.GetComponentInChildren<Animator>(true) == null)
+                continue;
+
+            child.SetActive(false);
+            if (initialVisual != null &&
+                child != initialVisual &&
+                child.name == initialVisual.name)
+            {
+                Destroy(child);
+            }
+        }
 
         foreach (GameObject visual in visualInstances.Values)
         {
@@ -88,6 +105,7 @@ public sealed class PlayerCharacterHost : MonoBehaviour
         if (definition == null || !definition.IsSelectable)
             return false;
 
+        RegisterInitialVisual();
         GameObject nextVisual = GetOrCreateVisual(definition);
         if (nextVisual == null)
             return false;
@@ -181,6 +199,14 @@ public sealed class PlayerCharacterHost : MonoBehaviour
     {
         if (playerController == null)
             playerController = GetComponent<WebGLTestPlayerController>();
+    }
+
+    void RegisterInitialVisual()
+    {
+        if (initialCharacter == null || initialVisual == null)
+            return;
+
+        visualInstances[initialCharacter.Id] = initialVisual;
     }
 
     GameObject FindInitialVisual()
