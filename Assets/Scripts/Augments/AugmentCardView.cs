@@ -12,6 +12,7 @@ public sealed class AugmentCardView : MonoBehaviour,
     Image background;
     Outline outline;
     Text categoryText;
+    Image iconImage;
     Text emblemText;
     Text titleText;
     Text descriptionText;
@@ -34,6 +35,7 @@ public sealed class AugmentCardView : MonoBehaviour,
         Image cardBackground,
         Outline cardOutline,
         Text categoryLabel,
+        Image icon,
         Text emblem,
         Text title,
         Text description,
@@ -44,6 +46,7 @@ public sealed class AugmentCardView : MonoBehaviour,
         background = cardBackground;
         outline = cardOutline;
         categoryText = categoryLabel;
+        iconImage = icon;
         emblemText = emblem;
         titleText = title;
         descriptionText = description;
@@ -72,8 +75,11 @@ public sealed class AugmentCardView : MonoBehaviour,
             new Color(categoryColor.r, categoryColor.g, categoryColor.b, 0.82f);
         categoryText.text = definition.CategoryLabel;
         categoryText.color = categoryColor;
+        iconImage.sprite = definition.Icon;
+        iconImage.gameObject.SetActive(definition.Icon != null);
         emblemText.text = definition.Emblem;
         emblemText.color = categoryColor;
+        emblemText.gameObject.SetActive(definition.Icon == null);
         titleText.text = definition.DisplayName.ToUpperInvariant();
         descriptionText.text = definition.Description;
         stackText.text = $"STACK {currentStack} / {definition.MaxStack}";

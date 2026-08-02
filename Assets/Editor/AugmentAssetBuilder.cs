@@ -180,6 +180,8 @@ public static class AugmentAssetBuilder
         serialized.FindProperty("id").stringValue = id;
         serialized.FindProperty("displayName").stringValue = displayName;
         serialized.FindProperty("description").stringValue = description;
+        serialized.FindProperty("icon").objectReferenceValue =
+            LoadCategoryIcon(category);
         serialized.FindProperty("category").enumValueIndex = (int)category;
         serialized.FindProperty("scope").enumValueIndex = (int)scope;
         serialized.FindProperty("ownerCharacter").objectReferenceValue = owner;
@@ -202,6 +204,28 @@ public static class AugmentAssetBuilder
         serialized.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(definition);
         return definition;
+    }
+
+    static Sprite LoadCategoryIcon(AugmentCategory category)
+    {
+        string fileName = category switch
+        {
+            AugmentCategory.Vitality => "augment-vitality.png",
+            AugmentCategory.Damage => "augment-damage.png",
+            AugmentCategory.Agility => "augment-agility.png",
+            AugmentCategory.SkillCooldown => "augment-cooldown.png",
+            AugmentCategory.QSkill => "skill-q.png",
+            AugmentCategory.ESkill => "skill-e.png",
+            _ => throw new ArgumentOutOfRangeException(nameof(category)),
+        };
+        Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(
+            HudIconFolder + fileName);
+        if (sprite == null)
+        {
+            throw new InvalidOperationException(
+                $"Augment icon is missing or is not a Sprite: {fileName}");
+        }
+        return sprite;
     }
 
     static GameObject BuildPrefab(

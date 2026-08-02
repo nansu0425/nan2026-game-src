@@ -372,6 +372,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             Color.white,
             new Vector2(340f, -52f),
             new Vector2(-28f, -14f));
+        Image icon = CreateCardIcon(card.transform);
         Text emblem = CreateText(
             "Emblem",
             card.transform,
@@ -390,8 +391,8 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
             new Color(0.98f, 0.92f, 0.84f, 1f),
-            new Vector2(26f, -264f),
-            new Vector2(-26f, -196f));
+            new Vector2(26f, -354f),
+            new Vector2(-26f, -292f));
         Text description = CreateText(
             "Description",
             card.transform,
@@ -400,8 +401,8 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             FontStyle.Normal,
             TextAnchor.UpperCenter,
             new Color(0.78f, 0.72f, 0.68f, 1f),
-            new Vector2(34f, -430f),
-            new Vector2(-34f, -286f));
+            new Vector2(34f, -500f),
+            new Vector2(-34f, -370f));
         Text stack = CreateText(
             "Stack",
             card.transform,
@@ -420,6 +421,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             background,
             outline,
             category,
+            icon,
             emblem,
             title,
             description,
@@ -427,6 +429,28 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             badge);
         view.Focused += OnCardFocused;
         return view;
+    }
+
+    static Image CreateCardIcon(Transform parent)
+    {
+        GameObject iconObject = new(
+            "Icon",
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(Image));
+        iconObject.transform.SetParent(parent, false);
+
+        RectTransform rect = iconObject.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.5f, 1f);
+        rect.anchorMax = new Vector2(0.5f, 1f);
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.anchoredPosition = new Vector2(0f, -76f);
+        rect.sizeDelta = new Vector2(208f, 208f);
+
+        Image icon = iconObject.GetComponent<Image>();
+        icon.preserveAspect = true;
+        icon.raycastTarget = false;
+        return icon;
     }
 
     GameObject CreatePanel(string objectName, Transform parent, Color color)
