@@ -13,6 +13,7 @@ public static class AugmentAssetBuilder
     const string BattleScenePath = "Assets/Scenes/BattleSceneNanSu.unity";
     const string WarriorPath =
         "Assets/Characters/Definitions/Character_Warrior.asset";
+    const string HudIconFolder = "Assets/UI/Icons/CombatHud/";
 
     readonly struct EffectSpec
     {
@@ -211,7 +212,7 @@ public static class AugmentAssetBuilder
         AugmentRunState state = root.AddComponent<AugmentRunState>();
         PlayerAugmentStats stats = root.AddComponent<PlayerAugmentStats>();
         root.AddComponent<AugmentSelectionScreen>();
-        root.AddComponent<CombatHud>();
+        CombatHud hud = root.AddComponent<CombatHud>();
 
         SerializedObject stateObject = new(state);
         stateObject.FindProperty("catalog").objectReferenceValue = catalog;
@@ -223,11 +224,37 @@ public static class AugmentAssetBuilder
         statsObject.FindProperty("runState").objectReferenceValue = state;
         statsObject.ApplyModifiedPropertiesWithoutUndo();
 
+        SerializedObject hudObject = new(hud);
+        AssignIcon(hudObject, "vitalityIcon", "augment-vitality.png");
+        AssignIcon(hudObject, "damageIcon", "augment-damage.png");
+        AssignIcon(hudObject, "agilityIcon", "augment-agility.png");
+        AssignIcon(hudObject, "cooldownIcon", "augment-cooldown.png");
+        AssignIcon(hudObject, "qAugmentIcon", "skill-q.png");
+        AssignIcon(hudObject, "eAugmentIcon", "skill-e.png");
+        AssignIcon(hudObject, "qSkillIcon", "cooldown-q.png");
+        AssignIcon(hudObject, "eSkillIcon", "cooldown-e.png");
+        hudObject.ApplyModifiedPropertiesWithoutUndo();
+
         GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         UnityEngine.Object.DestroyImmediate(root);
         if (prefab == null)
             throw new InvalidOperationException("Failed to save augment prefab.");
         return prefab;
+    }
+
+    static void AssignIcon(
+        SerializedObject target,
+        string propertyName,
+        string fileName)
+    {
+        Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(
+            HudIconFolder + fileName);
+        if (sprite == null)
+        {
+            throw new InvalidOperationException(
+                $"HUD icon is missing or is not a Sprite: {fileName}");
+        }
+        target.FindProperty(propertyName).objectReferenceValue = sprite;
     }
 
     static void AddPrefabToBattleScene(GameObject prefab)

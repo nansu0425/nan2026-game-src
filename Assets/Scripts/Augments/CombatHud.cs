@@ -22,6 +22,15 @@ public sealed class CombatHud : MonoBehaviour
 
     [SerializeField] GameFlowController flow;
     [SerializeField] AugmentRunState runState;
+    [Header("Icons")]
+    [SerializeField] Sprite vitalityIcon;
+    [SerializeField] Sprite damageIcon;
+    [SerializeField] Sprite agilityIcon;
+    [SerializeField] Sprite cooldownIcon;
+    [SerializeField] Sprite qAugmentIcon;
+    [SerializeField] Sprite eAugmentIcon;
+    [SerializeField] Sprite qSkillIcon;
+    [SerializeField] Sprite eSkillIcon;
 
     GameObject hudRoot;
     PlayerHealth playerHealth;
@@ -47,9 +56,9 @@ public sealed class CombatHud : MonoBehaviour
     public int DisplayedLootCount { get; private set; }
     public int DisplayedStage { get; private set; }
     public float DisplayedQCooldownNormalized =>
-        qSkill != null ? qSkill.CooldownFill.fillAmount : 0f;
+        qSkill != null ? qSkill.DisplayedCooldown : 0f;
     public float DisplayedECooldownNormalized =>
-        eSkill != null ? eSkill.CooldownFill.fillAmount : 0f;
+        eSkill != null ? eSkill.DisplayedCooldown : 0f;
     public string DisplayedQCooldownText =>
         qSkill != null ? qSkill.Timer.text : string.Empty;
     public string DisplayedECooldownText =>
@@ -57,9 +66,11 @@ public sealed class CombatHud : MonoBehaviour
 
     sealed class SkillView
     {
-        public Image CooldownFill;
+        public RectTransform CooldownFill;
+        public Image Icon;
         public Text Timer;
         public Text Key;
+        public float DisplayedCooldown;
         public bool HasState;
         public bool LastReady;
         public int LastTenths = int.MinValue;
@@ -252,7 +263,9 @@ public sealed class CombatHud : MonoBehaviour
         if (view == null)
             return;
 
-        view.CooldownFill.fillAmount = ready ? 0f : normalized;
+        view.DisplayedCooldown = ready ? 0f : normalized;
+        view.CooldownFill.anchorMax =
+            new Vector2(1f, view.DisplayedCooldown);
         int tenths = ready
             ? -1
             : Mathf.CeilToInt(Mathf.Max(0f, remaining) * 10f);
@@ -272,6 +285,9 @@ public sealed class CombatHud : MonoBehaviour
             view.Key.color = ready
                 ? Color.white
                 : new Color(0.62f, 0.62f, 0.66f);
+            view.Icon.color = ready
+                ? Color.white
+                : new Color(0.48f, 0.48f, 0.52f);
             view.HasState = true;
             view.LastReady = ready;
         }
@@ -493,13 +509,17 @@ public sealed class CombatHud : MonoBehaviour
                 categoryColor.g,
                 categoryColor.b,
                 0.75f), 1f);
+            Image icon = CreateIcon(
+                "Icon", badge.transform, GetAugmentIcon(category),
+                new Vector2(8f, 0f), new Vector2(38f, 38f),
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
+                new Vector2(0f, 0.5f));
             Text value = CreateText(
                 "Value", badge.transform, GetStackLabel(category) + "  x0",
-                16, FontStyle.Bold, TextAnchor.MiddleCenter,
+                15, FontStyle.Bold, TextAnchor.MiddleCenter,
                 Color.white,
-                Vector2.zero, Vector2.zero,
+                new Vector2(23f, 0f), new Vector2(-46f, 0f),
                 Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
-            Stretch(value.rectTransform);
 
             stackViews[category] = new StackView
             {
@@ -514,10 +534,10 @@ public sealed class CombatHud : MonoBehaviour
     {
         qSkill = BuildSkill(
             "QSkill", "Q", "DOMINION",
-            new Color(0.42f, 0.16f, 0.64f, 1f), -82f);
+            new Color(0.42f, 0.16f, 0.64f, 1f), qSkillIcon, -82f);
         eSkill = BuildSkill(
             "ESkill", "E", "GROUND SLASH",
-            new Color(0.78f, 0.42f, 0.08f, 1f), 82f);
+            new Color(0.78f, 0.42f, 0.08f, 1f), eSkillIcon, 82f);
     }
 
     SkillView BuildSkill(
@@ -525,6 +545,7 @@ public sealed class CombatHud : MonoBehaviour
         string key,
         string caption,
         Color accent,
+        Sprite iconSprite,
         float x)
     {
         GameObject panel = CreatePanel(
@@ -536,13 +557,26 @@ public sealed class CombatHud : MonoBehaviour
             new Vector2(146f, 126f));
         AddOutline(panel, accent, 2f);
 
-        Text keyText = CreateText(
-            "Key", panel.transform, key,
-            42, FontStyle.Bold, TextAnchor.MiddleCenter,
-            Color.white,
-            new Vector2(0f, 16f), new Vector2(130f, 66f),
+        Image icon = CreateIcon(
+            "Icon", panel.transform, iconSprite,
+            new Vector2(0f, 19f), new Vector2(82f, 82f),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
             new Vector2(0.5f, 0.5f));
+
+        GameObject cooldown = CreatePanel(
+            "Cooldown", panel.transform,
+            new Color(0.01f, 0.008f, 0.012f, 0.74f));
+        RectTransform cooldownRect = cooldown.GetComponent<RectTransform>();
+        Stretch(cooldownRect);
+        cooldownRect.anchorMax = new Vector2(1f, 0f);
+
+        Text keyText = CreateText(
+            "Key", panel.transform, key,
+            22, FontStyle.Bold, TextAnchor.MiddleCenter,
+            Color.white,
+            new Vector2(12f, -10f), new Vector2(30f, 30f),
+            new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(0f, 1f));
         Text timer = CreateText(
             "Timer", panel.transform, "READY",
             16, FontStyle.Bold, TextAnchor.MiddleCenter,
@@ -558,21 +592,26 @@ public sealed class CombatHud : MonoBehaviour
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
             new Vector2(0.5f, 0f));
 
-        GameObject cooldown = CreatePanel(
-            "Cooldown", panel.transform,
-            new Color(0.01f, 0.008f, 0.012f, 0.74f));
-        Stretch(cooldown.GetComponent<RectTransform>());
-        Image cooldownImage = cooldown.GetComponent<Image>();
-        cooldownImage.type = Image.Type.Filled;
-        cooldownImage.fillMethod = Image.FillMethod.Vertical;
-        cooldownImage.fillOrigin = 1;
-        cooldown.transform.SetAsFirstSibling();
-
         return new SkillView
         {
-            CooldownFill = cooldownImage,
+            CooldownFill = cooldownRect,
+            Icon = icon,
             Timer = timer,
             Key = keyText,
+        };
+    }
+
+    Sprite GetAugmentIcon(AugmentCategory category)
+    {
+        return category switch
+        {
+            AugmentCategory.Vitality => vitalityIcon,
+            AugmentCategory.Damage => damageIcon,
+            AugmentCategory.Agility => agilityIcon,
+            AugmentCategory.SkillCooldown => cooldownIcon,
+            AugmentCategory.QSkill => qAugmentIcon,
+            AugmentCategory.ESkill => eAugmentIcon,
+            _ => null,
         };
     }
 
@@ -598,6 +637,28 @@ public sealed class CombatHud : MonoBehaviour
         image.color = color;
         image.raycastTarget = false;
         return panel;
+    }
+
+    Image CreateIcon(
+        string name,
+        Transform parent,
+        Sprite sprite,
+        Vector2 anchoredPosition,
+        Vector2 size,
+        Vector2 anchorMin,
+        Vector2 anchorMax,
+        Vector2 pivot)
+    {
+        GameObject iconObject =
+            new(name, typeof(RectTransform), typeof(Image));
+        iconObject.transform.SetParent(parent, false);
+        Image icon = iconObject.GetComponent<Image>();
+        icon.sprite = sprite;
+        icon.preserveAspect = true;
+        icon.raycastTarget = false;
+        Place(icon.rectTransform, anchorMin, anchorMax, pivot,
+            anchoredPosition, size);
+        return icon;
     }
 
     Text CreateText(
