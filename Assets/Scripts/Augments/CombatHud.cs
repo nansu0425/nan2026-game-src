@@ -31,6 +31,7 @@ public sealed class CombatHud : MonoBehaviour
     bool subscribed;
     int lastStageCount = -1;
     int lastEnemyCount = -1;
+    int lastLootCount = -1;
 
     RectTransform healthFillRect;
     Text healthValue;
@@ -43,6 +44,7 @@ public sealed class CombatHud : MonoBehaviour
     public bool IsVisible => hudRoot != null && hudRoot.activeSelf;
     public float DisplayedHealthNormalized { get; private set; }
     public int DisplayedEnemyCount { get; private set; }
+    public int DisplayedLootCount { get; private set; }
     public int DisplayedStage { get; private set; }
     public float DisplayedQCooldownNormalized =>
         qSkill != null ? qSkill.CooldownFill.fillAmount : 0f;
@@ -183,6 +185,7 @@ public sealed class CombatHud : MonoBehaviour
     {
         activeEnemyManager = null;
         lastEnemyCount = -1;
+        lastLootCount = -1;
         RefreshStageAndEnemies();
     }
 
@@ -291,10 +294,19 @@ public sealed class CombatHud : MonoBehaviour
         int enemyCount = activeEnemyManager != null
             ? activeEnemyManager.AliveCount
             : 0;
-        if (enemyValue != null && enemyCount != lastEnemyCount)
-            enemyValue.text = $"ENEMIES  {enemyCount}";
+        int lootCount = activeEnemyManager != null
+            ? activeEnemyManager.RemainingLootCount
+            : 0;
+        if (enemyValue != null &&
+            (enemyCount != lastEnemyCount || lootCount != lastLootCount))
+        {
+            enemyValue.text =
+                $"ENEMIES  {enemyCount}     LOOT  {lootCount}";
+        }
         DisplayedEnemyCount = enemyCount;
+        DisplayedLootCount = lootCount;
         lastEnemyCount = enemyCount;
+        lastLootCount = lootCount;
     }
 
     static PlacedEnemyManager FindActiveEnemyManager()
@@ -440,7 +452,7 @@ public sealed class CombatHud : MonoBehaviour
             new Vector2(0f, -10f), new Vector2(330f, 34f),
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
         enemyValue = CreateText(
-            "Enemies", panel.transform, "ENEMIES  0",
+            "Enemies", panel.transform, "ENEMIES  0     LOOT  0",
             17, FontStyle.Bold, TextAnchor.MiddleCenter,
             new Color(0.82f, 0.78f, 0.74f),
             new Vector2(0f, 15f), new Vector2(330f, 28f),
