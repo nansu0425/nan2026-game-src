@@ -300,19 +300,25 @@ public static class CharacterSelectionPlayModeValidator
         SorceressMeteorSkill meteor =
             host.ActiveVisual.GetComponent<SorceressMeteorSkill>();
         if (locomotion == null ||
+            !locomotion.IsGraphReady ||
             !locomotion.HasValidRollClips ||
             locomotion.HasValidAttackClips ||
             !locomotion.HasValidRoarClip ||
+            !UsesSorceressMixamoLocomotion(locomotion) ||
             fireBolt == null ||
             !fireBolt.HasValidVisuals ||
             meteor == null ||
             !meteor.HasValidVisuals ||
+            host.ActiveVisual.name != "SorceressVisual" ||
+            !ContainsNamedTransform(
+                host.ActiveVisual.transform,
+                "mixamorig:Hips") ||
             ContainsNamedTransform(
                 host.ActiveVisual.transform,
                 "DarkKnightSword"))
         {
             throw new System.InvalidOperationException(
-                "Sorceress placeholder still contains Warrior actions or weapon.");
+                "Sorceress visual asset or its gameplay setup is invalid.");
         }
 
         MonoBehaviour[] behaviours =
@@ -337,6 +343,63 @@ public static class CharacterSelectionPlayModeValidator
         movementStartPosition = host.transform.position;
         controller.SetEditorMovementOverride(Vector2.up);
         SetStage(Stage.WaitingForMovement);
+    }
+
+    static bool UsesSorceressMixamoLocomotion(
+        MannyMarkerSyncedLocomotion locomotion)
+    {
+        const string mixamoRoot = "Assets/Animations/Mixamo/";
+        const string profilePath =
+            "Assets/Characters/Sorceress/Animations/Default/Generated/" +
+            "SorceressLocomotionSyncProfile.asset";
+        const string castPath =
+            "Assets/Characters/Sorceress/Animations/Default/" +
+            "Sorceress@MagicAreaAttack2H01.fbx";
+
+        if (locomotion.SyncProfile == null ||
+            AssetDatabase.GetAssetPath(locomotion.SyncProfile) != profilePath ||
+            AssetDatabase.GetAssetPath(locomotion.RoarClip) != castPath ||
+            !UsesOnlyMixamoClips(
+                locomotion.SyncProfile.WalkClips,
+                mixamoRoot) ||
+            !UsesOnlyMixamoClips(
+                locomotion.SyncProfile.JogClips,
+                mixamoRoot))
+        {
+            return false;
+        }
+
+        AnimationClip[] rollClips = locomotion.RollClips;
+        for (int index = 0; index < rollClips.Length; index++)
+        {
+            if (!AssetDatabase.GetAssetPath(rollClips[index]).StartsWith(
+                    mixamoRoot,
+                    System.StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    static bool UsesOnlyMixamoClips(
+        MannyLocomotionSyncClip[] clips,
+        string mixamoRoot)
+    {
+        for (int index = 0; index < clips.Length; index++)
+        {
+            if (clips[index] == null ||
+                clips[index].Clip == null ||
+                !AssetDatabase.GetAssetPath(clips[index].Clip).StartsWith(
+                    mixamoRoot,
+                    System.StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     static void ValidateSorceressMovement()
@@ -521,7 +584,7 @@ public static class CharacterSelectionPlayModeValidator
         meteorDummy = null;
         Debug.Log(
             "[CharacterSelectionValidation] PASS: " +
-            "4 cards / 2 selectable / isolated Sorceress placeholder / " +
+            "4 cards / 2 selectable / authored Sorceress visual / " +
             $"WASD root movement {validatedMovementDistance:F3}m / " +
             $"Meteor impact {impactDamage:F1} / burn {burnDamage:F1} / " +
             "stationary dummy stable.");

@@ -256,6 +256,8 @@ public static class SorceressSkirtBuilder
             AddBoneCapsule(rightUpLeg, rightLeg, ThighColliderRadius),
             AddBoneCapsule(hips, spine, PelvisColliderRadius));
 
+        SorceressRuntimeSetup.Configure(root);
+
         System.IO.Directory.CreateDirectory(
             System.IO.Path.GetDirectoryName(PrefabPath));
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
