@@ -82,12 +82,20 @@ jobs:
         run: git lfs pull
 
       # Library 캐시로 Unity 의 asset import 시간을 크게 단축한다.
-      # 정확 키는 커밋마다 바뀌므로 사실상 항상 restore-keys 로 최근 캐시를 잡아온다.
+      # 키는 일부러 run 마다 유일하게 둔다 — 정확 키를 맞히는 게 목적이 아니라 restore-keys
+      # 로 "가장 최근 Library" 를 잡아오고 post step 에서 갱신본을 저장하는 게 목적이다.
+      # 원래는 hashFiles('Assets/**', ...) 였는데, 그 대상이 2,661 파일 · LFS 실체 약 1.86 GB
+      # 라 hashFiles 가 내용을 전부 읽어야 했고 GitHub 의 120초 하드 리밋에 걸렸다
+      # (2026-08-02 run 30729636231: hashFiles 만으로 120초 소진, 캐시 복원은 시작도 못 함.
+      # 직전 성공 run 30710929075 도 이 step 이 96초로 이미 한도 근처였다). 이 step 은 LFS
+      # 3.6 GB 를 막 쓴 직후 + 백그라운드 docker pull 6.96 GB 와 디스크를 다투는 구간이라
+      # 편차가 크다. Assets 는 거의 매 커밋 바뀌어 exact hit 가 사실상 없었으므로 그 해싱은
+      # 비용만 내고 얻는 게 없었다 — 저장 빈도는 그대로고 실패 모드만 사라진다.
       - name: Cache Library
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-WebGL-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-WebGL-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             Library-WebGL-
             Library-
