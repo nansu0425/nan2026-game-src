@@ -1881,9 +1881,11 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         const float panelWidth = 330f;
         const float panelHeight = 174f;
+        float hudScale = Mathf.Max(0.5f, Screen.width / 1920f);
+        float bottomClearance = 122f * hudScale;
         float panelY = Mathf.Max(
             16f,
-            Screen.height - panelHeight - 16f);
+            Screen.height - panelHeight - bottomClearance);
         Rect panel = new(16f, panelY, panelWidth, panelHeight);
 
         Color previousColor = GUI.color;
@@ -1894,23 +1896,23 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         GUI.Label(
             new Rect(30f, panelY + 10f, 290f, 26f),
-            "WEBGL QUALITY TEST",
+            "WEBGL 성능 정보",
             titleStyle);
         GUI.Label(
             new Rect(30f, panelY + 39f, 290f, 24f),
-            "Move: WASD / Arrows   Aim: Mouse",
+            "이동: WASD / 방향키   조준: 마우스",
             labelStyle);
         GUI.Label(
             new Rect(30f, panelY + 62f, 290f, 24f),
-            "Roll: WASD + Space   Run: Shift",
+            "회피: WASD + Space   달리기: Shift",
             labelStyle);
         GUI.Label(
             new Rect(30f, panelY + 85f, 290f, 24f),
-            "Attack: LMB Combo3   RMB Combo5",
+            "공격: 좌클릭 약공격   우클릭 강공격",
             labelStyle);
         GUI.Label(
             new Rect(30f, panelY + 108f, 290f, 24f),
-            "Skill: Q Roar   E Jump",
+            "스킬: Q 기절   E 내려찍기",
             labelStyle);
 
         float fps =
@@ -1919,7 +1921,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 : 0f;
         string status =
             $"{Screen.width} x {Screen.height}   " +
-            $"{fps:0} FPS   Quality: " +
+            $"{fps:0} FPS   품질: " +
             $"{QualitySettings.names[QualitySettings.GetQualityLevel()]}";
         GUI.Label(
             new Rect(30f, panelY + 131f, 290f, 24f),
@@ -1934,6 +1936,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         titleStyle = new GUIStyle(GUI.skin.label)
         {
+            font = RuntimeUiFont.Get(),
             fontSize = 18,
             fontStyle = FontStyle.Bold
         };
@@ -1942,6 +1945,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         labelStyle = new GUIStyle(GUI.skin.label)
         {
+            font = RuntimeUiFont.Get(),
             fontSize = 14
         };
         labelStyle.normal.textColor = Color.white;

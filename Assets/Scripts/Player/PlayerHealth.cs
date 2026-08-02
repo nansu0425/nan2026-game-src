@@ -36,6 +36,8 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
 
     void Awake()
     {
+        if (!TryGetComponent<PlayerOverheadHealthBar>(out _))
+            gameObject.AddComponent<PlayerOverheadHealthBar>();
         ResetHealth();
     }
 

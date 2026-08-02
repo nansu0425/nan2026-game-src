@@ -15,6 +15,8 @@ public static class AugmentAssetBuilder
         "Assets/Characters/Definitions/Character_Warrior.asset";
     const string HudIconFolder = "Assets/UI/Icons/CombatHud/";
     const string PanelFramePath =
+        "Assets/UI/Frames/dark-fantasy-panel-frame-rect-v4.png";
+    const string SelectionFramePath =
         "Assets/UI/Frames/dark-fantasy-panel-frame.png";
 
     readonly struct EffectSpec
@@ -50,8 +52,8 @@ public static class AugmentAssetBuilder
             CreateDefinition(
                 "Augment_Vitality",
                 "vitality",
-                "Unyielding Flesh",
-                "Maximum health increases by 12%.",
+                "불굴의 육체",
+                "최대 체력이 12% 증가합니다.",
                 AugmentCategory.Vitality,
                 AugmentScope.Common,
                 null,
@@ -64,8 +66,8 @@ public static class AugmentAssetBuilder
             CreateDefinition(
                 "Augment_Damage",
                 "damage",
-                "Blood-Tempered Edge",
-                "All attack and skill damage increases by 8%.",
+                "피로 벼린 칼날",
+                "모든 공격과 스킬 피해가 8% 증가합니다.",
                 AugmentCategory.Damage,
                 AugmentScope.Common,
                 null,
@@ -78,8 +80,8 @@ public static class AugmentAssetBuilder
             CreateDefinition(
                 "Augment_Agility",
                 "agility",
-                "Predator's Tempo",
-                "Attack speed +4%. Movement speed +3%.",
+                "포식자의 박자",
+                "공격 속도가 4%, 이동 속도가 3% 증가합니다.",
                 AugmentCategory.Agility,
                 AugmentScope.Common,
                 null,
@@ -96,8 +98,8 @@ public static class AugmentAssetBuilder
             CreateDefinition(
                 "Augment_SkillCooldown",
                 "skill-cooldown",
-                "Restless Sorcery",
-                "Q and E cooldowns are reduced by 6%.",
+                "멈추지 않는 마력",
+                "Q와 E 스킬의 재사용 대기시간이 6% 감소합니다.",
                 AugmentCategory.SkillCooldown,
                 AugmentScope.Common,
                 null,
@@ -110,8 +112,8 @@ public static class AugmentAssetBuilder
             CreateDefinition(
                 "Augment_QSkill",
                 "warrior-q-dominion",
-                "Roar of Dominion",
-                "Q stun radius +10%. Stun duration +10%.",
+                "지배의 포효",
+                "Q 스킬의 기절 반경과 기절 시간이 각각 10% 증가합니다.",
                 AugmentCategory.QSkill,
                 AugmentScope.Character,
                 warrior,
@@ -128,8 +130,8 @@ public static class AugmentAssetBuilder
             CreateDefinition(
                 "Augment_ESkill",
                 "warrior-e-shattered-earth",
-                "Shattered Earth",
-                "E waves: 3, then 5. Final stack empowers side waves.",
+                "부서진 대지",
+                "E 검기가 3갈래, 이후 5갈래로 늘어나며 마지막 중첩에서 측면 검기가 강화됩니다.",
                 AugmentCategory.ESkill,
                 AugmentScope.Character,
                 warrior,
@@ -262,10 +264,12 @@ public static class AugmentAssetBuilder
         AssignIcon(hudObject, "eAugmentIcon", "skill-e.png");
         AssignIcon(hudObject, "qSkillIcon", "cooldown-q.png");
         AssignIcon(hudObject, "eSkillIcon", "cooldown-e.png");
+        AssignIcon(hudObject, "lightAttackIcon", "attack-light.png");
+        AssignIcon(hudObject, "heavyAttackIcon", "attack-heavy.png");
         hudObject.ApplyModifiedPropertiesWithoutUndo();
 
         SerializedObject selectionObject = new(selection);
-        AssignSprite(selectionObject, "panelFrame", PanelFramePath);
+        AssignSprite(selectionObject, "panelFrame", SelectionFramePath);
         selectionObject.ApplyModifiedPropertiesWithoutUndo();
 
         SerializedObject resultObject = new(result);
