@@ -54,6 +54,12 @@ public static class BattleStageDressing
     const string LightName = "Directional Light";
     const string VolumeName = "Global Volume";
 
+    /// <summary><see cref="BattleStageGreyboxSetup"/> 와 같은 이름이어야 한다.</summary>
+    const string PlayerName = "Basic Character";
+
+    /// <summary>플레이어에 붙는 광원의 이름. 이름으로 찾아 재사용하므로 멱등하다(규칙 18 ①).</summary>
+    const string HeroLightName = "Hero Light";
+
     /// <summary>드레싱이 소유하는 컨테이너. 이 밖은 건드리지 않는다.</summary>
     const string DressingName = "Dressing";
 
@@ -62,8 +68,26 @@ public static class BattleStageDressing
 
     // ---- 분위기 상수 (원본 MedievalCastle.unity 에서 읽음) --------------------
 
-    /// <summary>원본 <c>m_FogColor</c>. 어두운 청록 — 성채의 돌 색과 보색이라 거리감이 난다.</summary>
-    static readonly Color FogColor = new(0.107467f, 0.138220f, 0.141509f, 1f);
+    /// <summary>
+    /// 원본 <c>m_FogColor</c> 계열의 어두운 청록 — 성채의 돌 색과 보색이라 거리감이 난다.
+    ///
+    /// <para><b>원본값(0.107, 0.138, 0.142)에서 밝기만 1.6배 올렸다(색상은 그대로).</b> 안개는
+    /// 어두울수록 화면을 어둡게 만드는 것이 아니라 <b>원경의 물체를 배경에 묻는다</b> — 원본값은
+    /// 명도가 어두운 성벽·탑과 거의 같아서 실루엣이 배경과 한 덩어리가 됐다. 안개를 물체보다
+    /// 밝게 두면 어두운 물체가 <b>밝은 안개 앞에 실루엣으로 떠올라</b> 오히려 잘 읽힌다.
+    /// 실루엣 대비로 가시성을 사는 것이라 <b>전역 밝기를 올리지 않는다.</b></para>
+    ///
+    /// <para><b>가까운 화면은 이 값에 거의 반응하지 않는다</b>(실측 — 전투 구도에서 원본값과
+    /// 1.6배가 구분되지 않았다). 효과는 원경 구도에서만 났으므로, 이 값을 더 올려 근경까지
+    /// 뿌옇게 만들 이유가 없다. 처음에 근경이 뿌옇게 보였던 것은 안개가 아니라
+    /// <c>LiftGammaGain</c> 의 lift 를 0.022 로 잡았던 탓이다(<see cref="EnsureVolumeProfile"/>
+    /// 의 lift 주석) — 안개를 원본값으로 되돌려도 뿌연 것이 그대로여서 원인이 갈렸다.</para>
+    ///
+    /// <para>카메라 배경색도 이 값을 쓴다(아래 <see cref="ApplyAtmosphere"/> 참조) — 맵 밖이
+    /// 같이 밝아지는 것은 의도한 것이다. 지평선에서 배경과 원경이 계속 같은 색이어야 띠가
+    /// 안 생긴다.</para>
+    /// </summary>
+    static readonly Color FogColor = new(0.172f, 0.221f, 0.226f, 1f);
 
     /// <summary>
     /// fog 가 시작·끝나는 거리.
@@ -304,6 +328,8 @@ public static class BattleStageDressing
             }
         }
 
+        EnsureHeroLight(scene);
+
         VolumeProfile profile = EnsureVolumeProfile();
 
         GameObject volumeObject = FindRoot(scene, VolumeName);
@@ -317,6 +343,111 @@ public static class BattleStageDressing
             }
         }
     }
+
+    /// <summary>
+    /// 플레이어에 <b>따라다니는 약한 광원</b>을 붙인다 — 쿼터뷰 ARPG 의 hero light.
+    ///
+    /// <para><b>왜 등불을 더 놓지 않고 이것을 쓰나.</b> 문제는 "빛이 부족하다"가 아니라
+    /// <b>"플레이어가 서 있는 곳이 어두울 수 있다"</b> 이다. 등불을 촘촘히 깔아 그것을 막으면
+    /// 웅덩이가 균질해져 <see cref="LanternIntensity"/> 주석이 세운 "어두운 바닥에 불빛 웅덩이"
+    /// 라는 대비가 무너진다. 반대로 광원 하나를 플레이어에 묶으면 <b>어둠은 그대로 두고
+    /// 최소 시야만 보장</b>된다 — 맵의 몇 %가 밝은지와 무관하게 항상 성립하므로, 앞으로 지형이
+    /// 늘어도 가시성 검증을 다시 하지 않아도 된다.</para>
+    ///
+    /// <para><b>출처를 설명할 필요가 없다.</b> 등불은 불꽃 프롭이 없으면 "왜 여기가 밝은가"가
+    /// 걸려 <see cref="EnsureFlames"/> 가 필요했지만, 플레이어 주변 광량은 ARPG 의 관습이라
+    /// 화면에서 광원으로 읽히지 않는다.</para>
+    ///
+    /// <para><b>웅덩이의 넓이는 세기가 아니라 높이가 정한다.</b> 지면 조도는
+    /// <c>I·h/(h²+r²)^1.5</c> 라 <b>특징 폭이 h 에 비례</b>한다 — 처음에 h=2.2m·I=3.2 으로
+    /// 잡았더니 반경 4m 에서 이미 조도가 0.074 로 ambient(0.060)에 닿아 <b>웅덩이가 4m 안에서
+    /// 끝났고</b>, 가장 밝은 중심은 캐릭터 몸에 가려 쿼터뷰에서 보이지도 않았다. 그래서 화면에
+    /// 남는 것은 "캐릭터만 밝다"였고 <b>주변이 밝다고 인지되지 않았다</b>(실측 — 광원에서
+    /// 35.7m 떨어진 지점에서 켜고 끈 A/B). 벽 근처에서만 광원이 티가 났던 것은 수직면이
+    /// 가까이서 정면으로 받기 때문이다.</para>
+    ///
+    /// <para>그래서 <b>높이를 2.5배 올리고 세기를 그에 맞춰 키웠다.</b> h·I 를 같이 올리지
+    /// 않으면(<c>1/h²</c>) 중심만 어두워지고 웅덩이는 여전히 안 보인다 — 실제로 h=5·I=6.5 로
+    /// 높이만 올렸을 때가 그랬다.</para>
+    ///
+    /// <para><b>색은 차갑게.</b> 등불의 주황(<see cref="LanternColor"/>)을 쓰면 플레이어가
+    /// 걸어다니는 횃불이 되어 화면에서 등불과 구분되지 않는다. <see cref="SunColor"/> 쪽
+    /// 창백한 청색으로 두면 "달빛이 이 사람만 비춘다"로 읽혀 온기는 여전히 등불의 것으로
+    /// 남는다.</para>
+    ///
+    /// <para><b>그림자는 끈다</b> — point light 그림자는 큐브맵이라 하나가 shadow map 6장을
+    /// 쓴다(<see cref="ConfigureLights"/> 주석). 플레이어에 붙어 매 프레임 움직이므로 비용이
+    /// 가장 나쁜 자리이고, 태양이 이미 캐릭터 그림자를 만든다.</para>
+    ///
+    /// <para><b>Generate 가 지우지 않는다.</b> <c>PruneChildren</c> 은 <c>Stage Areas</c> 안의
+    /// 컨테이너만 훑고 <see cref="PlayerName"/> 의 자식은 건드리지 않는다(확인). 이름으로 찾아
+    /// 없을 때만 만들므로 재실행이 diff 를 만들지 않는다(규칙 18 ①).</para>
+    /// </summary>
+    static void EnsureHeroLight(Scene scene)
+    {
+        GameObject player = FindRoot(scene, PlayerName);
+        if (player == null)
+        {
+            // 플레이어가 아직 없는 것은 실패가 아니다 — Generate 전에 분위기만 돌릴 수 있다.
+            Debug.LogWarning(
+                $"[BattleStage] '{PlayerName}' 를 찾지 못해 hero light 를 붙이지 못했습니다. " +
+                "Generate Greybox 또는 Sync Player 를 먼저 실행하세요.");
+            return;
+        }
+
+        Transform existing = player.transform.Find(HeroLightName);
+        GameObject lightObject = existing != null ? existing.gameObject : null;
+        if (lightObject == null)
+        {
+            lightObject = new GameObject(HeroLightName);
+            lightObject.transform.SetParent(player.transform, false);
+        }
+
+        lightObject.SetActive(true);
+        lightObject.transform.localPosition = HeroLightOffset;
+        lightObject.transform.localRotation = Quaternion.identity;
+        lightObject.transform.localScale = Vector3.one;
+
+        Light light = lightObject.GetComponent<Light>();
+        if (light == null)
+            light = lightObject.AddComponent<Light>();
+
+        light.type = LightType.Point;
+        light.color = HeroLightColor;
+        light.intensity = HeroLightIntensity;
+        light.range = HeroLightRange;
+        light.shadows = LightShadows.None;
+
+        EditorUtility.SetDirty(light);
+    }
+
+    /// <summary>
+    /// hero light 세기. <b><see cref="LanternIntensity"/>(14)와 거의 같게 두는 것이 상한이다.</b>
+    /// 여기서 더 올리면 플레이어가 화면에서 가장 밝은 것이 되어 <b>불빛 웅덩이가 시선을 끄는
+    /// 구조</b>가 뒤집힌다. 같은 세기라도 hero 쪽이 <see cref="HeroLightOffset"/> 만큼 높아
+    /// 퍼지므로 국소 최대 밝기는 등불이 계속 가져간다(실측 — 화로 옆 구도에서 화로가 여전히
+    /// 가장 밝다).
+    /// </summary>
+    const float HeroLightIntensity = 15f;
+
+    /// <summary>
+    /// 조도가 ambient 로 수렴하는 반경(약 10m)보다 넉넉히 크게 둔다. URP 의 range 는 감쇠를
+    /// <b>잘라내는 창</b>이라, 조도가 아직 남은 자리에서 끊기면 <b>웅덩이 가장자리에 원형 경계가
+    /// 보인다.</b> 밝기를 정하는 것은 range 가 아니라 세기와 높이다.
+    /// </summary>
+    const float HeroLightRange = 18f;
+
+    /// <summary>
+    /// <b>웅덩이의 넓이를 정하는 값이다</b>(위 <see cref="EnsureHeroLight"/> 요약 참조).
+    /// 5.5m 는 반경 4m 까지 지면이 확실히 읽히고 10m 에서 ambient 로 수렴하는 선.
+    ///
+    /// <para><b>수평 오프셋을 주지 않는다.</b> 이 오브젝트는 플레이어의 자식이라 수평으로
+    /// 밀면 <b>플레이어가 회전할 때 웅덩이가 같이 돈다.</b> 순수 수직이면 회전과 무관하다.</para>
+    /// </summary>
+    static readonly Vector3 HeroLightOffset = new(0f, 5.5f, 0f);
+
+    /// <summary>창백한 청색. <see cref="SunColor"/> 와 같은 계열이다(위 요약 참조).</summary>
+    static readonly Color HeroLightColor = new(0.68f, 0.76f, 0.95f, 1f);
 
     /// <summary>
     /// 전투 씬 전용 프로필을 만들거나 값을 다시 맞춘다. 값은 원본
@@ -374,11 +505,39 @@ public static class BattleStageDressing
         // 불빛"의 punchy 한 대비가 나지 않는다. contrast 를 올려 그 간격을 벌리고, saturation 을
         // 내려 지면의 붉은 갈색을 탈색해 grim 한 톤으로 만든다. colorFilter 도 원본보다 파랑을
         // 더 실어 창백한 전역광을 돕는다.
+        //
+        // <b>contrast 를 24 에서 내렸다.</b> 24 는 ACES 의 가파른 shadow toe 위에 얹혀 저조도
+        // 구간을 통째로 눌렀고, 그 결과 어두운 영역의 값들이 <b>전부 검정 근처로 뭉쳐</b>
+        // 명암 차이 = 실루엣이 소멸했다(실측 — 좌하단 암벽이 형태 없는 검은 면이 됐다).
+        // "너무 어두워 안 보인다"의 원인은 빛의 양이 아니라 여기다. 대비는 아래 lift 가
+        // <b>검정의 하한선</b>을 만들어 준 뒤에도 충분히 남는다.
         ColorAdjustments color = EnsureOverride<ColorAdjustments>(profile);
         SetParam(color.postExposure, 0.95f);
-        SetParam(color.contrast, 24f);
+        SetParam(color.contrast, 21f);
         SetParam(color.saturation, -22f);
         SetParam(color.colorFilter, new Color(0.72f, 0.80f, 1f, 1f));
+
+        // LiftGammaGain — <b>이 씬 가시성 문제의 핵심 도구다.</b>
+        //
+        // lift 는 셰이더에서 <c>color * gain + lift</c> 로 <b>더해지므로</b>, 곱셈인 ambient·
+        // 광원 세기와 달리 <b>0에 가까운 값도 들어올린다.</b> 그래서 하이라이트(등불·불꽃)를
+        // 건드리지 않고 <b>검정 근처만</b> 밀어올릴 수 있다 — 등불 웅덩이의 대비는 그대로 두고
+        // 어둠 속 실루엣만 되살리는, 이 문제에 정확히 맞는 손잡이다. 전역 밝기를 올리는
+        // (ambient·노출) 방법은 반대로 밝은 곳까지 같이 올려 화면을 평평하게 만든다.
+        //
+        // <b>파랑 쪽으로 기울인다.</b> 트랙볼 색은 셰이더로 갈 때 자기 휘도를 빼고 오프셋(w)을
+        // 더하므로, (1,1,1) 이 중립이고 파랑을 조금 올리면 <b>들어올려진 어둠이 차갑게</b>
+        // 된다. <see cref="SunColor"/> 를 창백한 청색으로 잡은 것과 같은 방향이라, 밝아지면서도
+        // 등불의 주황과 색이 갈려 음산함은 유지된다.
+        //
+        // <b>오프셋(w)이 이 파일에서 가장 예민한 값이다 — 0.022 는 과했다.</b> lift 는 밝은 곳에도
+        // 똑같이 더해지는데, 이 씬의 밝은 지면이 선형 0.15 언저리라 0.022 는 그 15% 를 얹는
+        // 셈이었다. 그 결과 화면 전체가 <b>라벤더로 뜨고 지면의 온기가 빠져</b> "밝아지되
+        // 흐려졌다"(실측). 안개를 원본값으로 되돌려도 그대로여서 원인이 여기로 좁혀졌다.
+        // 0.010 은 어둠 속 실루엣이 읽히면서 지면의 갈색이 남는 선이다 — <b>올릴 때는 0.002씩</b>
+        // 올려 보고 붉은 위험 지대의 채도가 빠지는지를 기준으로 삼는다(가장 먼저 무너진다).
+        LiftGammaGain liftGammaGain = EnsureOverride<LiftGammaGain>(profile);
+        SetParam(liftGammaGain.lift, new Vector4(1f, 1f, 1.03f, 0.010f));
 
         // Tonemapping — ACES. 원본과 같고 기존 프로필과도 같다.
         Tonemapping tonemapping = EnsureOverride<Tonemapping>(profile);
