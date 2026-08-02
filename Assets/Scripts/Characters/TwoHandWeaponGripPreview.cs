@@ -192,6 +192,10 @@ public sealed class TwoHandWeaponGripPreview : MonoBehaviour
                 "    stretch " + grip.ActiveStretch.ToString("F2") +
                 "    staff aim " + grip.ActiveAimDegrees.ToString("F1") +
                 " deg", style);
+            GUILayout.Label(
+                "balance slide   <b>" +
+                (grip.ActiveBalanceSlide * 100f).ToString("F1") +
+                " cm</b>", style);
         }
 
         GUILayout.Space(6f);
