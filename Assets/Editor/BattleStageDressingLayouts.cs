@@ -1575,8 +1575,21 @@ public static class BattleStageDressingLayouts
             "Tower_SouthWest", "SM_TowerAHigh2", new Vector3(-31f, 0f, -27f)));
 
         // ③ 본성 문 — 포탈이 선 자리. 여기를 지나면 게임이 끝난다.
+        //
+        // <b>yaw 를 180° 에서 90° 로 돌렸다 — 포탈이 안 보였기 때문이다.</b> 이 프리팹은
+        // 9.2m 짜리 <b>통로</b>라 축이 남북(180°)이면 포탈(z=38)이 통로 <b>안</b>에 갇히는데,
+        // 카메라는 남동에서 고정으로 내려다보므로(offset 9,12,−9) 통로 옆벽이 시선을 통째로
+        // 막았다 — 소용돌이는 하나도 안 보이고 아치 틈으로 보라 빛만 샜다. 축을 동서로
+        // 돌리면 아치 입구가 광장을 향해 열려 원반이 그 안에 <b>액자처럼</b> 담긴다.
+        //
+        // 90° 인 이유(15° 간격으로 돌려 포탈 픽셀 수를 실측): 0·180° 는 0%, 75° 가 97%,
+        // 90° 가 91% 로 둘 다 사실상 전부 보인다. 그중 <b>성벽선과 평행한</b> 90° 를
+        // 택한다 — 75° 는 2% 더 보이자고 성문만 벽에서 비스듬히 틀어져 있게 된다.
+        //
+        // <b>동선·NavMesh 는 영향받지 않는다</b> — 이 프롭의 MeshCollider 는 전부 꺼져
+        // 있고(드레싱 공통), 막는 일은 greybox 의 Cover·Wall 박스가 한다.
         plan.Props.Add(new PropPlacement(
-            "Gate_Keep", "SM_Gate", new Vector3(-24f, 0f, 39.5f), 180f));
+            "Gate_Keep", "SM_Gate", new Vector3(-24f, 0f, 39.5f), 90f));
 
         // ③-b 서쪽 뜰 문턱(z=−2)의 좌우 석벽은 AddInteriorLowWalls 가 세운다. 여기에
         //      <c>SM_Gate</c> 를 쓰지 않는 이유는 그대로다 — 9.2m 짜리라 지나간 직후
