@@ -18,6 +18,7 @@ public sealed class AugmentCardView : MonoBehaviour,
     Text titleText;
     Text descriptionText;
     Text stackText;
+    SegmentedStackGauge stackGauge;
     Text skillBadgeText;
 
     AugmentDefinition definition;
@@ -42,6 +43,7 @@ public sealed class AugmentCardView : MonoBehaviour,
         Text title,
         Text description,
         Text stack,
+        SegmentedStackGauge gauge,
         Text skillBadge)
     {
         button = cardButton;
@@ -54,6 +56,7 @@ public sealed class AugmentCardView : MonoBehaviour,
         titleText = title;
         descriptionText = description;
         stackText = stack;
+        stackGauge = gauge;
         skillBadgeText = skillBadge;
     }
 
@@ -77,6 +80,7 @@ public sealed class AugmentCardView : MonoBehaviour,
                 0.16f);
         background.color = baseBackground;
         accentBar.color = categoryColor;
+        accentBar.gameObject.SetActive(false);
         outline.effectColor =
             new Color(categoryColor.r, categoryColor.g, categoryColor.b, 0.82f);
         categoryText.text = definition.CategoryLabel;
@@ -88,7 +92,11 @@ public sealed class AugmentCardView : MonoBehaviour,
         emblemText.gameObject.SetActive(definition.Icon == null);
         titleText.text = definition.DisplayName.ToUpperInvariant();
         descriptionText.text = definition.Description;
-        stackText.text = $"STACK {currentStack} / {definition.MaxStack}";
+        stackText.gameObject.SetActive(false);
+        stackGauge.SetValue(
+            currentStack,
+            definition.MaxStack,
+            categoryColor);
         skillBadgeText.text = definition.TargetSkill switch
         {
             AugmentTargetSkill.Q => "Q",

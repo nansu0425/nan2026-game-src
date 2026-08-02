@@ -222,7 +222,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         if (selectionRoot != null)
             return;
 
-        uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        uiFont = RuntimeUiFont.Get();
 
         GameObject canvasObject = new(
             "AugmentSelectionCanvas",
@@ -231,8 +231,10 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             typeof(CanvasScaler),
             typeof(GraphicRaycaster));
         canvasObject.transform.SetParent(transform, false);
+        canvasObject.AddComponent<ResponsiveCanvasText>();
         selectionCanvas = canvasObject.GetComponent<Canvas>();
         selectionCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        selectionCanvas.pixelPerfect = true;
         selectionCanvas.sortingOrder = 31000;
 
         CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
@@ -241,7 +243,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             new Vector2(ReferenceWidth, ReferenceHeight);
         scaler.screenMatchMode =
             CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.matchWidthOrHeight = 0f;
 
         selectionRoot = CreatePanel(
             "AugmentSelectionRoot",
@@ -267,23 +269,23 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         CreateText(
             "Title",
             content.transform,
-            "CHOOSE AN AUGMENT",
-            52,
+            "증강 선택",
+            44,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
             new Color(0.96f, 0.88f, 0.76f, 1f),
-            new Vector2(40f, -88f),
-            new Vector2(-40f, -22f));
+            new Vector2(40f, -104f),
+            new Vector2(-40f, -18f));
         CreateText(
             "Subtitle",
             content.transform,
-            "The battle waits. Choose one power.",
+            "전투를 이어갈 힘을 하나 선택하세요.",
             22,
             FontStyle.Normal,
             TextAnchor.MiddleCenter,
             new Color(0.64f, 0.56f, 0.52f, 1f),
-            new Vector2(40f, -130f),
-            new Vector2(-40f, -90f));
+            new Vector2(40f, -146f),
+            new Vector2(-40f, -104f));
 
         GameObject cardRow = new("AugmentCards", typeof(RectTransform));
         cardRow.transform.SetParent(content.transform, false);
@@ -308,7 +310,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         emptyMessage = CreateText(
             "NoOffers",
             content.transform,
-            "NO AUGMENTS AVAILABLE",
+            "선택 가능한 증강이 없습니다",
             34,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
@@ -320,11 +322,11 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         CreateText(
             "InputHint",
             content.transform,
-            "CLICK TO CHOOSE   |   A / D OR ARROWS   |   ENTER TO CONFIRM",
-            18,
+            "클릭 또는 방향키로 선택   |   Enter로 확정",
+            19,
             FontStyle.Normal,
             TextAnchor.MiddleCenter,
-            new Color(0.52f, 0.46f, 0.43f, 1f),
+            new Color(0.68f, 0.62f, 0.58f, 1f),
             new Vector2(40f, 24f),
             new Vector2(-40f, 60f),
             anchorFromBottom: true);
@@ -361,7 +363,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         Text category = CreateText(
             "Category",
             card.transform,
-            "CATEGORY",
+            "분류",
             19,
             FontStyle.Bold,
             TextAnchor.UpperLeft,
@@ -392,7 +394,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         Text title = CreateText(
             "Name",
             card.transform,
-            "AUGMENT",
+            "증강",
             32,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
@@ -402,7 +404,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         Text description = CreateText(
             "Description",
             card.transform,
-            "Effect description",
+            "효과 설명",
             22,
             FontStyle.Normal,
             TextAnchor.UpperCenter,
@@ -412,7 +414,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         Text stack = CreateText(
             "Stack",
             card.transform,
-            "STACK 0 / 5",
+            "중첩 0 / 5",
             20,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
@@ -420,6 +422,22 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             new Vector2(24f, 28f),
             new Vector2(-24f, 70f),
             anchorFromBottom: true);
+        GameObject gaugeObject = new(
+            "StackGauge",
+            typeof(RectTransform),
+            typeof(SegmentedStackGauge));
+        gaugeObject.transform.SetParent(card.transform, false);
+        RectTransform gaugeRect = gaugeObject.GetComponent<RectTransform>();
+        gaugeRect.anchorMin = new Vector2(0f, 0f);
+        gaugeRect.anchorMax = new Vector2(1f, 0f);
+        gaugeRect.pivot = new Vector2(0.5f, 0f);
+        gaugeRect.anchoredPosition = new Vector2(0f, 46f);
+        gaugeRect.sizeDelta = new Vector2(-204f, 20f);
+        SegmentedStackGauge stackGauge =
+            gaugeObject.GetComponent<SegmentedStackGauge>();
+        stackGauge.Configure(
+            SegmentedStackGauge.Direction.Horizontal,
+            8f);
 
         AugmentCardView view = card.AddComponent<AugmentCardView>();
         view.Configure(
@@ -433,6 +451,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             title,
             description,
             stack,
+            stackGauge,
             badge);
         view.Focused += OnCardFocused;
         return view;

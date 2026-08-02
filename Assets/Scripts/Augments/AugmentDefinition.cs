@@ -106,12 +106,12 @@ public sealed class AugmentDefinition : ScriptableObject
 
     public string CategoryLabel => category switch
     {
-        AugmentCategory.Vitality => "VITALITY",
-        AugmentCategory.Damage => "DAMAGE",
-        AugmentCategory.Agility => "AGILITY",
-        AugmentCategory.SkillCooldown => "COOLDOWN",
-        AugmentCategory.QSkill => "Q AUGMENT",
-        AugmentCategory.ESkill => "E AUGMENT",
+        AugmentCategory.Vitality => "체력",
+        AugmentCategory.Damage => "피해",
+        AugmentCategory.Agility => "민첩",
+        AugmentCategory.SkillCooldown => "재사용 대기시간",
+        AugmentCategory.QSkill => "Q 스킬 강화",
+        AugmentCategory.ESkill => "E 스킬 강화",
         _ => category.ToString().ToUpperInvariant(),
     };
 
