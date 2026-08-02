@@ -260,6 +260,8 @@ public static class BattleStageDressing
             }
 
             propCount += BuildDressing(stageRoot, layout);
+            EnsureLightProbes(stageRoot, layout);
+            ConfigureGroundLightmapScale(stageRoot, layout);
         }
 
         AssetDatabase.SaveAssets();
@@ -634,7 +636,7 @@ public static class BattleStageDressing
                     $"Stage {layout.Index}: 프롭 이름이 겹칩니다 — {name}");
             }
 
-            EnsureProp(root.transform, placement);
+            EnsureProp(root.transform, placement, LanternBakeType(layout.Index));
         }
 
         PruneChildren(root.transform, expected);
@@ -643,6 +645,118 @@ public static class BattleStageDressing
         AssertBoundaryCovered(stageRoot, layout);
 
         return plan.Props.Count;
+    }
+
+    /// <summary>구운 스테이지에 까는 light probe 격자.</summary>
+    const string LightProbesName = "LightProbes";
+
+    /// <summary>
+    /// probe 격자 간격(m). 4m 는 <b>등불 반경 12m 를 세 칸으로 나누는</b> 값이라, 웅덩이의
+    /// 중심과 가장자리가 서로 다른 probe 를 잡는다. 더 촘촘히 해도 프롭이 probe 하나를
+    /// 통째로 쓰므로(오브젝트당 SH 하나) 얻는 것이 빨리 사라진다.
+    /// </summary>
+    const float ProbeSpacing = 4f;
+
+    /// <summary>
+    /// probe 를 놓는 높이. 바닥 가까이(0.6) · 캐릭터 가슴(3.5) · 나무 캐노피(7.0) 다.
+    /// 렌더러는 <b>바운즈 중심에서</b> probe 를 고르므로, 8m 짜리 참나무의 잎을 제대로
+    /// 물리려면 위쪽 층이 있어야 한다.
+    /// </summary>
+    static readonly float[] ProbeHeights = { 0.6f, 3.5f, 7f };
+
+    /// <summary>
+    /// 라이트맵에 들어가지 <b>않는</b> 것들 — 프롭·식생·플레이어·적 — 이 구운 등불 빛을
+    /// 받게 하는 유일한 통로다.
+    ///
+    /// <para><b>왜 필요한가.</b> Baked 광원은 정적 라이트맵에만 들어간다. probe 가 없으면
+    /// 이들은 등불을 <b>전혀</b> 못 받아, 플레이어가 횃불 웅덩이 한가운데 서도 어둡다.
+    /// 지금 씬에는 <c>LightProbeGroup</c> 이 <b>하나도 없다</b>(확인).</para>
+    ///
+    /// <para><b>굽는 스테이지에만 둔다.</b> 2·3번은 등불이 Realtime 이라
+    /// (<see cref="LanternBakeType"/>) probe 가 담을 것이 없다 — 깔아 봐야 베이크 시간만 든다.
+    /// 나중에 그쪽을 Baked 로 넘기면 이 함수가 자동으로 같이 깔아 준다.</para>
+    ///
+    /// <para>격자는 <see cref="BattleStageLayouts.Layout.TerrainMin"/>~<c>TerrainMax</c> 를
+    /// 덮는다. 위치는 stage 로컬 좌표라 <c>Ground</c> 와 같은 기준이다.</para>
+    /// </summary>
+    static void EnsureLightProbes(Transform stageRoot, BattleStageLayouts.Layout layout)
+    {
+        Transform existing = stageRoot.Find(LightProbesName);
+
+        if (LanternBakeType(layout.Index) != LightmapBakeType.Baked)
+        {
+            // Realtime 으로 되돌린 스테이지에 옛 격자가 남아 있으면 치운다.
+            if (existing != null)
+                UnityEngine.Object.DestroyImmediate(existing.gameObject);
+            return;
+        }
+
+        GameObject host = EnsureChild(stageRoot, LightProbesName);
+        ResetLocal(host.transform);
+
+        LightProbeGroup group = host.GetComponent<LightProbeGroup>();
+        if (group == null)
+            group = host.AddComponent<LightProbeGroup>();
+
+        Vector2 min = layout.TerrainMin;
+        Vector2 max = layout.TerrainMax;
+
+        List<Vector3> positions = new();
+        for (float x = min.x; x <= max.x + 0.001f; x += ProbeSpacing)
+        {
+            for (float z = min.y; z <= max.y + 0.001f; z += ProbeSpacing)
+            {
+                foreach (float y in ProbeHeights)
+                    positions.Add(new Vector3(x, y, z));
+            }
+        }
+
+        group.probePositions = positions.ToArray();
+    }
+
+    /// <summary>
+    /// 구운 스테이지 지면의 라이트맵 텍셀 배율. 전역 해상도 6 과 곱해 <b>12 texels/unit</b> 이
+    /// 된다 — 등불 웅덩이 하나가 100 텍셀 넘게 걸쳐 부드럽게 떨어진다.
+    /// </summary>
+    const float BakedGroundLightmapScale = 2f;
+
+    /// <summary>굽지 않는 스테이지 지면의 배율.</summary>
+    const float UnbakedGroundLightmapScale = 0.5f;
+
+    /// <summary>
+    /// <b>지면만</b> 라이트맵 텍셀을 촘촘하게 준다.
+    ///
+    /// <para><b>전역 해상도를 올리면 안 된다.</b> <c>ContributeGI</c> 를 가진 렌더러가
+    /// 2,697개(프리팹에서 물려받은 것)라, 개략 면적 25.9만 m² 다. 전역을 10 texels/unit 로
+    /// 올리면 <b>약 2,600만 텍셀 = 1024² 아틀라스 25장</b>이 되어 WebGL 메모리로 감당이 안 된다
+    /// (실측 계산). 반대로 낮게만 두면 <b>등불 웅덩이가 뭉개진다</b> — 웅덩이가 필요한 곳은
+    /// 바닥뿐이므로, 전역은 낮게 두고 지면 렌더러에만 배율을 준다.</para>
+    ///
+    /// <para>굽지 않는 스테이지의 지면은 실시간 광원만 받으므로 라이트맵에 담길 것이
+    /// 주변광뿐이다. 거기에 텍셀을 쓰면 베이크 시간만 늘어 <b>배율을 오히려 내린다.</b></para>
+    /// </summary>
+    static void ConfigureGroundLightmapScale(
+        Transform stageRoot,
+        BattleStageLayouts.Layout layout)
+    {
+        // 이름은 BattleStageGreyboxSetup.GroundObjectName 과 짝이다.
+        Transform ground = stageRoot.Find("Ground");
+        if (ground == null)
+            return;
+
+        MeshRenderer renderer = ground.GetComponent<MeshRenderer>();
+        if (renderer == null)
+            return;
+
+        float scale = LanternBakeType(layout.Index) == LightmapBakeType.Baked
+            ? BakedGroundLightmapScale
+            : UnbakedGroundLightmapScale;
+
+        if (Mathf.Approximately(renderer.scaleInLightmap, scale))
+            return;
+
+        renderer.scaleInLightmap = scale;
+        EditorUtility.SetDirty(renderer);
     }
 
     /// <summary>
@@ -859,7 +973,10 @@ public static class BattleStageDressing
     /// 프리팹 인스턴스를 <b>재사용한다.</b> 매번 새로 만들면 씬 안의 fileID 가 통째로 바뀌어
     /// 재실행마다 거대한 diff 가 난다(규칙 18 ①).
     /// </summary>
-    static void EnsureProp(Transform parent, PropPlacement placement)
+    static void EnsureProp(
+        Transform parent,
+        PropPlacement placement,
+        LightmapBakeType lanternBake)
     {
         string prefabPath = $"{PrefabFolder}/{placement.Prefab}.prefab";
 
@@ -894,13 +1011,105 @@ public static class BattleStageDressing
         instance.transform.localScale = placement.Scale;
 
         StripColliders(instance);
-        ConfigureLights(instance);
+        ConfigureLights(instance, lanternBake);
+        ConfigurePropGI(instance);
         EnsureFlames(instance);
 
         // 불꽃보다 <b>뒤에</b> 둔다 — 이 호출은 지정한 오브젝트에만 적용되므로 방금 심은
         // 불꽃(자식)은 static 플래그를 받지 않는다. 파티클은 매 프레임 움직이므로 그래야 맞다.
         GameObjectUtility.SetStaticEditorFlags(instance, StaticEditorFlags.BatchingStatic);
     }
+
+    /// <summary>
+    /// <b>광원을 품은 프롭</b>의 라이트맵 텍셀 배율.
+    ///
+    /// <para><b>왜 이것만 따로 올리는가.</b> 횃불·등불은 <b>자기 광원이 표면에서 0.5m 안</b>에
+    /// 붙어 있다(<c>SM_CastleTorch1</c> 는 높이 0.97m 에 광원이 0.75m 위·0.44m 옆). 역제곱
+    /// 감쇠 때문에 불꽃 근처 조도가 극단적으로 큰데, 배율 1 로 구우면 이 메시가 받는 텍셀이
+    /// <b>가로 2 × 세로 2, 총 4개</b>뿐이다(실측). 그 4개에 불꽃 근처 값이 평균되고 dilation 이
+    /// 번지면서 <b>횃불 전체가 흰 덩어리로 발광한다.</b> 굽기 전에는 실시간 조명이 픽셀마다
+    /// N·L 과 거리를 계산해 아래쪽 브래킷이 제대로 어두웠다.</para>
+    ///
+    /// <para>4 를 곱하면 1m 짜리 횃불이 세로 20~30 텍셀을 받아 불꽃 쪽만 밝고 손잡이는
+    /// 어두운 <b>기울기</b>가 생긴다. 대상이 프롭 수십 개뿐이라 아틀라스 비용은 무시할 만하다.</para>
+    /// </summary>
+    const float LightFixtureLightmapScale = 4f;
+
+    /// <summary>
+    /// 프롭 렌더러의 GI 참여 방식을 정한다. <b>LOD1 이상을 라이트맵에서 빼는 것이 핵심이다.</b>
+    ///
+    /// <para>MedCastle 프리팹의 자식 렌더러들은 static 플래그가 <c>Everything</c> 으로 박혀
+    /// 있어 <b>LOD1·2·3 까지 전부 라이트맵 자리를 차지한다.</b> 실측으로 <c>ContributeGI</c>
+    /// 렌더러 2,697개 중 <b>1,986개(74%)가 LOD1 이상</b>이었다. 그런데 이 씬은
+    /// <c>lodBias=2</c> 에 <c>SM_TreeOak</c> 기준 LOD0 이 약 250m 까지 유지되고 카메라 far 는
+    /// 200m 라, <b>LOD1 이상은 사실상 화면에 나오지 않는다.</b> 아틀라스의 3/4 를 안 보이는
+    /// 것에 쓰고 있었던 셈이다.</para>
+    ///
+    /// <para>빼면 같은 메모리로 <b>해상도를 올릴 수 있고</b>, LOD1+ 는 light probe 로 받으므로
+    /// 혹시 전환되더라도 검게 나오지 않는다.</para>
+    /// </summary>
+    static void ConfigurePropGI(GameObject instance)
+    {
+        // 프롭 안에 광원이 있으면 그 프롭 전체가 점광원 근접 조명을 받는다.
+        bool hasOwnLight = instance.GetComponentInChildren<Light>(true) != null;
+
+        foreach (MeshRenderer renderer in instance.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            GameObject target = renderer.gameObject;
+            string name = target.name;
+
+            // "_LOD0" 은 남기고 "_LOD1"·"_LOD2"·… 를 뺀다. LOD 가 없는 메시도 남긴다.
+            bool isHighLod = name.Contains("_LOD") && !name.EndsWith("_LOD0");
+
+            // <b>광원을 품은 프롭은 LOD1+ 도 라이트맵에 남긴다.</b> 빼 봤더니 등불이
+            // <b>일정 거리에서 꺼졌다</b> — <c>SM_MedievalLantern</c>(램프 머리)은 기둥과 별개로
+            // <b>자체 LODGroup</b> 을 갖는데 size 가 0.586 으로 유독 작아 <b>LOD0 이 23.2m 에서
+            // 끝난다</b>(실측). 그 순간 머리가 라이트맵에서 light probe 로 갈아타는데, probe 는
+            // 4m 격자라 <b>자기 광원 바로 옆의 밝기를 담지 못해</b> 불이 꺼진 것처럼 보였다.
+            // 다른 광원이 멀쩡했던 것도 같은 숫자로 설명된다 — WallTorch 는 size 1.02 로 73.9m,
+            // 등불 기둥은 2.19 로 78.9m, Brazier 는 LODGroup 자체가 없다.
+            //
+            // <para>대상이 광원 프롭 수십 개뿐이고 메시도 작아 아틀라스 비용은 무시할 만하다.
+            // LOD1+ 를 빼서 얻는 이득(74% 감소)은 <b>광원 없는 프롭에서 거의 다 나온다.</b></para>
+            bool dropFromGI = isHighLod && !hasOwnLight;
+
+            StaticEditorFlags flags = GameObjectUtility.GetStaticEditorFlags(target);
+            StaticEditorFlags wanted = dropFromGI
+                ? flags & ~StaticEditorFlags.ContributeGI
+                : flags | StaticEditorFlags.ContributeGI;
+
+            if (flags != wanted)
+                GameObjectUtility.SetStaticEditorFlags(target, wanted);
+
+            float scale = hasOwnLight ? LightFixtureLightmapScale : 1f;
+            if (!Mathf.Approximately(renderer.scaleInLightmap, scale))
+            {
+                renderer.scaleInLightmap = scale;
+                EditorUtility.SetDirty(renderer);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 등불의 <see cref="LightmapBakeType"/>. <b>스테이지마다 다르다.</b>
+    ///
+    /// <para><b>왜 1번만 굽는가.</b> 실시간 point light 의 비용은 alpha-test 식생이 겹친
+    /// 화면에서만 문제가 된다. 잎 셰이더 렌더러가 <b>스테이지 1 은 444개인데 2번은 4개,
+    /// 3번은 9개뿐이다.</b> 실측(2560×1600)으로도 숲 시점만 14.0ms 고 성벽 시점은 3.4ms 로
+    /// 개활지와 같다. 그 숲에서 실시간 point light 20개를 끄면 <b>3.65ms 가 준다</b> —
+    /// 굽는 값이 있는 곳은 1번뿐이다.</para>
+    ///
+    /// <para><b>2·3번을 Realtime 으로 두는 것은 작업 속도 때문이다.</b> 라이트맵 베이크는
+    /// <b>씬 단위</b>라 스테이지를 나눠 부분만 구울 수 없다. 2·3번 등불을 Baked 로 두면 그쪽
+    /// 배치를 손볼 때마다 <b>1번까지 통째로 다시 구워야 한다.</b> 실시간 광원은 베이크에
+    /// 참여하지 않으므로, Realtime 으로 두면 2·3번은 얼마든지 고쳐도 재베이크가 필요 없다.
+    /// 배치가 확정되면 그때 이 함수만 고쳐 Baked 로 넘긴다.</para>
+    ///
+    /// <para><b>Mixed 는 쓰지 않는다.</b> Shadowmask 든 Baked Indirect 든 <b>직접광은 여전히
+    /// 매 픽셀 실시간</b>이라, 구워도 위의 3.65ms 를 돌려받지 못한다.</para>
+    /// </summary>
+    static LightmapBakeType LanternBakeType(int stageIndex) =>
+        stageIndex == 1 ? LightmapBakeType.Baked : LightmapBakeType.Realtime;
 
     /// <summary>
     /// 프리팹에 딸려 온 광원을 이 씬에 맞게 고친다. <b>프리팹 에셋은 건드리지 않고 인스턴스에서만
@@ -916,7 +1125,7 @@ public static class BattleStageDressing
     /// 우리 어두운 화면에서는 <b>있는지도 모를 만큼 약하다.</b> 원본 씬이 횃불에 15~51 을
     /// 쓴 것을 감안해 그 아래쪽으로 잡았다.</para>
     /// </summary>
-    static void ConfigureLights(GameObject instance)
+    static void ConfigureLights(GameObject instance, LightmapBakeType lanternBake)
     {
         foreach (Light light in instance.GetComponentsInChildren<Light>(true))
         {
@@ -929,6 +1138,17 @@ public static class BattleStageDressing
                 continue;
 
             bool changed = false;
+
+            // bake type 은 <see cref="LanternBakeType"/> 이 스테이지별로 정한다. 지금까지는
+            // <b>아무도 정하지 않아</b> MedCastle 프리팹이 준 값이 그대로 남았고, 그 결과 등불
+            // 59개가 <b>Baked 39 · Mixed 20 으로 갈려 있었다 — 누가 고른 값이 아니다</b>(실측).
+            // 라이트맵을 한 번도 굽지 않았으므로 그 Baked 39개는 런타임에 아무것도 하지 않는다.
+            // <b>등불의 3분의 2가 사실상 꺼져 있었다.</b>
+            if (light.lightmapBakeType != lanternBake)
+            {
+                light.lightmapBakeType = lanternBake;
+                changed = true;
+            }
 
             if (light.shadows != LightShadows.None)
             {
@@ -960,12 +1180,16 @@ public static class BattleStageDressing
     }
 
     /// <summary>
-    /// 등불 세기. <b>7 에서 두 배로 올렸다.</b> <see cref="AmbientIntensity"/> 를 2.6 → 1.5 로
-    /// 내리며 전역 조명이 하던 몫을 이쪽으로 넘긴 것이다 — 그래야 밝기 총량은 지키면서
-    /// <b>"어두운 바닥에 불빛 웅덩이"</b> 라는 대비가 생긴다. 원본이 횃불에 15~51 을 쓴 것을
-    /// 감안하면 여전히 아래쪽이다.
+    /// 등불 세기. <b>7 에서 두 배로 올렸다가, 라이트맵을 구운 뒤 10 으로 내렸다.</b>
+    /// <see cref="AmbientIntensity"/> 를 2.6 → 1.5 로 내리며 전역 조명이 하던 몫을 이쪽으로
+    /// 넘긴 것이 14 의 근거였다 — 그래야 밝기 총량은 지키면서 <b>"어두운 바닥에 불빛 웅덩이"</b>
+    /// 라는 대비가 생긴다. 원본이 횃불에 15~51 을 쓴 것을 감안하면 여전히 아래쪽이다.
+    ///
+    /// <para><b>왜 다시 내렸나.</b> 실시간일 때는 14 가 맞았는데, 구우면 <b>간접광(bounce)이
+    /// 더해져 같은 값이 더 밝게 나온다.</b> 등불·횃불이 과하게 밝다는 판단이 나와 10 으로
+    /// 낮췄다. 이 값을 만지면 <b>재베이크가 필요하다</b>(스테이지 1 만 Baked, 실측 172초).</para>
     /// </summary>
-    const float LanternIntensity = 14f;
+    const float LanternIntensity = 10f;
 
     const float LanternRange = 12f;
 
