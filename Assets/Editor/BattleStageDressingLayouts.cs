@@ -1794,15 +1794,36 @@ public static class BattleStageDressingLayouts
         const float Jitter = 1.6f;       // 셀 안 흔들림(±). Step/2 미만이라 이웃 셀과 안 넘나든다
         const float PropKeepout = 0.9f;  // 기존 프롭 밑동에서 최소 거리
 
+        // 경계 폴리곤 바깥으로 클러터를 더 까는 폭. 벽 바로 바깥의 좁은 띠는 낮은 능선
+        // 너머로 보이므로 덮고, 그보다 멀리는 덮지 않는다.
+        const float OutsideBand = 8f;
+
         // 겹침 검사용 자리 스냅샷. 이 시점에 plan.Props 는 완성돼 있다(Build 가 둘레까지 채운 뒤 부름).
         var occupied = new List<Vector2>(plan.Props.Count);
         foreach (PropPlacement p in plan.Props)
             occupied.Add(new Vector2(p.Position.x, p.Position.z));
 
-        float minX = layout.TerrainMin.x + EdgeInset;
-        float maxX = layout.TerrainMax.x - EdgeInset;
-        float minZ = layout.TerrainMin.y + EdgeInset;
-        float maxZ = layout.TerrainMax.y - EdgeInset;
+        // 덮을 범위는 <b>지면 전체가 아니라 경계 폴리곤 둘레</b>다. 예전에는 terrain 가장자리
+        // 에서 6m 안으로만 잡았고, 그때는 terrain 이 경계선보다 5~15m 넓은 정도라 결과가 거의
+        // 같았다. 지금 terrain 은 카메라 시야를 덮느라 경계선 밖으로 38m 까지 나가므로
+        // (<see cref="BattleStageLayouts.CameraGroundReach"/>) 같은 식을 그대로 쓰면
+        // <b>아무도 가지 않고 성벽에 가려 보이지도 않는 땅에 클러터가 301개 더 깔린다</b>
+        // (실측 2026-08-02 — 지면을 넓히자 스테이지 1 프롭이 331 → 632개가 됐다).
+        //
+        // 클러터의 일은 <b>플레이어가 내려다보는 바닥</b>의 타일 반복을 가리는 것이므로,
+        // 경계 폴리곤과 그 바로 바깥 띠까지만 깐다. terrain 안쪽이라는 조건은 그대로 둔다.
+        Vector2 wallMin = new(float.MaxValue, float.MaxValue);
+        Vector2 wallMax = new(float.MinValue, float.MinValue);
+        foreach (BattleStageLayouts.Wall wall in layout.Walls)
+        {
+            wallMin = Vector2.Min(wallMin, Vector2.Min(wall.A, wall.B));
+            wallMax = Vector2.Max(wallMax, Vector2.Max(wall.A, wall.B));
+        }
+
+        float minX = Mathf.Max(layout.TerrainMin.x + EdgeInset, wallMin.x - OutsideBand);
+        float maxX = Mathf.Min(layout.TerrainMax.x - EdgeInset, wallMax.x + OutsideBand);
+        float minZ = Mathf.Max(layout.TerrainMin.y + EdgeInset, wallMin.y - OutsideBand);
+        float maxZ = Mathf.Min(layout.TerrainMax.y - EdgeInset, wallMax.y + OutsideBand);
 
         int cols = Mathf.Max(1, Mathf.FloorToInt((maxX - minX) / Step));
         int rows = Mathf.Max(1, Mathf.FloorToInt((maxZ - minZ) / Step));
