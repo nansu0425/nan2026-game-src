@@ -186,6 +186,17 @@ public static class BattleStageLayouts
     public const float WallThickness = 1f;
 
     /// <summary>
+    /// 세로로 선 것이 카메라를 정면으로 보는 yaw. 카메라가 고정 쿼터뷰라
+    /// (<see cref="WebGLTestPlayerController"/> 의 <c>cameraOffset (9, 12, −9)</c> 가 시선을
+    /// <c>(−1, 0, +1)</c> 로 못 박는다) 이 각 하나로 정해진다.
+    ///
+    /// <para><see cref="Layout.PortalYaw"/> 의 기본값으로 쓴다 — 상수를 이름으로 두는 이유는
+    /// 새 구역을 만들 때 <b>무엇을 적어야 하는지가 보이게</b> 하기 위해서다. 값을 잊으면
+    /// yaw 0 이 되어 원반이 모서리만 보인다.</para>
+    /// </summary>
+    public const float CameraFacingYaw = 315f;
+
+    /// <summary>
     /// 플레이어 중심이 경계선에 다가갈 수 있는 최소 거리.
     /// <c>CharacterController.radius</c>(0.5) + 경계 박스 두께의 절반(0.5).
     /// </summary>
@@ -931,6 +942,28 @@ public static class BattleStageLayouts
         public Vector3 Portal;
 
         /// <summary>
+        /// 포탈이 바라보는 방향(도). 포탈 겉모습이 <b>세로로 선 원반</b>이라 이 각이
+        /// 어긋나면 모서리만 보여 사라진다. 기본값 315° 는 고정 쿼터뷰 카메라
+        /// (<see cref="WebGLTestPlayerController"/> 의 <c>cameraOffset (9, 12, −9)</c>)를
+        /// 정면으로 보는 각이다 — 카메라가 고정이라 그 각도 하나로 정해진다.
+        ///
+        /// <para><b>상수가 아니라 데이터인 이유</b>: 씬에서 포탈을 돌린 손편집을
+        /// <see cref="BattleStageSceneDiff"/> 가 되돌려 적을 자리가 있어야 한다.
+        /// 되돌릴 자리가 없으면 그 손편집은 백포트할 수 없어 조용히 사라진다.</para>
+        /// </summary>
+        public float PortalYaw;
+
+        /// <summary>
+        /// 밟으면 게임 오버로 가는 위험 지대. <b>없는 구역은 <c>null</c></b> — 게임 오버
+        /// 화면을 걸어서 확인하려고 둔 임시 오브젝트라 한 구역이면 충분하다.
+        ///
+        /// <para>좌표가 <see cref="BattleStageGreyboxSetup"/> 안 리터럴이 아니라 여기
+        /// 있는 이유는 <see cref="PortalYaw"/> 와 같다 — 감시·백포트 대상이 되려면
+        /// 데이터에 자리가 있어야 한다.</para>
+        /// </summary>
+        public Vector3? Hazard;
+
+        /// <summary>
         /// 이 구역에서 전리품을 들고 있는 적의 수(§7-1 — 3 / 3 / 4). 필드에 미리
         /// 깔아 두던 <c>Loot[]</c> 좌표를 <b>대체한다</b> — §5-2 의 사전 배정은 원래
         /// "몬스터가 죽으며 떨군다"이고, 필드 배치는 적이 없던 동안의 임시였다.
@@ -1297,7 +1330,15 @@ public static class BattleStageLayouts
 
             PlayerStart = new Vector3(6f, 0f, -32f),
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 화면 안쪽
-            Portal = new Vector3(-6f, 0f, 29f),
+            // 씬에서 눈으로 잡은 자리를 그대로 받아쓴 값이다(백포트, 2026-08-03).
+            // yaw 가 <see cref="CameraFacingYaw"/>(315°) 가 아니라 거의 정남(0°)인 것은
+            // 실수가 아니다 — 이 포탈은 성문 아치 안에 서 있어서 아치와 나란한 각이
+            // 따로 있다. 카메라 정면보다 15% 쯤 좁게 보이는 대신 문틀 안에 반듯하게
+            // 담긴다. 되돌리지 말 것.
+            Portal = new Vector3(-5.943f, 0f, 28.632f),
+            PortalYaw = 0.15f,
+            // 게임 오버 화면을 걸어서 확인할 자리. 첫 구역에만 둔다.
+            Hazard = new Vector3(11f, 0f, -32f),
             LootDropCount = 3,
         };
     }
@@ -1418,6 +1459,7 @@ public static class BattleStageLayouts
             // 포탈을 회랑 북단에 둬 <b>맵을 가로질러 서쪽 끝까지</b> 가게 만든다. 옛 순찰로
             // 포탈이 강제하던 것도 높이가 아니라 이 동선 길이였다.
             Portal = new Vector3(-23f, 0f, 23f),
+            PortalYaw = CameraFacingYaw,
             LootDropCount = 3,
         };
     }
@@ -1537,6 +1579,7 @@ public static class BattleStageLayouts
             PlayerStart = new Vector3(36f, 0f, -22f),
             PlayerStartYaw = 270f,   // 서(−X)를 본다 = 회랑 안쪽
             Portal = new Vector3(-24f, 0f, 38f),
+            PortalYaw = CameraFacingYaw,
             LootDropCount = 4,
         };
     }
@@ -1726,6 +1769,11 @@ public static class BattleStageLayouts
             problems.Add("PlayerStart 가 Terrain 범위 밖이다.");
         if (!bounds.Contains(new Vector3(layout.Portal.x, 0f, layout.Portal.z)))
             problems.Add("Portal 이 Terrain 범위 밖이다.");
+        if (layout.Hazard.HasValue &&
+            !bounds.Contains(new Vector3(layout.Hazard.Value.x, 0f, layout.Hazard.Value.z)))
+        {
+            problems.Add("Hazard 가 Terrain 범위 밖이다.");
+        }
 
         // ⑩ 지면이 <b>카메라가 보는 범위</b>를 덮는가. ⑨-b 가 "드레싱 밑동이 지면 안인가"를
         //    보는 것과 다른 요건이다 — 그쪽은 5~15m 면 통과하는데, 카메라는 플레이어보다
@@ -1955,6 +2003,9 @@ public static class BattleStageLayouts
 
         if (!Mathf.Approximately(layout.Portal.y, 0f))
             problems.Add($"평면 전제 위반: Portal.y = {layout.Portal.y:0.##}m.");
+
+        if (layout.Hazard.HasValue && !Mathf.Approximately(layout.Hazard.Value.y, 0f))
+            problems.Add($"평면 전제 위반: Hazard.y = {layout.Hazard.Value.y:0.##}m.");
 
         return problems;
     }

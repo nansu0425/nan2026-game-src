@@ -42,9 +42,24 @@ public static class BattleStageSceneDiff
     /// </summary>
     const string BaselinePath = "UserSettings/BattleStageBaseline.txt";
 
+    const string InteractionsName = "Interactions";
+    const string StagePortalName = "StagePortal";
+    const string HazardPadName = "HazardPad";
+
     /// <summary>가드가 손편집으로 볼 컨테이너. 사람이 배치를 조정하는 대상과 같다.</summary>
     static readonly string[] OwnedContainers =
-        { "Covers", "Platforms", "Boundary", "Ramps", DressingName };
+        { "Covers", "Platforms", "Boundary", "Ramps", InteractionsName, DressingName };
+
+    /// <summary>
+    /// baseline 덤프의 형식·범위 판. <b>이 값이 다르면 baseline 이 없는 것으로 친다.</b>
+    ///
+    /// <para>없으면 이런 일이 난다 — <see cref="OwnedContainers"/> 에 컨테이너를 하나
+    /// 더하는 순간 덤프에 없던 줄이 통째로 생겨, 손대지 않은 씬인데도 가드가
+    /// <b>거짓 손편집</b>으로 막는다. 그것도 나만이 아니라 각자 <c>UserSettings/</c> 를
+    /// 가진 팀원 모두에게. 판을 올리면 그 실행이 baseline 을 새로 잡고(fail-open) 다음부터
+    /// 정상 작동한다.</para>
+    /// </summary>
+    const string BaselineSchema = "# schema=2 (Interactions 포함)";
 
     /// <summary>위치·크기 허용 오차(m). 직렬화 왕복에서 생기는 끝자리 흔들림을 걸러낸다.</summary>
     const float LengthTolerance = 0.001f;
@@ -120,6 +135,7 @@ public static class BattleStageSceneDiff
             stageDiff += DiffPlatforms(stageRoot, layout, body);
             stageDiff += DiffWalls(stageRoot, layout, body);
             stageDiff += DiffRamps(stageRoot, layout, body);
+            stageDiff += DiffInteractions(stageRoot, layout, body);
             stageDiff += DiffProps(stageRoot, layout, body);
 
             if (stageDiff > 0)
@@ -335,6 +351,107 @@ public static class BattleStageSceneDiff
     }
 
     /// <summary>
+    /// 밟는 것들 — 스테이지 출구 포탈과 위험 지대. <b>역산이 항등이다</b>: 데이터의
+    /// <c>Portal</c>·<c>Hazard</c> 가 <c>localPosition</c> 에 그대로 들어가고
+    /// <c>PortalYaw</c> 가 y 회전이 된다.
+    ///
+    /// <para><b>포탈 안의 <c>Visual</c> 은 보지 않는다.</b> 그건 VFX 프리팹 인스턴스로
+    /// 겉모습을 통째로 갖는 것이고(<c>StagePortalVfxSetup</c> 이 소유), 배치는 루트
+    /// transform 하나가 갖기 때문이다 — 그래서 이 컨테이너도 엄폐물·프롭과 같은
+    /// "직계 자식 하나 = 데이터 한 줄" 규칙 위에 있다.</para>
+    /// </summary>
+    static int DiffInteractions(
+        Transform stageRoot, BattleStageLayouts.Layout layout, StringBuilder r)
+    {
+        Transform container = stageRoot.Find(InteractionsName);
+        HashSet<string> known = new();
+        int count = 0;
+
+        count += DiffTrigger(
+            container, known, StagePortalName,
+            layout.Portal, layout.PortalYaw, "Portal", "PortalYaw", r);
+
+        // Hazard 가 null 이면 기대값이 없다 — 씬에 남아 있으면 ReportStrays 가 잡는다.
+        if (layout.Hazard.HasValue)
+        {
+            count += DiffTrigger(
+                container, known, HazardPadName,
+                layout.Hazard.Value, 0f, "Hazard", null, r);
+        }
+
+        return count + ReportStrays(container, known, InteractionsName, r);
+    }
+
+    /// <summary>
+    /// 밟는 것 하나를 대조하고, 어긋나면 데이터에 그대로 옮겨 적을 줄을 뱉는다.
+    /// <paramref name="yawField"/> 가 <c>null</c> 이면 그 오브젝트는 데이터에 방향이 없다.
+    /// </summary>
+    static int DiffTrigger(
+        Transform container,
+        HashSet<string> known,
+        string name,
+        Vector3 expectedPosition,
+        float expectedYaw,
+        string positionField,
+        string yawField,
+        StringBuilder r)
+    {
+        known.Add(name);
+        Transform actual = container == null ? null : container.Find(name);
+        if (actual == null)
+        {
+            r.AppendLine($"[{InteractionsName}] {name} — 데이터에는 있으나 씬에 없습니다.");
+            r.AppendLine();
+            return 1;
+        }
+
+        Quaternion expectedRot = Quaternion.Euler(0f, expectedYaw, 0f);
+        if (Same(actual.localPosition, expectedPosition)
+            && SameRotation(actual.localRotation, expectedRot)
+            && Same(actual.localScale, Vector3.one))
+            return 0;
+
+        r.AppendLine($"[{InteractionsName}] {name}");
+        AppendTransformDelta(r, actual, expectedPosition, expectedRot, Vector3.one);
+
+        Vector3 p = actual.localPosition;
+        Vector3 e = actual.localRotation.eulerAngles;
+        string line = $"  ⇒ BattleStageLayouts.cs — {positionField} = "
+            + $"new Vector3({F(p.x)}, {F(p.y)}, {F(p.z)})";
+        if (yawField != null)
+            line += $", {yawField} = {F(Mathf.Repeat(e.y, 360f))}";
+        r.AppendLine(line);
+
+        // 옮겨 적을 수 없는 편집은 그 자리에서 알린다 — 데이터에 자리가 없는 값이다.
+        if (Mathf.Abs(p.y) >= LengthTolerance)
+        {
+            r.AppendLine($"  ! y 가 {F(p.y)} 입니다 — 평면 전제(Validate 규칙 ⑧)가 "
+                + "0 만 허용하므로 그대로는 데이터로 옮길 수 없습니다.");
+        }
+
+        bool yawOnly = Mathf.Abs(Mathf.DeltaAngle(e.x, 0f)) < AngleTolerance
+            && Mathf.Abs(Mathf.DeltaAngle(e.z, 0f)) < AngleTolerance;
+        if (!yawOnly)
+        {
+            r.AppendLine("  ! yaw 가 아닌 축이 돌았습니다 — 데이터에는 y 회전만 "
+                + "있습니다(눕히거나 기울일 수 없습니다).");
+        }
+        else if (yawField == null && !SameRotation(actual.localRotation, Quaternion.identity))
+        {
+            r.AppendLine($"  ! 회전이 붙었지만 {positionField} 에는 방향 항목이 없습니다.");
+        }
+
+        if (!Same(actual.localScale, Vector3.one))
+        {
+            r.AppendLine("  ! 크기가 바뀌었지만 데이터에는 크기 항목이 없습니다 "
+                + "— 트리거 크기는 EnsurePortal·EnsureHazard 가 정합니다.");
+        }
+
+        r.AppendLine();
+        return 1;
+    }
+
+    /// <summary>
     /// 드레싱 프롭. <b>역산이 항등이다</b> — <see cref="BattleStageDressing"/> 가
     /// <c>placement.Position</c> 을 <c>localPosition</c> 에 그대로 넣고 컨테이너가 원점에
     /// 정렬돼 있으므로, 씬에서 읽은 값이 곧 데이터 값이다.
@@ -497,6 +614,15 @@ public static class BattleStageSceneDiff
             return;   // fail-open — 이번 실행이 baseline 을 무장한다.
         }
 
+        if (!baseline.StartsWith(BaselineSchema, StringComparison.Ordinal))
+        {
+            Debug.LogWarning(
+                $"NAN2026_BATTLE_STAGE_GUARD: baseline 이 옛 판이라 이번 '{operation}' 으로 " +
+                "새로 잡습니다(감시 범위가 넓어졌습니다). 손편집 보호는 다음 실행부터 " +
+                "작동합니다.");
+            return;   // 판이 다른 덤프끼리 비교하면 전부 손편집으로 보인다.
+        }
+
         if (baseline == current)
             return;   // 마지막 생성 이후 손댄 것이 없다.
 
@@ -563,7 +689,8 @@ public static class BattleStageSceneDiff
         }
 
         lines.Sort(System.StringComparer.Ordinal);
-        return string.Join("\n", lines);
+        // 판 표시가 첫 줄이다. ParseDump 는 " = " 가 없는 줄을 무시하므로 비교에 끼지 않는다.
+        return BaselineSchema + "\n" + string.Join("\n", lines);
     }
 
     static string ReadBaseline()
