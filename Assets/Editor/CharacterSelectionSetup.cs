@@ -6,15 +6,18 @@ using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Creates the four-character roster and wires the selection flow into
-/// SampleSceneChanpago without modifying the warrior visual prefab.
+/// gameplay scenes without modifying the warrior visual prefab.
 /// </summary>
 [InitializeOnLoad]
 public static class CharacterSelectionSetup
 {
     const string RequestPath =
         "Library/CharacterSelectionSetup.request";
-    const string ScenePath =
-        "Assets/Scenes/SampleSceneChanpago.unity";
+    static readonly string[] ScenePaths =
+    {
+        "Assets/Scenes/SampleSceneChanpago.unity",
+        "Assets/Scenes/BattleSceneNanSu.unity"
+    };
     const string DefinitionFolder =
         "Assets/Characters/Definitions";
     const string RosterPath =
@@ -114,14 +117,30 @@ public static class CharacterSelectionSetup
         rosterSerialized.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(roster);
 
+        for (int index = 0; index < ScenePaths.Length; index++)
+            ConfigureScene(ScenePaths[index], roster, warrior);
+
+        AssetDatabase.SaveAssets();
+        AssetDatabase.Refresh();
+        Debug.Log(
+            "[CharacterSelectionSetup] SampleSceneChanpago and " +
+            "BattleSceneNanSu are ready. Four cards are configured; " +
+            "Warrior and Sorceress are selectable.");
+    }
+
+    static void ConfigureScene(
+        string scenePath,
+        CharacterRoster roster,
+        CharacterDefinition warrior)
+    {
         Scene scene = EditorSceneManager.OpenScene(
-            ScenePath,
+            scenePath,
             OpenSceneMode.Single);
         GameObject player = GameObject.Find("Basic Character");
         if (player == null)
         {
             throw new MissingReferenceException(
-                "Basic Character was not found in SampleSceneChanpago.");
+                $"Basic Character was not found in {scenePath}.");
         }
 
         Transform warriorVisualTransform =
@@ -180,13 +199,7 @@ public static class CharacterSelectionSetup
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
-        AssetDatabase.SaveAssets();
-        AssetDatabase.Refresh();
-
         ValidateSetup(scene, roster, host, screen);
-        Debug.Log(
-            "[CharacterSelectionSetup] SampleSceneChanpago is ready. " +
-            "Four cards are configured; Warrior and Sorceress are selectable.");
     }
 
     static CharacterDefinition CreateOrUpdateDefinition(
