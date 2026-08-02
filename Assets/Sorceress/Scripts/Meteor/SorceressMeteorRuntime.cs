@@ -1995,6 +1995,14 @@ public sealed class SorceressMeteorImpactEffect : MonoBehaviour
             Time.unscaledTime * 0.6180339f,
             1f);
 
+        SorceressMeteorExplosionDome.Spawn(
+            transform,
+            safeRadius,
+            safeDiameter);
+        SorceressMeteorRadialSmoke.Spawn(
+            transform,
+            safeRadius,
+            safeDiameter);
         SorceressMeteorLargeSubUvImpact.Spawn(
             transform,
             safeRadius,
@@ -2275,6 +2283,7 @@ public sealed class SorceressMeteorImpactEffect : MonoBehaviour
 public sealed class SorceressBurningGround : MonoBehaviour
 {
     const int HitBufferSize = 96;
+
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
     readonly HashSet<EnemyHealth> tickHitEnemies = new();
 
@@ -2307,7 +2316,14 @@ public sealed class SorceressBurningGround : MonoBehaviour
         enemyLayers = damageableLayers;
         startedAt = Time.time;
         nextTickAt = startedAt + tickInterval;
-        Destroy(gameObject, duration + 0.05f);
+        gameObject
+            .AddComponent<SorceressVefectsFireGroundVfx>()
+            .Initialize(radius, duration);
+        Destroy(
+            gameObject,
+            duration +
+            SorceressVefectsFireGroundVfx.TailDuration +
+            0.05f);
     }
 
     void Update()
