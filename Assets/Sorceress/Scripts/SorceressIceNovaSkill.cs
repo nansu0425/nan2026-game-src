@@ -14,6 +14,12 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
 {
     const int DefaultGroundLayer = 6;
 
+    [Header("Cast animation")]
+    [SerializeField] AnimationClip castAnimationClip;
+    [SerializeField, Min(0.1f)] float castAnimationDuration = 1f;
+    [SerializeField, Range(0f, 1f)]
+    float castEffectNormalizedTime = 0f;
+
     [Header("Ground placement")]
     [SerializeField] LayerMask groundLayers = 1 << DefaultGroundLayer;
     [SerializeField, Min(0.1f)] float groundProbeHeight = 1.5f;
@@ -43,6 +49,34 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     public int FreezeHitCount { get; private set; }
     public float FreezeDuration => freezeDuration;
     public float Damage => damage;
+    public AnimationClip CastAnimationClip => castAnimationClip;
+    public bool HasValidCastAnimation => castAnimationClip != null;
+    public float CastAnimationDuration =>
+        Mathf.Max(0.1f, castAnimationDuration);
+    public float CastEffectNormalizedTime =>
+        Mathf.Clamp01(castEffectNormalizedTime);
+
+    public void ConfigureCastAnimation(AnimationClip clip)
+    {
+        castAnimationClip = clip;
+        castAnimationDuration = 1f;
+        castEffectNormalizedTime = 0f;
+    }
+
+    public bool TryPlayCastAnimation(
+        MannyMarkerSyncedLocomotion locomotion,
+        out float duration)
+    {
+        duration = 0f;
+        return
+            isActiveAndEnabled &&
+            castAnimationClip != null &&
+            locomotion != null &&
+            locomotion.TryPlayRoarClipForDuration(
+                castAnimationClip,
+                CastAnimationDuration,
+                out duration);
+    }
 
     void Awake()
     {

@@ -27,6 +27,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     const float WalkGroundSpeed = 300f;
     const float JogGroundSpeed = 600f;
     const float MaximumRunDirectionAngle = 67.5f;
+    public const float UpperBodySkillReleaseTime = 0.33f;
 
     // Matches the source clip order in MannyAnimationSetup.
     static readonly float[] DirectionAngles =
@@ -99,7 +100,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     int roarPlaybackEndFrame = 100;
     [SerializeField, Min(0.1f)]
     float roarPlaybackDuration = 1.5f;
-    [SerializeField, Min(1)]
+    [SerializeField, Min(0)]
     int roarAcceleratedEndFrame = 50;
     [SerializeField, Min(1f)]
     float roarEarlySpeedMultiplier = 2f;
@@ -107,18 +108,35 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     [SerializeField] float fullBodyActionBlendOutDuration = 0.1f;
     [SerializeField] float attackToRollBlendDuration = 0.08f;
 
+    [Header("Optional upper-body action slot")]
+    [SerializeField] AnimationClip upperBodyAttackClip;
+    [SerializeField] string upperBodyRootBoneName = "mixamorig:Spine";
+    [SerializeField, Min(0f)] float upperBodyActionBlendInDuration = 0.06f;
+    [SerializeField, Min(0f)] float upperBodyActionBlendOutDuration = 0.1f;
+
     Animator animator;
     PlayableGraph playableGraph;
     AnimationMixerPlayable mixer;
     AnimationMixerPlayable fullBodyMixer;
     AnimationMixerPlayable rollActionMixer;
     AnimationMixerPlayable attackActionMixer;
+    AnimationMixerPlayable roarActionMixer;
+    AnimationLayerMixerPlayable upperBodyLayerMixer;
     AnimationScriptPlayable lowerBodyWarpPlayable;
     AnimationScriptPlayable upperBodyAimPlayable;
     AnimationScriptPlayable attackInPlacePlayable;
     AnimationScriptPlayable swordGripPlayable;
     AnimationClipPlayable idlePlayable;
     AnimationClipPlayable roarPlayable;
+    AnimationClipPlayable overrideRoarPlayable;
+    AnimationClip overrideRoarClip;
+    AnimationClip activeRoarClip;
+    AnimationClipPlayable upperBodyAttackPlayable;
+    AnimationMixerPlayable upperBodyAttackSelectionMixer;
+    AnimationClipPlayable overrideUpperBodyAttackPlayable;
+    AnimationClip overrideUpperBodyAttackClip;
+    AnimationClip activeUpperBodyAttackClip;
+    bool upperBodyAttackUsesOverride;
     RuntimeClip[] walkRuntimeClips = Array.Empty<RuntimeClip>();
     RuntimeClip[] jogRuntimeClips = Array.Empty<RuntimeClip>();
     AnimationClipPlayable[] rollPlayables =
@@ -134,6 +152,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     Transform rootBone;
     Transform pelvis;
     Transform ikFootRoot;
+    Transform upperBodyRoot;
     Transform[] spineBones = Array.Empty<Transform>();
     Transform[] swordGripBones = Array.Empty<Transform>();
     bool hasSwordSocket;
@@ -154,6 +173,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     float activeAttackDuration;
     float roarElapsed;
     float activeRoarDuration;
+    float upperBodyAttackElapsed;
+    float activeUpperBodyAttackDuration;
     float attackToRollBlendElapsed;
     float fullBodyActionWeight;
     Vector3 capturedAttackRootMotionDelta;
@@ -165,9 +186,13 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     bool rollPlaying;
     bool attackPlaying;
     bool roarPlaying;
+    bool roarUsesOverride;
+    bool roarUsesDefaultSourceTiming;
+    bool upperBodyAttackPlaying;
     bool attackFinalSamplePending;
     bool attackToRollBlending;
     bool graphReady;
+    AvatarMask runtimeUpperBodyAttackMask;
 
     public MannyLocomotionSyncProfile SyncProfile => syncProfile;
     public bool IsGraphReady => graphReady;
@@ -205,6 +230,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         attackClips.Length == AttackClipCount &&
         attackClips.All(clip => clip != null);
     public bool HasValidRoarClip => roarClip != null;
+    public bool HasValidUpperBodyAttackClip => upperBodyAttackClip != null;
     public bool CanPlayRoll =>
         graphReady &&
         HasValidRollClips &&
@@ -219,7 +245,16 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         graphReady &&
         HasValidRoarClip &&
         roarPlayable.IsValid() &&
+        roarActionMixer.IsValid() &&
         fullBodyMixer.IsValid() &&
+        !IsPlayingFullBodyAction;
+    public bool CanPlayUpperBodyAttack =>
+        graphReady &&
+        HasValidUpperBodyAttackClip &&
+        upperBodyAttackPlayable.IsValid() &&
+        upperBodyAttackSelectionMixer.IsValid() &&
+        upperBodyLayerMixer.IsValid() &&
+        upperBodyRoot != null &&
         !IsPlayingFullBodyAction;
     public bool CanTransitionAttackToRoll =>
         graphReady &&
@@ -235,6 +270,13 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public bool IsRolling => rollPlaying;
     public bool IsAttacking => attackPlaying;
     public bool IsRoaring => roarPlaying;
+    public bool IsPlayingUpperBodyAttack => upperBodyAttackPlaying;
+    public bool IsUpperBodySkillInputLocked =>
+        upperBodyAttackPlaying &&
+        upperBodyAttackElapsed + 0.0001f <
+        Mathf.Min(
+            UpperBodySkillReleaseTime,
+            activeUpperBodyAttackDuration);
     public bool IsAttackToRollBlending => attackToRollBlending;
     public int CurrentRollDirectionIndex => activeRollDirectionIndex;
     public int CurrentAttackIndex => activeAttackIndex;
@@ -247,9 +289,18 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public AnimationClip[] RollClips => rollClips;
     public AnimationClip[] AttackClips => attackClips;
     public AnimationClip RoarClip => roarClip;
+    public AnimationClip UpperBodyAttackClip => upperBodyAttackClip;
     public int RoarPlaybackEndFrame =>
         Mathf.Max(1, roarPlaybackEndFrame);
     public float FullBodyActionWeight => fullBodyActionWeight;
+    public float UpperBodyAttackWeight =>
+        upperBodyLayerMixer.IsValid()
+            ? upperBodyLayerMixer.GetInputWeight(1)
+            : 0f;
+    public bool UsesUpperBodyAttackLayer =>
+        graphReady &&
+        upperBodyLayerMixer.IsValid() &&
+        runtimeUpperBodyAttackMask != null;
     public Vector3 CapturedAttackRootMotionDelta =>
         capturedAttackRootMotionDelta;
     public bool UsesAnimationJobsForBodySeparation =>
@@ -278,7 +329,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             : 0f;
     public float RoarNormalizedTime =>
         roarPlaying
-            ? GetRoarSourceNormalizedTime(roarElapsed)
+            ? GetActiveRoarNormalizedTime()
             : 0f;
 
     public static bool IsRunDirectionSupported(float directionDegrees)
@@ -324,6 +375,21 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         AnimationClip[] fullBodyAttackClips,
         AnimationClip fullBodyRoarClip)
     {
+        Configure(
+            profile,
+            directionalRollClips,
+            fullBodyAttackClips,
+            fullBodyRoarClip,
+            upperBodyAttackClip);
+    }
+
+    public void Configure(
+        MannyLocomotionSyncProfile profile,
+        AnimationClip[] directionalRollClips,
+        AnimationClip[] fullBodyAttackClips,
+        AnimationClip fullBodyRoarClip,
+        AnimationClip optionalUpperBodyAttackClip)
+    {
         syncProfile = profile;
         rollClips =
             directionalRollClips != null
@@ -334,10 +400,26 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 ? fullBodyAttackClips.ToArray()
                 : Array.Empty<AnimationClip>();
         roarClip = fullBodyRoarClip;
+        upperBodyAttackClip = optionalUpperBodyAttackClip;
         CacheBones();
 
         if (Application.isPlaying && isActiveAndEnabled)
             RebuildGraph();
+    }
+
+    public void ConfigureRoarPlayback(
+        int playbackEndFrame,
+        float playbackDuration,
+        int acceleratedEndFrame,
+        float earlySpeedMultiplier)
+    {
+        roarPlaybackEndFrame = Mathf.Max(1, playbackEndFrame);
+        roarPlaybackDuration = Mathf.Max(0.1f, playbackDuration);
+        roarAcceleratedEndFrame = Mathf.Clamp(
+            acceleratedEndFrame,
+            0,
+            roarPlaybackEndFrame);
+        roarEarlySpeedMultiplier = Mathf.Max(1f, earlySpeedMultiplier);
     }
 
     public bool TryPlayRoll(
@@ -363,6 +445,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         {
             return false;
         }
+
+        StopUpperBodyAttack();
 
         activeRollDirectionIndex =
             FindNearestDirectionIndex(
@@ -395,7 +479,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         out float duration)
     {
         duration = 0f;
-        if (!CanPlayAttack ||
+        if (IsUpperBodySkillInputLocked ||
+            !CanPlayAttack ||
             attackIndex < 0 ||
             attackIndex >= AttackClipCount ||
             attackPlayables.Length != AttackClipCount ||
@@ -404,6 +489,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         {
             return false;
         }
+
+        StopUpperBodyAttack();
 
         activeAttackIndex = attackIndex;
         for (int index = 0;
@@ -434,16 +521,183 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public bool TryPlayRoar(out float duration)
     {
         duration = 0f;
-        if (!CanPlayRoar)
+        if (IsUpperBodySkillInputLocked ||
+            !CanPlayRoar)
             return false;
 
-        roarPlayable.SetTime(0d);
-        activeRoarDuration =
-            GetRoarPlaybackDuration();
+        return StartRoar(
+            roarClip,
+            GetRoarPlaybackDuration(),
+            useOverride: false,
+            useDefaultSourceTiming: true,
+            out duration);
+    }
+
+    public bool TryPlayRoarClipForDuration(
+        AnimationClip requestedClip,
+        float playbackDuration,
+        out float duration)
+    {
+        duration = 0f;
+        if (IsUpperBodySkillInputLocked ||
+            !CanPlayRoar ||
+            requestedClip == null)
+        {
+            return false;
+        }
+
+        bool useOverride = requestedClip != roarClip;
+        if (useOverride && !TryPrepareOverrideRoar(requestedClip))
+            return false;
+
+        return StartRoar(
+            requestedClip,
+            Mathf.Max(playbackDuration, 0.01f),
+            useOverride,
+            useDefaultSourceTiming: false,
+            out duration);
+    }
+
+    bool StartRoar(
+        AnimationClip requestedClip,
+        float playbackDuration,
+        bool useOverride,
+        bool useDefaultSourceTiming,
+        out float duration)
+    {
+        StopUpperBodyAttack();
+
+        AnimationClipPlayable playable = useOverride
+            ? overrideRoarPlayable
+            : roarPlayable;
+        playable.SetTime(0d);
+        roarActionMixer.SetInputWeight(0, useOverride ? 0f : 1f);
+        roarActionMixer.SetInputWeight(1, useOverride ? 1f : 0f);
+        activeRoarClip = requestedClip;
+        activeRoarDuration = Mathf.Max(playbackDuration, 0.01f);
         roarElapsed = 0f;
+        roarUsesOverride = useOverride;
+        roarUsesDefaultSourceTiming = useDefaultSourceTiming;
         roarPlaying = true;
         SetFullBodyActionWeight(0f);
         duration = activeRoarDuration;
+        return true;
+    }
+
+    bool TryPrepareOverrideRoar(AnimationClip requestedClip)
+    {
+        if (overrideRoarPlayable.IsValid())
+            return overrideRoarClip == requestedClip;
+        if (!playableGraph.IsValid() || !roarActionMixer.IsValid())
+            return false;
+
+        overrideRoarClip = requestedClip;
+        overrideRoarPlayable =
+            AnimationClipPlayable.Create(
+                playableGraph,
+                requestedClip);
+        overrideRoarPlayable.SetApplyFootIK(false);
+        overrideRoarPlayable.SetApplyPlayableIK(false);
+        overrideRoarPlayable.SetSpeed(0d);
+        playableGraph.Connect(
+            overrideRoarPlayable,
+            0,
+            roarActionMixer,
+            1);
+        roarActionMixer.SetInputWeight(1, 0f);
+        return true;
+    }
+
+    public bool TryPlayUpperBodyAttack(out float duration)
+    {
+        float clipDuration =
+            upperBodyAttackClip != null
+                ? upperBodyAttackClip.length
+                : 0f;
+        return TryPlayUpperBodyAttackForDuration(
+            clipDuration,
+            out duration);
+    }
+
+    public bool TryPlayUpperBodyAttackForDuration(
+        float playbackDuration,
+        out float duration)
+    {
+        return TryPlayUpperBodyAttackClipForDuration(
+            upperBodyAttackClip,
+            playbackDuration,
+            out duration);
+    }
+
+    public bool TryPlayUpperBodyAttackClipForDuration(
+        AnimationClip requestedClip,
+        float playbackDuration,
+        out float duration)
+    {
+        duration = 0f;
+        if (!CanPlayUpperBodyAttack || requestedClip == null)
+            return false;
+
+        if (upperBodyAttackPlaying)
+        {
+            if (IsUpperBodySkillInputLocked)
+                return false;
+
+            StopUpperBodyAttack();
+        }
+
+        bool useOverride = requestedClip != upperBodyAttackClip;
+        if (useOverride &&
+            !TryPrepareOverrideUpperBodyAttack(requestedClip))
+        {
+            return false;
+        }
+
+        upperBodyAttackUsesOverride = useOverride;
+        activeUpperBodyAttackClip = requestedClip;
+        AnimationClipPlayable playable = useOverride
+            ? overrideUpperBodyAttackPlayable
+            : upperBodyAttackPlayable;
+        playable.SetTime(0d);
+        upperBodyAttackSelectionMixer.SetInputWeight(
+            0,
+            useOverride ? 0f : 1f);
+        upperBodyAttackSelectionMixer.SetInputWeight(
+            1,
+            useOverride ? 1f : 0f);
+        upperBodyAttackElapsed = 0f;
+        activeUpperBodyAttackDuration =
+            Mathf.Max(playbackDuration, 0.01f);
+        upperBodyAttackPlaying = true;
+        SetUpperBodyAttackWeight(0f);
+        duration = activeUpperBodyAttackDuration;
+        return true;
+    }
+
+    bool TryPrepareOverrideUpperBodyAttack(AnimationClip requestedClip)
+    {
+        if (overrideUpperBodyAttackPlayable.IsValid())
+            return overrideUpperBodyAttackClip == requestedClip;
+        if (!playableGraph.IsValid() ||
+            !upperBodyAttackSelectionMixer.IsValid())
+        {
+            return false;
+        }
+
+        overrideUpperBodyAttackClip = requestedClip;
+        overrideUpperBodyAttackPlayable =
+            AnimationClipPlayable.Create(
+                playableGraph,
+                requestedClip);
+        overrideUpperBodyAttackPlayable.SetApplyFootIK(false);
+        overrideUpperBodyAttackPlayable.SetApplyPlayableIK(false);
+        overrideUpperBodyAttackPlayable.SetSpeed(0d);
+        playableGraph.Connect(
+            overrideUpperBodyAttackPlayable,
+            0,
+            upperBodyAttackSelectionMixer,
+            1);
+        upperBodyAttackSelectionMixer.SetInputWeight(1, 0f);
         return true;
     }
 
@@ -488,6 +742,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         StopRoll();
         StopAttack();
         StopRoar();
+        StopUpperBodyAttack();
     }
 
     public Vector3 ConsumeAttackRootMotionDelta()
@@ -618,6 +873,9 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         attackActionMixer = AnimationMixerPlayable.Create(
             playableGraph,
             AttackClipCount);
+        roarActionMixer = AnimationMixerPlayable.Create(
+            playableGraph,
+            2);
 
         idlePlayable = AnimationClipPlayable.Create(
             playableGraph,
@@ -682,20 +940,35 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             playableGraph.Connect(
                 roarPlayable,
                 0,
+                roarActionMixer,
+                0);
+            roarActionMixer.SetInputWeight(0, 1f);
+            roarActionMixer.SetInputWeight(1, 0f);
+            playableGraph.Connect(
+                roarActionMixer,
+                0,
                 fullBodyMixer,
                 RoarActionInputIndex);
         }
         SetFullBodyActionWeight(0f);
 
+        bool hasSwordGripPipeline = TryCreateSwordGripPipeline();
+        Playable basePosePlayable =
+            hasSwordGripPipeline
+                ? swordGripPlayable
+                : fullBodyMixer;
+        bool hasUpperBodyAttackLayer =
+            TryCreateUpperBodyAttackLayer(basePosePlayable);
+
         AnimationPlayableOutput output =
             AnimationPlayableOutput.Create(
                 playableGraph,
-                "Manny Locomotion + Full Body Action",
+                "Marker Synced Locomotion + Actions",
                 animator);
-        if (TryCreateSwordGripPipeline())
-            output.SetSourcePlayable(swordGripPlayable);
+        if (hasUpperBodyAttackLayer)
+            output.SetSourcePlayable(upperBodyLayerMixer);
         else
-            output.SetSourcePlayable(fullBodyMixer);
+            output.SetSourcePlayable(basePosePlayable);
 
         currentMixerWeights = new float[MixerInputCount];
         targetMixerWeights = new float[MixerInputCount];
@@ -719,15 +992,22 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         activeAttackDuration = 0f;
         roarElapsed = 0f;
         activeRoarDuration = 0f;
+        activeRoarClip = null;
+        roarUsesOverride = false;
+        roarUsesDefaultSourceTiming = false;
+        upperBodyAttackElapsed = 0f;
+        activeUpperBodyAttackDuration = 0f;
         attackToRollBlendElapsed = 0f;
         attackPlaying = false;
         roarPlaying = false;
+        upperBodyAttackPlaying = false;
         attackToRollBlending = false;
         requestedUpperBodyAimYaw = 0f;
         requestedUpperBodyAimWeight = 0f;
         appliedOrientationWarpAngle = 0f;
         appliedUpperBodyAimYaw = 0f;
         graphReady = true;
+        SetUpperBodyAttackWeight(0f);
         UpdateProceduralBodyJobData();
         playableGraph.Play();
     }
@@ -879,6 +1159,110 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         return true;
     }
 
+    bool TryCreateUpperBodyAttackLayer(Playable basePosePlayable)
+    {
+        if (!basePosePlayable.IsValid() ||
+            !HasValidUpperBodyAttackClip ||
+            upperBodyRoot == null)
+        {
+            return false;
+        }
+
+        runtimeUpperBodyAttackMask = CreateUpperBodyAttackMask();
+        if (runtimeUpperBodyAttackMask == null)
+            return false;
+
+        upperBodyLayerMixer =
+            AnimationLayerMixerPlayable.Create(
+                playableGraph,
+                2);
+        upperBodyAttackPlayable =
+            AnimationClipPlayable.Create(
+                playableGraph,
+                upperBodyAttackClip);
+        upperBodyAttackPlayable.SetApplyFootIK(false);
+        upperBodyAttackPlayable.SetApplyPlayableIK(false);
+        upperBodyAttackPlayable.SetSpeed(0d);
+        upperBodyAttackSelectionMixer =
+            AnimationMixerPlayable.Create(
+                playableGraph,
+                2);
+
+        playableGraph.Connect(
+            basePosePlayable,
+            0,
+            upperBodyLayerMixer,
+            0);
+        playableGraph.Connect(
+            upperBodyAttackPlayable,
+            0,
+            upperBodyAttackSelectionMixer,
+            0);
+        playableGraph.Connect(
+            upperBodyAttackSelectionMixer,
+            0,
+            upperBodyLayerMixer,
+            1);
+        upperBodyAttackSelectionMixer.SetInputWeight(0, 1f);
+        upperBodyAttackSelectionMixer.SetInputWeight(1, 0f);
+        upperBodyLayerMixer.SetInputWeight(0, 1f);
+        upperBodyLayerMixer.SetInputWeight(1, 0f);
+        upperBodyLayerMixer.SetLayerAdditive(1u, false);
+        upperBodyLayerMixer.SetLayerMaskFromAvatarMask(
+            1u,
+            runtimeUpperBodyAttackMask);
+        return true;
+    }
+
+    AvatarMask CreateUpperBodyAttackMask()
+    {
+        if (upperBodyRoot == null)
+            return null;
+
+        Transform[] transforms =
+            GetComponentsInChildren<Transform>(true);
+        AvatarMask mask = new()
+        {
+            name = $"{name} Upper Body Attack Mask"
+        };
+        mask.transformCount = transforms.Length;
+        for (int index = 0; index < transforms.Length; index++)
+        {
+            Transform candidate = transforms[index];
+            mask.SetTransformPath(
+                index,
+                GetRelativeTransformPath(transform, candidate));
+            mask.SetTransformActive(
+                index,
+                candidate == upperBodyRoot ||
+                candidate.IsChildOf(upperBodyRoot));
+        }
+
+        return mask;
+    }
+
+    static string GetRelativeTransformPath(
+        Transform root,
+        Transform target)
+    {
+        if (target == root)
+            return string.Empty;
+
+        List<string> names = new();
+        Transform current = target;
+        while (current != null && current != root)
+        {
+            names.Add(current.name);
+            current = current.parent;
+        }
+
+        if (current != root)
+            return string.Empty;
+
+        names.Reverse();
+        return string.Join("/", names);
+    }
+
     RuntimeClip[] CreateRuntimeClips(
         MannyLocomotionSyncClip[] entries,
         int inputOffset)
@@ -990,6 +1374,27 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         attackInPlacePlayable = default;
         swordGripPlayable = default;
         roarPlayable = default;
+        roarActionMixer = default;
+        overrideRoarPlayable = default;
+        overrideRoarClip = null;
+        activeRoarClip = null;
+        roarUsesOverride = false;
+        roarUsesDefaultSourceTiming = false;
+        upperBodyLayerMixer = default;
+        upperBodyAttackPlayable = default;
+        upperBodyAttackSelectionMixer = default;
+        overrideUpperBodyAttackPlayable = default;
+        overrideUpperBodyAttackClip = null;
+        activeUpperBodyAttackClip = null;
+        upperBodyAttackUsesOverride = false;
+        if (runtimeUpperBodyAttackMask != null)
+        {
+            if (Application.isPlaying)
+                Destroy(runtimeUpperBodyAttackMask);
+            else
+                DestroyImmediate(runtimeUpperBodyAttackMask);
+            runtimeUpperBodyAttackMask = null;
+        }
 
         walkRuntimeClips = Array.Empty<RuntimeClip>();
         jogRuntimeClips = Array.Empty<RuntimeClip>();
@@ -1005,6 +1410,9 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         activeAttackDuration = 0f;
         roarElapsed = 0f;
         activeRoarDuration = 0f;
+        activeRoarClip = null;
+        upperBodyAttackElapsed = 0f;
+        activeUpperBodyAttackDuration = 0f;
         attackToRollBlendElapsed = 0f;
         fullBodyActionWeight = 0f;
         capturedAttackRootMotionDelta = Vector3.zero;
@@ -1015,6 +1423,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         rollPlaying = false;
         attackPlaying = false;
         roarPlaying = false;
+        upperBodyAttackPlaying = false;
         attackFinalSamplePending = false;
         attackToRollBlending = false;
     }
@@ -1181,6 +1590,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
     public void UpdateFullBodyAction(float deltaTime)
     {
+        UpdateUpperBodyAttack(deltaTime);
+
         if (attackToRollBlending)
         {
             UpdateAttackToRollBlend(deltaTime);
@@ -1206,6 +1617,47 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         }
 
         SetFullBodyActionWeight(0f);
+    }
+
+    void UpdateUpperBodyAttack(float deltaTime)
+    {
+        if (!upperBodyAttackPlaying)
+        {
+            SetUpperBodyAttackWeight(0f);
+            return;
+        }
+
+        AnimationClipPlayable activePlayable =
+            upperBodyAttackUsesOverride
+                ? overrideUpperBodyAttackPlayable
+                : upperBodyAttackPlayable;
+        if (!activePlayable.IsValid() ||
+            activeUpperBodyAttackClip == null ||
+            IsPlayingFullBodyAction)
+        {
+            StopUpperBodyAttack();
+            return;
+        }
+
+        upperBodyAttackElapsed = Mathf.Min(
+            upperBodyAttackElapsed + Mathf.Max(0f, deltaTime),
+            activeUpperBodyAttackDuration);
+        float normalizedTime = Mathf.Clamp01(
+            upperBodyAttackElapsed /
+            Mathf.Max(activeUpperBodyAttackDuration, 0.01f));
+        activePlayable.SetTime(
+            normalizedTime * activeUpperBodyAttackClip.length);
+
+        float blendIn = Mathf.Clamp01(
+            upperBodyAttackElapsed /
+            Mathf.Max(upperBodyActionBlendInDuration, 0.001f));
+        float blendOut = Mathf.Clamp01(
+            (activeUpperBodyAttackDuration - upperBodyAttackElapsed) /
+            Mathf.Max(upperBodyActionBlendOutDuration, 0.001f));
+        SetUpperBodyAttackWeight(Mathf.Min(blendIn, blendOut));
+
+        if (upperBodyAttackElapsed >= activeUpperBodyAttackDuration)
+            StopUpperBodyAttack();
     }
 
     void UpdateAttackToRollBlend(float deltaTime)
@@ -1325,7 +1777,10 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
     void UpdateRoar(float deltaTime)
     {
-        if (!roarPlayable.IsValid() || roarClip == null)
+        AnimationClipPlayable playable = roarUsesOverride
+            ? overrideRoarPlayable
+            : roarPlayable;
+        if (!playable.IsValid() || activeRoarClip == null)
         {
             StopRoar();
             return;
@@ -1334,8 +1789,10 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         roarElapsed = Mathf.Min(
             roarElapsed + deltaTime,
             activeRoarDuration);
-        roarPlayable.SetTime(
-            GetRoarSourceTime(roarElapsed));
+        float sourceTime = roarUsesDefaultSourceTiming
+            ? GetRoarSourceTime(roarElapsed)
+            : GetActiveRoarNormalizedTime() * activeRoarClip.length;
+        playable.SetTime(sourceTime);
 
         UpdateFullBodyActionWeight(
             roarElapsed,
@@ -1390,7 +1847,30 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         roarElapsed = 0f;
         activeRoarDuration = 0f;
         roarPlaying = false;
+        activeRoarClip = null;
+        roarUsesOverride = false;
+        roarUsesDefaultSourceTiming = false;
+        if (roarActionMixer.IsValid())
+        {
+            roarActionMixer.SetInputWeight(0, 1f);
+            roarActionMixer.SetInputWeight(1, 0f);
+        }
         SetFullBodyActionWeight(0f);
+    }
+
+    void StopUpperBodyAttack()
+    {
+        upperBodyAttackElapsed = 0f;
+        activeUpperBodyAttackDuration = 0f;
+        upperBodyAttackPlaying = false;
+        activeUpperBodyAttackClip = null;
+        upperBodyAttackUsesOverride = false;
+        if (upperBodyAttackSelectionMixer.IsValid())
+        {
+            upperBodyAttackSelectionMixer.SetInputWeight(0, 1f);
+            upperBodyAttackSelectionMixer.SetInputWeight(1, 0f);
+        }
+        SetUpperBodyAttackWeight(0f);
     }
 
     void ClearAttackBranchState()
@@ -1470,6 +1950,15 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         }
 
         UpdateProceduralBodyJobData();
+    }
+
+    void SetUpperBodyAttackWeight(float weight)
+    {
+        if (!upperBodyLayerMixer.IsValid())
+            return;
+
+        upperBodyLayerMixer.SetInputWeight(0, 1f);
+        upperBodyLayerMixer.SetInputWeight(1, Mathf.Clamp01(weight));
     }
 
     void SetAttackToRollBlendWeights(float rollWeight)
@@ -1722,6 +2211,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             candidate.name == "pelvis");
         ikFootRoot = transforms.FirstOrDefault(candidate =>
             candidate.name == "ik_foot_root");
+        upperBodyRoot = transforms.FirstOrDefault(candidate =>
+            candidate.name == upperBodyRootBoneName);
         spineBones = SpineBoneNames
             .Select(name =>
                 transforms.FirstOrDefault(candidate =>
@@ -1818,6 +2309,18 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         return
             GetRoarSourceNormalizedTime(playbackTime) *
             GetRoarSourceEndTime();
+    }
+
+    float GetActiveRoarNormalizedTime()
+    {
+        if (!roarPlaying)
+            return 0f;
+
+        return roarUsesDefaultSourceTiming
+            ? GetRoarSourceNormalizedTime(roarElapsed)
+            : Mathf.Clamp01(
+                roarElapsed /
+                Mathf.Max(activeRoarDuration, 0.01f));
     }
 
     float GetRoarSourceNormalizedTime(float playbackTime)

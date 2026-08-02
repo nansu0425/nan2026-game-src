@@ -77,6 +77,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     CharacterController characterController;
     MannyMarkerSyncedLocomotion markerSyncedLocomotion;
     SorceressChainLightningCombat sorceressChainLightning;
+    SorceressIceNovaSkill sorceressIceNova;
     GameFlowController gameFlow;
     PlayerHealth playerHealth;
     Vector3 smoothedCameraFocusPoint;
@@ -394,6 +395,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         lastMovementDirection = transform.forward;
         aimWorldPoint = transform.position + aimDirection * 10f;
         CacheMarkerSyncedLocomotion();
+        CacheCharacterCombat();
         SnapCamera();
         lastWASDDirection = GetDefaultWASDDirection();
     }
@@ -533,11 +535,20 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         if (gameplayInputAllowed)
         {
-            if (ReadRoarPressed())
+            bool skillInputLocked =
+                markerSyncedLocomotion != null &&
+                markerSyncedLocomotion.IsUpperBodySkillInputLocked;
+            if (skillInputLocked &&
+                bufferedActionType == BufferedActionType.Attack)
+            {
+                ClearBufferedAction();
+            }
+
+            if (ReadRoarPressed() && !skillInputLocked)
                 TryPerformRoar();
 
             int requestedAttackIndex = ReadAttackPressed();
-            if (requestedAttackIndex >= 0)
+            if (requestedAttackIndex >= 0 && !skillInputLocked)
                 BufferAttackInput(requestedAttackIndex);
 
             if (ReadRollPressed())
@@ -879,11 +890,21 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             isAttacking ||
             isRoaring ||
             !HasGroundContact ||
-            markerSyncedLocomotion == null ||
-            !markerSyncedLocomotion.TryPlayRoar(out _))
+            markerSyncedLocomotion == null)
         {
             return false;
         }
+
+        bool animationStarted =
+            sorceressIceNova != null &&
+            sorceressIceNova.isActiveAndEnabled &&
+            sorceressIceNova.HasValidCastAnimation
+                ? sorceressIceNova.TryPlayCastAnimation(
+                    markerSyncedLocomotion,
+                    out _)
+                : markerSyncedLocomotion.TryPlayRoar(out _);
+        if (!animationStarted)
+            return false;
 
         FaceAttackDirection();
         isRoaring = true;
@@ -907,10 +928,14 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         }
 
         float effectNormalizedTime =
-            Mathf.Clamp01(
-                Mathf.Max(0, roarEffectFrame) /
-                (float)markerSyncedLocomotion
-                    .RoarPlaybackEndFrame);
+            sorceressIceNova != null &&
+            sorceressIceNova.isActiveAndEnabled &&
+            sorceressIceNova.HasValidCastAnimation
+                ? sorceressIceNova.CastEffectNormalizedTime
+                : Mathf.Clamp01(
+                    Mathf.Max(0, roarEffectFrame) /
+                    (float)markerSyncedLocomotion
+                        .RoarPlaybackEndFrame);
         if (markerSyncedLocomotion.RoarNormalizedTime + 0.0001f <
             effectNormalizedTime)
         {
@@ -1726,6 +1751,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             animator != null
                 ? animator.GetComponentInParent<
                     SorceressChainLightningCombat>()
+                : null;
+        sorceressIceNova =
+            animator != null
+                ? animator.GetComponentInParent<SorceressIceNovaSkill>()
                 : null;
     }
 

@@ -51,11 +51,22 @@ public static class DarkKnightImpactDistortionRuntime
     static int renderedFrameCount;
     static Vector2 lastRenderedCenter = new(0.5f, 0.5f);
     static float lastRenderedProgress;
+    static Camera warmupCamera;
+    static bool warmupRequested;
 
     public static bool HasActivePulse => hasCurrent;
     public static int RenderedFrameCount => renderedFrameCount;
     public static Vector2 LastRenderedCenter => lastRenderedCenter;
     public static float LastRenderedProgress => lastRenderedProgress;
+
+    public static void RequestWarmup(Camera camera)
+    {
+        if (camera == null)
+            return;
+
+        warmupCamera = camera;
+        warmupRequested = true;
+    }
 
     public static void Set(in DarkKnightImpactDistortionData data)
     {
@@ -89,6 +100,20 @@ public static class DarkKnightImpactDistortionRuntime
 
         current = default;
         hasCurrent = false;
+    }
+
+    internal static bool TryConsumeWarmup(Camera camera)
+    {
+        if (!warmupRequested ||
+            camera == null ||
+            warmupCamera != camera)
+        {
+            return false;
+        }
+
+        warmupRequested = false;
+        warmupCamera = null;
+        return true;
     }
 
     internal static void MarkRendered(
@@ -147,18 +172,41 @@ public sealed class DarkKnightImpactDistortionRendererFeature
             pass == null ||
             camera == null ||
             renderingData.cameraData.cameraType != CameraType.Game ||
-            renderingData.cameraData.renderType != CameraRenderType.Base ||
-            !DarkKnightImpactDistortionRuntime.TryGet(
-                camera,
-                out DarkKnightImpactDistortionData data))
+            renderingData.cameraData.renderType != CameraRenderType.Base)
         {
             return;
+        }
+
+        bool hasActiveEffect =
+            DarkKnightImpactDistortionRuntime.TryGet(
+                camera,
+                out DarkKnightImpactDistortionData data);
+        bool isWarmup =
+            !hasActiveEffect &&
+            DarkKnightImpactDistortionRuntime.TryConsumeWarmup(camera);
+        if (!hasActiveEffect && !isWarmup)
+            return;
+
+        if (isWarmup)
+        {
+            data = new DarkKnightImpactDistortionData
+            {
+                Camera = camera,
+                Center = new Vector2(0.5f, 0.5f),
+                Aspect = Mathf.Max(camera.aspect, 0.0001f),
+                Progress = 1f,
+                Opacity = 0f,
+                MaximumRadius = 0.001f,
+                RingWidth = 0.1f,
+                RefractionHighlightColor = Color.clear,
+                RenderBeforeTransparents = false
+            };
         }
 
         pass.renderPassEvent = data.RenderBeforeTransparents
             ? RenderPassEvent.BeforeRenderingTransparents
             : RenderPassEvent.AfterRenderingTransparents;
-        pass.Setup(data);
+        pass.Setup(data, hasActiveEffect);
         renderer.EnqueuePass(pass);
     }
 #pragma warning restore CS0618
@@ -248,6 +296,7 @@ public sealed class DarkKnightImpactDistortionRendererFeature
         RTHandle source;
         RTHandle temporary;
         DarkKnightImpactDistortionData data;
+        bool recordRenderedFrame;
 
         public DistortionPass(Material material)
         {
@@ -256,9 +305,11 @@ public sealed class DarkKnightImpactDistortionRendererFeature
         }
 
         public void Setup(
-            in DarkKnightImpactDistortionData data)
+            in DarkKnightImpactDistortionData data,
+            bool shouldRecordRenderedFrame = true)
         {
             this.data = data;
+            recordRenderedFrame = shouldRecordRenderedFrame;
         }
 
 #pragma warning disable CS0618, CS0672
@@ -315,9 +366,12 @@ public sealed class DarkKnightImpactDistortionRendererFeature
             commandBuffer.Clear();
             CommandBufferPool.Release(commandBuffer);
 
-            DarkKnightImpactDistortionRuntime.MarkRendered(
-                data.Center,
-                data.Progress);
+            if (recordRenderedFrame)
+            {
+                DarkKnightImpactDistortionRuntime.MarkRendered(
+                    data.Center,
+                    data.Progress);
+            }
         }
 #pragma warning restore CS0618, CS0672
 
@@ -354,9 +408,12 @@ public sealed class DarkKnightImpactDistortionRendererFeature
                 parameters,
                 "Dark Knight Impact Distortion");
             resourceData.cameraColor = destinationTexture;
-            DarkKnightImpactDistortionRuntime.MarkRendered(
-                data.Center,
-                data.Progress);
+            if (recordRenderedFrame)
+            {
+                DarkKnightImpactDistortionRuntime.MarkRendered(
+                    data.Center,
+                    data.Progress);
+            }
         }
 
         public void Dispose()

@@ -28,11 +28,24 @@ public static class SorceressRuntimeSetup
     const string SorceressLocomotionProfilePath =
         SorceressLocomotionFolder +
         "/SorceressLocomotionSyncProfile.asset";
+    const string SorceressModelPath =
+        "Assets/Characters/Sorceress/Models/Default/SKM_Sorceress.fbx";
     const string MixamoAnimationRoot =
         "Assets/Animations/Mixamo";
     const string SorceressRoarClipPath =
         "Assets/Characters/Sorceress/Animations/Default/" +
         "Sorceress@MagicAreaAttack2H01.fbx";
+    const string SorceressIceNovaCastClipPath =
+        "Assets/Characters/Sorceress/Animations/Default/" +
+        "Sorceress@CastSpell2H01.fbx";
+    const string SorceressUpperBodyAttackSourcePath =
+        "Assets/Characters/Sorceress/Animations/Default/" +
+        "Sorceress@MagicAttack1H01.fbx";
+    const string SorceressUpperBodyAttackClipPath =
+        SorceressLocomotionFolder +
+        "/SorceressMagicAttack1H01_UpperBody.anim";
+    const string HipsPath = "mixamorig:Hips";
+    const string SpinePath = HipsPath + "/mixamorig:Spine";
     const string RequestPath =
         "Library/SorceressRuntimeSetup.request";
 
@@ -83,6 +96,8 @@ public static class SorceressRuntimeSetup
     static SorceressRuntimeSetup()
     {
         EditorApplication.delayCall += RunRequestedSetup;
+        EditorApplication.delayCall += EnsureGeneratedUpperBodySetup;
+        EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
     }
 
     [MenuItem("NAN2026/Characters/Apply Sorceress Runtime Setup")]
@@ -176,18 +191,279 @@ public static class SorceressRuntimeSetup
             CreateOrUpdateLocomotionProfile();
         AnimationClip[] rollClips = LoadClips(MixamoRollClipPaths);
         AnimationClip roarClip = LoadAnimationClip(SorceressRoarClipPath);
-        if (locomotion == null || roarClip == null)
+        AnimationClip upperBodyAttackClip =
+            CreateOrUpdateUpperBodyAttackClip();
+        if (locomotion == null ||
+            roarClip == null ||
+            upperBodyAttackClip == null)
         {
             throw new MissingReferenceException(
-                "Sorceress locomotion or class cast animation is missing.");
+                "Sorceress locomotion or cast animation is missing.");
         }
 
         locomotion.Configure(
             locomotionProfile,
             rollClips,
             Array.Empty<AnimationClip>(),
-            roarClip);
+            roarClip,
+            upperBodyAttackClip);
+        locomotion.ConfigureRoarPlayback(
+            playbackEndFrame: 64,
+            playbackDuration: 1.5f,
+            acceleratedEndFrame: 0,
+            earlySpeedMultiplier: 1f);
         EditorUtility.SetDirty(locomotion);
+    }
+
+    static AnimationClip CreateOrUpdateUpperBodyAttackClip()
+    {
+        AnimationClip source =
+            LoadAnimationClip(SorceressUpperBodyAttackSourcePath);
+        GameObject modelAsset =
+            AssetDatabase.LoadAssetAtPath<GameObject>(SorceressModelPath);
+        if (source == null || modelAsset == null)
+        {
+            throw new MissingReferenceException(
+                "Sorceress upper-body source animation or model is missing.");
+        }
+
+        EnsureFolder(SorceressLocomotionFolder);
+        GameObject sampleRig = UnityEngine.Object.Instantiate(modelAsset);
+        sampleRig.name = "SorceressUpperBodyBakeRig";
+        sampleRig.hideFlags = HideFlags.HideAndDontSave;
+        try
+        {
+            Transform hips = FindDescendant(
+                sampleRig.transform,
+                "mixamorig:Hips");
+            Transform spine = FindDescendant(
+                sampleRig.transform,
+                "mixamorig:Spine");
+            if (hips == null || spine == null || spine.parent != hips)
+            {
+                throw new InvalidOperationException(
+                    "Sorceress Mixamo Hips/Spine hierarchy is invalid.");
+            }
+
+            Quaternion bindHipsRotation = hips.localRotation;
+            int frameCount = Mathf.Max(
+                1,
+                Mathf.RoundToInt(source.length * source.frameRate));
+            float[] times = new float[frameCount + 1];
+            Quaternion[] bakedSpineRotations =
+                new Quaternion[frameCount + 1];
+            for (int frame = 0; frame <= frameCount; frame++)
+            {
+                float time = source.length * frame / frameCount;
+                times[frame] = time;
+                source.SampleAnimation(sampleRig, time);
+
+                Quaternion bakedRotation = NormalizeQuaternion(
+                    Quaternion.Inverse(bindHipsRotation) *
+                    hips.localRotation *
+                    spine.localRotation);
+                if (frame > 0 &&
+                    Quaternion.Dot(
+                        bakedRotation,
+                        bakedSpineRotations[frame - 1]) < 0f)
+                {
+                    bakedRotation = new Quaternion(
+                        -bakedRotation.x,
+                        -bakedRotation.y,
+                        -bakedRotation.z,
+                        -bakedRotation.w);
+                }
+                bakedSpineRotations[frame] = bakedRotation;
+            }
+
+            AnimationClip generated = new()
+            {
+                name = "SorceressMagicAttack1H01_UpperBody",
+                frameRate = source.frameRate,
+                wrapMode = WrapMode.Once,
+            };
+            CopyUpperBodyCurves(source, generated);
+            SetQuaternionCurves(
+                generated,
+                SpinePath,
+                times,
+                bakedSpineRotations);
+            AnimationUtility.SetAnimationEvents(
+                generated,
+                AnimationUtility.GetAnimationEvents(source));
+
+            AnimationClipSettings settings =
+                AnimationUtility.GetAnimationClipSettings(source);
+            settings.startTime = 0f;
+            settings.stopTime = source.length;
+            settings.loopTime = false;
+            settings.loopBlend = false;
+            AnimationUtility.SetAnimationClipSettings(generated, settings);
+
+            AnimationClip existing =
+                AssetDatabase.LoadAssetAtPath<AnimationClip>(
+                    SorceressUpperBodyAttackClipPath);
+            if (existing == null)
+            {
+                AssetDatabase.CreateAsset(
+                    generated,
+                    SorceressUpperBodyAttackClipPath);
+                existing = generated;
+            }
+            else
+            {
+                EditorUtility.CopySerialized(generated, existing);
+                EditorUtility.SetDirty(existing);
+                UnityEngine.Object.DestroyImmediate(generated);
+            }
+
+            ValidateGeneratedUpperBodyClip(existing);
+            return existing;
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(sampleRig);
+        }
+    }
+
+    static void CopyUpperBodyCurves(
+        AnimationClip source,
+        AnimationClip destination)
+    {
+        EditorCurveBinding[] bindings =
+            AnimationUtility.GetCurveBindings(source);
+        for (int index = 0; index < bindings.Length; index++)
+        {
+            EditorCurveBinding binding = bindings[index];
+            if (!IsSpineOrDescendant(binding.path) ||
+                IsSpineRotationCurve(binding))
+            {
+                continue;
+            }
+
+            AnimationCurve sourceCurve =
+                AnimationUtility.GetEditorCurve(source, binding);
+            if (sourceCurve == null)
+                continue;
+
+            AnimationCurve copiedCurve = new(sourceCurve.keys)
+            {
+                preWrapMode = sourceCurve.preWrapMode,
+                postWrapMode = sourceCurve.postWrapMode,
+            };
+            AnimationUtility.SetEditorCurve(
+                destination,
+                binding,
+                copiedCurve);
+        }
+
+        EditorCurveBinding[] objectBindings =
+            AnimationUtility.GetObjectReferenceCurveBindings(source);
+        for (int index = 0; index < objectBindings.Length; index++)
+        {
+            EditorCurveBinding binding = objectBindings[index];
+            if (!IsSpineOrDescendant(binding.path))
+                continue;
+
+            AnimationUtility.SetObjectReferenceCurve(
+                destination,
+                binding,
+                AnimationUtility.GetObjectReferenceCurve(source, binding));
+        }
+    }
+
+    static bool IsSpineRotationCurve(EditorCurveBinding binding) =>
+        binding.type == typeof(Transform) &&
+        binding.path == SpinePath &&
+        (binding.propertyName.StartsWith(
+             "m_LocalRotation",
+             StringComparison.Ordinal) ||
+         binding.propertyName.StartsWith(
+             "localEulerAngles",
+             StringComparison.Ordinal));
+
+    static bool IsSpineOrDescendant(string path) =>
+        path == SpinePath ||
+        path.StartsWith(SpinePath + "/", StringComparison.Ordinal);
+
+    static void SetQuaternionCurves(
+        AnimationClip clip,
+        string path,
+        float[] times,
+        Quaternion[] rotations)
+    {
+        string[] properties =
+        {
+            "m_LocalRotation.x",
+            "m_LocalRotation.y",
+            "m_LocalRotation.z",
+            "m_LocalRotation.w",
+        };
+        for (int component = 0; component < properties.Length; component++)
+        {
+            float[] values = new float[rotations.Length];
+            for (int index = 0; index < rotations.Length; index++)
+            {
+                Quaternion rotation = rotations[index];
+                values[index] = component switch
+                {
+                    0 => rotation.x,
+                    1 => rotation.y,
+                    2 => rotation.z,
+                    _ => rotation.w,
+                };
+            }
+
+            AnimationUtility.SetEditorCurve(
+                clip,
+                EditorCurveBinding.FloatCurve(
+                    path,
+                    typeof(Transform),
+                    properties[component]),
+                CreateLinearCurve(times, values));
+        }
+    }
+
+    static AnimationCurve CreateLinearCurve(float[] times, float[] values)
+    {
+        Keyframe[] keys = new Keyframe[times.Length];
+        for (int index = 0; index < keys.Length; index++)
+        {
+            float inTangent = index > 0
+                ? (values[index] - values[index - 1]) /
+                  Mathf.Max(times[index] - times[index - 1], 0.000001f)
+                : 0f;
+            float outTangent = index + 1 < keys.Length
+                ? (values[index + 1] - values[index]) /
+                  Mathf.Max(times[index + 1] - times[index], 0.000001f)
+                : inTangent;
+            if (index == 0)
+                inTangent = outTangent;
+            keys[index] = new Keyframe(
+                times[index],
+                values[index],
+                inTangent,
+                outTangent);
+        }
+
+        return new AnimationCurve(keys);
+    }
+
+    static Quaternion NormalizeQuaternion(Quaternion value)
+    {
+        float magnitude = Mathf.Sqrt(
+            value.x * value.x +
+            value.y * value.y +
+            value.z * value.z +
+            value.w * value.w);
+        if (magnitude <= 0.000001f)
+            return Quaternion.identity;
+
+        return new Quaternion(
+            value.x / magnitude,
+            value.y / magnitude,
+            value.z / magnitude,
+            value.w / magnitude);
     }
 
     static MannyLocomotionSyncProfile CreateOrUpdateLocomotionProfile()
@@ -370,6 +646,14 @@ public static class SorceressRuntimeSetup
                 "SorceressVisual does not contain the authored skinned model.");
         }
 
+        if (FindDescendant(
+                visualPrefab.transform,
+                "mixamorig:Spine") == null)
+        {
+            throw new InvalidOperationException(
+                "SorceressVisual does not contain its upper-body mask root.");
+        }
+
         for (int index = 0; index < RuntimeComponentTypes.Length; index++)
         {
             if (visualPrefab.GetComponent(RuntimeComponentTypes[index]) == null)
@@ -382,15 +666,24 @@ public static class SorceressRuntimeSetup
 
         MannyMarkerSyncedLocomotion locomotion =
             visualPrefab.GetComponent<MannyMarkerSyncedLocomotion>();
+        SorceressIceNovaSkill iceNova =
+            visualPrefab.GetComponent<SorceressIceNovaSkill>();
         if (locomotion == null ||
             !locomotion.HasValidSyncProfile ||
             !locomotion.HasValidRollClips ||
             locomotion.HasValidAttackClips ||
             !locomotion.HasValidRoarClip ||
+            !locomotion.HasValidUpperBodyAttackClip ||
             AssetDatabase.GetAssetPath(locomotion.SyncProfile) !=
                 SorceressLocomotionProfilePath ||
             AssetDatabase.GetAssetPath(locomotion.RoarClip) !=
-                SorceressRoarClipPath)
+                SorceressRoarClipPath ||
+            AssetDatabase.GetAssetPath(locomotion.UpperBodyAttackClip) !=
+                SorceressUpperBodyAttackClipPath ||
+            iceNova == null ||
+            !iceNova.HasValidCastAnimation ||
+            AssetDatabase.GetAssetPath(iceNova.CastAnimationClip) !=
+                SorceressIceNovaCastClipPath)
         {
             throw new InvalidOperationException(
                 "SorceressVisual does not use its Mixamo locomotion setup.");
@@ -428,6 +721,96 @@ public static class SorceressRuntimeSetup
             visualPrefab,
             locomotion.RoarClip,
             "class cast");
+        ValidateUpperBodyClipBindings(
+            visualPrefab,
+            locomotion.UpperBodyAttackClip);
+    }
+
+    static void ValidateGeneratedUpperBodyClip(AnimationClip clip)
+    {
+        if (clip == null)
+            throw new MissingReferenceException(
+                "Generated Sorceress upper-body clip is missing.");
+
+        EditorCurveBinding[] bindings =
+            AnimationUtility.GetCurveBindings(clip);
+        bool[] hasSpineRotationComponent = new bool[4];
+        for (int index = 0; index < bindings.Length; index++)
+        {
+            EditorCurveBinding binding = bindings[index];
+            if (!IsSpineOrDescendant(binding.path))
+            {
+                throw new InvalidOperationException(
+                    $"Generated upper-body clip retained a lower-body track: " +
+                    $"{binding.path}/{binding.propertyName}");
+            }
+
+            if (binding.path != SpinePath ||
+                binding.type != typeof(Transform))
+            {
+                continue;
+            }
+
+            hasSpineRotationComponent[0] |=
+                binding.propertyName == "m_LocalRotation.x";
+            hasSpineRotationComponent[1] |=
+                binding.propertyName == "m_LocalRotation.y";
+            hasSpineRotationComponent[2] |=
+                binding.propertyName == "m_LocalRotation.z";
+            hasSpineRotationComponent[3] |=
+                binding.propertyName == "m_LocalRotation.w";
+        }
+
+        for (int index = 0;
+             index < hasSpineRotationComponent.Length;
+             index++)
+        {
+            if (!hasSpineRotationComponent[index])
+            {
+                throw new InvalidOperationException(
+                    "Generated upper-body clip has no baked Spine rotation.");
+            }
+        }
+    }
+
+    static void ValidateUpperBodyClipBindings(
+        GameObject visualPrefab,
+        AnimationClip clip)
+    {
+        ValidateGeneratedUpperBodyClip(clip);
+
+        HashSet<string> transformPaths = new(StringComparer.Ordinal);
+        CollectTransformPaths(
+            visualPrefab.transform,
+            string.Empty,
+            transformPaths);
+        EditorCurveBinding[] bindings =
+            AnimationUtility.GetCurveBindings(clip);
+        int matchingPathCount = 0;
+        bool bindsLeftArm = false;
+        bool bindsRightArm = false;
+        for (int index = 0; index < bindings.Length; index++)
+        {
+            string path = bindings[index].path;
+            if (!transformPaths.Contains(path))
+                continue;
+
+            matchingPathCount++;
+            bindsLeftArm |= path.EndsWith(
+                "/mixamorig:LeftArm",
+                StringComparison.Ordinal);
+            bindsRightArm |= path.EndsWith(
+                "/mixamorig:RightArm",
+                StringComparison.Ordinal);
+        }
+
+        if (matchingPathCount < 12 ||
+            !bindsLeftArm ||
+            !bindsRightArm)
+        {
+            throw new InvalidOperationException(
+                "Generated Sorceress upper-body clip does not bind to its rig.");
+        }
     }
 
     static void ValidateClipBindings(
@@ -548,5 +931,79 @@ public static class SorceressRuntimeSetup
         {
             Debug.LogException(exception);
         }
+    }
+
+    static void EnsureGeneratedUpperBodySetup()
+    {
+        if (EditorApplication.isCompiling ||
+            EditorApplication.isUpdating)
+        {
+            EditorApplication.delayCall += EnsureGeneratedUpperBodySetup;
+            return;
+        }
+
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            return;
+        }
+
+        try
+        {
+            AnimationClip generatedClip =
+                CreateOrUpdateUpperBodyAttackClip();
+            GameObject root =
+                PrefabUtility.LoadPrefabContents(VisualPrefabPath);
+            if (root == null)
+            {
+                throw new FileNotFoundException(
+                    "Sorceress visual prefab was not found.",
+                    VisualPrefabPath);
+            }
+
+            try
+            {
+                MannyMarkerSyncedLocomotion locomotion =
+                    root.GetComponent<MannyMarkerSyncedLocomotion>();
+                if (locomotion == null)
+                {
+                    throw new MissingComponentException(
+                        "SorceressVisual has no marker-synced locomotion.");
+                }
+
+                if (locomotion.UpperBodyAttackClip != generatedClip)
+                {
+                    SerializedObject serializedLocomotion = new(locomotion);
+                    SerializedProperty clipProperty =
+                        serializedLocomotion.FindProperty(
+                            "upperBodyAttackClip");
+                    if (clipProperty == null)
+                    {
+                        throw new MissingFieldException(
+                            nameof(MannyMarkerSyncedLocomotion),
+                            "upperBodyAttackClip");
+                    }
+
+                    clipProperty.objectReferenceValue = generatedClip;
+                    serializedLocomotion.ApplyModifiedPropertiesWithoutUndo();
+                    PrefabUtility.SaveAsPrefabAsset(root, VisualPrefabPath);
+                }
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+
+            AssetDatabase.SaveAssets();
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+        }
+    }
+
+    static void OnPlayModeStateChanged(PlayModeStateChange state)
+    {
+        if (state == PlayModeStateChange.EnteredEditMode)
+            EditorApplication.delayCall += EnsureGeneratedUpperBodySetup;
     }
 }

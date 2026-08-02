@@ -7,9 +7,10 @@ using UnityEngine;
 /// </summary>
 public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
 {
-    const int InstanceCount = 12;
+    const int InstanceCount = 8;
+    const int MaximumParticlesPerSystem = 128;
     const float VisualTailDuration = 1.6f;
-    const float PerInstanceEmissionMultiplier = 0.52f;
+    const float PerInstanceEmissionMultiplier = 0.62f;
     const float FieldFillScale = 2f;
     const string PrefabResourcePath =
         "VFX/Meteor/Imported/VFX_Fire_01_Big_Smoke/Particles/" +
@@ -18,46 +19,43 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
     static readonly Vector2[] PlacementPattern =
     {
         new(0f, 0f),
-        new(0.63f, 0.02f),
-        new(0.52f, 0.34f),
-        new(0.25f, 0.58f),
-        new(-0.09f, 0.63f),
-        new(-0.42f, 0.48f),
-        new(-0.61f, 0.17f),
-        new(-0.59f, -0.18f),
-        new(-0.4f, -0.48f),
-        new(-0.08f, -0.62f),
-        new(0.27f, -0.57f),
-        new(0.53f, -0.33f)
+        new(0.63f, 0f),
+        new(0.393f, 0.493f),
+        new(-0.14f, 0.614f),
+        new(-0.568f, 0.273f),
+        new(-0.568f, -0.273f),
+        new(-0.14f, -0.614f),
+        new(0.393f, -0.493f)
     };
 
     static readonly float[] ScalePattern =
     {
-        0.7f,
-        0.54f,
-        0.58f,
-        0.52f,
-        0.6f,
-        0.55f,
-        0.57f,
-        0.53f,
+        0.72f,
         0.59f,
-        0.51f,
+        0.57f,
+        0.58f,
         0.56f,
-        0.54f
+        0.6f,
+        0.57f,
+        0.59f
     };
 
     static bool loadAttempted;
     static bool missingPrefabLogged;
     static GameObject firePrefab;
 
-    readonly List<ParticleSystem> particles = new(InstanceCount * 11);
+    readonly List<ParticleSystem> instanceRoots = new(InstanceCount);
 
     float duration;
     float startedAt;
     bool emissionStopped;
 
     public static float TailDuration => VisualTailDuration;
+
+    public static void PreloadAssets()
+    {
+        EnsurePrefab();
+    }
 
     public void Initialize(float effectRadius, float effectDuration)
     {
@@ -70,8 +68,8 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
         GameObject fieldRoot = new("VFX_Fire_01_Big_Smoke_Field");
         fieldRoot.transform.SetParent(transform, false);
         fieldRoot.transform.localPosition = Vector3.up * 0.055f;
-        // Prevent Play On Awake audio and particles from starting before all
-        // twelve prefab instances have been configured.
+        // Keep every system inactive until prewarm and expensive duplicate
+        // layers have been disabled.
         fieldRoot.SetActive(false);
 
         float effectScale = Mathf.Max(0.45f, radius / 3.5f);
@@ -94,10 +92,20 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
             float instanceScale =
                 ScalePattern[index] * effectScale * FieldFillScale;
             instance.transform.localScale = Vector3.one * instanceScale;
-            ConfigureInstance(instance, index);
+            ParticleSystem instanceRoot = ConfigureInstance(instance, index);
+            if (instanceRoot != null)
+                instanceRoots.Add(instanceRoot);
         }
 
         fieldRoot.SetActive(true);
+        foreach (ParticleSystem instanceRoot in instanceRoots)
+        {
+            if (instanceRoot != null &&
+                instanceRoot.gameObject.activeInHierarchy)
+            {
+                instanceRoot.Play(true);
+            }
+        }
     }
 
     void Update()
@@ -106,17 +114,17 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
             return;
 
         emissionStopped = true;
-        foreach (ParticleSystem particle in particles)
+        foreach (ParticleSystem instanceRoot in instanceRoots)
         {
-            if (particle == null)
+            if (instanceRoot == null)
                 continue;
-            particle.Stop(
+            instanceRoot.Stop(
                 true,
                 ParticleSystemStopBehavior.StopEmitting);
         }
     }
 
-    void ConfigureInstance(GameObject instance, int instanceIndex)
+    ParticleSystem ConfigureInstance(GameObject instance, int instanceIndex)
     {
         foreach (Light light in instance.GetComponentsInChildren<Light>(true))
             light.enabled = instanceIndex == 0;
@@ -136,6 +144,17 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
 
             ParticleSystem.MainModule main = particle.main;
             main.stopAction = ParticleSystemStopAction.None;
+            main.prewarm = false;
+            main.playOnAwake = false;
+            main.maxParticles = Mathf.Min(
+                main.maxParticles,
+                MaximumParticlesPerSystem);
+
+            if (!ShouldEnableSystem(particle, instanceIndex))
+            {
+                particle.gameObject.SetActive(false);
+                continue;
+            }
 
             ParticleSystem.EmissionModule emission = particle.emission;
             if (emission.enabled)
@@ -152,8 +171,22 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
             if (instanceIndex != 0 && lights.enabled)
                 lights.enabled = false;
 
-            particles.Add(particle);
         }
+
+        return instance.GetComponent<ParticleSystem>();
+    }
+
+    static bool ShouldEnableSystem(
+        ParticleSystem particle,
+        int instanceIndex)
+    {
+        if (particle == null || instanceIndex == 0)
+            return particle != null;
+
+        string systemName = particle.gameObject.name;
+        return systemName != "Heat Distortion" &&
+               systemName != "Light" &&
+               systemName != "Smoke Column";
     }
 
     static uint CreateSeed(int instanceIndex, int particleIndex)

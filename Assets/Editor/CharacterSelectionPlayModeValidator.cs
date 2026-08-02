@@ -304,6 +304,8 @@ public static class CharacterSelectionPlayModeValidator
             !locomotion.HasValidRollClips ||
             locomotion.HasValidAttackClips ||
             !locomotion.HasValidRoarClip ||
+            !locomotion.HasValidUpperBodyAttackClip ||
+            !locomotion.UsesUpperBodyAttackLayer ||
             !UsesSorceressMixamoLocomotion(locomotion) ||
             fireBolt == null ||
             !fireBolt.HasValidVisuals ||
@@ -313,6 +315,9 @@ public static class CharacterSelectionPlayModeValidator
             !ContainsNamedTransform(
                 host.ActiveVisual.transform,
                 "mixamorig:Hips") ||
+            !ContainsNamedTransform(
+                host.ActiveVisual.transform,
+                "mixamorig:Spine") ||
             ContainsNamedTransform(
                 host.ActiveVisual.transform,
                 "DarkKnightSword"))
@@ -355,10 +360,15 @@ public static class CharacterSelectionPlayModeValidator
         const string castPath =
             "Assets/Characters/Sorceress/Animations/Default/" +
             "Sorceress@MagicAreaAttack2H01.fbx";
+        const string upperBodyAttackPath =
+            "Assets/Characters/Sorceress/Animations/Default/Generated/" +
+            "SorceressMagicAttack1H01_UpperBody.anim";
 
         if (locomotion.SyncProfile == null ||
             AssetDatabase.GetAssetPath(locomotion.SyncProfile) != profilePath ||
             AssetDatabase.GetAssetPath(locomotion.RoarClip) != castPath ||
+            AssetDatabase.GetAssetPath(locomotion.UpperBodyAttackClip) !=
+                upperBodyAttackPath ||
             !UsesOnlyMixamoClips(
                 locomotion.SyncProfile.WalkClips,
                 mixamoRoot) ||
