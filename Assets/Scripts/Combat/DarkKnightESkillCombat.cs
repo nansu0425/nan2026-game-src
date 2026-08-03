@@ -24,6 +24,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     [SerializeField, Min(0.05f)] float waveFallbackTravelDuration = 0.84f;
     [SerializeField, Min(0.1f)] float waveFallbackInitialRadius = 1f;
     [SerializeField, Min(1f)] float waveFallbackMaximumScale = 4f;
+    [SerializeField, Min(0f)] float waveFallbackVisualHalfWidthPerScale = 0.32f;
     [SerializeField, Min(0.05f)] float waveHalfWidth = 0.3f;
     [SerializeField, Min(0.05f)] float waveMaximumSweepStep = 0.35f;
     [SerializeField, Min(0f)] float waveDamage = 24f;
@@ -70,6 +71,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     float waveTravelDuration;
     float waveInitialRadius;
     float waveMaximumScale;
+    float waveVisualHalfWidthPerScale;
     float previousWaveProgress;
     float shockwaveStartedAt;
     float previousShockwaveRadius;
@@ -199,6 +201,12 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
             ? groundSlashVfx.SlashMaximumScale
             : waveFallbackMaximumScale;
         waveMaximumScale = Mathf.Max(1f, waveMaximumScale);
+        waveVisualHalfWidthPerScale = groundSlashVfx != null
+            ? groundSlashVfx.SlashVisualHalfWidthPerScale
+            : waveFallbackVisualHalfWidthPerScale;
+        waveVisualHalfWidthPerScale = Mathf.Max(
+            0f,
+            waveVisualHalfWidthPerScale);
         waveActive = true;
         waveStartedAt = Time.time;
         previousWaveProgress = 0f;
@@ -255,10 +263,12 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
                 waveInitialRadius *
                 Mathf.Lerp(1f, waveMaximumScale, progress);
             float halfHeight = Mathf.Max(0.15f, radius);
+            float visualHalfWidth =
+                radius * waveVisualHalfWidthPerScale;
             Vector3 halfExtents = new(
                 radius,
                 halfHeight,
-                Mathf.Max(0.05f, waveHalfWidth));
+                Mathf.Max(0.05f, waveHalfWidth, visualHalfWidth));
             for (int waveIndex = 0;
                  waveIndex < activeWaveCount;
                  waveIndex++)

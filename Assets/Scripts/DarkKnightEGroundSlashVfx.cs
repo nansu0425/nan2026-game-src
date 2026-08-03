@@ -12,6 +12,9 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
 {
     const float InnerWaveAngle = 12f;
     const float OuterWaveAngle = 24f;
+    const float SlashTextureAspect = 941f / 1672f;
+    const float SlashBottomRadiusRatio = -0.08f;
+    const float SlashTopRadiusRatio = 1.05f;
     const string DepthMaskShaderResourcePath =
         "VFX/GroundImpact/Dark/DarkECrevasseDepthMask";
     const string InteriorShaderResourcePath =
@@ -198,6 +201,11 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
     public float TravelDistance => travelDistance;
     public float TravelDuration => travelDuration;
     public float SlashMaximumScale => slashMaximumScale;
+    public float SlashVisualHalfWidthPerScale =>
+        (SlashTopRadiusRatio - SlashBottomRadiusRatio) *
+        SlashTextureAspect *
+        0.5f *
+        Mathf.Max(0.1f, slashRadius);
     public float LastSpawnTravelEndRatio => lastSpawnTravelEndRatio;
     public float LastSpawnInitialSlashSize => lastSpawnInitialSlashSize;
     public int LastCastWaveCount => lastCastWaveCount;
@@ -748,12 +756,11 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
     {
         // The silhouette now comes entirely from the texture alpha. This
         // is a plain vertical card with no curved or extruded geometry.
-        const float TextureAspect = 941f / 1672f;
-        float bottom = -0.08f * slashRadius;
-        float top = 1.05f * slashRadius;
+        float bottom = SlashBottomRadiusRatio * slashRadius;
+        float top = SlashTopRadiusRatio * slashRadius;
         float halfWidth =
             (top - bottom) *
-            TextureAspect *
+            SlashTextureAspect *
             0.5f;
         Vector3[] vertices =
         {
