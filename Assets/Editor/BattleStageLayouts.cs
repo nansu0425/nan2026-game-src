@@ -404,6 +404,66 @@ public static class BattleStageLayouts
         return crest + PalisadeInnerHalf;
     }
 
+    // ---- 성 안쪽 둘레 — 실내 석벽 --------------------------------------------
+
+    /// <summary>
+    /// <c>SM_Wall1VerVBarsBricks</c> 실측 — 두께 0.39m · 높이 4.07m · 길이 4.05m.
+    /// pivot 이 <b>−Z 끝·밑동</b>이고 +Z 로 뻗으므로 담류의 공통 축이다
+    /// (<c>AddFenceRun</c> 을 그대로 쓴다).
+    ///
+    /// <para><b>두께가 −X 쪽으로 치우쳐 있다</b>(pivot 에서 안쪽 0.335m · 바깥 0.055m).
+    /// yaw 를 담류 식으로 잡으면 그 두께가 폴리곤 <b>안쪽</b>으로 들어오는데, 경계 greybox
+    /// 박스(두께 1m)가 이미 그만큼을 차지하고 있어 플레이어가 벽에 파묻힐 일은 없다.</para>
+    /// </summary>
+    public const float KeepWallHeight = 4.07f;
+
+    public const float KeepWallLength = 4.05f;
+
+    /// <summary>pivot 에서 <b>바깥</b> 면까지. 규칙 ⑨-b 가 지면 여유를 이 값으로 본다.</summary>
+    public const float KeepWallOuterHalf = 0.4f;
+
+    /// <summary>
+    /// 실내 석벽을 세울 최소 변 길이. 한 장(4.05m)이 들어갈 만큼이다 —
+    /// <see cref="MinRampartRun"/>(8m)보다 훨씬 짧아도 되는 이유는 성벽 한 장이 14.23m 인
+    /// 반면 이쪽은 4.05m 라, 같은 "한 장이 찌그러지지 않을 길이"가 그만큼 작아서다.
+    ///
+    /// <para><b>이 값이 방을 가능하게 한다.</b> 방을 통로로 이으려면 폴리곤에 6m 짜리 변이
+    /// 잔뜩 생기는데(문 옆 벽 조각), 성벽 하한 8m 로는 그런 변을 만들 수가 없다.</para>
+    /// </summary>
+    public const float MinKeepWallRun = 4f;
+
+    /// <summary>
+    /// 이 변의 실내 석벽이 <b>지면 위로 얼마나 서는가.</b>
+    ///
+    /// <para><b>카메라 쪽 변에서는 1.2m 로 주저앉는다 — 그리고 그것이 이 종류의 핵심이다.</b>
+    /// 성벽은 높이를 지키고 뒤로 <b>밀어서</b> 가림을 피하지만(<see cref="RampartOffset"/>),
+    /// 방을 통로로 이은 폴리곤에서는 그 수를 쓸 수 없다 — 6m 짜리 변을 4m 씩 밀면 이웃한
+    /// 변의 밀린 직선끼리 교점이 뒤집혀 폴리곤이 자기를 가로지른다.</para>
+    ///
+    /// <para>대신 <b>보이는 벽을 카메라 반대쪽(북·서)에만 둔다.</b> 그쪽은
+    /// <see cref="SightSlopeTowardFace"/> 가 0 을 주므로 아무리 높아도 가릴 수 없고, 방마다
+    /// 북·서 벽이 배경이 되어 "방 안에 있다"를 만든다. 카메라 쪽(남·동)은 어디에 놓아도
+    /// 안전한 유일한 높이대인 1.2m 로 낮춰 <b>막는 선만</b> 보이게 한다 — 참고한 화면
+    /// (Path of Exile 2 의 실내)도 정확히 이 구성이라 방의 남동쪽은 어둠으로 잘려 있다.</para>
+    /// </summary>
+    public static float KeepWallReveal(Wall wall)
+    {
+        return SightSlopeTowardFace(-wall.Outward) > 0.0001f
+            ? CoverHeight
+            : KeepWallHeight;
+    }
+
+    /// <summary>
+    /// 실내 석벽 한 변을 만든다. <b>높이를 사람이 적지 않는다</b> — 카메라 쪽인지가 높이를
+    /// 정하는데(<see cref="KeepWallReveal"/>) 그 판단은 변의 방향에서 기계적으로 나오므로,
+    /// 손으로 적게 두면 44 변 중 하나를 틀려도 눈에 띄지 않는다.
+    /// </summary>
+    public static Wall Keep(Vector2 a, Vector2 b)
+    {
+        Wall probe = new(a, b, WallHeight, WallKind.KeepWall);
+        return new Wall(a, b, KeepWallReveal(probe), WallKind.KeepWall);
+    }
+
     /// <summary>
     /// 이 변의 드레싱을 경계선에서 바깥으로 얼마나 미는가. <b>드레싱과 검증이 같은 수를
     /// 쓰게 하는 단일 출처</b>다 — 예전에 이격을 두 곳에서 따로 계산했다가 규칙 ⑨-b 가
@@ -416,6 +476,12 @@ public static class BattleStageLayouts
             case WallKind.Rampart: return RampartOffset(wall);
             case WallKind.Crag: return CragOffset(wall);
             case WallKind.Palisade: return PalisadeOffset(wall);
+
+            // KeepWall — <b>밀지 않는다.</b> 가림은 미는 대신 카메라 쪽 변을 1.2m 로
+            // 낮춰서 푼다(KeepWallReveal). 방을 통로로 이은 폴리곤은 6m 짜리 변이 많아
+            // 미는 순간 이웃 변의 교점이 뒤집힌다.
+            case WallKind.KeepWall: return 0f;
+
             default: return 0f;   // Railing — 낭떠러지 가장자리라 밀면 뜻이 흐려진다.
         }
     }
@@ -434,6 +500,8 @@ public static class BattleStageLayouts
                 return CragOffset(wall) + CragPush(wall) + CragHalfWidth;
             case WallKind.Palisade:
                 return PalisadeOffset(wall) + PalisadeOuterHalf;
+            case WallKind.KeepWall:
+                return KeepWallOuterHalf;
             default:
                 return 0f;
         }
@@ -447,6 +515,7 @@ public static class BattleStageLayouts
             case WallKind.Rampart: return MinRampartRun;
             case WallKind.Crag: return MinCragRun;
             case WallKind.Palisade: return MinCragRun;
+            case WallKind.KeepWall: return MinKeepWallRun;
             default: return 0f;   // Railing — 짧아도 타일이 자연스럽게 줄어든다.
         }
     }
@@ -514,6 +583,24 @@ public static class BattleStageLayouts
         /// "우리가 세운 것"으로 안 읽힌다.</para>
         /// </summary>
         Palisade,
+
+        /// <summary>
+        /// 성 <b>안쪽</b>의 석벽(<c>SM_Wall1VerVBarsBricks</c>). 지붕 아래의 방을 두르는 벽이라
+        /// 성벽과 뜻이 다르다 — 성벽은 "여기까지가 성이다"를 밖에다 말하지만, 이쪽은
+        /// <b>"여기가 방이다"를 안에다 말한다.</b> 그래서 총안도 순찰로도 없고, 높이도 성벽
+        /// (5.85m)의 3분의 2 다.
+        ///
+        /// <para><b>다른 종류와 결정적으로 다른 점: 카메라 쪽 변에서 스스로 주저앉는다.</b>
+        /// 나머지 종류는 높이를 지키고 뒤로 밀어 가림을 피하는데, 실내는 방을 통로로 잇느라
+        /// 폴리곤에 6m 짜리 변이 잔뜩 생겨 미는 수를 쓸 수가 없다(밀린 직선끼리의 교점이
+        /// 뒤집힌다). 대신 <see cref="KeepWallReveal"/> 이 변의 방향만 보고 4.07m 와 1.2m 를
+        /// 가른다 — <b>보이는 벽은 북·서에만, 남·동은 막는 선만.</b></para>
+        ///
+        /// <para>그 결과가 참고 화면(Path of Exile 2 의 실내)과 같은 구성이다: 방의 북서쪽
+        /// 벽이 배경으로 서고 남동쪽은 어둠으로 잘려 나간다. 쿼터뷰에서 실내를 만드는
+        /// 방법이 사실상 이것뿐이다 — 사면을 다 세우면 플레이어가 자기 방 벽 뒤로 사라진다.</para>
+        /// </summary>
+        KeepWall,
     }
 
     public readonly struct Wall
@@ -707,6 +794,22 @@ public static class BattleStageLayouts
         /// 맡는다.
         /// </summary>
         Thicket,
+
+        /// <summary>
+        /// 석관(<c>SM_FenceStoneSingleS</c> 를 낮게 눌러 이은 것). 성 안 <b>무덤방의 관</b>이고,
+        /// 실내에서 바닥을 채우는 주 어휘다.
+        ///
+        /// <para><b>모양만 봐서는 짐더미와 구분되지 않아 종류를 적는다.</b> 석관은 2.4×1.2m
+        /// 안팎이라 길쭉함이 2.0 배뿐이고(<c>WallAspect</c> 2.5 미만), 그대로 두면
+        /// <see cref="CoverKind.Auto"/> 가 <b>덩어리로 판정해 상자·통을 쌓는다</b> — 성 안
+        /// 무덤방에 나무 궤짝이 굴러다니게 된다. 이 열거형이 존재하는 이유(§모양만 봐서는
+        /// 알 수 없는 것)에 정확히 해당한다.</para>
+        ///
+        /// <para>새 프리팹을 들이지 않는 것이 요점이다 — 낮은 담과 <b>같은 돌기둥</b>을 쓰되
+        /// 짧게 끊으면 관이 된다. 어휘가 늘지 않으므로 같은 방에 담과 관이 함께 서도
+        /// 재질이 어긋나지 않는다.</para>
+        /// </summary>
+        Tomb,
     }
 
     public readonly struct Cover
@@ -894,12 +997,20 @@ public static class BattleStageLayouts
         new(0.21875f, 0.15625f),    // ( 3.5, 2.5) — 사격형 (다섯 자리를 쓰는 구역만)
     };
 
+    /// <summary>
+    /// 문지기 홀(①)의 배치 자리. <b>무리 전체가 방 북쪽에 선다</b> — 플레이어는 남벽 성문으로
+    /// 들어와 북을 보므로, 무리가 정면에 한 덩어리로 들어온다.
+    ///
+    /// <para>주석의 거리는 <c>PlayerStart(31, −25)</c> 로부터다. 방이 20×24m 뿐이라
+    /// <see cref="PlayerStartClearance"/>(10m)를 지키면서 벽에서 2m 를 띄울 여유가 크지
+    /// 않다 — 자리를 옮기려면 z 를 −11 위로 올리지 말 것(북벽이 −8 이다).</para>
+    /// </summary>
     static readonly Vector2[] Stage3EntrySpawns =
     {
-        new(-0.30f, 0.18f),    // 11.81m
-        new(-0.18f, 0.30f),    // 11.97m
-        new(-0.42f, 0.30f),    // 14.52m
-        new(-0.30f, 0.42f),    // 14.66m — 돌진형
+        new(-0.1875f, 0.3125f),   // (29, −11) — 14.14m
+        new(0.1875f, 0.25f),      // (35, −12) — 13.60m
+        new(-0.375f, 0.25f),      // (26, −12) — 13.93m
+        new(0.375f, 0.125f),      // (38, −14) — 13.04m · 돌진형
     };
 
     /// <summary>
@@ -1582,118 +1693,215 @@ public static class BattleStageLayouts
     // ---- 스테이지 3 — 본성 내부 ---------------------------------------------
 
     /// <summary>
-    /// <b>ㄱ자로 꺾어 들어가는 성채.</b> 남쪽 회랑을 서쪽 끝까지 걸어간 뒤 모서리에서 북으로
-    /// 꺾어 본성 앞까지 올라간다. 구역 다섯이 사슬처럼 24~26m 간격으로 이어져 있어
-    /// <b>순회 동선이 가장 짧고</b>(정사각 배치의 절반), 가장 깊은 곳이 물리적으로도 가장 먼
-    /// 곳이 된다.
+    /// <b>방 여섯을 폭 6m 통로로 잇는 성 내부.</b> 남벽 성문으로 들어와 문지기 홀 → 대회랑 →
+    /// 모서리 방 → 석관실 → 예배당을 지나 <b>보스 홀</b>에서 끝난다. 다른 두 맵과 달리
+    /// <b>한 공간이 아니다</b> — 들어서기 전에는 다음 방이 보이지 않고, 방마다 벽이 닫힌다.
     ///
-    /// <para><b>선형이지만 막다른 길은 아니다.</b> 남쪽 회랑 한가운데에 통과 불가 덩어리
-    /// (<c>Cover_InnerBlock</c>)를 두어 그 위아래로 <b>두 갈래</b>가 생긴다. 다수 적에게 몰릴 때
-    /// 빠져나갈 길이 있어야 높이차와 좁은 길이 함정이 아니라 재미가 된다(§7-3).</para>
+    /// <para><b>방을 <c>Cover</c> 로 나누지 않고 경계 폴리곤 자체를 방 모양으로 그렸다.</b>
+    /// 44 변짜리 오목 폴리곤이 방 여섯과 통로 다섯을 한 링에 담는다. 칸막이로 나누면 벽이
+    /// 두 종류(경계벽 + 칸막이)가 되고 콜라이더·NavMesh·드레싱이 각각 다른 경로를 타는데,
+    /// 폴리곤으로 그리면 <b>방 벽이 곧 경계벽</b>이라 이미 검증을 통과한 한 경로만 남는다.</para>
     ///
-    /// <para><b>서쪽 팔로 꺾어 드는 자리가 이 맵의 문턱이다.</b> 예전에는 그 팔 전체가 y=+3
-    /// 상단이라 경사로 둘로 올라갔는데, 평면이 된 지금은 <c>z=−2</c> 를 좌우 담이 막고
-    /// 가운데 10m 만 열려 있다. 모서리를 돌면서 <b>넓은 회랑에서 좁은 문으로</b> 빨려 드는
-    /// 것이 "본성 안쪽으로 한 겹 더" 를 대신한다.</para>
+    /// <para><b>보이는 벽은 북·서에만 선다</b>(<see cref="WallKind.KeepWall"/>). 카메라가 남동
+    /// 고정이라 남·동 벽을 세우면 그 앞 4.3m 의 플레이어가 자기 방 벽 뒤로 사라진다. 그래서
+    /// 남·동은 1.2m 로 낮춰 막는 선만 남기고, 방의 배경은 북·서 벽이 맡는다 — 참고 화면
+    /// (Path of Exile 2 의 실내)도 방의 남동쪽이 어둠으로 잘려 있고, 쿼터뷰에서 실내를
+    /// 만드는 방법이 사실상 이것뿐이다.</para>
     ///
-    /// <para>최심부(⑤)가 <b>북서 끝</b>이라 카메라 정반대다 — 32m 짜리
-    /// <c>SM_CastleSqareTower</c> 를 그 뒤에 세워도 절대 가리지 않고 배경 실루엣이 된다.</para>
+    /// <para><b>동선이 ㄷ자인 것은 보스 홀 때문이다.</b> ⑥ 을 ⑤ 북쪽에 일렬로 붙이면 구역
+    /// 이격 24m(규칙 ①) 때문에 맵이 북으로 24m 더 길어지는데, 동쪽으로 꺾으면 지면을
+    /// 거의 그대로 두고 방 하나가 더 들어간다. ⑥ 이 <b>26×26m 로 혼자 크고</b> 나머지가
+    /// 18×18m 인 것은 돌진·광역을 피할 자리가 필요해서이고, 마지막 방이 다른 방과 같은
+    /// 크기면 "여기가 끝"이 읽히지 않기 때문이다.</para>
+    ///
+    /// <para>포탈은 ⑥ <b>북벽 앞</b>이다 — 북쪽은 카메라 반대편이라 9.2m 짜리
+    /// <c>SM_Gate</c> 를 세워도 아무것도 가리지 않는다(스테이지 2 가 출구를 북벽에 둔 이유와
+    /// 같다).</para>
     /// </summary>
     static Layout BuildStage3()
     {
-        // 남쪽 회랑 → 서쪽 뜰 문턱이 서는 z. 옛 상단이 시작하던 자리와 같다.
-        const float innerGateZ = -2f;
+        // 경계 폴리곤 — <b>방 여섯과 통로 다섯이 이 한 링에 다 들어 있다.</b> 시계 반대
+        // 방향이고(Wall.Outward 의 전제), 남서쪽 모서리 방에서 시작해 남쪽 팔을 동진한 뒤
+        // 문지기 홀을 돌아 되짚어 온다.
+        //
+        // <b>이빨처럼 파고든 자리가 방 사이의 벽</b>이다 — 남쪽에서 올라온 이빨과 북쪽에서
+        // 내려온 이빨이 만나 폭 6m 통로만 남긴다. 방을 잇는 것이 문이 아니라 폴리곤의
+        // 잘록한 목이므로, 통로 폭을 고치려면 이빨 두 짝을 함께 옮긴다.
+        Vector2[] ring =
+        {
+            // ---- ③ 모서리 방 남벽 → ② 대회랑 (통로 x −9~−3) ----
+            new(-27f, -26f), new(-9f, -26f), new(-9f, -20f), new(-3f, -20f), new(-3f, -26f),
+
+            // ---- ② 대회랑 남벽 → ① 문지기 홀 (통로 x 15~22) ----
+            // 문지기 홀만 남으로 6m 더 나온다 — 성문과 시작점 사이의 7m 가 거기 든다.
+            new(15f, -26f), new(15f, -20f), new(22f, -20f), new(22f, -32f),
+
+            // ---- ① 문지기 홀 — 남벽에 성문이 선다(x 22~42, z −32) ----
+            new(42f, -32f), new(42f, -8f), new(22f, -8f),
+
+            // ---- 되짚어 서진: ① ↔ ② 통로 북쪽 이빨 ----
+            new(22f, -14f), new(15f, -14f), new(15f, -8f),
+
+            // ---- ② 북벽 → ② ↔ ③ 통로 북쪽 이빨 ----
+            new(-3f, -8f), new(-3f, -14f), new(-9f, -14f), new(-9f, -8f),
+
+            // ---- ③ 북벽 → ④ 석관실 (통로 x −21~−15, z −8~−2) ----
+            new(-15f, -8f), new(-15f, -2f), new(-9f, -2f),
+
+            // ---- ④ 동벽 → ⑤ 예배당 (통로 z 16~22) ----
+            new(-9f, 16f), new(-15f, 16f), new(-15f, 22f), new(-9f, 22f),
+
+            // ---- ⑤ ↔ ⑥ 통로 (z 28~34) — 여기서 동으로 꺾인다 ----
+            new(-9f, 28f), new(-3f, 28f),
+
+            // ---- ⑥ 보스 홀 (x −3~23, z 18~44) ----
+            new(-3f, 18f), new(23f, 18f), new(23f, 44f), new(-3f, 44f), new(-3f, 34f),
+
+            // ---- 통로 북쪽 면을 되짚어 ⑤ 로 ----
+            new(-9f, 34f), new(-9f, 40f), new(-27f, 40f),
+
+            // ---- ⑤ 서벽 → ④ 서벽 → ③ 서벽 (통로 서쪽 면 둘) ----
+            new(-27f, 22f), new(-21f, 22f), new(-21f, 16f), new(-27f, 16f),
+            new(-27f, -2f), new(-21f, -2f), new(-21f, -8f), new(-27f, -8f),
+        };
+
+        Wall[] walls = new Wall[ring.Length];
+        for (int i = 0; i < ring.Length; i++)
+            walls[i] = Keep(ring[i], ring[(i + 1) % ring.Length]);
 
         return new Layout
         {
             Index = 3,
             Title = "본성 내부",
 
-            // 남쪽 회랑 벽(z=−30)과 동쪽 벽(x=42)이 카메라 쪽이라 8m 씩 필요하다.
-            // 옛 값은 각각 8m 로 딱 맞아떨어져 여유가 0 이었다.
-            //
-            // 다만 지금 값을 정하는 것은 그 요건이 아니라 <b>카메라</b>다(스테이지 1 의 같은
-            // 자리 주석 참조). 경계 폴리곤 bbox x[−30, 42] · z[−30, 44] 에 카메라 도달 범위
+            // 경계 폴리곤 bbox x[−27, 42] · z[−32, 44] 에 카메라 도달 범위
             // (서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
             // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
             //
-            // <b>ㄱ자 안쪽 모서리 바깥(x −4~42, z −4~44)까지 지면이 깔린다</b> — 플레이
-            // 영역은 아니지만 남쪽 회랑에서 북을 볼 때 프레임에 들어오는 자리다.
-            TerrainMin = new Vector2(-71f, -47f),
-            TerrainMax = new Vector2(59f, 85f),
-            BaseLayer = "Cobblestone",
+            // <b>ㄷ자 안쪽(x −9~23, z −8~18)까지 지면이 깔린다</b> — 플레이 영역은 아니지만
+            // 방 안에서 북을 볼 때 프레임에 들어오는 자리다. 실내라 그쪽은 조명이 닿지
+            // 않아 어둠으로 남는다.
+            TerrainMin = new Vector2(-68f, -49f),
+            TerrainMax = new Vector2(58f, 85f),
 
-            // ㄱ자 — 남쪽 팔(z −30~−4)과 서쪽 팔(x −30~−4)이 모서리에서 만난다.
-            // 안쪽 모서리 바깥(x −4~42, z −4~44)은 플레이 영역이 아니다.
-            Walls = new[]
-            {
-                new Wall(new Vector2(-30f, -30f), new Vector2(42f, -30f)),   // 남 (카메라 뒤)
-                new Wall(new Vector2(42f, -30f), new Vector2(42f, -4f)),     // 동 (카메라 쪽)
-                new Wall(new Vector2(42f, -4f), new Vector2(-4f, -4f)),      // 남쪽 팔 북벽 (보인다)
-                new Wall(new Vector2(-4f, -4f), new Vector2(-4f, 44f)),      // 서쪽 팔 동벽 (카메라 쪽)
-                new Wall(new Vector2(-4f, 44f), new Vector2(-30f, 44f)),     // 북 (보인다)
-                new Wall(new Vector2(-30f, 44f), new Vector2(-30f, -30f)),   // 서 (보인다)
-            },
+            // <b>실내 판석.</b> 스테이지 2 와 이름을 나눈 이유가 여기서 실현된다 — 2 는
+            // 하늘 아래 안뜰이라 자갈이 맞지만, 여기는 지붕 아래라 <b>깔아 만든 바닥</b>이어야
+            // 한다(<c>BattleStageGreyboxSetup.GroundSurfaceFor</c>).
+            BaseLayer = "KeepFloor",
 
-            // <b>돌진형이 등장하고, 최심부가 물량 최대다</b>(§7-1). 돌진형은 좁은 문 쪽
-            // 구역에 둔다(§7-3 — "좁은 문의 돌진형") — 입구 칸막이(①) · 모서리 중정(③) ·
-            // 서쪽 뜰 문턱 뒤(④)가 그 자리다. 사격형은 스테이지 2 에서 이어지되 <b>엄폐물이
-            // 있는 구역</b>에만 둔다(②의 Cover_InnerBlock · ④의 Cover_WestBox ·
-            // ⑤의 Cover_KeepStatue).
+            Walls = walls,
+
+            // <b>돌진형이 등장하고, 보스 홀이 물량 최대다</b>(§7-1). 돌진형은 좁은 문 쪽
+            // 구역에 둔다(§7-3 — "좁은 문의 돌진형") — 방 구조에서는 <b>모든 구역이</b>
+            // 좁은 문 뒤이므로, 대신 <b>통로를 막 지난 자리</b>(③·④)에 배치한다.
             //
-            // <b>⑤ 가 이 판의 절정이다</b> — 보스가 없는 동안의 클라이맥스를 "엘리트 다수 +
-            // 물량 최대"로 만들라는 §6-3 에서, 엘리트(체력 5배·크기 1.3배)는 아직 없으므로
-            // <b>물량 쪽만</b> 채운다. 배치 자리 여섯을 다 쓰는 유일한 구역이고, 돌진형 둘이
-            // 번갈아 들어오는 것이 회피를 강제한다.
+            // <b>⑥ 은 보스가 설 자리다.</b> <c>EnemyDefinition.Archetype</c> 에 아직 보스가
+            // 없어서(Chaser·Shooter·Charger 셋뿐) 지금은 가장 무거운 조합으로 채워 둔다.
+            // 보스가 생기면 <b>이 편성 한 줄만</b> 갈아 끼우면 된다 — 방 크기(26×26m)와
+            // 포탈 자리가 이미 보스전 기준으로 잡혀 있다. 편성을 비우지 않는 이유는 규칙
+            // ⓪ 이 빈 구역을 막기 때문이고, 그 규칙이 옳다 — 적 없는 구역은 클리어 판정에
+            // 아무 기여도 하지 않는다.
             Zones = new[]
             {
-                // 진입 구역 — 시작점이 이 구역 안이라 자리를 따로 갖는다(규칙 ⑪).
-                // 무리가 회랑 서쪽(안쪽)에 서므로, 동쪽 끝에서 들어온 플레이어가 회랑을
-                // <b>보면서</b> 들어간다. 돌진형이 가장 뒤(14.66m)라 직선 9m 를 달릴 자리가 있다.
-                new Zone("Zone1_EntryHall", new Vector2(32f, -17f), new Vector2(16f, 16f),
+                // ① 진입 구역 — 시작점이 이 구역 안이라 자리를 따로 갖는다(규칙 ⑪).
+                //    무리가 방 <b>북쪽</b>에 서므로, 성문으로 들어와 북을 보는 플레이어가
+                //    방 전체를 <b>보면서</b> 들어간다.
+                new Zone("Zone1_GatehouseHall", new Vector2(32f, -16f), new Vector2(16f, 16f),
                     squad: new[] { Chaser, Chaser, Chaser, Charger },
                     pattern: Stage3EntrySpawns),
-                new Zone("Zone2_SouthCloister", new Vector2(6f, -17f), new Vector2(16f, 16f),
+                new Zone("Zone2_GreatCloister", new Vector2(6f, -17f), new Vector2(16f, 16f),
                     squad: new[] { Chaser, Chaser, Chaser, Shooter }),
-                new Zone("Zone3_CornerCourt", new Vector2(-18f, -17f), new Vector2(16f, 16f),
+                new Zone("Zone3_CornerChamber", new Vector2(-18f, -17f), new Vector2(16f, 16f),
                     squad: new[] { Chaser, Chaser, Chaser, Charger }),
-                new Zone("Zone4_WestCourt", new Vector2(-18f, 7f), new Vector2(16f, 16f),
+                new Zone("Zone4_TombChamber", new Vector2(-18f, 7f), new Vector2(16f, 16f),
                     squad: new[] { Chaser, Chaser, Chaser, Shooter, Charger }),
-                new Zone("Zone5_KeepPlaza", new Vector2(-18f, 31f), new Vector2(16f, 16f),
-                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Charger, Charger }),
+                new Zone("Zone5_Chapel", new Vector2(-18f, 31f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Charger }),
+                new Zone("Zone6_BossHall", new Vector2(10f, 31f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Charger, Charger, Shooter }),
             },
 
             Platforms = System.Array.Empty<Platform>(),
 
+            // <b>실내의 바닥을 채우는 것은 석관이다</b>(<see cref="CoverKind.Tomb"/>).
+            // 스테이지 1·2 의 엄폐물이 짐·수레·담이었던 자리를 여기서는 관이 대신한다 —
+            // 성 안 무덤방에 나무 궤짝이 굴러다니면 실외 야적장으로 되돌아간다.
+            //
+            // <b>전부 방 가장자리에 붙어 있다.</b> 방이 18×18m 뿐이라 가운데에 두면 배치
+            // 지점(규칙 ③ — 여유 1.2m)이나 통로 입구를 막는다. 가장자리에 붙이면 벽을
+            // 따라 걷는 길이 생겨 <b>몰렸을 때 돌아 나갈 고리</b>도 함께 만들어진다(§7-3).
             Covers = new[]
             {
-                // 남쪽 회랑을 두 갈래로 가르는 덩어리 — 이것이 이 맵의 유일한 고리다.
-                new Cover("Cover_InnerBlock", new Vector2(-6f, -18f), new Vector2(8f, 12f)),
-                // ① 입구 ↔ ② 남쪽 회랑 칸막이. 북쪽에 폭 10m 문을 남긴다.
-                new Cover("Cover_EntryDivider", new Vector2(19f, -21f), new Vector2(2.5f, 14f)),
-                // 모서리 중정의 엄폐
-                new Cover("Cover_CornerBox", new Vector2(-24f, -17f), new Vector2(3f, 3f)),
+                // ① 문지기 홀 — 관이 아니라 짐이다. 성문 안쪽은 아직 무덤방이 아니고,
+                //    "여기까지는 사람이 드나든다"가 읽혀야 다음 방의 관이 무겁게 온다.
+                new Cover("Cover_GateCrates", new Vector2(25f, -18f), new Vector2(3f, 3f)),
+                new Cover("Cover_GateArms", new Vector2(39f, -18f), new Vector2(3f, 3f)),
 
-                // 서쪽 뜰 문턱 — 옛 상단(3m)과 경사로 둘을 대신한다. 서쪽 팔의 폭
-                // (x −30~−4)을 좌우에서 막고 <b>x −23~−13 의 10m 만 연다.</b> 열린 자리를
-                // ③ ↔ ④ 를 잇는 축(x=−18)에 맞춰 동선이 문을 정면으로 지나게 했다.
-                new Cover("Cover_InnerGateWest",
-                    new Vector2(-26.5f, innerGateZ), new Vector2(7f, 2.5f)),
-                new Cover("Cover_InnerGateEast",
-                    new Vector2(-8.5f, innerGateZ), new Vector2(9f, 2.5f)),
+                // ② 대회랑 — 벽을 따라 관 셋. 회랑의 긴 축(동서)과 나란히 눕힌다.
+                new Cover("Cover_CloisterTomb1", new Vector2(0f, -13f), new Vector2(2.4f, 1.2f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_CloisterTomb2", new Vector2(13f, -13f), new Vector2(2.4f, 1.2f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_CloisterTomb3", new Vector2(0f, -24f), new Vector2(2.4f, 1.2f),
+                    kind: CoverKind.Tomb),
 
-                // 서쪽 뜰의 엄폐 — 사격형이 숨을 자리
-                new Cover("Cover_WestBox", new Vector2(-24f, 16f), new Vector2(3f, 5f)),
-                new Cover("Cover_KeepStatue", new Vector2(-10f, 26f), new Vector2(3f, 3f)),
+                // ③ 모서리 방 — 동선이 꺾이는 자리라 관을 남북으로 세워 <b>도는 축</b>을 만든다.
+                new Cover("Cover_CornerTomb1", new Vector2(-24f, -12f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_CornerTomb2", new Vector2(-11f, -24f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+
+                // ④ 석관실 — <b>이름값을 하는 방</b>이라 넷을 벽 양쪽에 두 줄로 세운다.
+                new Cover("Cover_TombA", new Vector2(-25f, 13f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_TombB", new Vector2(-25f, 8f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_TombC", new Vector2(-11f, 13f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_TombD", new Vector2(-11f, 1f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+
+                // ⑤ 예배당 — 북벽 앞의 제단 하나와 관 둘. 제단도 <b>같은 돌</b>이다
+                //    (4×2m 라 관보다 넓을 뿐) — 그 위에 동상이 선다.
+                new Cover("Cover_ChapelAltar", new Vector2(-18f, 38f), new Vector2(4f, 2f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_ChapelTomb1", new Vector2(-25f, 24f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_ChapelTomb2", new Vector2(-11f, 24f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+
+                // ⑥ 보스 홀 — <b>네 모서리에만</b> 둔다. 가운데를 20m 넘게 비워야 돌진을
+                //    옆으로 피할 자리가 생기고, 모서리의 넷이 <b>돌아 도는</b> 고리가 된다.
+                //
+                //    <b>덩어리(3×3)가 아니라 관이다.</b> 덩어리로 두면 짐더미 판정이라
+                //    상자·통이 쌓이는데, 성 가장 깊은 방에 나무 궤짝이 굴러다니면 앞의
+                //    다섯 방이 쌓아 온 무덤방의 격이 마지막에 무너진다.
+                new Cover("Cover_BossTombSW", new Vector2(0f, 21f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_BossTombNW", new Vector2(0f, 41f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_BossTombSE", new Vector2(20f, 21f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
+                new Cover("Cover_BossTombNE", new Vector2(20f, 41f), new Vector2(1.2f, 2.4f),
+                    kind: CoverKind.Tomb),
             },
 
             Ramps = System.Array.Empty<Ramp>(),
 
-            Paths = new[] { (0, 1), (1, 2), (2, 3), (3, 4) },
+            Paths = new[] { (0, 1), (1, 2), (2, 3), (3, 4), (4, 5) },
 
-            PlayerStart = new Vector3(36f, 0f, -22f),
-            PlayerStartYaw = 270f,   // 서(−X)를 본다 = 회랑 안쪽
-            Portal = new Vector3(-24f, 0f, 38f),
+            // <b>성문 안쪽 7m.</b> 스테이지 2 가 렌더 비교로 찾아 둔 자리를 그대로 옮겼다 —
+            // 문이 시작점에서 4.5m 보다 가까우면 카메라→플레이어 선분이 아치를 관통하고,
+            // 9m 보다 멀면 화면 아래로 잘려 나간다. 정남을 피해 <b>남 7m · 동 3m</b> 인 것도
+            // 같은 이유다(높은 점일수록 화면에서 왼쪽 위로 밀린다).
+            //
+            // yaw 가 북인 것이 <b>스테이지 1·2 와 이어지는 지점</b>이다 — 세 맵 모두 문을
+            // 등지고 북을 보며 시작한다.
+            PlayerStart = new Vector3(31f, 0f, -25f),
+            PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 성문을 등진 방향
+
+            // 보스 홀 북벽 앞. 북쪽은 카메라 반대편이라 문을 크게 세울 수 있다.
+            Portal = new Vector3(10f, 0f, 42f),
             PortalYaw = CameraFacingYaw,
             LootDropCount = 4,
         };
