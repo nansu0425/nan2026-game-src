@@ -352,6 +352,8 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                 Mathf.Pow(
                     Mathf.Clamp(chainDamageMultiplier, 0.1f, 1f),
                     chainIndex);
+            if (playerController != null)
+                damage = playerController.ScaleOutgoingDamage(damage);
             Vector3 hitDirection = hitPoint - strikeStart;
             current.TakeDamage(
                 damage,

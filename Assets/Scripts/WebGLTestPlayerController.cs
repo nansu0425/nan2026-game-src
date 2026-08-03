@@ -33,6 +33,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     [Header("Roar")]
     [SerializeField, Min(0)] int roarEffectFrame = 60;
 
+    [Header("Skill cooldowns")]
+    [SerializeField, Min(0f)] float qCooldown = 8f;
+    [SerializeField, Min(0f)] float eCooldown = 10f;
+
+    [Header("Debug")]
+    [SerializeField] bool hideDebugHud;
+
     [Header("Mouse Aim")]
     [SerializeField] float maxUpperBodyAimYaw = 75f;
     [SerializeField] float upperBodyAimBlendSpeed = 8f;
@@ -80,6 +87,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     SorceressIceNovaSkill sorceressIceNova;
     GameFlowController gameFlow;
     PlayerHealth playerHealth;
+    PlayerAugmentStats augmentStats;
     Vector3 smoothedCameraFocusPoint;
     Vector3 cameraVelocity;
     Vector3 aimDirection;
@@ -105,6 +113,12 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     float rollElapsed;
     float activeRollDuration;
     float rollCooldownRemaining;
+    float qCooldownRemaining;
+    float eCooldownRemaining;
+    float moveSpeedMultiplier = 1f;
+    float damageMultiplier = 1f;
+    float attackSpeedMultiplier = 1f;
+    float skillCooldownMultiplier = 1f;
     float bufferedActionExpiresAtUnscaled;
     bool locomotionMoving;
     bool isRolling;
@@ -226,6 +240,29 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             : 0f;
     public float RollDistance => Mathf.Max(0f, rollDistance);
     public float RollCooldownRemaining => rollCooldownRemaining;
+    public float BaseQCooldown => Mathf.Max(0f, qCooldown);
+    public float BaseECooldown => Mathf.Max(0f, eCooldown);
+    public float QCooldownDuration => BaseQCooldown * skillCooldownMultiplier;
+    public float ECooldownDuration => BaseECooldown * skillCooldownMultiplier;
+    public float QCooldownRemaining => qCooldownRemaining;
+    public float ECooldownRemaining => eCooldownRemaining;
+    public float QCooldownNormalized => QCooldownDuration > 0f
+        ? Mathf.Clamp01(qCooldownRemaining / QCooldownDuration)
+        : 0f;
+    public float ECooldownNormalized => ECooldownDuration > 0f
+        ? Mathf.Clamp01(eCooldownRemaining / ECooldownDuration)
+        : 0f;
+    public bool IsQReady => qCooldownRemaining <= 0f;
+    public bool IsEReady => eCooldownRemaining <= 0f;
+    public float BaseMoveSpeed => Mathf.Max(0f, moveSpeed);
+    public float BaseRunSpeed => Mathf.Max(0f, runSpeed);
+    public float EffectiveMoveSpeed => BaseMoveSpeed * moveSpeedMultiplier;
+    public float EffectiveRunSpeed => BaseRunSpeed * moveSpeedMultiplier;
+    public float MoveSpeedMultiplier => moveSpeedMultiplier;
+    public float DamageMultiplier => damageMultiplier;
+    public float AttackSpeedMultiplier => attackSpeedMultiplier;
+    public float ScaleOutgoingDamage(float baseDamage) =>
+        Mathf.Max(0f, baseDamage) * damageMultiplier;
     public MannyMarkerSyncedLocomotion MarkerSyncedLocomotion =>
         markerSyncedLocomotion;
     public bool HasBufferedAction =>
@@ -302,6 +339,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         markerSyncedLocomotion?.ClearProceduralBodyInput();
         animator = targetAnimator;
         CacheMarkerSyncedLocomotion();
+        markerSyncedLocomotion?.SetActionSpeedMultiplier(
+            attackSpeedMultiplier);
         CacheCharacterCombat();
         markerSyncedLocomotion?.ClearProceduralBodyInput();
     }
@@ -405,20 +444,36 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (gameFlow == null)
             gameFlow = FindFirstObjectByType<GameFlowController>();
         if (gameFlow != null)
+        {
             gameFlow.StateChanged += OnGameStateChanged;
+            gameFlow.StageStarted += OnStageStarted;
+        }
 
         if (playerHealth == null)
             playerHealth = GetComponent<PlayerHealth>();
         if (playerHealth != null)
             playerHealth.HealthChanged += OnPlayerHealthChanged;
+
+        if (augmentStats == null)
+            augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
+        if (augmentStats != null)
+        {
+            augmentStats.Changed += ApplyAugmentStats;
+            ApplyAugmentStats();
+        }
     }
 
     void OnDisable()
     {
         if (gameFlow != null)
+        {
             gameFlow.StateChanged -= OnGameStateChanged;
+            gameFlow.StageStarted -= OnStageStarted;
+        }
         if (playerHealth != null)
             playerHealth.HealthChanged -= OnPlayerHealthChanged;
+        if (augmentStats != null)
+            augmentStats.Changed -= ApplyAugmentStats;
 
         markerSyncedLocomotion?.CancelFullBodyAction();
         markerSyncedLocomotion?.ClearProceduralBodyInput();
@@ -442,6 +497,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void Update()
     {
+        qCooldownRemaining = Mathf.Max(
+            0f,
+            qCooldownRemaining - Time.deltaTime);
+        eCooldownRemaining = Mathf.Max(
+            0f,
+            eCooldownRemaining - Time.deltaTime);
+
         bool gameplayInputAllowed = IsGameplayInputAllowed();
         smoothedDeltaTime = Mathf.Lerp(
             smoothedDeltaTime <= 0f
@@ -510,7 +572,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 ? markerSyncedLocomotion.WorldMovementDistanceScale
                 : 1f;
         float targetSpeed =
-            (running ? runSpeed : moveSpeed) *
+            (running ? EffectiveRunSpeed : EffectiveMoveSpeed) *
             locomotionDistanceScale;
         Vector3 targetPlanarVelocity =
             desiredMoveDirection * targetSpeed;
@@ -820,6 +882,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         Vector3 requestedAimDirection,
         Vector3 requestedAimWorldPoint)
     {
+        if (attackIndex == 2 && !IsEReady)
+            return false;
+
         if (isRolling ||
             isAttacking ||
             isRoaring ||
@@ -888,12 +953,15 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         planarVelocity = Vector3.zero;
         actualPlanarVelocity = Vector3.zero;
         AttackStarted?.Invoke(attackIndex);
+        if (attackIndex == 2)
+            eCooldownRemaining = ECooldownDuration;
         return true;
     }
 
     bool TryPerformRoar()
     {
-        if (isRolling ||
+        if (!IsQReady ||
+            isRolling ||
             isAttacking ||
             isRoaring ||
             !HasGroundContact ||
@@ -922,6 +990,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         bufferedAttackRootMotionDelta = Vector3.zero;
         roarEffectPending = true;
         RoarStarted?.Invoke();
+        qCooldownRemaining = QCooldownDuration;
         return true;
     }
 
@@ -1158,6 +1227,43 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         }
     }
 
+    void OnStageStarted(int _)
+    {
+        qCooldownRemaining = 0f;
+        eCooldownRemaining = 0f;
+    }
+
+    void ApplyAugmentStats()
+    {
+        float previousCooldownMultiplier = skillCooldownMultiplier;
+        moveSpeedMultiplier = augmentStats != null
+            ? augmentStats.MoveSpeedMultiplier
+            : 1f;
+        damageMultiplier = augmentStats != null
+            ? augmentStats.DamageMultiplier
+            : 1f;
+        attackSpeedMultiplier = augmentStats != null
+            ? augmentStats.AttackSpeedMultiplier
+            : 1f;
+        skillCooldownMultiplier = augmentStats != null
+            ? augmentStats.SkillCooldownMultiplier
+            : 1f;
+
+        if (previousCooldownMultiplier > 0f &&
+            !Mathf.Approximately(
+                previousCooldownMultiplier,
+                skillCooldownMultiplier))
+        {
+            float ratio =
+                skillCooldownMultiplier / previousCooldownMultiplier;
+            qCooldownRemaining *= ratio;
+            eCooldownRemaining *= ratio;
+        }
+
+        markerSyncedLocomotion?.SetActionSpeedMultiplier(
+            attackSpeedMultiplier);
+    }
+
     void OnPlayerHealthChanged(float current, float _)
     {
         if (current <= 0f)
@@ -1251,7 +1357,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             Mathf.Max(locomotionDistanceScale, 0.01f);
         float blendMagnitude =
             Mathf.Clamp01(
-                animationSpeed / Mathf.Max(runSpeed, 0.001f));
+                animationSpeed /
+                Mathf.Max(EffectiveRunSpeed, 0.001f));
         Vector2 targetLocalMove = Vector2.zero;
         float targetDirection = 0f;
         if (currentSpeed > 0.001f)
@@ -1276,7 +1383,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         currentGroundSpeed = Mathf.Clamp(
             animationSpeed * 100f,
             0f,
-            600f);
+            Mathf.Max(EffectiveRunSpeed * 100f, 1f));
         animator.SetFloat(
             DirectionParameter,
             currentLocomotionDirectionAngle);
@@ -1807,14 +1914,21 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void OnGUI()
     {
-        if (externalInputBlocked)
+        if (hideDebugHud ||
+            externalInputBlocked ||
+            !IsGameplayInputAllowed())
             return;
 
         EnsureGuiStyles();
 
         const float panelWidth = 330f;
         const float panelHeight = 174f;
-        Rect panel = new(16f, 16f, panelWidth, panelHeight);
+        float hudScale = Mathf.Max(0.5f, Screen.width / 1920f);
+        float bottomClearance = 122f * hudScale;
+        float panelY = Mathf.Max(
+            16f,
+            Screen.height - panelHeight - bottomClearance);
+        Rect panel = new(16f, panelY, panelWidth, panelHeight);
 
         Color previousColor = GUI.color;
         GUI.color =
@@ -1823,24 +1937,24 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         GUI.color = previousColor;
 
         GUI.Label(
-            new Rect(30f, 26f, 290f, 26f),
-            "WEBGL QUALITY TEST",
+            new Rect(30f, panelY + 10f, 290f, 26f),
+            "WEBGL 성능 정보",
             titleStyle);
         GUI.Label(
-            new Rect(30f, 55f, 290f, 24f),
-            "Move: WASD / Arrows   Aim: Mouse",
+            new Rect(30f, panelY + 39f, 290f, 24f),
+            "이동: WASD / 방향키   조준: 마우스",
             labelStyle);
         GUI.Label(
-            new Rect(30f, 78f, 290f, 24f),
-            "Roll: WASD + Space   Run: Shift",
+            new Rect(30f, panelY + 62f, 290f, 24f),
+            "회피: WASD + Space   달리기: Shift",
             labelStyle);
         GUI.Label(
-            new Rect(30f, 101f, 290f, 24f),
-            "Attack: LMB Combo3   RMB Combo5",
+            new Rect(30f, panelY + 85f, 290f, 24f),
+            "공격: 좌클릭 약공격   우클릭 강공격",
             labelStyle);
         GUI.Label(
-            new Rect(30f, 124f, 290f, 24f),
-            "Skill: Q Roar   E Jump",
+            new Rect(30f, panelY + 108f, 290f, 24f),
+            "스킬: Q 기절   E 내려찍기",
             labelStyle);
 
         float fps =
@@ -1858,10 +1972,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 : $"{Screen.width} x {Screen.height}";
         string status =
             $"{resolution}   " +
-            $"{fps:0} FPS   Quality: " +
+            $"{fps:0} FPS   품질: " +
             $"{QualitySettings.names[QualitySettings.GetQualityLevel()]}";
         GUI.Label(
-            new Rect(30f, 147f, 390f, 24f),
+            new Rect(30f, panelY + 131f, 390f, 24f),
             status,
             labelStyle);
     }
@@ -1873,6 +1987,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         titleStyle = new GUIStyle(GUI.skin.label)
         {
+            font = RuntimeUiFont.Get(),
             fontSize = 18,
             fontStyle = FontStyle.Bold
         };
@@ -1881,6 +1996,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         labelStyle = new GUIStyle(GUI.skin.label)
         {
+            font = RuntimeUiFont.Get(),
             fontSize = 14
         };
         labelStyle.normal.textColor = Color.white;

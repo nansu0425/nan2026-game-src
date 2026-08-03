@@ -61,9 +61,8 @@ public static class CharacterSelectionSetup
         CharacterDefinition warrior = CreateOrUpdateDefinition(
             "Character_Warrior.asset",
             PlayerCharacterId.Warrior,
-            "Warrior",
-            "Heavy sword attacks, blood-red power, and " +
-            "ground-shattering impact.",
+            "기사",
+            "대검 공격과 핏빛 힘으로 지면을 뒤흔드는 전사입니다.",
             new Color(0.9f, 0.16f, 0.08f, 1f),
             true,
             warriorVisualPrefab,
@@ -71,8 +70,8 @@ public static class CharacterSelectionSetup
         CharacterDefinition sorceress = CreateOrUpdateDefinition(
             "Character_Sorceress.asset",
             PlayerCharacterId.Sorceress,
-            "Sorceress",
-            "Elemental projectiles, chain spells, and battlefield control.",
+            "마법사",
+            "원소 투사체와 연쇄 주문으로 전장을 장악합니다.",
             new Color(0.48f, 0.38f, 1f, 1f),
             true,
             sorceressVisualPrefab,
@@ -80,8 +79,8 @@ public static class CharacterSelectionSetup
         CharacterDefinition ranger = CreateOrUpdateDefinition(
             "Character_Ranger.asset",
             PlayerCharacterId.Ranger,
-            "Ranger",
-            "Fast ranged attacks, precision shots, and area denial.",
+            "레인저",
+            "빠른 원거리 공격과 정밀 사격으로 적의 접근을 막습니다.",
             new Color(0.2f, 0.78f, 0.35f, 1f),
             false,
             null,
@@ -89,8 +88,8 @@ public static class CharacterSelectionSetup
         CharacterDefinition monk = CreateOrUpdateDefinition(
             "Character_Monk.asset",
             PlayerCharacterId.Monk,
-            "Monk",
-            "Rapid combos, elemental marks, and resonating strikes.",
+            "수도승",
+            "빠른 연계 공격과 원소 표식, 공명 타격을 사용합니다.",
             new Color(0.18f, 0.78f, 0.94f, 1f),
             false,
             null,

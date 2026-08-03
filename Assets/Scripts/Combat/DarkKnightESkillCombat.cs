@@ -12,6 +12,8 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
 {
     const int SkillAttackIndex = 2;
     const int HitBufferSize = 64;
+    const float InnerWaveAngle = 12f;
+    const float OuterWaveAngle = 24f;
 
     [Header("E animation impact")]
     [SerializeField, Min(1f)] float skillFrameRate = 30f;
@@ -45,13 +47,15 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
         new(1f, 0.78f, 0.12f, 1f);
 
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
-    readonly HashSet<EnemyHealth> waveHitEnemies = new();
+    readonly HashSet<int> waveHitTargetIds = new();
     readonly HashSet<EnemyHealth> shockwaveHitEnemies = new();
+    readonly Vector3[] activeWaveForwards = new Vector3[5];
 
     MannyMarkerSyncedLocomotion attackSource;
     WebGLTestPlayerController playerController;
     DarkKnightGroundScorchVfx groundScorchVfx;
     DarkKnightEGroundSlashVfx groundSlashVfx;
+    PlayerAugmentStats augmentStats;
     CombatArcDebugRenderer waveDebugRenderer;
     CombatArcDebugRenderer shockwaveDebugRenderer;
     bool wasSkillAttacking;
@@ -70,11 +74,16 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     float shockwaveStartedAt;
     float previousShockwaveRadius;
     float waveDebugUntil;
+    int activeWaveCount = 1;
+    int lastTriggeredWaveCount = 1;
 
     /// <summary>
     /// E 도약 공격이 실제로 지면을 내려찍는 프레임에 발행된다.
     /// </summary>
     public event Action ImpactTriggered;
+
+    public int ActiveWaveCount => activeWaveCount;
+    public int LastTriggeredWaveCount => lastTriggeredWaveCount;
 
     float ImpactTime => impactFrame / Mathf.Max(skillFrameRate, 1f);
 
@@ -117,6 +126,8 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
             groundScorchVfx = GetComponent<DarkKnightGroundScorchVfx>();
         if (groundSlashVfx == null)
             groundSlashVfx = GetComponent<DarkKnightEGroundSlashVfx>();
+        if (augmentStats == null)
+            augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
     }
 
     void UpdateImpactTrigger()
@@ -128,8 +139,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
             attackSource.IsAttacking &&
             attackSource.CurrentAttackIndex == SkillAttackIndex;
         float elapsed = isSkillAttack
-            ? attackSource.AttackNormalizedTime *
-              attackSource.CurrentAttackDuration
+            ? attackSource.CurrentAttackSourceTime
             : 0f;
         bool restarted = isSkillAttack &&
             (!wasSkillAttacking || elapsed + 0.0001f < previousSkillElapsed);
@@ -156,6 +166,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
         if (impactForward.sqrMagnitude <= 0.0001f)
             impactForward = Vector3.forward;
         impactForward.Normalize();
+        ConfigureWaveDirections();
 
         impactOrigin = groundScorchVfx != null &&
             groundScorchVfx.SpawnCount > 0
@@ -163,7 +174,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
                 : playerController.transform.position + impactForward * 0.6f;
         impactOrigin.y += 0.04f;
 
-        waveHitEnemies.Clear();
+        waveHitTargetIds.Clear();
         shockwaveHitEnemies.Clear();
 
         float travelEndRatio = groundSlashVfx != null
@@ -229,10 +240,6 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
             Mathf.CeilToInt(
                 distanceDelta /
                 Mathf.Max(waveMaximumSweepStep, 0.05f)));
-        Quaternion queryRotation =
-            Quaternion.LookRotation(impactForward, Vector3.up) *
-            Quaternion.Euler(0f, 90f, 0f);
-
         for (int step = 0; step <= stepCount; step++)
         {
             float interpolation = step / (float)stepCount;
@@ -252,21 +259,35 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
                 radius,
                 halfHeight,
                 Mathf.Max(0.05f, waveHalfWidth));
-            Vector3 queryCenter =
-                impactOrigin +
-                impactForward * distance;
-
-            ApplyWaveBoxDamage(
-                queryCenter,
-                halfExtents,
-                queryRotation);
-
-            if (step == stepCount)
+            for (int waveIndex = 0;
+                 waveIndex < activeWaveCount;
+                 waveIndex++)
             {
-                ShowWaveDebug(
+                Vector3 waveForward = activeWaveForwards[waveIndex];
+                Quaternion queryRotation =
+                    Quaternion.LookRotation(waveForward, Vector3.up) *
+                    Quaternion.Euler(0f, 90f, 0f);
+                Vector3 queryCenter =
+                    impactOrigin + waveForward * distance;
+                float laneDamageMultiplier = waveIndex == 0
+                    ? 1f
+                    : augmentStats != null
+                        ? augmentStats.EAuxiliaryWaveDamageMultiplier
+                        : 0.65f;
+
+                ApplyWaveBoxDamage(
                     queryCenter,
                     halfExtents,
-                    queryRotation);
+                    queryRotation,
+                    laneDamageMultiplier);
+
+                if (step == stepCount && waveIndex == 0)
+                {
+                    ShowWaveDebug(
+                        queryCenter,
+                        halfExtents,
+                        queryRotation);
+                }
             }
         }
     }
@@ -274,7 +295,8 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     void ApplyWaveBoxDamage(
         Vector3 center,
         Vector3 halfExtents,
-        Quaternion rotation)
+        Quaternion rotation,
+        float laneDamageMultiplier)
     {
         int hitCount = Physics.OverlapBoxNonAlloc(
             center,
@@ -293,14 +315,23 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
 
             EnemyHealth enemy =
                 candidate.GetComponentInParent<EnemyHealth>();
-            if (enemy == null || !waveHitEnemies.Add(enemy))
+            if (enemy == null)
+                continue;
+
+            EnemyController logicalEnemy =
+                enemy.GetComponentInParent<EnemyController>();
+            int targetId = logicalEnemy != null
+                ? logicalEnemy.GetInstanceID()
+                : enemy.GetInstanceID();
+            if (!waveHitTargetIds.Add(targetId))
                 continue;
 
             // 광역기는 모든 적에게 같은 기준점(파동 중심)을 넘긴다 — 그대로 두면
             // 여러 마리를 때려도 타격 이펙트가 전부 한 점에서 튄다. 각자 맞은
             // 자리와, 파동이 나아간 방향을 함께 넘긴다.
             enemy.TakeDamage(
-                waveDamage,
+                playerController.ScaleOutgoingDamage(
+                    waveDamage * laneDamageMultiplier),
                 new DamageInfo(
                     playerController.gameObject,
                     center,
@@ -313,6 +344,32 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
     {
         progress = Mathf.Clamp01(progress);
         return progress * progress * (3f - 2f * progress);
+    }
+
+    void ConfigureWaveDirections()
+    {
+        activeWaveCount = augmentStats != null
+            ? Mathf.Clamp(augmentStats.EWaveCount, 1, 5)
+            : 1;
+        lastTriggeredWaveCount = activeWaveCount;
+        activeWaveForwards[0] = impactForward;
+
+        if (activeWaveCount >= 3)
+        {
+            activeWaveForwards[1] = RotateForward(-InnerWaveAngle);
+            activeWaveForwards[2] = RotateForward(InnerWaveAngle);
+        }
+        if (activeWaveCount >= 5)
+        {
+            activeWaveForwards[3] = RotateForward(-OuterWaveAngle);
+            activeWaveForwards[4] = RotateForward(OuterWaveAngle);
+        }
+    }
+
+    Vector3 RotateForward(float angle)
+    {
+        return (Quaternion.AngleAxis(angle, Vector3.up) * impactForward)
+            .normalized;
     }
 
     void UpdateShockwave()
@@ -382,7 +439,7 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
             // 충격파는 원점에서 바깥으로 퍼지므로 그 방향이 곧 타격 방향이다.
             // offset 은 위에서 이미 원점 → 표면점으로 구해 둔 것을 재사용한다.
             enemy.TakeDamage(
-                shockwaveDamage,
+                playerController.ScaleOutgoingDamage(shockwaveDamage),
                 new DamageInfo(
                     playerController.gameObject,
                     impactOrigin,

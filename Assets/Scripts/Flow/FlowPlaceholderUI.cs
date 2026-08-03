@@ -62,6 +62,15 @@ public sealed class FlowPlaceholderUI : MonoBehaviour
             GameFlowController current = flow != null
                 ? flow
                 : GetComponent<GameFlowController>();
+            TitleScreen titleScreen =
+                FindFirstObjectByType<TitleScreen>(FindObjectsInactive.Include);
+            if (titleScreen != null && titleScreen.IsVisible)
+                return false;
+            CharacterSelectionScreen characterSelection =
+                FindFirstObjectByType<CharacterSelectionScreen>(
+                    FindObjectsInactive.Include);
+            if (characterSelection != null && characterSelection.IsVisible)
+                return false;
             return showBattleButtons ||
                    current == null ||
                    current.State != GameState.Battle;
@@ -118,29 +127,29 @@ public sealed class FlowPlaceholderUI : MonoBehaviour
         switch (flow.State)
         {
             case GameState.Title:
-                if (Button("START"))
+                if (Button("시작"))
                     flow.StartGame();
                 break;
 
             case GameState.Battle:
-                if (Button("PICK UP LOOT"))
+                if (Button("전리품 획득"))
                     flow.PickUpLoot();
-                if (Button("CLEAR STAGE"))
+                if (Button("스테이지 클리어"))
                     flow.ClearStage();
-                if (Button("DIE  (GAME OVER)"))
+                if (Button("사망  (게임 오버)"))
                     flow.FailRun();
                 break;
 
             case GameState.AugmentPick:
-                if (Button("PICK AUGMENT"))
+                if (Button("증강 선택"))
                     flow.ConfirmAugment();
                 break;
 
             case GameState.Ending:
             case GameState.GameOver:
-                if (Button("RESTART"))
+                if (Button("다시 시작"))
                     flow.Restart();
-                if (Button("BACK TO TITLE"))
+                if (Button("타이틀로 돌아가기"))
                     flow.ReturnToTitle();
                 break;
         }
@@ -164,11 +173,11 @@ public sealed class FlowPlaceholderUI : MonoBehaviour
     {
         return flow.State switch
         {
-            GameState.Title => "TITLE",
-            GameState.Battle => $"STAGE {flow.CurrentStage}",
-            GameState.AugmentPick => "AUGMENT PICK",
-            GameState.Ending => "CLEAR!",
-            GameState.GameOver => "GAME OVER",
+            GameState.Title => "타이틀",
+            GameState.Battle => $"스테이지 {flow.CurrentStage}",
+            GameState.AugmentPick => "증강 선택",
+            GameState.Ending => "클리어!",
+            GameState.GameOver => "게임 오버",
             _ => flow.State.ToString()
         };
     }
@@ -178,25 +187,25 @@ public sealed class FlowPlaceholderUI : MonoBehaviour
         switch (flow.State)
         {
             case GameState.Battle:
-                return $"stage {flow.CurrentStage} of {flow.StageCount}";
+                return $"전체 {flow.StageCount}개 중 {flow.CurrentStage} 스테이지";
 
             case GameState.AugmentPick:
                 return
                     flow.PendingAugmentReason ==
                     GameFlowController.AugmentPickReason.StageClearReward
-                        ? $"stage {flow.CurrentStage} clear reward " +
-                          $"- next: stage {flow.CurrentStage + 1}"
-                        : $"loot pickup - back to stage {flow.CurrentStage}";
+                        ? $"{flow.CurrentStage} 스테이지 클리어 보상 " +
+                          $"- 다음: {flow.CurrentStage + 1} 스테이지"
+                        : $"전리품 획득 - {flow.CurrentStage} 스테이지로 복귀";
 
             case GameState.Ending:
             case GameState.GameOver:
                 RunSummary summary = flow.Summary;
                 return
-                    $"reached {summary.ReachedStage}/{summary.StageCount}   " +
-                    $"{summary.ElapsedSeconds:0.0}s alive";
+                    $"도달 스테이지 {summary.ReachedStage}/{summary.StageCount}   " +
+                    $"생존 시간 {summary.ElapsedSeconds:0.0}초";
 
             default:
-                return "flow skeleton - no gameplay yet";
+                return "게임 흐름 확인용 임시 화면";
         }
     }
 
@@ -214,6 +223,7 @@ public sealed class FlowPlaceholderUI : MonoBehaviour
 
         titleStyle = new GUIStyle(GUI.skin.label)
         {
+            font = RuntimeUiFont.Get(),
             fontSize = 26,
             fontStyle = FontStyle.Bold,
             alignment = TextAnchor.MiddleCenter
@@ -222,6 +232,7 @@ public sealed class FlowPlaceholderUI : MonoBehaviour
 
         captionStyle = new GUIStyle(GUI.skin.label)
         {
+            font = RuntimeUiFont.Get(),
             fontSize = 14,
             alignment = TextAnchor.MiddleCenter
         };
@@ -229,6 +240,7 @@ public sealed class FlowPlaceholderUI : MonoBehaviour
 
         buttonStyle = new GUIStyle(GUI.skin.button)
         {
+            font = RuntimeUiFont.Get(),
             fontSize = 16
         };
     }

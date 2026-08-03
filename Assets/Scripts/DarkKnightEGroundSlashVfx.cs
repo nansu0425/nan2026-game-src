@@ -10,6 +10,8 @@ using UnityEngine.Rendering;
 [DefaultExecutionOrder(540)]
 public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
 {
+    const float InnerWaveAngle = 12f;
+    const float OuterWaveAngle = 24f;
     const string DepthMaskShaderResourcePath =
         "VFX/GroundImpact/Dark/DarkECrevasseDepthMask";
     const string InteriorShaderResourcePath =
@@ -132,6 +134,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
     WebGLTestPlayerController playerController;
     DarkKnightGroundScorchVfx groundScorchVfx;
     DarkKnightDarkSlashVfx darkSlashVfx;
+    PlayerAugmentStats augmentStats;
     Camera visualCamera;
 
     Transform runtimeRoot;
@@ -154,6 +157,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
     int scorchSpawnCountAtAttackStart;
     bool impactTriggered;
     int spawnCount;
+    int lastCastWaveCount = 1;
     float lastSpawnTravelEndRatio = 1f;
     float lastSpawnInitialSlashSize = 1f;
 
@@ -196,6 +200,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
     public float SlashMaximumScale => slashMaximumScale;
     public float LastSpawnTravelEndRatio => lastSpawnTravelEndRatio;
     public float LastSpawnInitialSlashSize => lastSpawnInitialSlashSize;
+    public int LastCastWaveCount => lastCastWaveCount;
 
     public int ActiveInstanceCount
     {
@@ -327,6 +332,8 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             groundScorchVfx = GetComponent<DarkKnightGroundScorchVfx>();
         if (darkSlashVfx == null)
             darkSlashVfx = GetComponent<DarkKnightDarkSlashVfx>();
+        if (augmentStats == null)
+            augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
         if (visualCamera == null)
             visualCamera = Camera.main;
     }
@@ -486,7 +493,8 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             Quaternion.identity);
         runtimeRoot.localScale = Vector3.one;
 
-        instances = new SlashInstance[maximumActiveCrevasses];
+        instances = new SlashInstance[
+            Mathf.Max(maximumActiveCrevasses, 5)];
         for (int index = 0; index < instances.Length; index++)
             instances[index] = CreateInstance(index);
 
@@ -888,8 +896,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             ? attackSource.AttackNormalizedTime
             : 0f;
         float elapsedTime = supportedAttack
-            ? normalizedTime *
-              attackSource.CurrentAttackDuration
+            ? attackSource.CurrentAttackSourceTime
             : 0f;
         bool attackRestarted =
             supportedAttack &&
@@ -936,8 +943,28 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
 
     void SpawnGroundSlash()
     {
+        int waveCount = augmentStats != null
+            ? Mathf.Clamp(augmentStats.EWaveCount, 1, 5)
+            : 1;
+        lastCastWaveCount = 0;
+
+        if (waveCount >= 5)
+        {
+            SpawnGroundSlashAtAngle(-OuterWaveAngle);
+            SpawnGroundSlashAtAngle(OuterWaveAngle);
+        }
+        if (waveCount >= 3)
+        {
+            SpawnGroundSlashAtAngle(-InnerWaveAngle);
+            SpawnGroundSlashAtAngle(InnerWaveAngle);
+        }
+        SpawnGroundSlashAtAngle(0f);
+    }
+
+    bool SpawnGroundSlashAtAngle(float angle)
+    {
         if (!runtimeReady || instances == null)
-            return;
+            return false;
 
         Vector3 forward = playerController.transform.forward;
         forward.y = 0f;
@@ -945,8 +972,10 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
             forward = transform.forward;
         forward.y = 0f;
         if (forward.sqrMagnitude <= 0.0001f)
-            return;
+            return false;
         forward.Normalize();
+        forward =
+            (Quaternion.AngleAxis(angle, Vector3.up) * forward).normalized;
 
         Vector3 probe =
             playerController.transform.position +
@@ -959,17 +988,17 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         }
 
         if (!TryProjectToGround(probe, out RaycastHit anchor))
-            return;
+            return false;
 
         Vector3 surfaceForward =
             Vector3.ProjectOnPlane(forward, anchor.normal);
         if (surfaceForward.sqrMagnitude <= 0.0001f)
-            return;
+            return false;
         surfaceForward.Normalize();
 
         SlashInstance instance = GetAvailableInstance();
         if (instance == null)
-            return;
+            return false;
 
         DeactivateInstance(instance);
         Quaternion rotation =
@@ -999,7 +1028,7 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
                 travelEndRatio))
         {
             DeactivateInstance(instance);
-            return;
+            return false;
         }
 
         instance.Origin = anchor.point;
@@ -1018,6 +1047,8 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         ApplyCrevasseProperties(instance, 0f, 0f);
         ApplySlashProperties(instance, 1f, 0f);
         UpdateSlashTransform(instance, 0f);
+        lastCastWaveCount++;
+        return true;
     }
 
     float ResolveInitialSlashSize()
