@@ -235,6 +235,7 @@ public sealed class TempStageTrigger : MonoBehaviour
         promptStyle ??= new GUIStyle(GUI.skin.label)
         {
             alignment = TextAnchor.MiddleCenter,
+            font = RuntimeUiFont.Get(),
             fontSize = 18,
             fontStyle = FontStyle.Bold,
             normal = { textColor = new Color(1f, 0.92f, 0.55f) },

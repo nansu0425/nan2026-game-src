@@ -180,6 +180,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     float activeRollDuration;
     int activeAttackIndex = -1;
     float attackElapsed;
+    float actionSpeedMultiplier = 1f;
     float activeAttackDuration;
     float roarElapsed;
     float activeRoarDuration;
@@ -301,6 +302,13 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         rollPlaying ? activeRollDuration : 0f;
     public float CurrentAttackDuration =>
         attackPlaying ? activeAttackDuration : 0f;
+    public float CurrentAttackSourceDuration =>
+        attackPlaying && activeAttackIndex >= 0
+            ? GetAttackSourceEndTime(activeAttackIndex)
+            : 0f;
+    public float CurrentAttackSourceTime =>
+        AttackNormalizedTime * CurrentAttackSourceDuration;
+    public float ActionSpeedMultiplier => actionSpeedMultiplier;
     public float CurrentRoarDuration =>
         roarPlaying ? activeRoarDuration : 0f;
     public AnimationClip[] RollClips => rollClips;
@@ -362,6 +370,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public void Configure(MannyLocomotionSyncProfile profile)
     {
         Configure(profile, rollClips, attackClips, roarClip);
+    }
+
+    public void SetActionSpeedMultiplier(float multiplier)
+    {
+        actionSpeedMultiplier = Mathf.Max(0.1f, multiplier);
     }
 
     public void Configure(
@@ -2372,9 +2385,10 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
     float GetAttackPlaybackDuration(int attackIndex)
     {
-        return attackIndex == 1
+        float baseDuration = attackIndex == 1
             ? Mathf.Max(0.1f, combo5PlaybackDuration)
             : GetAttackSourceEndTime(attackIndex);
+        return Mathf.Max(baseDuration / actionSpeedMultiplier, 0.01f);
     }
 
     float GetRoarSourceEndTime()
@@ -2392,6 +2406,13 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     }
 
     float GetRoarPlaybackDuration()
+    {
+        return Mathf.Max(
+            GetRoarBasePlaybackDuration() / actionSpeedMultiplier,
+            0.01f);
+    }
+
+    float GetRoarBasePlaybackDuration()
     {
         float baseDuration =
             Mathf.Max(roarPlaybackDuration, 0.1f);
@@ -2438,9 +2459,9 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             baseDuration * lateFraction;
         float clampedPlaybackTime =
             Mathf.Clamp(
-                playbackTime,
+                playbackTime * actionSpeedMultiplier,
                 0f,
-                GetRoarPlaybackDuration());
+                GetRoarBasePlaybackDuration());
 
         if (earlyFraction > 0f &&
             clampedPlaybackTime <= earlyPlaybackDuration)

@@ -55,11 +55,14 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
 
         EnsureEventSystem();
         BuildUi();
+        if (!TryGetComponent<TitleScreen>(out _))
+            gameObject.AddComponent<TitleScreen>();
     }
 
     void Start()
     {
-        if (showOnStart)
+        TitleScreen titleScreen = GetComponent<TitleScreen>();
+        if (showOnStart && (titleScreen == null || !titleScreen.IsVisible))
             Show();
         else
             Hide();
@@ -108,7 +111,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         if (selectionRoot != null)
             return;
 
-        uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        uiFont = RuntimeUiFont.Get();
 
         GameObject canvasObject =
             new(
@@ -118,8 +121,10 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
                 typeof(CanvasScaler),
                 typeof(GraphicRaycaster));
         canvasObject.transform.SetParent(transform, false);
+        canvasObject.AddComponent<ResponsiveCanvasText>();
         selectionCanvas = canvasObject.GetComponent<Canvas>();
         selectionCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        selectionCanvas.pixelPerfect = true;
         selectionCanvas.sortingOrder = 30000;
 
         CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
@@ -128,7 +133,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
             new Vector2(ReferenceWidth, ReferenceHeight);
         scaler.screenMatchMode =
             CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.matchWidthOrHeight = 0f;
 
         selectionRoot = CreatePanel(
             "CharacterSelectionRoot",
@@ -154,18 +159,18 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         CreateText(
             "Title",
             content.transform,
-            "CHOOSE YOUR CHARACTER",
-            48,
+            "캐릭터 선택",
+            42,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
             new Color(0.92f, 0.95f, 1f, 1f),
-            new Vector2(40f, -96f),
-            new Vector2(-40f, -28f));
+            new Vector2(40f, -104f),
+            new Vector2(-40f, -20f));
 
         CreateText(
             "Subtitle",
             content.transform,
-            "Select an available character to begin.",
+            "플레이할 캐릭터를 선택하세요.",
             23,
             FontStyle.Normal,
             TextAnchor.MiddleCenter,
@@ -204,7 +209,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
             CreateText(
                 "MissingRoster",
                 parent,
-                "CHARACTER ROSTER IS NOT CONFIGURED",
+            "캐릭터 목록이 설정되지 않았습니다",
                 28,
                 FontStyle.Bold,
                 TextAnchor.MiddleCenter,
@@ -276,11 +281,11 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
 
         string emblem = definition.Id switch
         {
-            PlayerCharacterId.Warrior => "BLADE",
-            PlayerCharacterId.Sorceress => "ARCANE",
-            PlayerCharacterId.Ranger => "BOW",
-            PlayerCharacterId.Monk => "TEMPEST",
-            _ => "CLASS",
+            PlayerCharacterId.Warrior => "대검",
+            PlayerCharacterId.Sorceress => "비전",
+            PlayerCharacterId.Ranger => "활",
+            PlayerCharacterId.Monk => "폭풍",
+            _ => "직업",
         };
         CreateText(
             "Emblem",
@@ -311,7 +316,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         CreateText(
             "Status",
             card.transform,
-            definition.IsSelectable ? "SELECT" : "COMING SOON",
+            definition.IsSelectable ? "선택" : "준비 중",
             24,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,

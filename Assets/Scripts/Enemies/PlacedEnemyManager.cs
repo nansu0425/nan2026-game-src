@@ -72,6 +72,34 @@ public sealed class PlacedEnemyManager : MonoBehaviour
     /// </summary>
     public int AliveCount => alive.Count;
 
+    /// <summary>
+    /// 아직 획득하지 않은 전리품 수. 살아 있는 적에게 배정된 전리품과
+    /// 바닥에 떨어진 미획득 전리품을 함께 센다.
+    /// </summary>
+    public int RemainingLootCount
+    {
+        get
+        {
+            int count = 0;
+            foreach (EnemyController enemy in placed)
+            {
+                if (enemy != null &&
+                    enemy.TryGetComponent(out EnemyLootHolder holder) &&
+                    holder.HasLoot)
+                {
+                    count++;
+                }
+            }
+
+            foreach (TempStageTrigger loot in droppedLoot)
+            {
+                if (loot != null && !loot.Consumed)
+                    count++;
+            }
+            return count;
+        }
+    }
+
     /// <summary>배치 복원(§8-2)에 쓰는 원위치. Awake 에서 한 번 찍는다.</summary>
     readonly List<Pose> initialPoses = new();
 
@@ -87,19 +115,7 @@ public sealed class PlacedEnemyManager : MonoBehaviour
             return;
         }
 
-        GetComponentsInChildren(includeInactive: true, placed);
-        if (placed.Count == 0)
-        {
-            Debug.LogWarning(
-                "[PlacedEnemyManager] 자식에 배치된 적이 없습니다 — 클리어 판정이 " +
-                "돌지 않습니다.", this);
-        }
-
-        foreach (EnemyController enemy in placed)
-        {
-            initialPoses.Add(new Pose(
-                enemy.transform.position, enemy.transform.rotation));
-        }
+        CachePlacedEnemies();
     }
 
     /// <summary>
@@ -117,6 +133,9 @@ public sealed class PlacedEnemyManager : MonoBehaviour
     /// </summary>
     void OnEnable()
     {
+        if (placed.Count == 0)
+            CachePlacedEnemies();
+
         if (gameFlow == null)
             return;
 
@@ -142,6 +161,26 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         // 시작한다.
         if (gameFlow == null)
             InitializeEnemies();
+    }
+
+    void CachePlacedEnemies()
+    {
+        placed.Clear();
+        initialPoses.Clear();
+        GetComponentsInChildren(includeInactive: true, placed);
+        if (placed.Count == 0)
+        {
+            Debug.LogWarning(
+                "[PlacedEnemyManager] 자식에 배치된 적이 없습니다 — 클리어 판정이 " +
+                "돌지 않습니다.", this);
+            return;
+        }
+
+        foreach (EnemyController enemy in placed)
+        {
+            initialPoses.Add(new Pose(
+                enemy.transform.position, enemy.transform.rotation));
+        }
     }
 
     /// <summary>
@@ -290,7 +329,10 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         alive.Remove(enemy);
 
         if (enemy.TryGetComponent(out EnemyLootHolder holder) && holder.HasLoot)
+        {
+            holder.HasLoot = false;
             DropLoot(enemy.transform.position);
+        }
 
         if (alive.Count > 0)
             return;

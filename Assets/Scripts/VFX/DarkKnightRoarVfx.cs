@@ -45,6 +45,7 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
     [SerializeField, Range(0f, 1f)] float flashPeakOpacity = 0.08f;
 
     WebGLTestPlayerController playerController;
+    PlayerAugmentStats augmentStats;
     DarkKnightGroundScorchVfx groundScorchVfx;
     GameObject runtimeRoot;
     Transform mainRing;
@@ -73,7 +74,9 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
     public bool IsEffectActive => effectActive;
     public bool IsRuntimeReady => runtimeReady;
     public int TriggerCount => triggerCount;
-    public float MaximumRadius => maximumRadius;
+    public float MaximumRadius =>
+        maximumRadius *
+        (augmentStats != null ? augmentStats.QStunRadiusMultiplier : 1f);
     public Vector3 LastOrigin => lastOrigin;
     public bool LastDistortionTriggered => lastDistortionTriggered;
 
@@ -140,6 +143,8 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
         if (playerController == null)
             playerController =
                 GetComponentInParent<WebGLTestPlayerController>();
+        if (augmentStats == null)
+            augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
         if (groundScorchVfx == null)
             groundScorchVfx =
                 GetComponent<DarkKnightGroundScorchVfx>() ??
@@ -303,7 +308,7 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
         echoRing.localPosition = Vector3.up * 0.012f;
         groundBurst.localPosition = Vector3.up * 0.024f;
         chestFlash.localPosition =
-            Vector3.up * Mathf.Max(0.7f, maximumRadius * 0.28f);
+            Vector3.up * Mathf.Max(0.7f, MaximumRadius * 0.28f);
         mainRing.localRotation = Quaternion.identity;
         echoRing.localRotation =
             Quaternion.Euler(0f, triggerCount * 43f, 0f);
@@ -332,7 +337,7 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
         float ringRadius =
             Mathf.Lerp(
                 0.25f,
-                maximumRadius,
+                MaximumRadius,
                 Mathf.SmoothStep(0f, 1f, ringProgress));
         mainRing.localScale =
             Vector3.one * ringRadius * 2f;
@@ -351,7 +356,7 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
         float echoRadius =
             Mathf.Lerp(
                 0.3f,
-                maximumRadius * 1.03f,
+                MaximumRadius * 1.03f,
                 Mathf.SmoothStep(0f, 1f, echoProgress));
         echoRing.localScale =
             Vector3.one * echoRadius * 2f;
@@ -368,7 +373,7 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
         float burstRadius =
             Mathf.Lerp(
                 0.45f,
-                maximumRadius * 0.32f,
+                MaximumRadius * 0.32f,
                 EaseOutCubic(burstProgress));
         groundBurst.localScale =
             Vector3.one * burstRadius * 2f;
@@ -384,8 +389,8 @@ public sealed class DarkKnightRoarVfx : MonoBehaviour
             Mathf.Clamp01(visualAge / flashDuration);
         float flashSize =
             Mathf.Lerp(
-                maximumRadius * 0.12f,
-                maximumRadius * 0.28f,
+                MaximumRadius * 0.12f,
+                MaximumRadius * 0.28f,
                 EaseOutCubic(flashProgress));
         chestFlash.localScale =
             Vector3.one * flashSize;
