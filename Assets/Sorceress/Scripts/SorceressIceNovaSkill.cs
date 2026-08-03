@@ -231,7 +231,9 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
 
             frozenEnemies.Add(enemy);
             bool stunApplied =
-                enemy.ApplyCrowdControlStun(freezeDuration);
+                enemy.ApplyCrowdControlStun(
+                    freezeDuration,
+                    EnemyCrowdControlMode.Freeze);
 
             bool freezeVisualPlayed = false;
             if (stunApplied)

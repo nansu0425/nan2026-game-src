@@ -26,11 +26,6 @@ public sealed class EnemyAnimator : MonoBehaviour
     [Tooltip("비워 두면 자식에서 찾는다 (Visual 프리팹의 Animator)")]
     [SerializeField] Animator animator;
 
-    [Tooltip("공격 클립에서 칼이 실제로 닿는 시점(정규화 0~1). 이 비율만큼 늦게 " +
-             "데미지가 들어간다 — 트리거 즉시 피가 깎이면 칼이 움직이기 전에 맞는 " +
-             "것처럼 보인다")]
-    [SerializeField, Range(0f, 1f)] float attackImpactNormalizedTime = 0.4f;
-
     static readonly int SpeedParameter = Animator.StringToHash("Speed");
     static readonly int AttackSpeedParameter = Animator.StringToHash("AttackSpeed");
     static readonly int AttackParameter = Animator.StringToHash("Attack");
@@ -45,6 +40,8 @@ public sealed class EnemyAnimator : MonoBehaviour
     static readonly int ChargingParameter = Animator.StringToHash("Charging");
     static readonly int ChargeWindupSpeedParameter =
         Animator.StringToHash("ChargeWindupSpeed");
+    static readonly int LocomotionState =
+        Animator.StringToHash("Base Layer.Locomotion");
 
     /// <summary>Speed 파라미터 감쇠 시간. 블렌드가 프레임마다 툭툭 튀지 않게 한다.</summary>
     const float SpeedDampTime = 0.1f;
@@ -94,15 +91,6 @@ public sealed class EnemyAnimator : MonoBehaviour
     public bool HasDamageMotion => animator != null && damageClipLengths.Length > 0;
 
     /// <summary>
-    /// 공격 트리거 후 <b>칼이 닿기까지</b>의 실제 시간(초). 재생 배율이 반영된다.
-    /// Animator 가 없으면 0 — 즉시 타격(캡슐 시절 동작 그대로).
-    /// </summary>
-    public float AttackImpactDelay =>
-        HasAnimator && attackClipLength > 0f
-            ? attackClipLength * attackImpactNormalizedTime / attackPlaybackRate
-            : 0f;
-
-    /// <summary>
     /// 휘두르기 전체가 끝나기까지의 실제 시간(초). <b>공격을 시작했으면 이 시간 동안은
     /// 움직이지 않는다</b> — 대상이 빠져나가도 모션을 끊고 쫓아가면 휘두르다 마는
     /// 것처럼 보이고, 플레이어 입장에서는 회피가 손해가 된다.
@@ -116,6 +104,17 @@ public sealed class EnemyAnimator : MonoBehaviour
     {
         if (animator == null)
             animator = GetComponentInChildren<Animator>();
+
+        if (animator != null)
+        {
+            EnemyAttackAnimationEventRelay relay =
+                animator.GetComponent<EnemyAttackAnimationEventRelay>();
+            if (relay == null)
+                relay = animator.gameObject.AddComponent<
+                    EnemyAttackAnimationEventRelay>();
+
+            relay.Initialize(GetComponent<EnemyController>());
+        }
 
         CacheClipLengths();
     }
@@ -140,7 +139,7 @@ public sealed class EnemyAnimator : MonoBehaviour
         {
             Debug.LogWarning(
                 "[EnemyAnimator] EnemyAnimationClipManifest 를 찾지 못했습니다. " +
-                "클립 길이를 알 수 없어 타격 지연과 시체 유지 시간이 대체값으로 " +
+                "클립 길이를 알 수 없어 공격 재생 배율과 시체 유지 시간이 대체값으로 " +
                 "떨어집니다. 해당 적의 셋업 메뉴를 다시 실행하세요.",
                 this);
             return;
@@ -393,6 +392,29 @@ public sealed class EnemyAnimator : MonoBehaviour
 
         animator.speed =
             Mathf.Max(speedBeforeCrowdControlStun, 0.01f);
+    }
+
+    /// <summary>
+    /// 기절 직전의 공격·피격·돌진 모션을 폐기하고 기본 이동 상태로 돌린다.
+    /// Animator.speed 만 0으로 만들면 공격 상태의 남은 시간이 그대로 보존되어,
+    /// 기절 해제 뒤 추격과 공격 모션이 동시에 재개된다.
+    /// </summary>
+    public void CancelCombatMotionForCrowdControl()
+    {
+        if (animator == null)
+            return;
+
+        animator.ResetTrigger(AttackParameter);
+        animator.ResetTrigger(DamageParameter);
+        if (hasChargeParameters)
+            animator.ResetTrigger(ChargeWindupParameter);
+        ClearChargeLayersImmediately();
+
+        if (animator.HasState(0, LocomotionState))
+            animator.Play(LocomotionState, 0, 0f);
+
+        animator.SetFloat(SpeedParameter, 0f);
+        animator.Update(0f);
     }
 
     void Update()

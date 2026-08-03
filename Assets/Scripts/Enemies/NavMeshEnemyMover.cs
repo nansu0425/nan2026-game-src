@@ -74,6 +74,7 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     /// 강제한다.</para>
     /// </summary>
     bool moving;
+    bool positionLocked;
 
     /// <summary>
     /// 에이전트. <b><see cref="Awake"/> 를 기다리지 않는다</b> —
@@ -119,6 +120,9 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
 
     void Update()
     {
+        if (positionLocked)
+            return;
+
         // 돌진은 대상과 무관하게 끝까지 간다 — 아래의 target 검사보다 먼저 와야 하고,
         // isStopped 재강제(조향 복구)에 걸려도 안 된다.
         if (charging)
@@ -223,8 +227,44 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     {
         moving = true;
 
-        if (agent.isOnNavMesh)
+        if (!positionLocked && agent.isOnNavMesh)
             agent.isStopped = false;
+    }
+
+    public void SetPositionLocked(bool locked)
+    {
+        if (positionLocked == locked)
+            return;
+
+        positionLocked = locked;
+        if (locked)
+        {
+            StopMoving();
+
+            if (agent.enabled && agent.isOnNavMesh)
+            {
+                agent.isStopped = true;
+                agent.velocity = Vector3.zero;
+                agent.nextPosition = transform.position;
+            }
+
+            // isStopped 만으로는 주변 NavMeshAgent 의 회피 계산에 의해 Transform 이
+            // 밀릴 수 있다. 내부 시뮬레이션은 유지하되 위치 반영만 차단한다.
+            if (agent.enabled)
+                agent.updatePosition = false;
+
+            return;
+        }
+
+        if (!agent.enabled)
+            return;
+
+        // 잠긴 동안 내부 nextPosition 이 회피 계산으로 이동했을 수 있으므로 현재
+        // Transform 에 다시 맞춘 뒤 위치 동기화를 복구한다.
+        if (agent.isOnNavMesh)
+            agent.nextPosition = transform.position;
+
+        agent.updatePosition = true;
     }
 
     public void SetMoveSpeed(float speed)
@@ -304,6 +344,9 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     {
         get
         {
+            if (positionLocked)
+                return 0f;
+
             if (charging)
                 return chargeSpeed;
 
