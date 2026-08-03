@@ -322,6 +322,14 @@ Unity 가 고른 import 설정은 `Generic` · `NoAvatar` · `bakeAxisConversion
 
 ### 3-5. 감량이 표면을 망가뜨린다 — normal 을 원본에서 구워 되돌린다 (확인, 2026-08-02)
 
+> **⚠ 이 절은 사후 수습입니다 — 먼저 §3-8 을 읽으십시오 (2026-08-03).** 아래 진단("감량이
+> 표면을 망가뜨린다")은 맞지만, **원인은 한 단계 위에 있었습니다** — 그때 우리는 Meshy 에게
+> 리메시를 시킨 적이 없습니다. `should_remesh` 가 기본 `false` 라 Meshy 가 원본 밀도를 그대로
+> 뱉었고, 그것을 Blender 로 접은 뒤 다시 구워서 메우고 있었던 것입니다. 생성 단계에서
+> `should_remesh` + `target_polycount` 를 지정하면 **이 절의 베이크 절차 전체가 불필요해집니다**
+> (§3-8 의 실측). 이 절을 남겨 두는 이유는 둘입니다 — ① 이미 반입된 소서리스에 **실제로 쓴**
+> 절차이고, ② 리메시가 형태를 뭉갤 때(장식·얇은 돌출)의 대안이기 때문입니다.
+
 **이 경로의 산출물은 반입 직후 "싸구려"로 보입니다.** 소서리스에서 원인을 갈랐고, 결론은
 폴리곤 수도 텍스처 해상도도 아니었습니다.
 
@@ -707,6 +715,89 @@ Meshy 가 채도를 과하게 굽습니다(붉은 칠 **S=0.940**, 컨셉 실측
 > 깎아 에셋이 멀쩡한데도 색이 빠져 보입니다** — 실제로 한 번 오판했습니다.
 > `scene.view_settings.view_transform = 'Standard'` 로 두고 보십시오. (형태를 볼 때 무채색
 > 렌더를 쓰는 §3-5 의 규칙과는 별개입니다.)
+
+### 3-8. Meshy 생성 파라미터 — 감량과 PBR 은 생성 단계에서 정한다 (확인, 2026-08-03)
+
+**§3-5(감량 후 베이크로 수습)와 §3-7 의 "생성 그대로 쓴다"는 둘 다 같은 것을 몰라서 나온
+선택이었습니다** — Meshy 는 폴리곤 수와 PBR 맵을 **요청 시점에** 정할 수 있습니다. 우리가 그
+파라미터를 한 번도 보낸 적이 없어서 전부 기본값에 묶여 있었습니다.
+
+#### 왜 몰랐나 — MCP 어댑터가 3개만 보낸다 (확인)
+
+`generate_model` 툴이 쓰는 `MeshyAdapter` 는 image→3D body 에 **`image_url`·`ai_model`·
+`should_texture` 셋만** 넣고(`MeshyAdapter.cs:56-61`), 응답에서 **`model_urls` 만 받아가
+`texture_urls` 를 버립니다**(`:124`). 그래서 나머지는 전부 API 기본값이 되고, PBR 맵은 설령
+생성돼도 회수되지 않습니다.
+
+> **`target_size` 와 `target_polycount` 를 혼동하지 마십시오.** MCP 툴의 `target_size` 는
+> **반입 후 미터 단위 크기**를 맞추는 클라이언트 쪽 스케일이고, 폴리곤 수와 무관합니다.
+
+#### 파라미터 (확인 — [Image to 3D API](https://docs.meshy.ai/en/api/image-to-3d), 2026-08-03)
+
+| 파라미터 | 기본값 | 범위·값 | 왜 중요한가 |
+| --- | --- | --- | --- |
+| `should_remesh` | **`false` (meshy-6)** · 다른 모델은 `true` | true/false | **끄면 원본 밀도가 그대로 나온다.** 범종 실측 **1,083,978 tris** |
+| `target_polycount` | 30,000 (remesh 시) | 100–300,000 | 감량을 Meshy 가 한다. `should_remesh=true` 여야 먹는다 |
+| `topology` | `triangle` | `quad` · `triangle` | Unity 반입은 `triangle` |
+| `enable_pbr` | **`false`** | true/false | **끄면 base color 한 장뿐**이고 metallic 0 · roughness 0.8 상수가 된다 |
+| `texture_resolution` | `2k` | `2k` · `4k` · `8k` | 규칙 10 의 밀도 판단 입력 |
+| `model_type` | `standard` | `standard` · `smart-topology` | ⚠ `smart-topology` 는 `ai_model` 이 **`meshy-t1`/`t2`** 여야 한다 (아래) |
+| `decimation_mode` | — | 1–4 | 지정하면 `target_polycount` 를 덮어쓴다 |
+| `target_formats` | — | glb·obj·**fbx**·stl·usdz·3mf | **`fbx` 를 받으면 glTFast 가 필요 없다**(아래) |
+| `remove_lighting` | `true` (meshy-6) | true/false | albedo 에서 조명을 뺀다. 켜져 있으면 반입 직후 어둡게 보인다 |
+
+#### 실측 — 리메시가 Blender Decimate 를 이긴다 (확인, 범종 2026-08-03)
+
+같은 입력 이미지, 같은 목표 12,000 tris 입니다.
+
+| | Blender Decimate (§3-5 경로) | Meshy `should_remesh` |
+| --- | --- | --- |
+| tris | 12,000 | 12,318 |
+| verts | 9,659 | **6,157** |
+| **verts/tri** | **0.80** (UV·경성 모서리로 쪼개짐) | **0.50** (닫힌 매니폴드) |
+| 표면 | 돔에 면 분할·갈라짐 | 매끈 |
+| PBR | normal·AO 를 원본에서 구워 근사 | **Meshy 실측 맵** metallic 0–0.835(평균 0.268) · roughness 0.216–0.643(평균 0.455) |
+
+> **판정은 무채색 렌더로 합니다** — §3-5 와 같은 이유입니다. albedo 를 씌우면 자기 대비가
+> 갈라짐을 덮습니다. 실제로 albedo 를 씌운 렌더에서는 멀쩡해 보였고 회색 렌더에서만 드러났습니다.
+
+#### 호출 방법 — 에디터 안에서 REST 를 직접 친다
+
+어댑터가 파라미터를 안 보내므로 우회합니다. **키를 밖으로 꺼내지 마십시오** — Unity
+에디터 안에서 읽어 그 자리에서 쓰면 프로세스 밖으로 나가지 않습니다.
+
+```csharp
+string apiKey;
+MCPForUnity.Editor.Security.SecureKeyStore.Current.TryGet("meshy", out apiKey);
+// POST https://api.meshy.ai/openapi/v1/image-to-3d   (텍스트는 v2/text-to-3d)
+// Authorization: Bearer <apiKey>
+// 로그·반환값에 넣지 말 것. 응답은 SecretRedactor.Scrub(resp, apiKey) 로 씻는다.
+```
+
+폴링은 `GET /openapi/v1/image-to-3d/{task_id}` 이고 `status` 가 `SUCCEEDED` 가 되면
+`model_urls` · `texture_urls` · `thumbnail_url` 이 채워집니다. **`thumbnail_url` 은 Meshy 가
+렌더한 프리뷰라 반입 전에 눈으로 확인하는 데 씁니다.**
+
+#### 함정 (전부 실제로 겪음)
+
+| 함정 | 내용 |
+| --- | --- |
+| **`smart-topology` 거부** | `model_type=smart-topology` 는 `ai_model` 이 `meshy-t1`/`t2` 여야 하고, `meshy-6` 과 함께 보내면 **HTTP 400** 이다. 이미 눈으로 확인한 형태를 지키려면 `meshy-6` + `should_remesh` 를 쓴다 |
+| **GLB 가 임포트 안 된다** | 이 프로젝트 `Packages/manifest.json` 에 **glTFast 가 없어** MCP 의 glb 반입이 *"GLB import requires glTFast"* 로 실패한다. **생성 자체는 성공해 파일은 디스크에 남으므로 재생성하지 말 것.** `target_formats` 에 `fbx` 를 넣거나 `model_urls.fbx` 를 받으면 우회된다 |
+| **FBX 에 텍스처가 박혀 온다** | Meshy FBX 는 텍스처를 내장한다 — 범종 실측 **14.6 MB**. 텍스처를 따로도 커밋하므로 중복이다. Blender 로 `path_mode='STRIP'` 재출력하면 **0.98 MB** 가 된다. 이때 `FBX_SCALE_ALL` + `bake_space_transform=True` 를 함께 쓴다(§3-7 의 경고) |
+| **머티리얼 이름** | 재출력 시 머티리얼명을 최종 `.mat` 과 같게 지어 둔다 — Unity 의 `AddRemap` 키가 그 이름이라 `BAKE` 같은 잔재가 남으면 읽기 어렵다 |
+| **`materialImportMode`** | 캐릭터용 `MannyAssetPostprocessor` 설정을 프롭에 그대로 베끼면 `None` 이라 **회색으로 보인다.** 프롭은 `ImportViaMaterialDescription` + `AddRemap` 이다(`SM_MonkStaff` 와 같음) |
+| **AO 가 없다** | `enable_pbr` 이 주는 것은 base_color·metallic·roughness·normal·emission 이고 **AO 는 없다.** 없는 것을 `_OcclusionMap` 에 물리지 말 것 — 필요하면 §3-5 절차로 굽는다 |
+
+#### 반입 후 확인할 것
+
+루트 `scale=(1,1,1)`·`rot=0` · 바운즈(미터) · tris · `verts/tri` · 렌더러 머티리얼이 NULL 이나
+기본 `Lit` 이 아닐 것. 범종 실측: `scale=(1,1,1)`·`rot=0` · 1.1974 × 1.8991 × 1.1949 m ·
+12,318 tris.
+
+> **예산과의 관계는 ASSET_PIPELINE §4-3 이 갖습니다.** 범종은 소품 상한 2,000 tris 를 6배
+> 초과했고 그 근거를 [asset-ledger.md](asset-ledger.md) 행에 적었습니다 — 2,000 까지 접으면
+> 돔이 찢어지고 용뉴가 조각납니다. **상한을 넘길 때는 넘긴 근거를 남깁니다**(규칙 10 과 같은 성격).
 
 ---
 
