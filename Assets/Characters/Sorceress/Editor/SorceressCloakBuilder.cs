@@ -73,6 +73,8 @@ public static class SorceressCloakBuilder
     const string RightUpLegBone = "mixamorig:RightUpLeg";
     const string LeftLegBone = "mixamorig:LeftLeg";
     const string RightLegBone = "mixamorig:RightLeg";
+    const string LeftFootBone = "mixamorig:LeftFoot";
+    const string RightFootBone = "mixamorig:RightFoot";
 
     /// <summary>시뮬이 잰 목 높이·축과 지금 씬의 몸이 이만큼 이상 어긋나면 데이터가 낡았다.</summary>
     const float SimGateTolerance = 0.003f;
@@ -81,11 +83,21 @@ public static class SorceressCloakBuilder
     const float WebGLClothSolverFrequency = 60f;   // 다크나이트·스커트와 같은 값
     /// <summary>UV v 가 이 위로면 완전히 고정한다. 칼라 줄과 그 바로 아래 한 줄.</summary>
     const float PinnedV = 0.93f;
-    const float HemMaxDistance = 0.45f;
-    const float MaxDistanceCurve = 1.35f;          // 1 보다 크면 어깨 쪽이 더 뻣뻣해진다
-    const float TorsoColliderRadius = 0.125f;
-    const float UpperArmColliderRadius = 0.055f;
-    const float ThighColliderRadius = 0.085f;
+    // <b>목줄이 짧으면 콜라이더가 이기지 못한다.</b> 0.45 · 지수 1.35 로 두었더니 허벅지
+    // 높이(v≈0.5)에서 허용 이동이 0.16 m 뿐이라, 걷는 다리가 그보다 크게 움직이면 캡슐이
+    // 밀어내려 해도 maxDistance 구속이 이겨 <b>다리가 천을 그냥 통과했다</b>(play mode 증상).
+    // 다크나이트 망토는 길이 0.73 m 에 maxDistance 0.80 — 길이 대비 1.10 인데 우리는
+    // 0.45/1.38 = 0.33 으로 3.3배 짧았다. 지수도 1 로 내려 중간 높이를 풀어 준다.
+    const float HemMaxDistance = 0.90f;
+    const float MaxDistanceCurve = 1.0f;           // 1 보다 크면 어깨 쪽이 더 뻣뻣해진다
+    // <b>캡슐은 몸보다 가늘어야 한다.</b> 처음에 몸통을 0.125 로 잡았더니 등 표면(척추축에서
+    // 0.10)보다 뚱뚱해서 천이 <b>시작부터 캡슐 안에</b> 들어가 있었고(실측 −17 mm),
+    // 그 상태에서는 Cloth 가 밀어내는 대신 서로 싸운다. 망토가 닿는 것은 등·엉덩이·다리
+    // <b>뒷면</b>이므로 앞뒤 두께를 기준으로 잡는다.
+    const float TorsoColliderRadius = 0.100f;
+    const float UpperArmColliderRadius = 0.044f;   // 0.050 은 A-pose 에서 칼라를 5.5 mm 삼켰다
+    const float ThighColliderRadius = 0.070f;
+    const float CalfColliderRadius = 0.052f;
 
     // ── 머티리얼 ───────────────────────────────────────────────────────────
     // 직조 detail 맵의 타일 크기. 망토는 UV 0~1 이 약 0.95 x 1.39 m 이므로
@@ -169,8 +181,16 @@ public static class SorceressCloakBuilder
         AttachPart(root, spine2, yoke, "CloakYoke", MeshYokePath, yokeMaterial);
         AttachPart(root, spine2, gold, "CloakGold", MeshGoldPath, goldMaterial);
 
+        // <b>망토가 닿는 구간을 빠짐없이 덮어야 한다.</b> 처음에는 몸통·상완·허벅지 5개만
+        // 두었는데, 그러면 가슴 위(y 1.37~1.45)와 <b>무릎 아래 전부</b>가 비어 밑단이 어떤
+        // 캡슐에서도 0.25~0.42 m 떨어져 있었다 — 걷고 뛸 때 다리가 가장 크게 움직이는
+        // 구간이 통째로 빈 것이라 다리가 천을 그냥 통과했다.
         Cloth cloth = cloakRenderer.gameObject.AddComponent<Cloth>();
         ConfigureCloth(cloth, cloakRenderer.sharedMesh,
+            // Spine2→Neck 캡슐은 두지 않는다. 목 반경은 0.043 인데 캡슐을 0.10 으로 두면
+            // 칼라 정점 40개를 51 mm 까지 삼키고, <b>그 구간은 어차피 핀으로 고정</b>돼
+            // 있어 콜라이더가 할 일이 없다. Hips→Spine2 캡슐의 끝 반구가 y 1.47 까지
+            // 덮으므로 등 위쪽도 비지 않는다.
             BoneCapsule(hips, spine2, TorsoColliderRadius),
             BoneCapsule(FindBone(root.transform, LeftArmBone),
                         FindBone(root.transform, LeftForeArmBone),
@@ -183,7 +203,13 @@ public static class SorceressCloakBuilder
                         ThighColliderRadius),
             BoneCapsule(FindBone(root.transform, RightUpLegBone),
                         FindBone(root.transform, RightLegBone),
-                        ThighColliderRadius));
+                        ThighColliderRadius),
+            BoneCapsule(FindBone(root.transform, LeftLegBone),
+                        FindBone(root.transform, LeftFootBone),
+                        CalfColliderRadius),
+            BoneCapsule(FindBone(root.transform, RightLegBone),
+                        FindBone(root.transform, RightFootBone),
+                        CalfColliderRadius));
 
         SorceressRuntimeSetup.Configure(root);
 
@@ -269,6 +295,7 @@ public static class SorceressCloakBuilder
 
         cloth.capsuleColliders = kept.ToArray();
         cloth.sphereColliders = new ClothSphereColliderPair[0];
+        ReportColliderCoverage(mesh, kept);
 
         Vector2[] uv = mesh.uv;
         int vertexCount = mesh.vertexCount;
@@ -306,6 +333,79 @@ public static class SorceressCloakBuilder
         }
 
         cloth.coefficients = coefficients;
+    }
+
+    /// <summary>
+    /// 캡슐이 <b>망토가 닿는 구간을 덮는가</b>를 정적으로 검사한다.
+    ///
+    /// <para>이 실패는 play mode 에서야 드러났다 — 몸이 망토를 그냥 통과했다. 원인은 둘이었고
+    /// 둘 다 여기서 잡힌다: ① 캡슐이 몸보다 뚱뚱해 천이 <b>시작부터 캡슐 안에</b> 있었고
+    /// (그 상태에서는 Cloth 가 밀어내는 대신 서로 싸운다) ② 무릎 아래가 통째로 비어
+    /// 밑단이 어떤 캡슐에서도 0.4 m 넘게 떨어져 있었다. 렌더로는 둘 다 안 보인다.</para>
+    /// </summary>
+    static void ReportColliderCoverage(Mesh mesh, List<CapsuleCollider> capsules)
+    {
+        if (capsules.Count == 0)
+        {
+            Debug.LogError("SorceressCloakBuilder: 캡슐 콜라이더가 0 개다 — 천이 몸을 통과한다.");
+            return;
+        }
+
+        Vector3[] verts = mesh.vertices;
+        List<float> gaps = new List<float>(verts.Length);
+        int inside = 0;
+        float deepest = 0f;
+        for (int i = 0; i < verts.Length; i++)
+        {
+            float best = float.MaxValue;
+            foreach (CapsuleCollider cc in capsules)
+            {
+                Transform t = cc.transform;
+                Vector3 axis = cc.direction == 0 ? Vector3.right
+                    : (cc.direction == 1 ? Vector3.up : Vector3.forward);
+                float half = Mathf.Max(0f, cc.height * 0.5f - cc.radius);
+                Vector3 a = t.TransformPoint(cc.center - axis * half);
+                Vector3 b = t.TransformPoint(cc.center + axis * half);
+                Vector3 ab = b - a;
+                float len2 = ab.sqrMagnitude;
+                float u = len2 < 1e-8f
+                    ? 0f
+                    : Mathf.Clamp01(Vector3.Dot(verts[i] - a, ab) / len2);
+                float d = Vector3.Distance(verts[i], a + ab * u) - cc.radius;
+                if (d < best)
+                    best = d;
+            }
+
+            gaps.Add(best);
+            if (best < 0f)
+            {
+                inside++;
+                deepest = Mathf.Max(deepest, -best);
+            }
+        }
+
+        gaps.Sort();
+        float p95 = gaps[Mathf.Min(gaps.Count - 1, gaps.Count * 19 / 20)];
+        Debug.Log(string.Format(
+            "SorceressCloakBuilder: 캡슐 {0}개 · 천→캡슐 거리 p50 {1:F3} p95 {2:F3} 최대 {3:F3} m · " +
+            "캡슐 안에서 시작하는 정점 {4}",
+            capsules.Count, gaps[gaps.Count / 2], p95, gaps[gaps.Count - 1], inside));
+
+        // 천 두께(4.5 mm)의 절반보다 얕게 걸치는 것은 실화가 아니다 — 그 정도는 solidify 로
+        // 생긴 안쪽 껍질이 캡슐 표면을 스치는 것이고 Cloth 가 첫 프레임에 정리한다.
+        if (deepest > 0.005f)
+        {
+            Debug.LogError(string.Format(
+                "SorceressCloakBuilder: 천 정점 {0}개가 캡슐 <b>안</b>에서 시작한다 (최대 {1:F3} m) — " +
+                "캡슐 반경이 몸보다 크다. Cloth 가 밀어내지 못하고 떨린다.", inside, deepest));
+        }
+
+        if (p95 > 0.25f)
+        {
+            Debug.LogError(string.Format(
+                "SorceressCloakBuilder: 천의 5%가 어떤 캡슐에서도 {0:F3} m 넘게 떨어져 있다 — " +
+                "그 구간은 몸이 천을 그냥 통과한다. 덮이지 않은 본을 확인할 것.", p95));
+        }
     }
 
     /// <summary>본을 따라 캡슐 콜라이더를 세운다. 축과 길이는 자식 본 위치에서 읽는다.</summary>
