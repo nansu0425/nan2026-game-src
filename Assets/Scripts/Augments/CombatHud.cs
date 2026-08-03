@@ -84,7 +84,6 @@ public sealed class CombatHud : MonoBehaviour
 
     sealed class StackView
     {
-        public Image Background;
         public SegmentedStackGauge Gauge;
         public Color CategoryColor;
     }
@@ -99,6 +98,7 @@ public sealed class CombatHud : MonoBehaviour
     void OnEnable()
     {
         ResolveDependencies();
+        BuildUi();
         Subscribe();
         RefreshAll();
     }
@@ -110,6 +110,7 @@ public sealed class CombatHud : MonoBehaviour
 
     void Update()
     {
+        RemoveStaleRuntimeCanvases();
         ResolveDependencies();
 
         bool shouldShow = flow != null && flow.State == GameState.Battle;
@@ -307,7 +308,7 @@ public sealed class CombatHud : MonoBehaviour
         if (tenths != view.LastTenths)
         {
             view.Timer.text = ready
-                ? "준비"
+                ? string.Empty
                 : (tenths / 10f).ToString("0.0");
             view.LastTenths = tenths;
         }
@@ -386,9 +387,6 @@ public sealed class CombatHud : MonoBehaviour
                 count,
                 GetMaximumStack(category),
                 view.CategoryColor);
-            view.Background.color = count > 0
-                ? new Color(0.065f, 0.048f, 0.038f, 0.98f)
-                : new Color(0.028f, 0.024f, 0.023f, 0.94f);
         }
     }
 
@@ -434,6 +432,7 @@ public sealed class CombatHud : MonoBehaviour
         if (hudRoot != null)
             return;
 
+        RemoveStaleRuntimeCanvases();
         uiFont = RuntimeUiFont.Get();
         GameObject canvasObject = new(
             "CombatHudCanvas",
@@ -467,6 +466,24 @@ public sealed class CombatHud : MonoBehaviour
         BuildCompactStage();
         BuildCompactStacks();
         BuildCompactActions();
+    }
+
+    void RemoveStaleRuntimeCanvases()
+    {
+        Transform activeCanvas =
+            hudRoot != null ? hudRoot.transform.parent : null;
+        for (int index = transform.childCount - 1; index >= 0; index--)
+        {
+            Transform child = transform.GetChild(index);
+            if (child.name != "CombatHudCanvas" || child == activeCanvas)
+                continue;
+
+            child.gameObject.SetActive(false);
+            if (Application.isPlaying)
+                Destroy(child.gameObject);
+            else
+                DestroyImmediate(child.gameObject);
+        }
     }
 
     void BuildCompactHealth()
@@ -558,14 +575,14 @@ public sealed class CombatHud : MonoBehaviour
             "Stage", panel.transform, "스테이지 1 / 3",
             28, FontStyle.Bold, TextAnchor.MiddleLeft,
             new Color(0.92f, 0.8f, 0.56f),
-            new Vector2(64f, -18f), new Vector2(186f, 28f),
+            new Vector2(64f, -14f), new Vector2(186f, 28f),
             new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(0f, 1f));
         enemyValue = CreateText(
             "Enemies", panel.transform, "적  0   |   전리품  0",
             20, FontStyle.Bold, TextAnchor.MiddleLeft,
             new Color(0.7f, 0.67f, 0.63f),
-            new Vector2(64f, 14f), new Vector2(186f, 22f),
+            new Vector2(64f, 12f), new Vector2(186f, 22f),
             Vector2.zero, Vector2.zero, Vector2.zero);
     }
 
@@ -596,17 +613,17 @@ public sealed class CombatHud : MonoBehaviour
             Place(badge.GetComponent<RectTransform>(),
                 new Vector2(0f, 0f), new Vector2(0f, 0f),
                 new Vector2(0f, 0f),
-                new Vector2(45f + index * 62.4f, 18f),
+                new Vector2(45f + index * 61f, 18f),
                 new Vector2(62f, 64f));
             GameObject iconWell = CreatePanel(
                 "IconWell", badge.transform,
                 Color.clear);
             Place(iconWell.GetComponent<RectTransform>(),
                 Vector2.zero, Vector2.zero, Vector2.zero,
-                new Vector2(0f, 4f), new Vector2(46f, 56f));
+                new Vector2(4f, 6f), new Vector2(46f, 56f));
             Image augmentIcon = CreateIcon(
                 "Icon", iconWell.transform, GetAugmentIcon(category),
-                new Vector2(0f, 4f), new Vector2(46f, 56f),
+                new Vector2(4f, 6f), new Vector2(46f, 56f),
                 Vector2.zero, Vector2.zero, Vector2.zero);
             augmentIcon.preserveAspect = false;
             GameObject gaugeObject = new(
@@ -615,7 +632,7 @@ public sealed class CombatHud : MonoBehaviour
             gaugeObject.transform.SetParent(badge.transform, false);
             Place(gaugeObject.GetComponent<RectTransform>(),
                 Vector2.zero, Vector2.zero, Vector2.zero,
-                new Vector2(52f, 4f), new Vector2(10f, 56f));
+                new Vector2(57f, 15f), new Vector2(8f, 50f));
             SegmentedStackGauge gauge =
                 gaugeObject.GetComponent<SegmentedStackGauge>();
             gauge.Configure(
@@ -625,7 +642,6 @@ public sealed class CombatHud : MonoBehaviour
                 0, GetMaximumStack(category), GetCategoryColor(category));
             stackViews[category] = new StackView
             {
-                Background = badge.GetComponent<Image>(),
                 Gauge = gauge,
                 CategoryColor = GetCategoryColor(category),
             };
@@ -646,11 +662,11 @@ public sealed class CombatHud : MonoBehaviour
         BuildCompactActionSlot(dock.transform, "LightAttack", "LMB",
             lightAttackIcon, new Color(0.64f, 0.16f, 0.14f), 32f, false);
         BuildCompactActionSlot(dock.transform, "HeavyAttack", "RMB",
-            heavyAttackIcon, new Color(0.72f, 0.47f, 0.18f), 117f, false);
+            heavyAttackIcon, new Color(0.72f, 0.47f, 0.18f), 116f, false);
         qSkill = BuildCompactActionSlot(dock.transform, "QSkill", "Q",
             qSkillIcon, new Color(0.46f, 0.2f, 0.62f), 205f, true, -1f);
         eSkill = BuildCompactActionSlot(dock.transform, "ESkill", "E",
-            eSkillIcon, new Color(0.78f, 0.43f, 0.12f), 291f, true);
+            eSkillIcon, new Color(0.78f, 0.43f, 0.12f), 288f, true);
     }
 
     SkillView BuildCompactActionSlot(
@@ -680,10 +696,10 @@ public sealed class CombatHud : MonoBehaviour
             Color.clear);
         Place(keyPlate.GetComponent<RectTransform>(),
             Vector2.zero, Vector2.zero, Vector2.zero,
-            new Vector2(12f, 2f), new Vector2(48f, 14f));
+            new Vector2(12f, 6f), new Vector2(48f, 14f));
         Text keyText = CreateText(
             "Key", keyPlate.transform, key,
-            key.Length > 1 ? 10 : 13,
+            13,
             FontStyle.Bold, TextAnchor.MiddleCenter,
             new Color(0.92f, 0.86f, 0.76f),
             Vector2.zero, Vector2.zero,
@@ -706,7 +722,7 @@ public sealed class CombatHud : MonoBehaviour
         cooldown.color = new Color(0.005f, 0.005f, 0.008f, 0.82f);
 
         Text timer = CreateText(
-            "Timer", slot.transform, "준비",
+            "Timer", slot.transform, string.Empty,
             11, FontStyle.Bold, TextAnchor.MiddleCenter,
             new Color(0.92f, 0.86f, 0.68f),
             new Vector2(36f, 48f), new Vector2(52f, 18f),
@@ -922,7 +938,6 @@ public sealed class CombatHud : MonoBehaviour
 
             stackViews[category] = new StackView
             {
-                Background = badge.GetComponent<Image>(),
                 Gauge = gauge,
                 CategoryColor = categoryColor,
             };
@@ -1012,7 +1027,7 @@ public sealed class CombatHud : MonoBehaviour
             new Vector2(80f, 22f));
         AddOutline(timerPlate, new Color(0.38f, 0.27f, 0.16f, 0.88f), 1f);
         Text timer = CreateText(
-            "Timer", timerPlate.transform, "READY",
+            "Timer", timerPlate.transform, string.Empty,
             12, FontStyle.Bold, TextAnchor.MiddleCenter,
             new Color(0.9f, 0.8f, 0.6f),
             Vector2.zero, Vector2.zero,
