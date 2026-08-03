@@ -10,6 +10,7 @@ public sealed class AugmentRunState : MonoBehaviour
 
     [SerializeField] AugmentCatalog catalog;
     [SerializeField] CharacterDefinition activeCharacter;
+    [SerializeField] PlayerCharacterHost characterHost;
     [SerializeField] GameFlowController flow;
 
     readonly Dictionary<string, int> stacks = new();
@@ -30,11 +31,17 @@ public sealed class AugmentRunState : MonoBehaviour
     void Awake()
     {
         ResolveFlow();
+        ResolveCharacterHost();
+        SyncActiveCharacter();
     }
 
     void OnEnable()
     {
         ResolveFlow();
+        ResolveCharacterHost();
+        if (characterHost != null)
+            characterHost.CharacterSelected += OnCharacterSelected;
+        SyncActiveCharacter();
         if (flow == null)
             return;
 
@@ -46,6 +53,8 @@ public sealed class AugmentRunState : MonoBehaviour
 
     void OnDisable()
     {
+        if (characterHost != null)
+            characterHost.CharacterSelected -= OnCharacterSelected;
         if (flow == null)
             return;
 
@@ -162,6 +171,25 @@ public sealed class AugmentRunState : MonoBehaviour
     {
         if (flow == null)
             flow = FindFirstObjectByType<GameFlowController>();
+    }
+
+    void ResolveCharacterHost()
+    {
+        if (characterHost == null)
+            characterHost = FindFirstObjectByType<PlayerCharacterHost>();
+    }
+
+    void SyncActiveCharacter()
+    {
+        if (characterHost != null && characterHost.ActiveCharacter != null)
+            activeCharacter = characterHost.ActiveCharacter;
+    }
+
+    void OnCharacterSelected(CharacterDefinition definition)
+    {
+        activeCharacter = definition;
+        currentOffers.Clear();
+        OffersChanged?.Invoke();
     }
 
     void OnStateChanged(GameState state)

@@ -22,8 +22,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     [SerializeField, Min(0f)] float muzzleForwardOffset = 0.62f;
 
     [Header("Damage")]
-    [SerializeField, Min(0f)] float directDamage = 10f;
-    [SerializeField, Min(0f)] float splashDamage = 6f;
+    [SerializeField, Min(0f)] float directDamage = 8f;
+    [SerializeField, Min(0f)] float splashDamage = 4f;
     [SerializeField, Min(0f)] float splashRadius = 1.5f;
     [SerializeField, Min(0.01f)] float collisionRadius = 0.14f;
     [SerializeField] LayerMask enemyLayers = 1 << 8;
@@ -50,6 +50,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     public int FiredCount { get; private set; }
     public SorceressFireBoltProjectile LastProjectile { get; private set; }
     public float CastInterval => castInterval;
+    public float EffectiveCastInterval =>
+        ScaleActionDuration(castInterval);
     public float ProjectileSpeed => projectileSpeed;
     public float MaximumRange => maximumRange;
     public float DirectDamage => directDamage;
@@ -100,7 +102,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         if (!BeginCast(GetAimDirection()))
             return;
 
-        nextCastTime = Time.time + Mathf.Max(0.05f, castInterval);
+        nextCastTime = Time.time +
+            Mathf.Max(0.05f, EffectiveCastInterval);
     }
 
     public void Configure(
@@ -147,7 +150,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         bool animationStarted =
             locomotion != null &&
             locomotion.TryPlayUpperBodyAttackForDuration(
-                CastAnimationDuration,
+                ScaleActionDuration(CastAnimationDuration),
                 out _);
 
         if (!animationStarted)
@@ -155,7 +158,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
 
         EnsureHandChargeVfx();
         handChargeVfx?.Play(
-            MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime,
+            ScaleActionDuration(
+                MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime),
             castDirection);
         StartCoroutine(
             ReleaseProjectileAtCastFrame(
@@ -169,7 +173,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         EnemyController hoveredTarget)
     {
         yield return new WaitForSeconds(
-            MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime);
+            ScaleActionDuration(
+                MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime));
 
         handChargeVfx?.StopImmediately();
         SpawnProjectile(castDirection, hoveredTarget);
@@ -205,14 +210,20 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
             Quaternion.LookRotation(worldDirection, Vector3.up));
         SorceressFireBoltProjectile projectile =
             projectileObject.AddComponent<SorceressFireBoltProjectile>();
+        float scaledDirectDamage = playerController != null
+            ? playerController.ScaleOutgoingDamage(directDamage)
+            : directDamage;
+        float scaledSplashDamage = playerController != null
+            ? playerController.ScaleOutgoingDamage(splashDamage)
+            : splashDamage;
         projectile.Initialize(
             owner.gameObject,
             worldDirection,
             projectileSpeed,
             maximumRange,
             collisionRadius,
-            directDamage,
-            splashDamage,
+            scaledDirectDamage,
+            scaledSplashDamage,
             splashRadius,
             collisionLayers,
             enemyLayers,
@@ -305,6 +316,13 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         if (playerController == null)
             playerController =
                 GetComponentInParent<WebGLTestPlayerController>();
+    }
+
+    float ScaleActionDuration(float duration)
+    {
+        return playerController != null
+            ? playerController.ScaleActionDuration(duration)
+            : Mathf.Max(0f, duration);
     }
 
     void ResolveCastingHand()

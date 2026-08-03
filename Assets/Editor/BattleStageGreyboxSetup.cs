@@ -59,6 +59,8 @@ public static class BattleStageGreyboxSetup
     const string TextureFolder = "Assets/Environment/MedCastle/Source/Textures";
     const string TerrainTextureFolder =
         "Assets/Environment/MedCastle/Source/Terrain/Textures";
+    const string BgmClipPath =
+        "Assets/Audio/StableAudio_BattleBgm/Bgm_BattleLoop.wav";
 
     const string PlayerName = "Basic Character";
     const string CameraName = "Main Camera";
@@ -67,6 +69,7 @@ public static class BattleStageGreyboxSetup
     const string NavMeshSurfaceName = "NavMesh Surface";
     const string StageAreasName = "Stage Areas";
     const string GameFlowName = "Game Flow";
+    const string BgmName = "Battle BGM";
     const string PlayerStartName = "PlayerStart";
     const string GroundObjectName = "Ground";
     const string ZoneSpawnsName = "ZoneSpawns";
@@ -190,6 +193,74 @@ public static class BattleStageGreyboxSetup
         public string AlbedoPath => $"{MaterialFolder}/T_Ground_{Key}_Detiled.png";
         public string NormalPath => $"{MaterialFolder}/T_Ground_{Key}_Detiled_Normal.png";
     }
+
+    /// <summary>
+    /// <b>판석 바닥</b> 굽기 한 벌 — 깔아 만든 실내 바닥이라 <see cref="DetiledBake"/> 와
+    /// 목적이 반대다. detiled 는 <b>반복을 지우는</b> 것이고, 이쪽은 <b>규칙적인 격자를 만드는</b>
+    /// 것이다. 사람이 깐 바닥은 규칙적인 것이 정상이고, 참고 화면(Path of Exile 2 의 실내)의
+    /// 바닥도 큰 사각 판석이 격자로 늘어서 있다.
+    ///
+    /// <para><b>MedCastle 에 쓸 만한 바닥 텍스처가 없어서 굽는다.</b> 이 팩의 석재 텍스처는
+    /// 거의 다 <b>아틀라스</b>(한 장에 벽·창·기둥이 섞여 있다)라 타일로 깔 수가 없고, 타일이
+    /// 되는 것은 자갈(실외)과 나무판자, 그리고 균일한 <c>T_Concrete044D</c> 뿐이다. 그 균일한
+    /// 돌을 <b>판석 크기로 잘라 줄눈을 넣으면</b> 실내 바닥이 된다.</para>
+    ///
+    /// <para><b>줄눈은 normal 로도 판다.</b> 색만 어둡게 하면 바닥에 격자를 <b>그려 놓은</b>
+    /// 것으로 보인다 — 쿼터뷰는 지면을 43° 로 비스듬히 보므로 줄눈이 실제로 파여야 그림자가
+    /// 생기고, 그 그림자가 판석을 <b>개별 돌</b>로 만든다.</para>
+    /// </summary>
+    readonly struct FlagstoneBake
+    {
+        public FlagstoneBake(
+            string key, float coverMeters, float slabMeters, float groutMeters,
+            int size, float shadeJitter, float groutDarkness, float reliefStrength)
+        {
+            Key = key;
+            CoverMeters = coverMeters;
+            SlabMeters = slabMeters;
+            GroutMeters = groutMeters;
+            Size = size;
+            ShadeJitter = shadeJitter;
+            GroutDarkness = groutDarkness;
+            ReliefStrength = reliefStrength;
+        }
+
+        /// <summary>구운 파일 이름의 stem. <b>바꾸면 다시 굽는다</b>(커밋된 PNG 를 버린다).</summary>
+        public string Key { get; }
+
+        /// <summary>구운 텍스처 한 장이 덮는 거리(m). <c>Cover / Slab</c> 는 <b>정수여야</b>
+        /// 격자가 이음매에서 어긋나지 않는다.</summary>
+        public float CoverMeters { get; }
+
+        /// <summary>판석 한 장의 한 변(m).</summary>
+        public float SlabMeters { get; }
+
+        /// <summary>줄눈 폭(m).</summary>
+        public float GroutMeters { get; }
+
+        public int Size { get; }
+
+        /// <summary>판석마다 밝기를 흔드는 폭(1.0 = ±50%). <b>돌은 크게 흔들면 얼룩덜룩해진다</b>
+        /// (<see cref="DetiledBake.BrightnessJitter"/> 와 같은 이유).</summary>
+        public float ShadeJitter { get; }
+
+        /// <summary>줄눈 바닥의 밝기 배수. 0 에 가까울수록 골이 깊어 보인다.</summary>
+        public float GroutDarkness { get; }
+
+        /// <summary>줄눈 골의 normal 세기. 크면 벽면이 가팔라 그림자가 짙어진다.</summary>
+        public float ReliefStrength { get; }
+
+        public string AlbedoPath => $"{MaterialFolder}/T_Ground_{Key}_Flagstone.png";
+        public string NormalPath => $"{MaterialFolder}/T_Ground_{Key}_Flagstone_Normal.png";
+    }
+
+    /// <summary>
+    /// 스테이지 3 실내 바닥. 16m 커버 · 2048² 는 128px/m 로 화면 밀도(~52px/m)의 2.5배다.
+    /// 판석 2m 는 캐릭터(어깨 폭 ~0.6m)보다 확실히 커서 <b>바닥이 큰 돌로 깔렸다</b>가
+    /// 읽히는 크기이고, 8×8 격자라 판석 무늬 64종이 순환한다.
+    /// </summary>
+    static readonly FlagstoneBake KeepFloorBake =
+        new("Keep", 16f, 2f, 0.07f, 2048, 0.16f, 0.30f, 6f);
 
     /// <summary>
     /// 스테이지 1 흙바닥. 40m 커버 · 2048² 는 ~51px/m 로 화면 밀도와 거의 1:1 이지만, mud 는
@@ -372,6 +443,7 @@ public static class BattleStageGreyboxSetup
             BattleStageSceneDiff.GuardBeforeOverwrite(scene, "Generate Greybox");
 
         EnsureSceneEssentials(scene);
+        EnsureBgm(scene);
 
         GreyboxMaterials materials = EnsureMaterials();
 
@@ -892,6 +964,18 @@ public static class BattleStageGreyboxSetup
             if (dn != null) normal = dn;
         }
 
+        // 판석 — 소스를 판석 크기로 잘라 줄눈을 넣어 굽는다. normal 은 소스에 없으므로
+        // 줄눈 골에서 <b>절차적으로 만든다</b>(실내 바닥은 그 골이 전부다).
+        if (surface.Flagstone.HasValue)
+        {
+            (string slabAlbedo, string slabNormal) =
+                EnsureFlagstoneGroundTextures(surface.Flagstone.Value, surface.AlbedoPath);
+            Texture2D fa = AssetDatabase.LoadAssetAtPath<Texture2D>(slabAlbedo);
+            if (fa != null) albedo = fa;
+            Texture2D fn = AssetDatabase.LoadAssetAtPath<Texture2D>(slabNormal);
+            if (fn != null) normal = fn;
+        }
+
         Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
         bool created = material == null;
         if (created)
@@ -905,10 +989,13 @@ public static class BattleStageGreyboxSetup
             material.shader = shader;
         }
 
-        // detiled 는 큰 비반복 텍스처라 그 커버 크기로 몇 번만 깐다. 그 외는 소스 타일 크기대로.
-        Vector2 tiling = surface.Bake.HasValue
-            ? layout.TerrainSize / surface.Bake.Value.BigCoverMeters
-            : layout.TerrainSize / surface.BaseTileSize;
+        // detiled·판석은 큰 텍스처라 그 커버 크기로 몇 번만 깐다. 그 외는 소스 타일 크기대로.
+        float cover = surface.Bake.HasValue
+            ? surface.Bake.Value.BigCoverMeters
+            : surface.Flagstone.HasValue
+                ? surface.Flagstone.Value.CoverMeters
+                : surface.BaseTileSize;
+        Vector2 tiling = layout.TerrainSize / cover;
 
         material.SetTexture("_BaseMap", albedo);
         material.SetTextureScale("_BaseMap", tiling);
@@ -996,6 +1083,134 @@ public static class BattleStageGreyboxSetup
         }
 
         return (outAlbedo, outNormal);
+    }
+
+    /// <summary>
+    /// <b>판석 바닥 텍스처</b>(albedo·normal)를 굽는다 — 없을 때만(멱등·결정적).
+    /// 소스를 판석 한 장 크기로 잘라 격자로 늘어놓고 사이에 줄눈을 판다.
+    ///
+    /// <para><b><see cref="BakeDetiled"/> 와 목적이 반대다.</b> 그쪽은 타일 경계를 섞어
+    /// 반복을 지우지만, 여기서는 경계가 <b>줄눈이라 보여야 한다.</b> 대신 판석 <b>안쪽</b>
+    /// 무늬는 판석마다 위상·방향(D4)을 바꿔 뽑으므로, 격자는 규칙적이면서 돌은 제각각이다 —
+    /// 그러지 않으면 같은 돌이 8×8 로 늘어서 격자가 두 겹으로 보인다.</para>
+    ///
+    /// <para><b>normal 은 소스에 없으므로 만든다.</b> 줄눈까지의 거리로 높이를 세우고
+    /// 중앙차분으로 미분하면, 판석 안(평평한 곳)에서는 (0,0,1)이 나오고 줄눈 벽면에서만
+    /// 기울어진다. 색만 어둡게 하면 <b>바닥에 격자를 그려 놓은 것</b>으로 보인다 — 쿼터뷰는
+    /// 지면을 43° 로 비스듬히 보므로 골이 실제로 파여야 그림자가 생기고, 그 그림자가
+    /// 판석을 개별 돌로 만든다.</para>
+    ///
+    /// <para>미분과 소스 샘플 모두 <b>wrap</b> 하므로 구운 텍스처는 이음매 없이 tileable 하다.</para>
+    /// </summary>
+    static (string albedoPath, string normalPath) EnsureFlagstoneGroundTextures(
+        FlagstoneBake bake, string srcAlbedoPath)
+    {
+        string outAlbedo = bake.AlbedoPath;
+        string outNormal = bake.NormalPath;
+
+        if (File.Exists(outAlbedo) && File.Exists(outNormal))
+            return (outAlbedo, outNormal);
+
+        EnsureFolder(MaterialFolder);
+
+        Color[] src = LoadPngPixels(srcAlbedoPath, out int sw, out int sh);
+
+        int size = bake.Size;
+        int slabs = Mathf.Max(1, Mathf.RoundToInt(bake.CoverMeters / bake.SlabMeters));
+        int slabPx = Mathf.Max(2, size / slabs);
+        float groutPx = Mathf.Max(1f, bake.GroutMeters * (size / bake.CoverMeters));
+
+        Color[] albedo = new Color[size * size];
+        float[] height = new float[size * size];
+
+        for (int py = 0; py < size; py++)
+        {
+            int cy = py / slabPx;
+            int fy = py - cy * slabPx;
+
+            for (int px = 0; px < size; px++)
+            {
+                int cx = px / slabPx;
+                int fx = px - cx * slabPx;
+
+                // 판석 네 변 중 가장 가까운 것까지의 거리 → 골 바닥(0)에서 판석 면(1)으로.
+                float edge = Mathf.Min(
+                    Mathf.Min(fx, slabPx - 1 - fx),
+                    Mathf.Min(fy, slabPx - 1 - fy));
+                float lift = SmoothStep01(Mathf.Clamp01(edge / groutPx));
+
+                int orient = Mathf.Min(7, (int)(NoiseHash01(cx, cy, 4) * 8f));
+                D4Matrix(orient, out int ma, out int mb, out int mc, out int md);
+
+                float u = fx / (float)slabPx;
+                float v = fy / (float)slabPx;
+                Color c = SampleBilinearWrapped(
+                    src, sw, sh,
+                    ma * u + mb * v + NoiseHash01(cx, cy, 1),
+                    mc * u + md * v + NoiseHash01(cy, cx, 2));
+
+                float shade = 1f + (NoiseHash01(cx, cy, 3) - 0.5f) * bake.ShadeJitter;
+                float dark = Mathf.Lerp(bake.GroutDarkness, 1f, lift) * shade;
+
+                albedo[py * size + px] = new Color(c.r * dark, c.g * dark, c.b * dark, 1f);
+                height[py * size + px] = lift;
+            }
+        }
+
+        Color[] normal = new Color[size * size];
+        for (int py = 0; py < size; py++)
+        {
+            int row = py * size;
+            int up = ((py + 1) % size) * size;
+            int down = ((py - 1 + size) % size) * size;
+
+            for (int px = 0; px < size; px++)
+            {
+                int right = (px + 1) % size;
+                int left = (px - 1 + size) % size;
+
+                float dx = (height[row + right] - height[row + left]) * bake.ReliefStrength;
+                float dy = (height[up + px] - height[down + px]) * bake.ReliefStrength;
+
+                Vector3 n = new Vector3(-dx, -dy, 1f).normalized;
+                normal[row + px] = new Color(
+                    n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
+            }
+        }
+
+        WriteBakedPng(albedo, size, outAlbedo);
+        WriteBakedPng(normal, size, outNormal);
+
+        AssetDatabase.ImportAsset(outAlbedo, ImportAssetOptions.ForceUpdate);
+        AssetDatabase.ImportAsset(outNormal, ImportAssetOptions.ForceUpdate);
+
+        TextureImporter impA = (TextureImporter)AssetImporter.GetAtPath(outAlbedo);
+        if (impA != null)
+        {
+            impA.textureType = TextureImporterType.Default;
+            impA.sRGBTexture = true;
+            impA.wrapMode = TextureWrapMode.Repeat;
+            impA.SaveAndReimport();
+        }
+
+        TextureImporter impN = (TextureImporter)AssetImporter.GetAtPath(outNormal);
+        if (impN != null)
+        {
+            impN.textureType = TextureImporterType.NormalMap;
+            impN.wrapMode = TextureWrapMode.Repeat;
+            impN.SaveAndReimport();
+        }
+
+        return (outAlbedo, outNormal);
+    }
+
+    static void WriteBakedPng(Color[] pixels, int size, string path)
+    {
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.SetPixels(pixels);
+        tex.Apply(false, false);
+        File.WriteAllBytes(path, tex.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(tex);
     }
 
     /// <summary>PNG 파일을 열어 <b>저작 당시의 RGB 픽셀</b>을 그대로 읽는다(import 인코딩 우회).</summary>
@@ -1218,13 +1433,15 @@ public static class BattleStageGreyboxSetup
     {
         public GroundSurface(
             string albedoPath, string normalPath, Color tint,
-            float baseTileSize = GroundTextureTileSize, DetiledBake? bake = null)
+            float baseTileSize = GroundTextureTileSize, DetiledBake? bake = null,
+            FlagstoneBake? flagstone = null)
         {
             AlbedoPath = albedoPath;
             NormalPath = normalPath;
             Tint = tint;
             BaseTileSize = baseTileSize;
             Bake = bake;
+            Flagstone = flagstone;
         }
 
         public string AlbedoPath { get; }
@@ -1245,6 +1462,14 @@ public static class BattleStageGreyboxSetup
         /// 이음매를 깨뜨릴 상대도 없다.
         /// </summary>
         public DetiledBake? Bake { get; }
+
+        /// <summary>
+        /// 판석 굽기 설정. 있으면 소스를 <b>판석 크기로 잘라 줄눈을 넣어</b> 굽는다
+        /// (<see cref="EnsureFlagstoneGroundTextures"/>). <see cref="Bake"/> 와 <b>동시에 켜지
+        /// 않는다</b> — 하나는 반복을 지우고 하나는 격자를 만드는 반대 목적이라, 둘을 겹치면
+        /// 애써 만든 격자를 다시 흩뜨린다.
+        /// </summary>
+        public FlagstoneBake? Flagstone { get; }
     }
 
     /// <summary>
@@ -1303,13 +1528,35 @@ public static class BattleStageGreyboxSetup
                 // 단(Platform)의 M_Dressing_Stone_Cuttable 과 같은 텍스처다. 같은 것을 쓰는
                 // 것이 요점 — 단과 지면이 다른 돌이면 이음매가 눈에 띈다.
                 //
-                // <b>구역 3 만 쓴다.</b> 여기도 격자 반복이 보이지만 detiled 를 붙이지 않은
-                // 것은 의도다 — 실내화로 바닥이 어차피 갈릴 예정이라, 지금 구워 봐야 버릴
-                // 텍스처를 저장소에 남긴다.
+                // <b>지금 아무 구역도 쓰지 않는다</b> — 구역 3 이 실내가 되면서
+                // <c>KeepFloor</c> 로 갈아탔다. 팔레트로 남겨 둔다.
                 return new GroundSurface(
                     TextureFolder + "/T_cobblestone_floor_13_diff_2k.png",
                     TextureFolder + "/T_cobblestone_floor_13_nor_dx_2k.png",
                     new Color(0.66f, 0.66f, 0.66f, 1f));
+
+            case "KeepFloor":
+                // 본성 내부(구역 3). <b>깔아 만든 판석 바닥</b>이라 다른 셋과 성질이 다르다 —
+                // 나머지는 자연 지면이거나 안뜰이지만 여기는 지붕 아래다.
+                //
+                // <b>소스가 <c>T_Concrete044D</c> 인 이유는 소거법이다.</b> MedCastle 의 석재
+                // 텍스처는 거의 다 아틀라스(한 장에 벽·창·기둥이 섞여 있다)라 바닥에 깔 수가
+                // 없고, 타일이 되는 것은 자갈(실외 어휘) · 나무판자 · 이 균일한 돌뿐이다.
+                // 균일하다는 것이 여기서는 장점이다 — 무늬가 없어야 판석으로 잘라 줄눈을
+                // 넣었을 때 그 격자가 유일한 구조로 읽힌다.
+                //
+                // normal 소스는 <b>없다</b>(팩에 없다). 그래서 두 번째 인자를 albedo 와 같은
+                // 파일로 두고, 실제 normal 은 굽기가 줄눈 골에서 만든다 — 이 자리는
+                // <c>EnsureFlagstoneGroundTextures</c> 가 결과로 덮어쓰므로 쓰이지 않는다.
+                //
+                // tint 는 <c>Cobblestone</c>(0.66)보다 어둡다. 실내는 태양광이 닿지 않아
+                // (<c>BattleStageDressing</c> 의 rendering layer) 바닥이 밝으면 <b>어디서
+                // 오는지 알 수 없는 빛</b>으로 뜬다.
+                return new GroundSurface(
+                    TextureFolder + "/T_Concrete044D_2K-PNG_Color.png",
+                    TextureFolder + "/T_Concrete044D_2K-PNG_Color.png",
+                    new Color(0.52f, 0.52f, 0.55f, 1f),
+                    flagstone: KeepFloorBake);
 
             default:
                 throw new InvalidOperationException(
@@ -1991,6 +2238,46 @@ public static class BattleStageGreyboxSetup
         GameObject volumeObject = EnsureRoot(scene, VolumeName);
         if (volumeObject.GetComponent<Volume>() == null)
             volumeObject.AddComponent<Volume>().isGlobal = true;
+    }
+
+    /// <summary>
+    /// 배경 음악을 씬에 하나 얹는다. <see cref="BgmPlayer"/> 는 곡을 <b>2D 로</b> 무한
+    /// 루프시키므로 소리에 위치가 없고, 그래서 루트에 빈 오브젝트 하나로 둔다.
+    ///
+    /// <para><b>왜 씬에 손으로 붙이지 않는가</b> — 루트 오브젝트는
+    /// <see cref="PruneChildren"/> 범위 밖이라 손으로 붙여도 다음 생성에서 지워지지는
+    /// 않지만, 씬을 처음부터 다시 만들면 되살아나지 않는다. 카메라·조명과 같은 취급으로
+    /// 생성기가 소유한다.</para>
+    ///
+    /// <para><b>클립만 매번 대입하고 음량·페이드는 손대지 않는다.</b> 참조가 끊긴 것은
+    /// 생성이 고쳐야 하지만, 음량은 귀로 맞추는 값이라 매 생성마다 되돌리면 그 작업이
+    /// 계속 날아간다. <see cref="EnsureSceneEssentials"/> 가 이미 있는 카메라 값을
+    /// 건드리지 않는 것과 같은 이유다.</para>
+    /// </summary>
+    static void EnsureBgm(Scene scene)
+    {
+        GameObject bgmObject = EnsureRoot(scene, BgmName);
+        bgmObject.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+        // 나머지 AudioSource 설정(loop·spatialBlend·priority·volume)은 BgmPlayer.Awake 가
+        // 런타임에 전부 대입하므로 여기서 적지 않는다 — 두 곳에 적으면 갈라진다.
+        // playOnAwake 만 예외로 꺼 둔다: Unity 가 이 플래그를 엔진 쪽에서 처리해서
+        // Awake 가 끄기 전에 재생이 시작될 여지를 남기지 않으려는 것이다.
+        EnsureComponent<AudioSource>(bgmObject).playOnAwake = false;
+
+        BgmPlayer player = EnsureComponent<BgmPlayer>(bgmObject);
+
+        AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(BgmClipPath);
+        if (clip == null)
+        {
+            Debug.LogWarning(
+                $"BGM 클립을 찾지 못해 배경 음악이 무음입니다: {BgmClipPath}", bgmObject);
+            return;
+        }
+
+        SerializedObject serialized = new(player);
+        serialized.FindProperty("clip").objectReferenceValue = clip;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
     }
 
     /// <summary>

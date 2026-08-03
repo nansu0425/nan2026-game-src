@@ -1,6 +1,12 @@
 using System;
 using UnityEngine;
 
+public enum EnemyCrowdControlMode
+{
+    Interrupt,
+    Freeze,
+}
+
 /// <summary>
 /// 적 한 마리의 행동. 가벼운 enum 상태 머신(대기 → 추격 → 공격 → 사망)으로,
 /// <see cref="EnemyDefinition"/> 의 수치를 읽어 움직인다 — 적 종류(§6-3)는 클래스가
@@ -179,8 +185,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     State state = State.Dead;
     float nextAttackAt;
 
-    /// <summary>예약된 타격이 실제로 들어가는 시각. 없으면 <see cref="float.MaxValue"/>.</summary>
-    float impactAt = float.MaxValue;
+    /// <summary>공격 Animation Event 가 아직 실제 판정을 전달해야 하는가.</summary>
+    bool attackImpactPending;
 
     /// <summary>
     /// 공격 모션이 재생 중이다 — 트리거부터 클립이 끝날 때까지. <b>타격이 나간
@@ -214,6 +220,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     bool IsHitStunned => Time.time < hitStunUntil;
     float crowdControlStunUntil;
     bool crowdControlStunActive;
+    bool crowdControlPreservesState;
+    float crowdControlStartedAt;
     int crowdControlStunAppliedCount;
 
     CombatArcDebugRenderer attackDebugRenderer;
@@ -371,6 +379,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             : null;
 
         Health.ResetHealth(definition.maxHealth);
+        mover?.SetPositionLocked(false);
         mover?.SetMoveSpeed(definition.moveSpeed);
         mover?.SetDesiredDistance(
             definition.attackRange * approachDistanceRatio);
@@ -533,8 +542,6 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             FaceTarget();
 
         ShowAttackHitboxDebug();
-        DeliverPendingImpact();
-
         // 공격 커밋 — 휘두르기 시작했으면 끝날 때까지 움직이지 않는다. 대상이
         // 빠져나가도 모션을 마저 마치고(빗나감은 타격 시점의 거리 검사가 처리),
         // 그 다음에야 추격으로 복귀한다.
@@ -563,6 +570,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             return;
 
         nextAttackAt = Time.time + definition.attackInterval;
+        attackImpactPending = true;
         enemyAnimator?.PlayAttack();
 
         // 사격형도 여기를 지난다 — 이 이벤트는 "때린다"가 아니라 "공격 모션을
@@ -571,14 +579,14 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         attackRecoverAt = Time.time +
             (enemyAnimator != null ? enemyAnimator.AttackDuration : 0f);
 
-        // 트리거 즉시 피를 깎으면 칼이 움직이기 전에 맞는 것처럼 보인다. 클립의
-        // 접촉 프레임만큼 늦춘다. Animator 가 없으면 지연 0 — 즉시 타격(캡슐 시절
-        // 동작 그대로).
-        float delay = enemyAnimator != null ? enemyAnimator.AttackImpactDelay : 0f;
-        if (delay <= 0f)
-            DeliverAttack();
-        else
-            impactAt = Time.time + delay;
+        // 실제 타격 시점은 공격 클립의 Animation Event 가 전달한다. Animator 나
+        // 공격 클립이 없는 placeholder 만 기존처럼 즉시 판정한다.
+        if (enemyAnimator == null ||
+            !enemyAnimator.HasAnimator ||
+            enemyAnimator.AttackDuration <= 0f)
+        {
+            NotifyAttackImpactAnimationEvent();
+        }
     }
 
     // ---- 돌진 -------------------------------------------------------------
@@ -762,12 +770,16 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         definition.chargeDistance /
         Mathf.Max(0.01f, definition.chargeSpeed) * ChargeTimeoutMultiplier;
 
-    void DeliverPendingImpact()
+    public void NotifyAttackImpactAnimationEvent()
     {
-        if (Time.time < impactAt)
+        if (!attackImpactPending ||
+            state != State.Attack ||
+            IsCrowdControlStunned)
+        {
             return;
+        }
 
-        impactAt = float.MaxValue;
+        attackImpactPending = false;
         DeliverAttack();
     }
 
@@ -865,10 +877,13 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// 무반응</b>이 되어, 이 작업이 없애려던 증상이 그대로 남는다.</para>
     /// </summary>
     /// <summary>
-    /// 데미지 없이 이동·공격·돌진을 취소하는 짧은 군중제어 스턴.
-    /// 같은 스턴이 다시 들어오면 남은 시간보다 길 때만 연장한다.
+    /// 데미지 없는 군중제어. 기사 기절은 현재 행동을 취소하고, 마법사 빙결은
+    /// 현재 행동·공격 이벤트·애니메이션 진행도를 보존한 채 멈춘다.
+    /// 같은 제어가 다시 들어오면 남은 시간보다 길 때만 연장한다.
     /// </summary>
-    public bool ApplyCrowdControlStun(float duration)
+    public bool ApplyCrowdControlStun(
+        float duration,
+        EnemyCrowdControlMode mode = EnemyCrowdControlMode.Interrupt)
     {
         ResolveComponents();
         duration = Mathf.Max(0f, duration);
@@ -881,29 +896,38 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         }
 
         bool wasStunned = IsCrowdControlStunned;
+        bool preserveState =
+            mode == EnemyCrowdControlMode.Freeze &&
+            (!wasStunned || crowdControlPreservesState);
+
+        if (!wasStunned)
+        {
+            crowdControlStartedAt = Time.time;
+            crowdControlPreservesState = preserveState;
+        }
+
         crowdControlStunUntil = Mathf.Max(
             crowdControlStunUntil,
             Time.time + duration);
         crowdControlStunActive = true;
-        nextAttackAt = Mathf.Max(
-            nextAttackAt,
-            crowdControlStunUntil + 0.1f);
-
-        // 이미 예약된 근접 타격·투사체 발사와 돌진을 모두 취소한다.
-        impactAt = float.MaxValue;
-        attackRecoverAt = 0f;
-        chargeWindupEndsAt = 0f;
-        chargeRecoverEndsAt = 0f;
-        chargeTimeoutAt = 0f;
         HideAttackHitboxDebug();
-        HideChargeTelegraph();
-        SetChargeBlockerExempt(false);
-        mover?.StopCharging();
-        enemyAnimator?.StopCharge();
 
-        state = target != null ? State.Chase : State.Idle;
-        mover?.SetAvoidancePriority(ChasingAvoidancePriority);
-        mover?.StopMoving();
+        if (!preserveState)
+        {
+            crowdControlPreservesState = false;
+            CancelCombatForCrowdControl();
+            nextAttackAt = Mathf.Max(
+                nextAttackAt,
+                crowdControlStunUntil + 0.1f);
+        }
+        else if (state == State.Charging)
+        {
+            // 얼어붙은 적이 플레이어를 계속 막거나 밀지 않게 한다. 해제할 때
+            // 같은 방향의 돌진을 다시 이어 붙인다.
+            SetChargeBlockerExempt(false);
+        }
+
+        mover?.SetPositionLocked(true);
 
         if (!wasStunned)
         {
@@ -914,11 +938,46 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         return true;
     }
 
+    void CancelCombatForCrowdControl()
+    {
+        // 이미 예약된 근접 타격·투사체 발사와 돌진을 모두 취소한다.
+        attackImpactPending = false;
+        attackRecoverAt = 0f;
+        chargeWindupEndsAt = 0f;
+        chargeRecoverEndsAt = 0f;
+        chargeTimeoutAt = 0f;
+        HideChargeTelegraph();
+        SetChargeBlockerExempt(false);
+        mover?.StopCharging();
+        enemyAnimator?.StopCharge();
+        enemyAnimator?.CancelCombatMotionForCrowdControl();
+
+        state = target != null ? State.Chase : State.Idle;
+        mover?.SetAvoidancePriority(ChasingAvoidancePriority);
+    }
+
     void ClearCrowdControlStun(bool resumeMovement)
     {
+        bool resumePreservedCharge =
+            crowdControlPreservesState && state == State.Charging;
+        if (crowdControlPreservesState)
+            ShiftPreservedCombatTimers(Time.time - crowdControlStartedAt);
+
         crowdControlStunUntil = 0f;
         crowdControlStunActive = false;
+        crowdControlPreservesState = false;
+        crowdControlStartedAt = 0f;
         enemyAnimator?.SetCrowdControlStunned(false);
+        mover?.SetPositionLocked(false);
+
+        if (resumePreservedCharge)
+        {
+            chargePreviousPosition = transform.position;
+            SetChargeBlockerExempt(true);
+            mover?.StartCharging(chargeDirection, definition.chargeSpeed);
+            enemyAnimator?.PlayCharge();
+            return;
+        }
 
         if (resumeMovement &&
             target != null &&
@@ -926,6 +985,38 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         {
             mover?.ResumeMoving();
         }
+    }
+
+    void ShiftPreservedCombatTimers(float pausedSeconds)
+    {
+        if (pausedSeconds <= 0f)
+            return;
+
+        switch (state)
+        {
+            case State.Attack:
+                ShiftTimer(ref attackRecoverAt, pausedSeconds);
+                ShiftTimer(ref nextAttackAt, pausedSeconds);
+                break;
+            case State.ChargeWindup:
+                ShiftTimer(ref chargeWindupEndsAt, pausedSeconds);
+                ShiftTimer(ref attackRecoverAt, pausedSeconds);
+                break;
+            case State.Charging:
+                ShiftTimer(ref chargeTimeoutAt, pausedSeconds);
+                ShiftTimer(ref attackRecoverAt, pausedSeconds);
+                break;
+            case State.ChargeRecover:
+                ShiftTimer(ref chargeRecoverEndsAt, pausedSeconds);
+                ShiftTimer(ref nextChargeAt, pausedSeconds);
+                break;
+        }
+    }
+
+    static void ShiftTimer(ref float timer, float seconds)
+    {
+        if (timer > 0f && timer < float.MaxValue)
+            timer += seconds;
     }
 
     void OnDamaged(EnemyHealth _, DamageInfo info)
@@ -978,9 +1069,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         // 예약된 타격도 무효다.
         target = null;
         targetDamageable = null;
-        impactAt = float.MaxValue;
+        attackImpactPending = false;
 
-        mover?.StopMoving();
+        mover?.SetPositionLocked(true);
         mover?.SetAvoidancePriority(DeadAvoidancePriority);
 
         // 예비 동작 중에 죽었으면 오지 않을 돌진의 경로가 지면에 남는다.
@@ -1024,13 +1115,15 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             bodyCollider.enabled = true;
 
         despawnAt = float.MaxValue;
-        impactAt = float.MaxValue;
+        attackImpactPending = false;
         attackRecoverAt = 0f;
         nextDamageReactionAt = 0f;
         hitStunUntil = 0f;
         hitStunActive = false;
         crowdControlStunUntil = 0f;
         crowdControlStunActive = false;
+        crowdControlPreservesState = false;
+        crowdControlStartedAt = 0f;
         crowdControlStunAppliedCount = 0;
         enemyAnimator?.SetCrowdControlStunned(false);
 

@@ -21,6 +21,12 @@ public interface IEnemyMover
     /// <summary>멈춘 상태에서 추격을 재개한다.</summary>
     void ResumeMoving();
 
+    /// <summary>
+    /// NavMesh 회피 계산을 포함한 외부 이동이 Transform 에 반영되지 않도록 위치를
+    /// 고정한다. 기절·사망처럼 다른 적에게 밀려서도 안 되는 상태에서 사용한다.
+    /// </summary>
+    void SetPositionLocked(bool locked);
+
     /// <summary>이동 속도를 설정한다. 스폰 시 <see cref="EnemyDefinition.moveSpeed"/> 를 넣는다.</summary>
     void SetMoveSpeed(float speed);
 

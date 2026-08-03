@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>
 /// 배경 음악 하나를 <b>2D 로 무한 루프</b>시킨다. 씬에 한 개만 둔다.
@@ -24,7 +25,7 @@ public sealed class BgmPlayer : MonoBehaviour
 
     [Tooltip("최종 음량. 효과음이 묻히지 않도록 낮게 둔다")]
     [Range(0f, 1f)]
-    [SerializeField] float volume = 0.35f;
+    [SerializeField] float volume = 0.25f;
 
     [Tooltip("무음에서 최종 음량까지 올리는 시간(초). 0 이면 즉시 최대 음량으로 시작한다")]
     [SerializeField] float fadeInSeconds = 2f;
@@ -102,7 +103,21 @@ public sealed class BgmPlayer : MonoBehaviour
     /// <summary>
     /// 브라우저가 오디오를 허용하기 시작하는 조건 — 클릭·터치·키 입력 중 하나.
     /// 마우스 <b>이동</b>은 조작으로 쳐주지 않으므로 여기서도 세지 않는다.
+    ///
+    /// <para>⚠ <b>레거시 <c>UnityEngine.Input</c> 을 쓰면 안 된다.</b> 이 프로젝트는
+    /// <c>activeInputHandler</c> 가 Input System 전용이라 <c>Input.anyKeyDown</c> 은
+    /// 값을 돌려주는 대신 <c>InvalidOperationException</c> 을 <b>던진다</b>. 그러면
+    /// <see cref="Update"/> 가 매 프레임 여기서 끊겨 <c>Play()</c> 에 영영 닿지 못하고
+    /// 웹 빌드가 통째로 무음이 된다(2026-08-03, 배포본 콘솔에서 확인).</para>
+    ///
+    /// <para><b>이 메서드는 에디터에서 실행되지 않는다</b> — 유일한 호출부가
+    /// <c>#if UNITY_WEBGL &amp;&amp; !UNITY_EDITOR</c> 안이다. play mode 가 아무리
+    /// 멀쩡해도 이 코드는 검증된 것이 아니므로, 여기를 고치면 <b>WebGL 빌드로</b>
+    /// 확인한다. 위 사고가 정확히 그 틈에서 났다.</para>
     /// </summary>
     static bool HasUserInteracted() =>
-        Input.anyKeyDown || Input.touchCount > 0;
+        Keyboard.current?.anyKey.wasPressedThisFrame == true ||
+        Mouse.current?.leftButton.wasPressedThisFrame == true ||
+        Mouse.current?.rightButton.wasPressedThisFrame == true ||
+        Touchscreen.current?.primaryTouch.press.wasPressedThisFrame == true;
 }

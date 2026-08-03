@@ -17,13 +17,24 @@ public sealed class PlayerAugmentStats : MonoBehaviour
     public float QStunRadiusMultiplier { get; private set; } = 1f;
     public float QStunDurationMultiplier { get; private set; } = 1f;
     public int EWaveStage { get; private set; }
-    public int EWaveCount => EWaveStage <= 0
+    public int EWaveCount => GetEWaveCount(EWaveStage);
+    public float EAuxiliaryWaveDamageMultiplier =>
+        GetEAuxiliaryWaveDamageMultiplier(EWaveStage);
+    public float SorceressEBurningRadiusMultiplier =>
+        EWaveStage >= 1 ? 1.2f : 1f;
+    public float SorceressEBurningDurationMultiplier =>
+        EWaveStage >= 2 ? 1.5f : 1f;
+    public int SorceressEMeteorCount => EWaveStage >= 3 ? 2 : 1;
+    public float SorceressESecondaryDamageMultiplier => 0.5f;
+
+    public static int GetEWaveCount(int stage) => stage <= 0
         ? 1
-        : EWaveStage == 1
+        : stage == 1
             ? 3
             : 5;
-    public float EAuxiliaryWaveDamageMultiplier =>
-        EWaveStage >= 3 ? 0.8f : 0.65f;
+
+    public static float GetEAuxiliaryWaveDamageMultiplier(int stage) =>
+        stage >= 3 ? 0.8f : 0.65f;
 
     void Awake()
     {

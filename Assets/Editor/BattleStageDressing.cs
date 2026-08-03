@@ -260,6 +260,7 @@ public static class BattleStageDressing
             }
 
             propCount += BuildDressing(stageRoot, layout);
+            ApplyInteriorLightLayer(stageRoot, layout);
             EnsureLightProbes(stageRoot, layout);
             ConfigureGroundLightmapScale(stageRoot, layout);
         }
@@ -274,6 +275,117 @@ public static class BattleStageDressing
             "NAN2026_BATTLE_STAGE_DRESSING: PASS - " +
             $"{BattleStageLayouts.StageCount}개 구역에 프롭 {propCount}개를 배치했습니다.");
     }
+
+    // ---- ①-b 실내 조명 — 스테이지 3 만 태양이 들지 않는다 ----------------------
+
+    /// <summary>
+    /// 스테이지 3 <b>배경</b>이 쓰는 rendering layer 비트. 태양(<see cref="LightName"/>)의
+    /// 마스크에서 이 비트를 빼면 그 구역에는 햇빛이 닿지 않는다.
+    ///
+    /// <para><b>ambient 는 씬 하나에 하나뿐이라 이 방법밖에 없다.</b> fog·ambient·태양은
+    /// <c>RenderSettings</c> 의 전역 값이고 세 구역이 한 씬에 있으므로, "스테이지 3 만
+    /// 어둡게"를 그쪽에서 만들 수가 없다. URP 의 rendering layer 는 <b>광원별로</b>
+    /// 대상을 가르므로 전역 값을 건드리지 않고 한 구역만 뺄 수 있다
+    /// (<c>PC_RPAsset</c> 의 <c>m_SupportsLightLayers</c> 가 켜져 있다 — 실측).</para>
+    /// </summary>
+    const uint InteriorRenderingLayer = 1u << 1;
+
+    /// <summary>실외 두 구역이 쓰는 기본 비트. Unity 의 기본값이라 되돌리는 값이기도 하다.</summary>
+    const uint DefaultRenderingLayer = 1u;
+
+    /// <summary>
+    /// 등불·hero light 가 쓰는 마스크 — <b>전부</b>. 태양만이 layer 를 가르고
+    /// (<see cref="InteriorRenderingLayer"/>) 나머지 광원은 어느 구역이든 비춘다.
+    /// </summary>
+    const int AllRenderingLayers = -1;
+
+    /// <summary>
+    /// 광원의 rendering layer 를 설정한다.
+    ///
+    /// <para><b><c>Light.renderingLayerMask</c> 만 쓰면 URP 에서 아무 일도 일어나지 않는다.</b>
+    /// URP 는 자기 쪽 컴포넌트(<see cref="UniversalAdditionalLightData"/>)의
+    /// <c>m_RenderingLayers</c> 를 읽고, 그 값은 built-in 필드와 <b>따로 논다</b> —
+    /// 프리팹이 준 기본값 1 이 그대로 남아 있었다(실측).</para>
+    ///
+    /// <para>이걸 모르고 built-in 쪽만 고쳤을 때 <b>우연히 절반만 맞는 상태</b>가 나왔다:
+    /// 모든 광원의 URP 마스크가 1(=layer 0)이라 실내 배경(layer 1)은 태양도 등불도 못
+    /// 비췄고, 그래서 "태양을 뺐다"는 의도한 결과가 <b>등불까지 함께 꺼진 채로</b>
+    /// 나타났다. 화면은 캄캄했지만 원인은 내가 쓴 코드가 아니었다.</para>
+    ///
+    /// <para>둘 다 대입한다 — URP 가 읽는 것은 아래쪽이지만, built-in 필드가 어긋난 채
+    /// 남아 있으면 인스펙터에서 보이는 값과 실제 동작이 갈린다.</para>
+    /// </summary>
+    static void SetLightRenderingLayers(Light light, int layers)
+    {
+        if (light.renderingLayerMask != layers)
+        {
+            light.renderingLayerMask = layers;
+            EditorUtility.SetDirty(light);
+        }
+
+        UniversalAdditionalLightData data =
+            light.GetComponent<UniversalAdditionalLightData>();
+        if (data == null)
+            return;
+
+        bool changed = false;
+
+        if ((int)data.renderingLayers != layers)
+        {
+            data.renderingLayers = layers;
+            changed = true;
+        }
+
+        // 그림자 layer 는 <c>customShadowLayers</c> 가 꺼져 있으면 쓰이지 않지만, 값을
+        // 맞춰 두지 않으면 나중에 그 스위치를 켜는 순간 조명과 그림자가 갈린다.
+        if ((int)data.shadowRenderingLayers != layers)
+        {
+            data.shadowRenderingLayers = layers;
+            changed = true;
+        }
+
+        if (changed)
+            EditorUtility.SetDirty(data);
+    }
+
+    /// <summary>
+    /// 이 구역의 <b>배경</b> 렌더러를 실내 layer 로 옮긴다(스테이지 3 만).
+    ///
+    /// <para><b>적은 옮기지 않는다 — 그리고 그것이 이 함수의 요점이다.</b> 배경만 태양에서
+    /// 빼면 방은 어둠에 잠기지만 적과 플레이어는 계속 햇빛을 받아 <b>어두운 배경 앞에
+    /// 밝은 실루엣</b>으로 뜬다. 참고 화면(Path of Exile 2 의 실내)도 정확히 그 상태이고,
+    /// 게임 쪽 요구와도 맞는다 — 음산함을 위해 적이 안 보이면 그건 그냥 버그다.</para>
+    ///
+    /// <para>실외 두 구역에는 기본값을 <b>다시 대입한다.</b> 값을 안 건드리면 될 것 같지만,
+    /// 스테이지를 실내에서 실외로 되돌렸을 때 이전 실행이 남긴 비트가 그대로 살아 있어
+    /// <b>이유를 알 수 없이 어두운 구역</b>이 된다(멱등성 — 규칙 18 ①).</para>
+    /// </summary>
+    static void ApplyInteriorLightLayer(
+        Transform stageRoot, BattleStageLayouts.Layout layout)
+    {
+        uint mask = layout.BaseLayer == "KeepFloor"
+            ? InteriorRenderingLayer
+            : DefaultRenderingLayer;
+
+        foreach (Transform container in stageRoot)
+        {
+            // 적은 배경이 아니다. 어둠에 묻히면 안 되는 유일한 것이므로 태양 아래 남긴다.
+            if (container.name == PlacedEnemiesName)
+                continue;
+
+            foreach (Renderer renderer in container.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer.renderingLayerMask == mask)
+                    continue;
+
+                renderer.renderingLayerMask = mask;
+                EditorUtility.SetDirty(renderer);
+            }
+        }
+    }
+
+    /// <summary><see cref="BattleStageGreyboxSetup"/> 가 적을 담는 컨테이너 이름.</summary>
+    const string PlacedEnemiesName = "PlacedEnemies";
 
     // ---- ① 분위기 -----------------------------------------------------------
 
@@ -306,6 +418,12 @@ public static class BattleStageDressing
                 light.shadows = LightShadows.Soft;
                 light.shadowStrength = SunShadowStrength;
                 lightObject.transform.rotation = Quaternion.Euler(SunEuler);
+
+                // <b>실내(스테이지 3)를 뺀 전부를 비춘다.</b> 이 한 줄이 "성 안에 들어왔다"의
+                // 절반을 만든다 — 나머지 절반은 벽이 하고, 그 둘이 같이 있어야 실내가 된다.
+                // 자세한 사정은 <see cref="InteriorRenderingLayer"/>.
+                SetLightRenderingLayers(light, unchecked((int)~InteriorRenderingLayer));
+
                 EditorUtility.SetDirty(light);
             }
         }
@@ -419,6 +537,10 @@ public static class BattleStageDressing
         light.intensity = HeroLightIntensity;
         light.range = HeroLightRange;
         light.shadows = LightShadows.None;
+
+        // 등불과 같은 이유로 모든 layer 를 비춘다 — 실내에서 플레이어 발밑이 어두우면
+        // 이 광원이 존재하는 이유("플레이어가 선 곳의 최소 시야")가 그대로 사라진다.
+        SetLightRenderingLayers(light, AllRenderingLayers);
 
         EditorUtility.SetDirty(light);
     }
@@ -1185,6 +1307,16 @@ public static class BattleStageDressing
                 light.color = LanternColor;
                 changed = true;
             }
+
+            // <b>모든 rendering layer 를 비춘다.</b> 태양은 실내를 빼지만
+            // (<see cref="InteriorRenderingLayer"/>) 등불은 그 반대여야 한다 — 실내에서
+            // 화면의 밝은 점은 전부 여기서 나오기 때문이다.
+            //
+            // <b>이 한 줄이 없으면 스테이지 3 이 통째로 캄캄해진다.</b> 프리팹 기본
+            // 마스크는 layer 0 뿐이라, 배경을 실내 layer 로 옮기는 순간 등불도 그 배경을
+            // 비추지 못한다 — 태양을 뺀 자리에 아무것도 안 들어와 바닥·벽이 ambient 만
+            // 받는다(실측: 고치기 전 화면에는 불빛이 하나도 없었다).
+            SetLightRenderingLayers(light, AllRenderingLayers);
 
             if (changed)
                 EditorUtility.SetDirty(light);

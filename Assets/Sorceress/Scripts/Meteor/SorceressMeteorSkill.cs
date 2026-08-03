@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
 
 /// <summary>
 /// Sorceress E: snapshot the cursor position, telegraph the area, drop a
@@ -34,14 +33,14 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
     [Header("Impact")]
     [SerializeField, Min(0.1f)] float impactRadius = 4f;
-    [SerializeField, Min(0f)] float impactDamage = 40f;
+    [SerializeField, Min(0f)] float impactDamage = 28f;
     [SerializeField] LayerMask enemyLayers = 1 << 8;
 
     [Header("Burning Ground")]
     [SerializeField, Min(0.1f)] float burningGroundRadius = 3.5f;
     [SerializeField, Min(0.1f)] float burningGroundDuration = 4f;
     [SerializeField, Min(0.05f)] float burningGroundTickInterval = 0.5f;
-    [SerializeField, Min(0f)] float burningGroundTickDamage = 5f;
+    [SerializeField, Min(0f)] float burningGroundTickDamage = 3f;
 
     [Header("Meteor Presentation")]
     [SerializeField, Min(1f)] float fallHeight = 8f;
@@ -68,10 +67,12 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     readonly Queue<SorceressMeteorImpactEffect> availableImpactEffects =
         new();
     readonly List<SorceressMeteorImpactEffect> allImpactEffects = new();
+    readonly List<SorceressMeteorProjectile> activeMeteors = new();
 
     Transform impactPoolRoot;
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
+    PlayerAugmentStats augmentStats;
     MannyMarkerSyncedLocomotion locomotion;
     SorceressMeteorTelegraph telegraph;
     SorceressMeteorProjectile activeMeteor;
@@ -80,10 +81,19 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     float castStartedAt;
     float impactOccurredAt;
     float nextReadyTime;
+    float activeMeteorSpawnDelay;
+    float activeMeteorFallDuration;
+    float activeMinimumRecoveryDuration;
+    float activeMaximumActionDuration;
     bool distortionWarmupRequested;
+    bool secondaryMeteorPending;
+    Vector3 secondaryMeteorPoint;
+    Vector3 secondaryMeteorScreenRight;
 
     public int CastCount { get; private set; }
     public int ImpactCount { get; private set; }
+    public int PrimaryImpactCount { get; private set; }
+    public int SecondaryImpactCount { get; private set; }
     public Vector3 LastTargetPoint { get; private set; }
     public Vector3 LastImpactPoint { get; private set; }
     public SorceressBurningGround LastBurningGround { get; private set; }
@@ -94,6 +104,8 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     public float ImpactRadius => impactRadius;
     public float ImpactDamage => impactDamage;
     public float BurningGroundTickDamage => burningGroundTickDamage;
+    public float BurningGroundRadius => burningGroundRadius;
+    public float BurningGroundDuration => burningGroundDuration;
     public int ImpactPoolSize => allImpactEffects.Count;
     public bool HasValidVisuals =>
         meteorMesh != null &&
@@ -141,8 +153,11 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             return;
         }
 
-        if (Keyboard.current?.eKey.wasPressedThisFrame == true)
-            TryBeginCast(GetRequestedTargetPoint(), bypassCooldown: false);
+    }
+
+    public bool TryCast(Vector3 worldPoint)
+    {
+        return TryBeginCast(worldPoint, bypassCooldown: false);
     }
 
     void OnDisable()
@@ -214,6 +229,12 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         LastTargetPoint = targetPoint;
         castStartedAt = Time.time;
         impactOccurredAt = 0f;
+        activeMeteorSpawnDelay = ScaleActionDuration(meteorSpawnDelay);
+        activeMeteorFallDuration = ScaleActionDuration(meteorFallDuration);
+        activeMinimumRecoveryDuration =
+            ScaleActionDuration(minimumRecoveryDuration);
+        activeMaximumActionDuration =
+            ScaleActionDuration(maximumActionDuration);
         phase = CastPhase.Warning;
         if (!bypassCooldown)
             nextReadyTime = Time.time + Mathf.Max(0f, cooldown);
@@ -229,7 +250,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             telegraphObject.AddComponent<SorceressMeteorTelegraph>();
         telegraph.Initialize(
             impactRadius,
-            meteorSpawnDelay + meteorFallDuration,
+            activeMeteorSpawnDelay + activeMeteorFallDuration,
             magicCircleMaterial,
             coreMaterial);
 
@@ -248,7 +269,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
         float elapsed = Mathf.Max(0f, Time.time - castStartedAt);
         if (phase == CastPhase.Warning &&
-            elapsed + 0.0001f >= meteorSpawnDelay)
+            elapsed + 0.0001f >= activeMeteorSpawnDelay)
         {
             LaunchMeteor();
             phase = CastPhase.Falling;
@@ -260,13 +281,53 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         bool animationFinished =
             locomotion == null || !locomotion.IsRoaring;
         bool minimumRecoveryFinished =
-            Time.time - impactOccurredAt >= minimumRecoveryDuration;
-        bool timedOut = elapsed >= maximumActionDuration;
+            Time.time - impactOccurredAt >= activeMinimumRecoveryDuration;
+        bool timedOut = elapsed >= activeMaximumActionDuration;
         if (minimumRecoveryFinished && (animationFinished || timedOut))
             FinishCast();
     }
 
     void LaunchMeteor()
+    {
+        activeMeteors.RemoveAll(meteor => meteor == null);
+        Vector3 screenRight = transform.right;
+        Transform cameraTransform =
+            playerController != null
+                ? playerController.FollowCamera
+                : null;
+        if (cameraTransform != null)
+        {
+            screenRight = cameraTransform.right;
+            screenRight.y = 0f;
+            if (screenRight.sqrMagnitude > 0.0001f)
+                screenRight.Normalize();
+        }
+        if (screenRight.sqrMagnitude <= 0.0001f)
+            screenRight = transform.right;
+
+        // Offsetting along the camera-to-target direction only changes depth,
+        // so the meteor still projects over the cursor and looks vertical.
+        // Camera right creates a real screen-space diagonal from upper-right
+        // into the selected ground point.
+        LaunchMeteorAt(
+            targetPoint,
+            screenRight,
+            1f,
+            createsBurningGround: true);
+
+        int meteorCount = augmentStats != null
+            ? augmentStats.SorceressEMeteorCount
+            : 1;
+        secondaryMeteorPending = meteorCount > 1;
+        secondaryMeteorPoint = targetPoint + screenRight * 2.35f;
+        secondaryMeteorScreenRight = screenRight;
+    }
+
+    void LaunchMeteorAt(
+        Vector3 impactPoint,
+        Vector3 screenRight,
+        float damageMultiplier,
+        bool createsBurningGround)
     {
         Camera presentationCamera =
             SorceressMeteorDistortionUtility.ResolveCamera(
@@ -278,14 +339,17 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
                 ? presentationCamera.transform.position +
                   presentationCamera.transform.right *
                   cameraViewRightSpawnOffset
-                : targetPoint + Vector3.up * fallHeight;
+                : impactPoint + Vector3.up * fallHeight;
         GameObject meteorObject = new("SorceressMeteor");
-        activeMeteor =
+        SorceressMeteorProjectile meteor =
             meteorObject.AddComponent<SorceressMeteorProjectile>();
-        activeMeteor.Initialize(
+        activeMeteors.Add(meteor);
+        if (createsBurningGround)
+            activeMeteor = meteor;
+        meteor.Initialize(
             startPoint,
-            targetPoint + Vector3.up * 0.08f,
-            meteorFallDuration,
+            impactPoint + Vector3.up * 0.08f,
+            activeMeteorFallDuration,
             meteorDiameter,
             meteorMesh,
             meteorRockMaterial,
@@ -295,15 +359,26 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             meteorFireMaterial,
             meteorEmberMaterial,
             presentationCamera,
-            OnMeteorImpact);
+            point => OnMeteorImpact(
+                point,
+                damageMultiplier,
+                createsBurningGround));
     }
 
-    void OnMeteorImpact(Vector3 point)
+    void OnMeteorImpact(
+        Vector3 point,
+        float damageMultiplier,
+        bool createsBurningGround)
     {
-        activeMeteor = null;
+        if (createsBurningGround)
+            activeMeteor = null;
         LastImpactPoint = point;
         ImpactCount++;
-        ApplyImpactDamage(point);
+        if (createsBurningGround)
+            PrimaryImpactCount++;
+        else
+            SecondaryImpactCount++;
+        ApplyImpactDamage(point, damageMultiplier);
 
         SorceressMeteorImpactEffect impactEffect =
             AcquireImpactEffect();
@@ -318,25 +393,59 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
                     Vector3.up * 0.08f
                 : point + Vector3.up * 0.08f);
 
-        GameObject burningGroundObject =
-            new("SorceressMeteorBurningGround");
-        burningGroundObject.transform.position = point;
-        LastBurningGround =
-            burningGroundObject.AddComponent<SorceressBurningGround>();
-        LastBurningGround.Initialize(
-            playerController != null
-                ? playerController.gameObject
-                : gameObject,
-            burningGroundRadius,
-            burningGroundDuration,
-            burningGroundTickInterval,
-            burningGroundTickDamage,
-            enemyLayers);
+        if (createsBurningGround)
+        {
+            GameObject burningGroundObject =
+                new("SorceressMeteorBurningGround");
+            burningGroundObject.transform.position = point;
+            LastBurningGround =
+                burningGroundObject.AddComponent<SorceressBurningGround>();
+            float radiusMultiplier = augmentStats != null
+                ? augmentStats.SorceressEBurningRadiusMultiplier
+                : 1f;
+            float durationMultiplier = augmentStats != null
+                ? augmentStats.SorceressEBurningDurationMultiplier
+                : 1f;
+            float tickDamage = playerController != null
+                ? playerController.ScaleOutgoingDamage(
+                    burningGroundTickDamage)
+                : burningGroundTickDamage;
+            LastBurningGround.Initialize(
+                playerController != null
+                    ? playerController.gameObject
+                    : gameObject,
+                burningGroundRadius * radiusMultiplier,
+                burningGroundDuration * durationMultiplier,
+                burningGroundTickInterval,
+                tickDamage,
+                enemyLayers);
+        }
 
-        telegraph?.CompleteImpact();
-        telegraph = null;
-        impactOccurredAt = Time.time;
-        phase = CastPhase.Recovery;
+        if (createsBurningGround)
+        {
+            telegraph?.CompleteImpact();
+            telegraph = null;
+            impactOccurredAt = Time.time;
+            phase = CastPhase.Recovery;
+            if (secondaryMeteorPending)
+                LaunchSecondaryMeteor();
+        }
+    }
+
+    void LaunchSecondaryMeteor()
+    {
+        if (!secondaryMeteorPending || !isActiveAndEnabled)
+            return;
+
+        secondaryMeteorPending = false;
+        float damageMultiplier = augmentStats != null
+            ? augmentStats.SorceressESecondaryDamageMultiplier
+            : 0.5f;
+        LaunchMeteorAt(
+            secondaryMeteorPoint,
+            secondaryMeteorScreenRight,
+            damageMultiplier,
+            createsBurningGround: false);
     }
 
     void WarmImpactPool()
@@ -426,7 +535,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         distortionWarmupRequested = true;
     }
 
-    void ApplyImpactDamage(Vector3 point)
+    void ApplyImpactDamage(Vector3 point, float damageMultiplier)
     {
         damagedEnemies.Clear();
         int hitCount = Physics.OverlapSphereNonAlloc(
@@ -454,8 +563,13 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             Vector3 hitPoint = candidate.ClosestPoint(point);
             Vector3 direction = hitPoint - point;
             direction.y = 0f;
+            float outgoingDamage = impactDamage *
+                Mathf.Max(0f, damageMultiplier);
+            if (playerController != null)
+                outgoingDamage = playerController.ScaleOutgoingDamage(
+                    outgoingDamage);
             enemy.TakeDamage(
-                impactDamage,
+                outgoingDamage,
                 new DamageInfo(
                     playerController != null
                         ? playerController.gameObject
@@ -568,6 +682,13 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         telegraph = null;
         activeMeteor?.Cancel();
         activeMeteor = null;
+        secondaryMeteorPending = false;
+        foreach (SorceressMeteorProjectile meteor in activeMeteors)
+        {
+            if (meteor != null)
+                meteor.Cancel();
+        }
+        activeMeteors.Clear();
         if (playerController != null &&
             playerController.OwnsScriptedAction(this))
         {
@@ -584,7 +705,17 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         if (playerController == null)
             playerController =
                 GetComponentInParent<WebGLTestPlayerController>();
+        if (augmentStats == null)
+            augmentStats = GetComponentInParent<PlayerAugmentStats>() ??
+                FindFirstObjectByType<PlayerAugmentStats>();
         if (locomotion == null)
             locomotion = GetComponent<MannyMarkerSyncedLocomotion>();
+    }
+
+    float ScaleActionDuration(float duration)
+    {
+        return playerController != null
+            ? playerController.ScaleActionDuration(duration)
+            : Mathf.Max(0f, duration);
     }
 }
