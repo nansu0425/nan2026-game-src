@@ -16,6 +16,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
     [SerializeField] GameFlowController flow;
     [Header("Artwork")]
     [SerializeField] Sprite panelFrame;
+    [SerializeField] Sprite selectionFrame;
 
     readonly List<AugmentCardView> cards = new(CardCount);
 
@@ -255,7 +256,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             "Content",
             selectionRoot.transform,
             new Color(0.035f, 0.024f, 0.023f, 0.98f));
-        ApplyFrame(content);
+        ApplyFrame(content, selectionFrame != null ? selectionFrame : panelFrame);
         RectTransform contentRect = content.GetComponent<RectTransform>();
         contentRect.anchorMin = new Vector2(0.5f, 0.5f);
         contentRect.anchorMax = new Vector2(0.5f, 0.5f);
@@ -274,8 +275,8 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             FontStyle.Bold,
             TextAnchor.MiddleCenter,
             new Color(0.96f, 0.88f, 0.76f, 1f),
-            new Vector2(40f, -104f),
-            new Vector2(-40f, -18f));
+            new Vector2(40f, -110f),
+            new Vector2(-40f, -24f));
         CreateText(
             "Subtitle",
             content.transform,
@@ -284,16 +285,16 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             FontStyle.Normal,
             TextAnchor.MiddleCenter,
             new Color(0.64f, 0.56f, 0.52f, 1f),
-            new Vector2(40f, -146f),
-            new Vector2(-40f, -104f));
+            new Vector2(40f, -136f),
+            new Vector2(-40f, -94f));
 
         GameObject cardRow = new("AugmentCards", typeof(RectTransform));
         cardRow.transform.SetParent(content.transform, false);
         RectTransform rowRect = cardRow.GetComponent<RectTransform>();
         rowRect.anchorMin = Vector2.zero;
         rowRect.anchorMax = Vector2.one;
-        rowRect.offsetMin = new Vector2(62f, 72f);
-        rowRect.offsetMax = new Vector2(-62f, -158f);
+        rowRect.offsetMin = new Vector2(62f, 82f);
+        rowRect.offsetMax = new Vector2(-62f, -148f);
 
         HorizontalLayoutGroup layout =
             cardRow.AddComponent<HorizontalLayoutGroup>();
@@ -327,8 +328,8 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             FontStyle.Normal,
             TextAnchor.MiddleCenter,
             new Color(0.68f, 0.62f, 0.58f, 1f),
-            new Vector2(40f, 24f),
-            new Vector2(-40f, 60f),
+            new Vector2(40f, 49f),
+            new Vector2(-40f, 85f),
             anchorFromBottom: true);
     }
 
@@ -478,10 +479,15 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
 
     void ApplyFrame(GameObject target)
     {
-        if (panelFrame == null)
+        ApplyFrame(target, panelFrame);
+    }
+
+    static void ApplyFrame(GameObject target, Sprite frame)
+    {
+        if (frame == null)
             return;
         Image image = target.GetComponent<Image>();
-        image.sprite = panelFrame;
+        image.sprite = frame;
         image.type = Image.Type.Sliced;
         image.color = Color.white;
     }
