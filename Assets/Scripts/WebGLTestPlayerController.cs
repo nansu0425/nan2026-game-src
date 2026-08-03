@@ -708,9 +708,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             new Vector3(displacement.x, 0f, displacement.z) *
             inverseDeltaTime;
 
-        // Collisions can clip or redirect the requested velocity. Movement,
-        // lower-body heading, and animation all use the same result.
-        planarVelocity = actualPlanarVelocity;
+        // Keep CharacterController's side-collision recovery out of the next
+        // frame's requested velocity. Feeding that correction back here can
+        // turn a small wall overlap into a strong outward launch. The actual
+        // velocity still drives locomotion and animation, while the controller
+        // remains responsible for its built-in wall sliding.
+        if ((collisionFlags & CollisionFlags.Sides) == 0)
+            planarVelocity = actualPlanarVelocity;
         if (isRolling)
         {
             lastMovementDirection = rollDirection;
