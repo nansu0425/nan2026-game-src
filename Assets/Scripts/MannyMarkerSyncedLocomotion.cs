@@ -46,13 +46,20 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     // rolling retain the full eight-direction layout.
     static readonly int[] RunAnchorDirectionIndexes = { 0, 1, 7 };
 
-    static readonly string[] SpineBoneNames =
+    static readonly string[] UnrealSpineBoneNames =
     {
         "spine_01",
         "spine_02",
         "spine_03",
         "spine_04",
         "spine_05"
+    };
+
+    static readonly string[] MixamoSpineBoneNames =
+    {
+        "mixamorig:Spine",
+        "mixamorig:Spine1",
+        "mixamorig:Spine2"
     };
 
     static readonly string[] SwordGripBoneNames =
@@ -78,6 +85,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     [SerializeField] MannyLocomotionSyncProfile syncProfile;
     [SerializeField] float targetWeightInterpolationSpeed = 5f;
     [SerializeField, Min(0.01f)] float worldMovementDistanceScale = 1f;
+    [SerializeField] float[] directionalWorldMovementDistanceScales =
+        Array.Empty<float>();
 
     [Header("Directional stability")]
     [SerializeField] float directionSectorHysteresis = 6f;
@@ -199,6 +208,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public MannyLocomotionSyncProfile SyncProfile => syncProfile;
     public float WorldMovementDistanceScale =>
         Mathf.Max(worldMovementDistanceScale, 0.01f);
+    public bool HasDirectionalWorldMovementDistanceScales =>
+        directionalWorldMovementDistanceScales != null &&
+        directionalWorldMovementDistanceScales.Length ==
+            WalkDirectionCount &&
+        directionalWorldMovementDistanceScales.All(scale => scale > 0f);
     public bool IsGraphReady => graphReady;
     public bool HasValidSyncProfile =>
         syncProfile != null && syncProfile.IsValid;
@@ -318,6 +332,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         graphReady &&
         lowerBodyWarpPlayable.IsValid() &&
         upperBodyAimPlayable.IsValid();
+    public int ProceduralSpineBoneCount => spineBones.Length;
     public bool UsesInPlaceAttackRoot =>
         graphReady &&
         attackInPlacePlayable.IsValid() &&
@@ -441,6 +456,46 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public void ConfigureWorldMovementDistanceScale(float scale)
     {
         worldMovementDistanceScale = Mathf.Max(scale, 0.01f);
+    }
+
+    public void ConfigureDirectionalWorldMovementDistanceScales(
+        float[] scales)
+    {
+        if (scales == null || scales.Length == 0)
+        {
+            directionalWorldMovementDistanceScales = Array.Empty<float>();
+            return;
+        }
+        if (scales.Length != WalkDirectionCount)
+        {
+            throw new ArgumentException(
+                $"Expected {WalkDirectionCount} directional movement " +
+                $"scales, received {scales.Length}.",
+                nameof(scales));
+        }
+
+        directionalWorldMovementDistanceScales = scales
+            .Select(scale => Mathf.Max(scale, 0.01f))
+            .ToArray();
+    }
+
+    public float GetWorldMovementDistanceScale(float directionDegrees)
+    {
+        if (!HasDirectionalWorldMovementDistanceScales)
+            return WorldMovementDistanceScale;
+
+        // DirectionAngles advance counter-clockwise in -45 degree steps:
+        // F, FL, L, BL, B, BR, R, FR. Interpolating adjacent entries keeps
+        // controller speed continuous while the animation anchor changes.
+        float directionalIndex = Mathf.Repeat(
+            -NormalizeAngle(directionDegrees) / 45f,
+            WalkDirectionCount);
+        int fromIndex = Mathf.FloorToInt(directionalIndex);
+        int toIndex = (fromIndex + 1) % WalkDirectionCount;
+        return Mathf.Lerp(
+            directionalWorldMovementDistanceScales[fromIndex],
+            directionalWorldMovementDistanceScales[toIndex],
+            directionalIndex - fromIndex);
     }
 
     public bool TryPlayRoll(
@@ -1037,10 +1092,14 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     {
         if (animator == null ||
             pelvis == null ||
-            spineBones.Length != SpineBoneNames.Length)
+            (spineBones.Length != UnrealSpineBoneNames.Length &&
+             spineBones.Length != MixamoSpineBoneNames.Length))
         {
             return false;
         }
+
+        bool usesMixamoSpine =
+            spineBones.Length == MixamoSpineBoneNames.Length;
 
         LowerBodyOrientationWarpJob lowerBodyJob = new()
         {
@@ -1071,8 +1130,17 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             Spine01 = animator.BindStreamTransform(spineBones[0]),
             Spine02 = animator.BindStreamTransform(spineBones[1]),
             Spine03 = animator.BindStreamTransform(spineBones[2]),
-            Spine04 = animator.BindStreamTransform(spineBones[3]),
-            Spine05 = animator.BindStreamTransform(spineBones[4]),
+            Spine04 = usesMixamoSpine
+                ? default
+                : animator.BindStreamTransform(spineBones[3]),
+            Spine05 = usesMixamoSpine
+                ? default
+                : animator.BindStreamTransform(spineBones[4]),
+            Spine01Weight = usesMixamoSpine ? 0.2f : 0.1f,
+            Spine02Weight = usesMixamoSpine ? 0.3f : 0.15f,
+            Spine03Weight = usesMixamoSpine ? 0.5f : 0.2f,
+            Spine04Weight = usesMixamoSpine ? 0f : 0.25f,
+            Spine05Weight = usesMixamoSpine ? 0f : 0.3f,
             AppliedYaw = 0f
         };
         upperBodyAimPlayable =
@@ -2230,16 +2298,27 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 StringComparison.OrdinalIgnoreCase));
         pelvis = transforms.FirstOrDefault(candidate =>
             candidate.name == "pelvis");
+        // Mixamo rigs have neither UE's `root` nor `pelvis`: Hips is their
+        // animated top-level body transform. Treating it as both lets the same
+        // in-place attack job capture authored attack travel and hand it to the
+        // common CharacterController without changing UE mannequin behaviour.
+        Transform mixamoHips = transforms.FirstOrDefault(candidate =>
+            candidate.name == "mixamorig:Hips");
+        rootBone ??= mixamoHips;
+        pelvis ??= mixamoHips;
         ikFootRoot = transforms.FirstOrDefault(candidate =>
             candidate.name == "ik_foot_root");
         upperBodyRoot = transforms.FirstOrDefault(candidate =>
             candidate.name == upperBodyRootBoneName);
-        spineBones = SpineBoneNames
-            .Select(name =>
-                transforms.FirstOrDefault(candidate =>
-                    candidate.name == name))
-            .Where(candidate => candidate != null)
-            .ToArray();
+        spineBones = FindCompleteBoneChain(
+            transforms,
+            UnrealSpineBoneNames);
+        if (spineBones.Length == 0)
+        {
+            spineBones = FindCompleteBoneChain(
+                transforms,
+                MixamoSpineBoneNames);
+        }
         swordGripBones = SwordGripBoneNames
             .Select(name =>
                 transforms.FirstOrDefault(candidate =>
@@ -2247,6 +2326,20 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             .ToArray();
         hasSwordSocket = transforms.Any(candidate =>
             candidate.name == "RightHandSwordSocket");
+    }
+
+    static Transform[] FindCompleteBoneChain(
+        Transform[] transforms,
+        string[] boneNames)
+    {
+        Transform[] result = boneNames
+            .Select(name =>
+                transforms.FirstOrDefault(candidate =>
+                    candidate.name == name))
+            .ToArray();
+        return result.All(candidate => candidate != null)
+            ? result
+            : Array.Empty<Transform>();
     }
 
     static float NormalizeAngle(float angle)
@@ -2524,6 +2617,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         public TransformStreamHandle Spine03;
         public TransformStreamHandle Spine04;
         public TransformStreamHandle Spine05;
+        public float Spine01Weight;
+        public float Spine02Weight;
+        public float Spine03Weight;
+        public float Spine04Weight;
+        public float Spine05Weight;
         public float AppliedYaw;
 
         public void ProcessAnimation(AnimationStream stream)
@@ -2534,23 +2632,23 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             ApplyWorldYaw(
                 stream,
                 Spine01,
-                AppliedYaw * 0.1f);
+                AppliedYaw * Spine01Weight);
             ApplyWorldYaw(
                 stream,
                 Spine02,
-                AppliedYaw * 0.15f);
+                AppliedYaw * Spine02Weight);
             ApplyWorldYaw(
                 stream,
                 Spine03,
-                AppliedYaw * 0.2f);
+                AppliedYaw * Spine03Weight);
             ApplyWorldYaw(
                 stream,
                 Spine04,
-                AppliedYaw * 0.25f);
+                AppliedYaw * Spine04Weight);
             ApplyWorldYaw(
                 stream,
                 Spine05,
-                AppliedYaw * 0.3f);
+                AppliedYaw * Spine05Weight);
         }
 
         public void ProcessRootMotion(AnimationStream stream)

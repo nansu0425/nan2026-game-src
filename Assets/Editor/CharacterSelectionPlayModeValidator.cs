@@ -67,6 +67,12 @@ public static class CharacterSelectionPlayModeValidator
     [MenuItem("NAN2026/Characters/Validate Character Selection")]
     public static void Validate()
     {
+        SessionState.EraseBool(BatchExitSessionKey);
+        StartValidation();
+    }
+
+    static void StartValidation()
+    {
         if (EditorApplication.isPlayingOrWillChangePlaymode)
             return;
 
@@ -79,13 +85,19 @@ public static class CharacterSelectionPlayModeValidator
     public static void ValidateBatch()
     {
         SessionState.SetBool(BatchExitSessionKey, true);
-        Validate();
+        StartValidation();
     }
 
     static void RunRequestedValidation()
     {
         if (!File.Exists(RequestPath))
             return;
+
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            EditorApplication.delayCall += RunRequestedValidation;
+            return;
+        }
 
         File.Delete(RequestPath);
         Validate();
@@ -186,10 +198,10 @@ public static class CharacterSelectionPlayModeValidator
             throw new System.InvalidOperationException(
                 "Character selection screen is not visible on scene start.");
         if (screen.CardCount != 4 ||
-            screen.InteractableCardCount != 2)
+            screen.InteractableCardCount != 3)
         {
             throw new System.InvalidOperationException(
-                $"Expected four cards and two selectable cards, got " +
+                $"Expected four cards and three selectable cards, got " +
                 $"{screen.CardCount} and {screen.InteractableCardCount}.");
         }
         if (!host.IsSelectionPending ||
@@ -252,7 +264,7 @@ public static class CharacterSelectionPlayModeValidator
         }
 
         if (buttons.Length != 4 ||
-            selectableCount != 2 ||
+            selectableCount != 3 ||
             sorceressButton == null)
         {
             throw new System.InvalidOperationException(
@@ -306,6 +318,8 @@ public static class CharacterSelectionPlayModeValidator
             !locomotion.HasValidRoarClip ||
             !locomotion.HasValidUpperBodyAttackClip ||
             !locomotion.UsesUpperBodyAttackLayer ||
+            !locomotion.UsesAnimationJobsForBodySeparation ||
+            locomotion.ProceduralSpineBoneCount != 3 ||
             !UsesSorceressMixamoLocomotion(locomotion) ||
             fireBolt == null ||
             !fireBolt.HasValidVisuals ||
@@ -594,8 +608,9 @@ public static class CharacterSelectionPlayModeValidator
         meteorDummy = null;
         Debug.Log(
             "[CharacterSelectionValidation] PASS: " +
-            "4 cards / 2 selectable / authored Sorceress visual / " +
+            "4 cards / 3 selectable / authored Sorceress visual / " +
             $"WASD root movement {validatedMovementDistance:F3}m / " +
+            "Mixamo 3-spine body separation / " +
             $"Meteor impact {impactDamage:F1} / burn {burnDamage:F1} / " +
             "stationary dummy stable.");
         Finish(true);
@@ -636,11 +651,16 @@ public static class CharacterSelectionPlayModeValidator
         if (EditorApplication.isPlaying)
             EditorApplication.isPlaying = false;
 
-        if (SessionState.GetBool(BatchExitSessionKey, false))
+        if (Application.isBatchMode &&
+            SessionState.GetBool(BatchExitSessionKey, false))
         {
             SessionState.EraseBool(BatchExitSessionKey);
             EditorApplication.delayCall +=
                 () => EditorApplication.Exit(passed ? 0 : 1);
+        }
+        else
+        {
+            SessionState.EraseBool(BatchExitSessionKey);
         }
     }
 

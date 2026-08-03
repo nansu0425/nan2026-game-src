@@ -44,6 +44,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
     Transform castingHand;
+    SorceressHandChargeVfx handChargeVfx;
     float nextCastTime;
 
     public int FiredCount { get; private set; }
@@ -70,12 +71,14 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     {
         ResolveOwner();
         ResolveCastingHand();
+        EnsureHandChargeVfx();
     }
 
     void OnEnable()
     {
         ResolveOwner();
         ResolveCastingHand();
+        EnsureHandChargeVfx();
         // Prevent the mouse release used to select the class card from also
         // becoming the first spell cast.
         nextCastTime = Time.time + 0.1f;
@@ -84,6 +87,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     void OnDisable()
     {
         StopAllCoroutines();
+        handChargeVfx?.StopImmediately();
     }
 
     void Update()
@@ -120,6 +124,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         glowParticleMaterial = fireGlowParticleMaterial;
         emberParticleMaterial = fireEmberParticleMaterial;
         smokeParticleMaterial = fireSmokeParticleMaterial;
+        if (Application.isPlaying)
+            EnsureHandChargeVfx();
     }
 
 #if UNITY_EDITOR
@@ -150,6 +156,11 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         if (!animationStarted)
             return false;
 
+        EnsureHandChargeVfx();
+        handChargeVfx?.Play(
+            ScaleActionDuration(
+                MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime),
+            castDirection);
         StartCoroutine(
             ReleaseProjectileAtCastFrame(
                 castDirection,
@@ -165,6 +176,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
             ScaleActionDuration(
                 MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime));
 
+        handChargeVfx?.StopImmediately();
         SpawnProjectile(castDirection, hoveredTarget);
     }
 
@@ -328,5 +340,24 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
             castingHand = candidate;
             return;
         }
+    }
+
+    void EnsureHandChargeVfx()
+    {
+        if (handChargeVfx != null)
+            return;
+
+        ResolveCastingHand();
+        if (castingHand == null)
+            return;
+
+        handChargeVfx = SorceressHandChargeVfx.CreateFire(
+            castingHand,
+            coreMaterial,
+            shellMaterial,
+            trailMaterial,
+            flameParticleMaterial,
+            glowParticleMaterial,
+            emberParticleMaterial);
     }
 }

@@ -44,7 +44,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
     [Header("Meteor Presentation")]
     [SerializeField, Min(1f)] float fallHeight = 8f;
-    [SerializeField, Min(0f)] float cameraRightSpawnOffset = 12f;
+    [SerializeField, Min(0f)] float cameraViewRightSpawnOffset = 2f;
     [SerializeField, Min(0.1f)] float meteorDiameter = 3.2f;
 
     [Header("Code-built VFX Assets")]
@@ -329,10 +329,17 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         float damageMultiplier,
         bool createsBurningGround)
     {
+        Camera presentationCamera =
+            SorceressMeteorDistortionUtility.ResolveCamera(
+                playerController != null
+                    ? playerController.FollowCamera
+                    : null);
         Vector3 startPoint =
-            impactPoint +
-            Vector3.up * fallHeight +
-            screenRight * cameraRightSpawnOffset;
+            presentationCamera != null
+                ? presentationCamera.transform.position +
+                  presentationCamera.transform.right *
+                  cameraViewRightSpawnOffset
+                : impactPoint + Vector3.up * fallHeight;
         GameObject meteorObject = new("SorceressMeteor");
         SorceressMeteorProjectile meteor =
             meteorObject.AddComponent<SorceressMeteorProjectile>();
@@ -351,10 +358,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             meteorSmokeMaterial,
             meteorFireMaterial,
             meteorEmberMaterial,
-            SorceressMeteorDistortionUtility.ResolveCamera(
-                playerController != null
-                    ? playerController.FollowCamera
-                    : null),
+            presentationCamera,
             point => OnMeteorImpact(
                 point,
                 damageMultiplier,

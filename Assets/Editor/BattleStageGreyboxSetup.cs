@@ -59,6 +59,8 @@ public static class BattleStageGreyboxSetup
     const string TextureFolder = "Assets/Environment/MedCastle/Source/Textures";
     const string TerrainTextureFolder =
         "Assets/Environment/MedCastle/Source/Terrain/Textures";
+    const string BgmClipPath =
+        "Assets/Audio/StableAudio_BattleBgm/Bgm_BattleLoop.wav";
 
     const string PlayerName = "Basic Character";
     const string CameraName = "Main Camera";
@@ -67,6 +69,7 @@ public static class BattleStageGreyboxSetup
     const string NavMeshSurfaceName = "NavMesh Surface";
     const string StageAreasName = "Stage Areas";
     const string GameFlowName = "Game Flow";
+    const string BgmName = "Battle BGM";
     const string PlayerStartName = "PlayerStart";
     const string GroundObjectName = "Ground";
     const string ZoneSpawnsName = "ZoneSpawns";
@@ -372,6 +375,7 @@ public static class BattleStageGreyboxSetup
             BattleStageSceneDiff.GuardBeforeOverwrite(scene, "Generate Greybox");
 
         EnsureSceneEssentials(scene);
+        EnsureBgm(scene);
 
         GreyboxMaterials materials = EnsureMaterials();
 
@@ -1991,6 +1995,46 @@ public static class BattleStageGreyboxSetup
         GameObject volumeObject = EnsureRoot(scene, VolumeName);
         if (volumeObject.GetComponent<Volume>() == null)
             volumeObject.AddComponent<Volume>().isGlobal = true;
+    }
+
+    /// <summary>
+    /// 배경 음악을 씬에 하나 얹는다. <see cref="BgmPlayer"/> 는 곡을 <b>2D 로</b> 무한
+    /// 루프시키므로 소리에 위치가 없고, 그래서 루트에 빈 오브젝트 하나로 둔다.
+    ///
+    /// <para><b>왜 씬에 손으로 붙이지 않는가</b> — 루트 오브젝트는
+    /// <see cref="PruneChildren"/> 범위 밖이라 손으로 붙여도 다음 생성에서 지워지지는
+    /// 않지만, 씬을 처음부터 다시 만들면 되살아나지 않는다. 카메라·조명과 같은 취급으로
+    /// 생성기가 소유한다.</para>
+    ///
+    /// <para><b>클립만 매번 대입하고 음량·페이드는 손대지 않는다.</b> 참조가 끊긴 것은
+    /// 생성이 고쳐야 하지만, 음량은 귀로 맞추는 값이라 매 생성마다 되돌리면 그 작업이
+    /// 계속 날아간다. <see cref="EnsureSceneEssentials"/> 가 이미 있는 카메라 값을
+    /// 건드리지 않는 것과 같은 이유다.</para>
+    /// </summary>
+    static void EnsureBgm(Scene scene)
+    {
+        GameObject bgmObject = EnsureRoot(scene, BgmName);
+        bgmObject.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+        // 나머지 AudioSource 설정(loop·spatialBlend·priority·volume)은 BgmPlayer.Awake 가
+        // 런타임에 전부 대입하므로 여기서 적지 않는다 — 두 곳에 적으면 갈라진다.
+        // playOnAwake 만 예외로 꺼 둔다: Unity 가 이 플래그를 엔진 쪽에서 처리해서
+        // Awake 가 끄기 전에 재생이 시작될 여지를 남기지 않으려는 것이다.
+        EnsureComponent<AudioSource>(bgmObject).playOnAwake = false;
+
+        BgmPlayer player = EnsureComponent<BgmPlayer>(bgmObject);
+
+        AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(BgmClipPath);
+        if (clip == null)
+        {
+            Debug.LogWarning(
+                $"BGM 클립을 찾지 못해 배경 음악이 무음입니다: {BgmClipPath}", bgmObject);
+            return;
+        }
+
+        SerializedObject serialized = new(player);
+        serialized.FindProperty("clip").objectReferenceValue = clip;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
     }
 
     /// <summary>

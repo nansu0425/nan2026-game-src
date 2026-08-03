@@ -438,7 +438,12 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         if (!pauseWhileOpen || ownsPause)
             return;
 
-        timeScaleBeforeOpen = Time.timeScale;
+        // A forced Editor shutdown can serialize a paused play session into
+        // TimeManager. Never let a stale zero become the value restored after
+        // the player picks a character.
+        timeScaleBeforeOpen = Time.timeScale > 0f
+            ? Time.timeScale
+            : 1f;
         Time.timeScale = 0f;
         ownsPause = true;
     }

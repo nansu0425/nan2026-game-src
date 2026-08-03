@@ -124,6 +124,21 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
         particleRenderer.SetPropertyBlock(propertyBlock);
     }
 
+    public void SetMaterialOverride(Material material)
+    {
+        materialOverride = material;
+        ApplySettings();
+    }
+
+    public void SetAtlasOverride(Texture2D atlas)
+    {
+        if (atlas == null)
+            return;
+
+        lightningAtlas = atlas;
+        ApplySettings();
+    }
+
     void Awake()
     {
         ApplySettings();

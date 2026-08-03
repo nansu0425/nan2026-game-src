@@ -24,6 +24,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     [SerializeField] float rollDistance = 4.5f;
     [SerializeField] float rollCooldown = 0f;
     [SerializeField] float rollInputBufferDuration = 0.2f;
+    [SerializeField, Range(0f, 1f)]
+    float backwardRollDistanceScale = 0.8f;
 
     [Header("Attack")]
     [SerializeField] float attackInputBufferDuration = 0.2f;
@@ -113,6 +115,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     float currentGroundSpeed;
     float rollElapsed;
     float activeRollDuration;
+    float activeRollDistanceScale = 1f;
     float rollCooldownRemaining;
     float qCooldownRemaining;
     float eCooldownRemaining;
@@ -496,6 +499,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         bufferedAttackRootMotionDelta = Vector3.zero;
         rollElapsed = 0f;
         activeRollDuration = 0f;
+        activeRollDistanceScale = 1f;
         planarVelocity = Vector3.zero;
         actualPlanarVelocity = Vector3.zero;
     }
@@ -572,9 +576,25 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             hasMoveInput &&
             runRequested &&
             runDirectionAllowed;
+        Vector3 movementFacing =
+            aimDirection.sqrMagnitude > 0.0001f
+                ? aimDirection
+                : transform.forward;
+        Vector3 distanceScaleDirection =
+            hasMoveInput
+                ? desiredMoveDirection
+                : planarVelocity;
+        float requestedMovementDirectionAngle =
+            distanceScaleDirection.sqrMagnitude > 0.0001f
+                ? Vector3.SignedAngle(
+                    movementFacing,
+                    distanceScaleDirection,
+                    Vector3.up)
+                : 0f;
         float locomotionDistanceScale =
             markerSyncedLocomotion != null
-                ? markerSyncedLocomotion.WorldMovementDistanceScale
+                ? markerSyncedLocomotion.GetWorldMovementDistanceScale(
+                    requestedMovementDirectionAngle)
                 : 1f;
         float targetSpeed =
             (running ? EffectiveRunSpeed : EffectiveMoveSpeed) *
@@ -647,6 +667,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             float currentNormalizedTime = RollNormalizedTime;
             rollDistanceThisFrame =
                 Mathf.Max(0f, rollDistance) *
+                activeRollDistanceScale *
                 (EvaluateRollTravel(currentNormalizedTime) -
                  EvaluateRollTravel(previousNormalizedTime));
             float rollInverseDeltaTime =
@@ -742,7 +763,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 ? hasMoveInput
                 : !isAttacking &&
                   !isRoaring &&
-                  locomotionMoving);
+                  locomotionMoving,
+            locomotionDistanceScale);
         TryTriggerRoarEffect();
 
         bool actionFinished = false;
@@ -800,7 +822,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             return false;
         }
 
-        BeginRoll(requestedDirection, duration);
+        BeginRoll(
+            requestedDirection,
+            localDirectionAngle,
+            duration);
         return true;
     }
 
@@ -837,7 +862,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         activeAttackTarget = null;
         attackFacingCommitted = false;
         bufferedAttackRootMotionDelta = Vector3.zero;
-        BeginRoll(requestedDirection, duration);
+        BeginRoll(
+            requestedDirection,
+            localDirectionAngle,
+            duration);
         return true;
     }
 
@@ -859,6 +887,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void BeginRoll(
         Vector3 requestedDirection,
+        float localDirectionAngle,
         float duration)
     {
         rollDirection = requestedDirection;
@@ -866,6 +895,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         lastMovementDirection = requestedDirection;
         rollElapsed = 0f;
         activeRollDuration = Mathf.Max(duration, 0.01f);
+        activeRollDistanceScale =
+            IsBackwardRollDirection(localDirectionAngle)
+                ? Mathf.Clamp(
+                    backwardRollDistanceScale,
+                    0f,
+                    1f)
+                : 1f;
         isRolling = true;
         locomotionMoving = false;
         running = false;
@@ -879,6 +915,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         isRolling = false;
         rollElapsed = 0f;
         activeRollDuration = 0f;
+        activeRollDistanceScale = 1f;
         rollCooldownRemaining = Mathf.Max(0f, rollCooldown);
         exitPlanarVelocity.y = 0f;
         planarVelocity = exitPlanarVelocity;
@@ -1362,23 +1399,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void UpdateAnimation(
         Vector3 worldPlanarVelocity,
-        bool animationShouldMove)
+        bool animationShouldMove,
+        float locomotionDistanceScale)
     {
         if (animator == null)
             return;
 
         float currentSpeed = worldPlanarVelocity.magnitude;
-        float locomotionDistanceScale =
-            markerSyncedLocomotion != null
-                ? markerSyncedLocomotion.WorldMovementDistanceScale
-                : 1f;
-        float animationSpeed =
-            currentSpeed /
-            Mathf.Max(locomotionDistanceScale, 0.01f);
-        float blendMagnitude =
-            Mathf.Clamp01(
-                animationSpeed /
-                Mathf.Max(EffectiveRunSpeed, 0.001f));
         Vector2 targetLocalMove = Vector2.zero;
         float targetDirection = 0f;
         if (currentSpeed > 0.001f)
@@ -1388,15 +1415,23 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             targetLocalMove = new Vector2(
                 Vector3.Dot(movementDirection, transform.right),
                 Vector3.Dot(movementDirection, transform.forward));
-            targetLocalMove =
-                Vector2.ClampMagnitude(
-                    targetLocalMove,
-                    1f) * blendMagnitude;
             targetDirection = Vector3.SignedAngle(
                 transform.forward,
                 movementDirection,
                 Vector3.up);
         }
+
+        float animationSpeed =
+            currentSpeed /
+            Mathf.Max(locomotionDistanceScale, 0.01f);
+        float blendMagnitude =
+            Mathf.Clamp01(
+                animationSpeed /
+                Mathf.Max(EffectiveRunSpeed, 0.001f));
+        targetLocalMove =
+            Vector2.ClampMagnitude(
+                targetLocalMove,
+                1f) * blendMagnitude;
 
         localMoveInput = targetLocalMove;
         currentLocomotionDirectionAngle = targetDirection;
@@ -1649,6 +1684,14 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     {
         float time = Mathf.Clamp01(normalizedTime);
         return time * time * (3f - 2f * time);
+    }
+
+    static bool IsBackwardRollDirection(float localDirectionAngle)
+    {
+        // BL/B/BR use the original full-length animation, but cover a shorter
+        // gameplay distance over that same duration.
+        return Mathf.Abs(
+            Mathf.DeltaAngle(0f, localDirectionAngle)) > 112.5f;
     }
 
     void UpdateAimDirection()
