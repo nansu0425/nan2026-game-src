@@ -47,6 +47,28 @@ public static class SorceressRuntimeSetup
     const string HipsPath = "mixamorig:Hips";
     const string SpinePath = HipsPath + "/mixamorig:Spine";
     const float SorceressWorldMovementDistanceScale = 0.7f;
+    static readonly float[] LocomotionDirectionAngles =
+    {
+        0f,
+        -45f,
+        -90f,
+        -135f,
+        180f,
+        135f,
+        90f,
+        45f,
+    };
+    static readonly float[] DirectionalMovementDistanceScales =
+    {
+        0.7f,
+        0.7f,
+        0.5f,
+        0.5f,
+        0.5f,
+        0.5f,
+        0.5f,
+        0.7f,
+    };
     const string RequestPath =
         "Library/SorceressRuntimeSetup.request";
 
@@ -210,6 +232,8 @@ public static class SorceressRuntimeSetup
             upperBodyAttackClip);
         locomotion.ConfigureWorldMovementDistanceScale(
             SorceressWorldMovementDistanceScale);
+        locomotion.ConfigureDirectionalWorldMovementDistanceScales(
+            DirectionalMovementDistanceScales);
         locomotion.ConfigureRoarPlayback(
             playbackEndFrame: 64,
             playbackDuration: 1.5f,
@@ -683,6 +707,7 @@ public static class SorceressRuntimeSetup
             AssetDatabase.GetAssetPath(locomotion.SyncProfile) !=
                 SorceressLocomotionProfilePath ||
             AssetDatabase.GetAssetPath(locomotion.RoarClip) !=
+            !locomotion.HasDirectionalWorldMovementDistanceScales ||
                 SorceressRoarClipPath ||
             AssetDatabase.GetAssetPath(locomotion.UpperBodyAttackClip) !=
                 SorceressUpperBodyAttackClipPath ||
@@ -698,6 +723,22 @@ public static class SorceressRuntimeSetup
         AnimationClip[] rollClips = locomotion.RollClips;
         for (int index = 0; index < rollClips.Length; index++)
         {
+        for (int index = 0;
+             index < LocomotionDirectionAngles.Length;
+             index++)
+        {
+            float actualScale = locomotion.GetWorldMovementDistanceScale(
+                LocomotionDirectionAngles[index]);
+            if (!Mathf.Approximately(
+                    actualScale,
+                    DirectionalMovementDistanceScales[index]))
+            {
+                throw new InvalidOperationException(
+                    "SorceressVisual has an unexpected directional " +
+                    "movement distance scale.");
+            }
+        }
+
             if (!AssetDatabase.GetAssetPath(rollClips[index]).StartsWith(
                     MixamoAnimationRoot + "/Roll/",
                     StringComparison.Ordinal))

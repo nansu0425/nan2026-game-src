@@ -505,9 +505,25 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             hasMoveInput &&
             runRequested &&
             runDirectionAllowed;
+        Vector3 movementFacing =
+            aimDirection.sqrMagnitude > 0.0001f
+                ? aimDirection
+                : transform.forward;
+        Vector3 distanceScaleDirection =
+            hasMoveInput
+                ? desiredMoveDirection
+                : planarVelocity;
+        float requestedMovementDirectionAngle =
+            distanceScaleDirection.sqrMagnitude > 0.0001f
+                ? Vector3.SignedAngle(
+                    movementFacing,
+                    distanceScaleDirection,
+                    Vector3.up)
+                : 0f;
         float locomotionDistanceScale =
             markerSyncedLocomotion != null
-                ? markerSyncedLocomotion.WorldMovementDistanceScale
+                ? markerSyncedLocomotion.GetWorldMovementDistanceScale(
+                    requestedMovementDirectionAngle)
                 : 1f;
         float targetSpeed =
             (running ? runSpeed : moveSpeed) *
@@ -671,7 +687,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 ? hasMoveInput
                 : !isAttacking &&
                   !isRoaring &&
-                  locomotionMoving);
+                  locomotionMoving,
+            locomotionDistanceScale);
         TryTriggerRoarEffect();
 
         bool actionFinished = false;
@@ -1236,22 +1253,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void UpdateAnimation(
         Vector3 worldPlanarVelocity,
-        bool animationShouldMove)
+        bool animationShouldMove,
+        float locomotionDistanceScale)
     {
         if (animator == null)
             return;
 
         float currentSpeed = worldPlanarVelocity.magnitude;
-        float locomotionDistanceScale =
-            markerSyncedLocomotion != null
-                ? markerSyncedLocomotion.WorldMovementDistanceScale
-                : 1f;
-        float animationSpeed =
-            currentSpeed /
-            Mathf.Max(locomotionDistanceScale, 0.01f);
-        float blendMagnitude =
-            Mathf.Clamp01(
-                animationSpeed / Mathf.Max(runSpeed, 0.001f));
         Vector2 targetLocalMove = Vector2.zero;
         float targetDirection = 0f;
         if (currentSpeed > 0.001f)
@@ -1261,15 +1269,22 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             targetLocalMove = new Vector2(
                 Vector3.Dot(movementDirection, transform.right),
                 Vector3.Dot(movementDirection, transform.forward));
-            targetLocalMove =
-                Vector2.ClampMagnitude(
-                    targetLocalMove,
-                    1f) * blendMagnitude;
             targetDirection = Vector3.SignedAngle(
                 transform.forward,
                 movementDirection,
                 Vector3.up);
         }
+
+        float animationSpeed =
+            currentSpeed /
+            Mathf.Max(locomotionDistanceScale, 0.01f);
+        float blendMagnitude =
+            Mathf.Clamp01(
+                animationSpeed / Mathf.Max(runSpeed, 0.001f));
+        targetLocalMove =
+            Vector2.ClampMagnitude(
+                targetLocalMove,
+                1f) * blendMagnitude;
 
         localMoveInput = targetLocalMove;
         currentLocomotionDirectionAngle = targetDirection;

@@ -85,6 +85,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     [Header("Orientation warping")]
     [SerializeField] float maxOrientationWarpAngle = 30f;
     [SerializeField] float orientationWarpSmoothTime = 0.08f;
+    [SerializeField] float[] directionalWorldMovementDistanceScales =
+        Array.Empty<float>();
     [SerializeField] float orientationWarpMaxSpeed = 720f;
 
     [Header("Full-body action slot")]
@@ -205,6 +207,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         Mathf.Repeat((float)locomotionCycle, 1f);
     public float CurrentAnchorAngle =>
         anchorDirectionIndex >= 0
+    public bool HasDirectionalWorldMovementDistanceScales =>
+        directionalWorldMovementDistanceScales != null &&
+        directionalWorldMovementDistanceScales.Length ==
+            WalkDirectionCount &&
+        directionalWorldMovementDistanceScales.All(scale => scale > 0f);
             ? DirectionAngles[anchorDirectionIndex]
             : 0f;
     public float CurrentVisualBaseAngle => currentVisualBaseAngle;
@@ -438,6 +445,46 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             directionDegrees,
             requestedDuration: 0f,
             out duration);
+    public void ConfigureDirectionalWorldMovementDistanceScales(
+        float[] scales)
+    {
+        if (scales == null || scales.Length == 0)
+        {
+            directionalWorldMovementDistanceScales = Array.Empty<float>();
+            return;
+        }
+        if (scales.Length != WalkDirectionCount)
+        {
+            throw new ArgumentException(
+                $"Expected {WalkDirectionCount} directional movement " +
+                $"scales, received {scales.Length}.",
+                nameof(scales));
+        }
+
+        directionalWorldMovementDistanceScales = scales
+            .Select(scale => Mathf.Max(scale, 0.01f))
+            .ToArray();
+    }
+
+    public float GetWorldMovementDistanceScale(float directionDegrees)
+    {
+        if (!HasDirectionalWorldMovementDistanceScales)
+            return WorldMovementDistanceScale;
+
+        // DirectionAngles advance counter-clockwise in -45 degree steps:
+        // F, FL, L, BL, B, BR, R, FR. Interpolating adjacent entries keeps
+        // controller speed continuous while the animation anchor changes.
+        float directionalIndex = Mathf.Repeat(
+            -NormalizeAngle(directionDegrees) / 45f,
+            WalkDirectionCount);
+        int fromIndex = Mathf.FloorToInt(directionalIndex);
+        int toIndex = (fromIndex + 1) % WalkDirectionCount;
+        return Mathf.Lerp(
+            directionalWorldMovementDistanceScales[fromIndex],
+            directionalWorldMovementDistanceScales[toIndex],
+            directionalIndex - fromIndex);
+    }
+
     }
 
     public bool TryPlayRoll(

@@ -64,6 +64,28 @@ public static class DarkKnightPlayerSetup
     const float DarkKnightWorldMovementDistanceScale = 0.7f;
     const float WebGLClothSolverFrequency = 60f;
     const float Spine05ClothColliderRadius = 0.165f;
+    static readonly float[] DarkKnightDirectionAngles =
+    {
+        0f,
+        -45f,
+        -90f,
+        -135f,
+        180f,
+        135f,
+        90f,
+        45f,
+    };
+    static readonly float[] DarkKnightDirectionalMovementDistanceScales =
+    {
+        0.7f,
+        0.7f,
+        0.5f,
+        0.5f,
+        0.5f,
+        0.5f,
+        0.5f,
+        0.7f,
+    };
     static readonly Vector3 SwordSocketLocalPosition =
         new Vector3(0.055f, -0.025f, 0f);
     static readonly Quaternion SwordSocketLocalRotation =
@@ -314,6 +336,8 @@ public static class DarkKnightPlayerSetup
             EditorUtility.CopySerialized(sourceLocomotion, locomotion);
             locomotion.ConfigureWorldMovementDistanceScale(
                 DarkKnightWorldMovementDistanceScale);
+            locomotion.ConfigureDirectionalWorldMovementDistanceScales(
+                DarkKnightDirectionalMovementDistanceScales);
             PrefabUtility.RecordPrefabInstancePropertyModifications(locomotion);
 
             Cloth cloak = FindCloth(instance, "SKM_DKM_Cloak");
@@ -714,6 +738,28 @@ public static class DarkKnightPlayerSetup
             throw new InvalidOperationException(
                 "The generated Dark Knight visual has an unexpected world " +
                 "movement distance scale.");
+        }
+        if (!locomotion.HasDirectionalWorldMovementDistanceScales)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight visual has no directional world " +
+                "movement distance scales.");
+        }
+        for (int index = 0;
+             index < DarkKnightDirectionAngles.Length;
+             index++)
+        {
+            float actualScale = locomotion.GetWorldMovementDistanceScale(
+                DarkKnightDirectionAngles[index]);
+            if (!Mathf.Approximately(
+                    actualScale,
+                    DarkKnightDirectionalMovementDistanceScales[index]))
+            {
+                throw new InvalidOperationException(
+                    "The generated Dark Knight visual has an unexpected " +
+                    $"movement distance scale at " +
+                    $"{DarkKnightDirectionAngles[index]} degrees.");
+            }
         }
 
         DarkKnightDarkSlashVfx[] darkSlashVfx =
