@@ -743,13 +743,15 @@ public static class BattleStageLayouts
     /// <para><b>자리는 여섯이지만 구역마다 쓰는 개수가 다르다</b> —
     /// <see cref="Zone.Squad"/> 의 길이가 그 구역이 앞에서부터 몇 자리를 쓰는지다.
     /// 자리를 공유하는 이유는 검산을 한 번만 하면 되기 때문이다: 아래 여섯 자리는
-    /// <b>세 맵 열두 구역 전부</b>에서 엄폐물 여유 1.2m(규칙 ③)와 경계벽 1.5m 를
-    /// 통과하고, 자리 사이 최소 간격이 2.45m(폭 6m 인 <c>Zone4_GuardWalk</c>) ·
-    /// 그 밖에서는 3.38m 이상이다.</para>
+    /// 쓰는 구역 전부에서 엄폐물 여유 1.2m(규칙 ③)와 경계벽 1.5m 를 통과하고,
+    /// 자리 사이 최소 간격이 3.38m 이상이다.</para>
     ///
-    /// <para><b>진입 구역 셋은 이 자리를 쓰지 않는다</b> — 시작점이 그 구역 안에 있어
-    /// 어그로 반경에 걸리기 때문이고, 그래서 자기 <see cref="Zone.Pattern"/> 을 갖는다
-    /// (<see cref="Stage1EntrySpawns"/> 외 둘, 규칙 ⑪).</para>
+    /// <para><b>지금 이 자리를 쓰는 것은 스테이지 3 의 구역 넷뿐이다.</b> 진입 구역 셋은
+    /// 시작점이 그 구역 안에 있어 어그로 반경에 걸리므로 자기
+    /// <see cref="Zone.Pattern"/> 을 갖고(규칙 ⑪), 스테이지 1·2 의 나머지는
+    /// <b>무리를 뭉쳐 세워야</b> 해서 갖는다 — 넓적한 구역에서 비율로 흩으면 좌우로
+    /// 12~16m 벌어져 한 무리인데 따로 걸린다(<see cref="Stage1YardSpawns"/> ·
+    /// <see cref="Stage2NorthboundSquad"/>).</para>
     ///
     /// <para><b>앞 세 자리의 값과 순서를 고치지 않는다.</b> 씬에 이미 서 있는 추격형 36기가
     /// 그 좌표에 있고, 이름(<c>Enemy_01</c>~)이 자리 번호에서 나오므로 순서를 흔들면
@@ -859,12 +861,37 @@ public static class BattleStageLayouts
         new(0.04f, -0.11f),
     };
 
-    static readonly Vector2[] Stage2EntrySpawns =
+    /// <summary>
+    /// 스테이지 2 의 무리 — <b>넷 다 자기 자리를 갖는다.</b> 공유
+    /// <see cref="SpawnPattern"/> 을 쓰지 않는 이유는 이 맵이 <b>동선을 강제하는 맵</b>이기
+    /// 때문이다: 무리가 지나는 다리(마당)의 <b>단면을 어그로로 덮어야</b> 지나치면서 안
+    /// 만나는 일이 없는데, 공유 자리는 구역 크기의 비율이라 16×16 구역에서 좌우로 9m 까지
+    /// 벌어져 <b>한 무리인데 따로 걸린다</b>(스테이지 1 의 <see cref="Stage1YardSpawns"/> 가
+    /// 같은 이유로 자기 자리를 갖는다).
+    ///
+    /// <para>대신 <b>4×5m 안에 뭉친다.</b> 뭉치면 어그로 8m 의 합집합이 폭 20m 를 덮어
+    /// 다리 폭(17.5m · 띠 14m)을 통째로 가리고, 무리가 <b>함께</b> 걸린다.</para>
+    ///
+    /// <para><b>진행 방향에 따라 두 벌이다.</b> 뒷자리(사격형)가 언제나 <b>플레이어 반대쪽</b>
+    /// 에 서야 근접형을 먼저 만나고 사격형이 무리 뒤에서 쏘는 그림이 되는데, 북상하는
+    /// 다리와 동진하는 띠는 그 "반대쪽"이 서로 90° 다르다.</para>
+    /// </summary>
+    static readonly Vector2[] Stage2NorthboundSquad =
     {
-        new(-0.42f, 0.09f),    // 10.54m
-        new(-0.24f, 0.36f),    // 10.80m
-        new(-0.36f, 0.24f),    // 10.89m
-        new(-0.42f, 0.39f),    // 13.30m — 사격형
+        new(-0.125f, -0.09375f),    // (−2, −1.5) 남쪽 면 — 먼저 만난다
+        new(0.125f, -0.09375f),     // ( 2, −1.5)
+        new(0f, 0.03125f),          // ( 0,  0.5)
+        new(0f, 0.21875f),          // ( 0,  3.5) — 사격형, 무리 뒤
+    };
+
+    /// <summary>동진하는 다리용. <see cref="Stage2NorthboundSquad"/> 를 90° 돌린 것이다.</summary>
+    static readonly Vector2[] Stage2EastboundSquad =
+    {
+        new(-0.09375f, -0.125f),    // (−1.5, −2) 서쪽 면 — 먼저 만난다
+        new(-0.09375f, 0.125f),     // (−1.5,  2)
+        new(0.03125f, 0f),          // ( 0.5,  0)
+        new(0.21875f, 0f),          // ( 3.5,  0) — 사격형
+        new(0.21875f, 0.15625f),    // ( 3.5, 2.5) — 사격형 (다섯 자리를 쓰는 구역만)
     };
 
     static readonly Vector2[] Stage3EntrySpawns =
@@ -1346,37 +1373,57 @@ public static class BattleStageLayouts
     // ---- 스테이지 2 — 성벽 안뜰 ---------------------------------------------
 
     /// <summary>
-    /// <b>배치 구역이 넷으로 늘어나는 첫 맵.</b> 지상 구역 셋에 <b>성벽 아래 초소 회랑</b>
-    /// 하나가 붙는다. §7-1 의 "스테이지 2 = 사격형 + 엘리트 1"과 대응하며, 사격형을 회랑
-    /// 안쪽에 두면 <b>가까이 붙기 전까지 계속 맞는다</b> — 도약 강타(스킬 2)로 거리를 지울
-    /// 것인가, 지상 물량부터 칠 것인가라는 판단이 여기서 생긴다.
+    /// <b>동선이 강제되는 첫 맵.</b> 안뜰 한가운데를 <b>낮은 담으로 두른 마당 둘</b>
+    /// (남동 창고 · 북서 마구간)이 차지해, 성문에서 내성 문까지 가는 길이
+    /// <b>서쪽 마당 북상 → 가운데 띠 동진 → 동쪽 마당 북상</b> 하나로 접힌다. 구역 넷이
+    /// 그 세 다리 위에 차례로 서므로 <b>적을 찾아다닐 일이 없다</b> — 지나가려면 만난다.
     ///
-    /// <para><b>순찰로가 있던 자리다.</b> 예전에는 성벽 위 3.5m ㄱ자 순찰로였고 판단의 축이
-    /// <b>높이</b>였는데, 평면이 된 지금은 그 축이 <b>거리</b>로 바뀌었다(§5-6 이 도약 강타를
-    /// "원거리 사격형에게 접근"으로 정의하므로 스킬의 존재 이유는 그대로다). 회랑은 서쪽
-    /// 성벽과 <c>Cover_GuardWalkDivider</c> 사이의 폭 8.25m 통로이고, 담이 z 7~21 만
-    /// 막으므로 <b>남·북 양 끝이 열려</b> 막다른 길이 아니다.</para>
+    /// <para><b>왜 바꿨나.</b> 예전에는 구역 넷이 열린 안뜰의 네 구석에 있었다. 포탈은
+    /// 전멸 전까지 잠기므로(§4-3) 플레이어는 동선 밖 두 구역을 <b>찾으러 되돌아가야</b>
+    /// 했고, 그것이 재미가 아니라 심부름이었다. 스테이지 1 이 그렇지 않은 이유는 무리가
+    /// <b>병목의 출구 쪽</b>에 서 있어서다 — 그 원리를 이 맵의 크기로 옮긴 것이 지금 형태다.</para>
     ///
-    /// <para><b>우물 광장은 단이 아니라 담이 가른다.</b> 옛 <c>Plat_WellCourt</c> 가 1.2m
-    /// 였는데 그것이 곧 엄폐물 높이라, 좌우에 담 두 장을 세우면 <b>보이는 것도 막는 것도
-    /// 거의 같다</b> — 동서 횡단이 막히고 남북 통로가 열려 광장을 도는 고리가 그대로 남는다.</para>
+    /// <para><b>막는 것이 성벽이 아니라 낮은 담(1.2m)인 것이 스테이지 3 과의 갈림이다.</b>
+    /// 담 너머가 다 보이므로 안뜰이 <b>한 공간</b>으로 읽히고, 내성 문(출구)이 시작부터
+    /// 보인다. 스테이지 3 은 반대로 <b>높은 벽으로 끊긴 방</b>이라 들어서야 보인다.
+    /// 같은 "꺾인 동선"이어도 손에 남는 것이 달라진다.</para>
+    ///
+    /// <para><b>화면에서 왼쪽 → 오른쪽으로 흐른다.</b> 카메라가 남동 고정이라 화면 오른쪽이
+    /// 북동(<see cref="CameraDirection"/>)이고, 세 다리가 전부 북 아니면 동이다. 스테이지 1
+    /// 이 북(+Z)으로 흐르므로 <b>같은 방향으로 이어진다</b> — 성문을 남벽에 북향으로 둔
+    /// 것도 그래서다(<c>BattleStageDressingLayouts.BuildStage2</c> ①).</para>
     /// </summary>
     static Layout BuildStage2()
     {
+        // 내성이 차지하는 두 마당의 경계. 이 넷이 이 맵의 <b>동선 그 자체</b>라
+        // 상수로 둔다 — 담(Covers)과 구역 좌표가 전부 여기서 나온다.
+        const float storeYardWestX = -14f;    // 창고 마당(남동)의 서쪽 면
+        const float storeYardNorthZ = -7f;    // 〃 북쪽 면
+        const float stableYardEastX = 14f;    // 마구간 마당(북서)의 동쪽 면
+        const float stableYardSouthZ = 7f;    // 〃 남쪽 면
+
+        // 담 두께. 스테이지 1·3 의 칸막이와 같은 값이라 안뜰의 담이 같은 물건으로 읽힌다.
+        const float yardWallThickness = 2.5f;
+        const float half = yardWallThickness * 0.5f;
+
+        // 경계벽 안쪽 면 — 담이 여기까지 닿아야 옆으로 새는 틈이 없다.
+        const float inner = WallThickness * 0.5f;
+
         return new Layout
         {
             Index = 2,
             Title = "성벽 안뜰",
 
-            // 남동 대각 변은 카메라를 정면으로 마주보므로 이격이 가장 크다(5.57m).
-            // 두께까지 9.75m 가 그 방향으로 나간다 — 동쪽·남쪽 여유가 그만큼 필요하다.
-            //
-            // 다만 지금 값을 정하는 것은 그 요건이 아니라 <b>카메라</b>다(스테이지 1 의 같은
-            // 자리 주석 참조). 경계 폴리곤 bbox x[−28, 26] · z[−28, 26] 에 카메라 도달 범위
+            // 경계 폴리곤 bbox x[−32, 32] · z[−38, 36] 에 카메라 도달 범위
             // (서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
             // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
-            TerrainMin = new Vector2(-69f, -45f),
-            TerrainMax = new Vector2(43f, 67f),
+            //
+            // <b>예전(54×54)보다 커진 것은 구역 이격 24m 때문이다.</b> 구역 넷을 한 동선에
+            // 꿰면 인접 쌍이 24m 씩 벌어져야 하고(규칙 ①), 꺾이는 자리에서 플레이어가
+            // 안쪽으로 질러 가므로 <b>직선거리가 동선 길이보다 짧다</b> — 실제로 놓아 보면
+            // 동선 88m 짜리 맵에서 넷째가 들어가지 않았다. 지금 크기가 그 하한이다.
+            TerrainMin = new Vector2(-73f, -55f),
+            TerrainMax = new Vector2(49f, 77f),
 
             // <b>성벽 안쪽은 포장된 안뜰이다.</b> 성벽·건물이 전부 석재인데 바닥만 흙이면
             // (예전 <c>RockyPath</c>) 성 안에 들어왔다는 것이 바닥에서 부정된다 — 성벽과
@@ -1388,78 +1435,146 @@ public static class BattleStageLayouts
             // 바닥 재질로 억지로 벌리면 2 가 안뜰답지 않아지므로 그 대가를 치르지 않는다.
             BaseLayer = "CourtyardStone",
 
-            // 사다리꼴 칠각형 — 성문 쪽(남)이 30m 로 좁고 본성 쪽(북)이 46m 로 넓다.
-            // <b>좁아졌다 넓어지는 압축→해방</b>이 진입 연출이 되고, 네 모서리를 대각으로
-            // 자른 것은 실제 성의 모서리 타워 자리를 흉내 낸 것이다. 사각형 상자로 보이던
-            // 문제가 여기서 사라진다.
+            // 팔각형 — 네 모서리를 8m 씩 대각으로 자른 직사각형이다. <b>둘레는 단순하게
+            // 두고 안뜰을 나누는 일은 담이 한다</b>(아래 <see cref="Layout.Covers"/>) —
+            // 둘레까지 들쭉날쭉하면 성벽이 어디서 끊기는지가 안 읽히고, 모서리 타워를
+            // 세울 자리도 사라진다.
+            //
+            // 자른 모서리는 실제 성의 모서리 타워 자리를 흉내 낸 것이고, 성문(남)과
+            // 내성 문(북)이 서는 두 변을 40m 이상으로 남긴다.
             Walls = new[]
             {
-                new Wall(new Vector2(-14f, -28f), new Vector2(16f, -28f)),   // 남 (카메라 뒤)
-                new Wall(new Vector2(16f, -28f), new Vector2(26f, -16f)),    // 남동 모서리
-                new Wall(new Vector2(26f, -16f), new Vector2(26f, 12f)),     // 동 (카메라 쪽)
-                new Wall(new Vector2(26f, 12f), new Vector2(18f, 26f)),      // 북동 모서리
-                new Wall(new Vector2(18f, 26f), new Vector2(-28f, 26f)),     // 북 (보인다)
-                new Wall(new Vector2(-28f, 26f), new Vector2(-28f, -18f)),   // 서 (보인다)
-                new Wall(new Vector2(-28f, -18f), new Vector2(-14f, -28f)),  // 남서 모서리
+                new Wall(new Vector2(-24f, -38f), new Vector2(24f, -38f)),   // 남 (성문이 선다)
+                new Wall(new Vector2(24f, -38f), new Vector2(32f, -30f)),    // 남동 모서리
+                new Wall(new Vector2(32f, -30f), new Vector2(32f, 28f)),     // 동 (카메라 쪽)
+                new Wall(new Vector2(32f, 28f), new Vector2(24f, 36f)),      // 북동 모서리
+                new Wall(new Vector2(24f, 36f), new Vector2(-24f, 36f)),     // 북 (내성 문이 선다)
+                new Wall(new Vector2(-24f, 36f), new Vector2(-32f, 28f)),    // 북서 모서리
+                new Wall(new Vector2(-32f, 28f), new Vector2(-32f, -30f)),   // 서 (보인다)
+                new Wall(new Vector2(-32f, -30f), new Vector2(-24f, -38f)),  // 남서 모서리
             },
 
+            // <b>넷이 동선 위에 차례로 선다</b> — 구역 번호가 곧 만나는 순서다. 자리는
+            // 각 다리(마당)의 <b>폭 한가운데</b>이고, 무리가 4×5m 로 뭉쳐 있어 어그로 8m 의
+            // 합집합이 폭 20m 를 덮는다. 다리 폭이 17.5m(마당)·14m(띠)이므로 <b>어느 쪽
+            // 가장자리로 지나가도 걸린다</b> — 이 맵이 "적을 찾아다니지 않는다"를 지키는 방법.
+            //
+            // 인접 쌍 이격은 24.2 / 25.5 / 24.9m 로 규칙 ① 을 지킨다. 여유가 1m 안팎뿐인
+            // 것은 우연이 아니라 <b>이 맵 크기가 그 하한</b>이어서다(TerrainMin 주석 참조) —
+            // 자리를 옮길 때는 셋을 함께 옮겨야 한다.
+            //
             // <b>사격형이 등장하는 맵이다</b>(§7-1). 추격형 3 을 그대로 두고 그 뒤에 얹는다 —
             // 난이도를 "적의 수와 종류 조합"으로 올리라는 §7-1 의 지시가 곧 이 형태다.
             Zones = new[]
             {
-                // 진입 구역 — 시작점이 이 구역 안이라 자리를 따로 갖는다(규칙 ⑪).
-                // 무리가 구역 북서쪽에 모이므로 성문으로 들어온 플레이어는 <b>10.5m 밖에서
-                // 무리를 보고</b> 들어갈지 서쪽 창고(③)로 돌아갈지 고를 수 있다.
-                new Zone("Zone1_InnerGate", new Vector2(14f, -14f), new Vector2(18f, 16f),
+                // ① 성문 마당 — 시작점이 이 구역 안이라 자리를 따로 갖는다(규칙 ⑪).
+                //    무리가 시작점 북쪽 11m 에 뭉쳐 서쪽 마당을 가로막으므로, 성문을 지나
+                //    북으로 가려면 상대해야 한다.
+                new Zone("Zone1_GateYard", new Vector2(-23f, -19f), new Vector2(16f, 16f),
                     squad: new[] { Chaser, Chaser, Chaser, Shooter },
-                    pattern: Stage2EntrySpawns),
-                new Zone("Zone2_Stable", new Vector2(14f, 12f), new Vector2(18f, 16f),
-                    squad: new[] { Chaser, Chaser, Chaser, Shooter }),
-                new Zone("Zone3_Storehouse", new Vector2(-12f, -12f), new Vector2(18f, 16f),
-                    squad: new[] { Chaser, Chaser, Chaser, Shooter }),
-                // 서쪽 성벽 아래 초소 회랑 — 사격형 자리. 옛 순찰로가 성벽 위(x −28~−23)에
-                // 걸쳐 있었으므로 <b>지상으로 내리면서 동쪽으로 옮겼다</b> — 그대로 두면 배치
-                // 지점이 벽 안쪽 면에서 0.7m 라 에이전트 반지름(0.5)에 걸려 NavMesh 를
-                // 벗어난다.
-                //
-                // <b>여기만 사격형이 둘이다.</b> 이 구역의 존재 이유가 "가까이 붙기 전까지
-                // 계속 맞는다"이므로(위 요약 참조) 사격형이 하나면 그 압박이 성립하지 않는다.
-                new Zone("Zone4_GuardWalk", new Vector2(-23f, 14f), new Vector2(6f, 20f),
-                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Shooter }),
+                    pattern: Stage2NorthboundSquad),
+
+                // ② 우물 광장 — 서쪽 마당이 가운데 띠로 꺾이는 자리. 여기서 진행 방향이
+                //    북에서 동으로 바뀌므로 무리도 동진용 배치다.
+                new Zone("Zone2_WellCourt", new Vector2(-8f, 0f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter },
+                    pattern: Stage2EastboundSquad),
+
+                // ③ 마구간 앞 — 띠를 건너 동쪽 마당으로 드는 목. <b>여기만 사격형이 둘이다.</b>
+                //    띠(폭 14m · 길이 28m)는 이 맵에서 가장 트인 자리라, 건너는 동안 계속
+                //    맞게 두면 "먼저 붙어 정리할 것인가, 물량부터 칠 것인가"가 생긴다(§7-3).
+                new Zone("Zone3_StableGate", new Vector2(17.5f, 1f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Shooter },
+                    pattern: Stage2EastboundSquad),
+
+                // ④ 본성 앞 — 내성 문(포탈) 앞 마지막 무리. 포탈이 전멸 전까지 잠기므로
+                //    (§4-3) 여기가 이 스테이지의 마지막 관문이다.
+                new Zone("Zone4_KeepYard", new Vector2(24f, 25f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter },
+                    pattern: Stage2NorthboundSquad),
             },
 
             Platforms = System.Array.Empty<Platform>(),
 
-            // 마구간·창고의 낮은 담. 구역 셋의 경계를 눈에 보이게 만들되 <b>양 끝을 터 둬</b>
-            // 어느 쪽으로도 돌아갈 수 있게 한다(§7-3 "막다른 길 금지"의 지상판).
+            // <b>이 맵의 지형은 사실상 이 담들이다.</b> 마당 둘을 낮은 담(1.2m)으로 둘러
+            // 진입을 막고, 남은 ㄹ자 틈이 동선이 된다. 담의 <b>바깥</b>이 곧 갈 수 있는 곳이다.
+            //
+            // <b>왜 경계벽(5.85m)이 아니라 담인가.</b> 성벽으로 막으면 시야가 끊겨 안뜰이
+            // 세 개의 복도가 되고, 그건 스테이지 3 의 어휘다(요약 참조). 1.2m 는
+            // <c>0.943 × 거리</c> 규칙에서 남동 1.3m 밖이면 절대 못 가리므로, 담 너머 마당도
+            // 내성 문(출구)도 <b>시작부터 보인다</b> — 못 갈 뿐 어디로 가야 하는지는 안다.
             Covers = new[]
             {
-                new Cover("Cover_StableRow", new Vector2(19f, 2f), new Vector2(2.5f, 10f)),
-                new Cover("Cover_StablePen", new Vector2(4f, 17f), new Vector2(12f, 2.5f)),
-                new Cover("Cover_StoreRow", new Vector2(-17f, -4f), new Vector2(2.5f, 12f)),
-                new Cover("Cover_StoreCrates", new Vector2(-7f, -19f), new Vector2(10f, 2.5f)),
-                new Cover("Cover_GateBarrels", new Vector2(12f, -22f), new Vector2(3f, 3f)),
+                // ---- 창고 마당(남동) — 남·동은 성벽이 막으므로 담은 두 장이면 된다 ----
+                new Cover("Cover_StoreYardNorth",
+                    new Vector2((storeYardWestX + 32f - inner) * 0.5f, storeYardNorthZ - half),
+                    new Vector2(32f - inner - storeYardWestX, yardWallThickness)),
+                new Cover("Cover_StoreYardWest",
+                    new Vector2(storeYardWestX + half,
+                        (-38f + inner + storeYardNorthZ - yardWallThickness) * 0.5f),
+                    new Vector2(yardWallThickness,
+                        storeYardNorthZ - yardWallThickness + 38f - inner)),
 
-                // 우물 광장의 좌우 담 — 옛 1.2m 단을 대신한다. 동서 횡단을 막고 가운데
-                // 9.5m 남북 통로를 남겨, 광장을 <b>돌아 가는</b> 고리 동선이 유지된다.
-                new Cover("Cover_WellCourtEast", new Vector2(6f, 0f), new Vector2(2.5f, 12f)),
-                new Cover("Cover_WellCourtWest", new Vector2(-6f, 0f), new Vector2(2.5f, 12f)),
+                // ---- 마구간 마당(북서) — 북·서는 성벽이 막는다 ----
+                new Cover("Cover_StableYardSouth",
+                    new Vector2((-32f + inner + stableYardEastX) * 0.5f, stableYardSouthZ + half),
+                    new Vector2(stableYardEastX + 32f - inner, yardWallThickness)),
+                new Cover("Cover_StableYardEast",
+                    new Vector2(stableYardEastX - half,
+                        (stableYardSouthZ + yardWallThickness + 36f - inner) * 0.5f),
+                    new Vector2(yardWallThickness,
+                        36f - inner - stableYardSouthZ - yardWallThickness)),
 
-                // 초소 회랑을 안뜰에서 끊는 담. z 7~21 만 막으므로 남·북 양 끝이 열려 있다.
-                new Cover("Cover_GuardWalkDivider", new Vector2(-18f, 14f), new Vector2(2.5f, 14f)),
+                // ---- 마당 안의 칸막이 ----
+                // <b>갈 수 없는 자리에 세우는 담이다</b> — 막는 일은 하지 않고, 46×29m 짜리
+                // 마당이 빈 땅으로 보이지 않게 칸을 나눈다(마구간 칸 · 창고 구획).
+                // <c>AddInteriorLowWalls</c> 가 길쭉한 것을 석벽으로 덮으므로 데이터 한 줄이
+                // 곧 담 한 장이다.
+                new Cover("Cover_StorePenA", new Vector2(0f, -22f), new Vector2(2.5f, 20f)),
+                new Cover("Cover_StorePenB", new Vector2(16f, -22f), new Vector2(2.5f, 20f)),
+                new Cover("Cover_StablePenA", new Vector2(-2f, 22f), new Vector2(2.5f, 20f)),
+                new Cover("Cover_StablePenB", new Vector2(-18f, 22f), new Vector2(2.5f, 20f)),
+
+                // ---- 동선 위의 덩어리 — 각 다리에 하나씩 ----
+                // 다리를 두 갈래로 갈라 <b>몰렸을 때 돌아 나갈 고리</b>를 만든다
+                // (§7-3 "막다른 길 금지"). 양쪽 모두 6.5m 이상이라 어느 쪽으로도 지나간다.
+                new Cover("Cover_WestYardBlock", new Vector2(-23f, -8f), new Vector2(4f, 4f)),
+                new Cover("Cover_WellTrough", new Vector2(4f, 0f), new Vector2(5f, 2.5f)),
+                new Cover("Cover_EastYardBlock", new Vector2(23f, 12f), new Vector2(4f, 4f)),
+
+                // 성문 안쪽 짐 — 시작 지점이 비면 "아직 아무 일도 없는 곳"으로 읽힌다.
+                new Cover("Cover_GateBarrels", new Vector2(-17f, -33f), new Vector2(3f, 3f)),
             },
 
             Ramps = System.Array.Empty<Ramp>(),
 
-            Paths = new[] { (0, 1), (0, 2), (1, 3), (2, 3) },
+            // <b>사슬이다</b> — 갈래가 없다. 예전에는 (0,1)(0,2)(1,3)(2,3) 의 고리였고,
+            // 그 고리가 곧 "동선 밖 구역을 찾아다니는" 원인이었다.
+            Paths = new[] { (0, 1), (1, 2), (2, 3) },
 
-            // 경계에 바짝 붙이면 카메라가 턱만 비추므로 한 걸음 안쪽에서 시작한다.
-            PlayerStart = new Vector3(16f, 0f, -17f),
-            PlayerStartYaw = 315f,   // 북서를 본다
-            // 포탈을 회랑 북단에 둬 <b>맵을 가로질러 서쪽 끝까지</b> 가게 만든다. 옛 순찰로
-            // 포탈이 강제하던 것도 높이가 아니라 이 동선 길이였다.
-            Portal = new Vector3(-23f, 0f, 23f),
-            PortalYaw = CameraFacingYaw,
+            // 성문(남벽 x=−20)에서 <b>북동으로 7m</b> 지점. 문을 등지고 북을 보는 자리다.
+            //
+            // <b>이 자리는 렌더로 정했다.</b> 카메라가 플레이어 남동 9m 라, 성문루처럼 큰
+            // 것이 곁에 있으면 화면에서 차지하는 넓이가 한두 걸음에 크게 변한다. 후보를
+            // 게임 카메라로 실제로 찍어 비교했고(2026-08-03):
+            //   · (−23,−31) — 남서 모서리에서 5.7m 뿐이라 <b>서쪽 성벽과 모서리가 화면의
+            //     절반</b>을 먹었다. 문제는 남벽이 아니라 <b>모서리에 붙은 것</b>이었다.
+            //   · (−20,−31) — 성문루가 왼쪽 45%. 안뜰은 보이지만 아직 답답하다.
+            //   · (−18,−31) — 성문루가 왼쪽 30%. 안뜰 · 앞 무리 · 등불이 다 들어온다. 채택.
+            // 남서 모서리에서 9.2m, 남벽에서 7m 다. <b>모서리에서 8m 이상</b>을 지킨다.
+            PlayerStart = new Vector3(-18f, 0f, -31f),
+            PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 스테이지 1 에서 성문을 나선 방향 그대로
+            // 내성 문 앞. 문 프리팹이 <b>포탈 북쪽</b>에 서고, 북쪽은 카메라 반대편이므로
+            // 아무리 높아도 플레이어를 가리지 않는다 — 스테이지 2 의 출구가 크게 서 있을
+            // 수 있는 이유다.
+            //
+            // 씬에서 눈으로 잡은 자리를 그대로 받아쓴 값이다(백포트, 2026-08-03).
+            // yaw 가 <see cref="CameraFacingYaw"/>(315°)가 아니라 정북(0°)인 것은 실수가
+            // 아니다 — 스테이지 1 포탈과 같은 이유로, 이 포탈은 <b>내성 문 아치 안</b>에
+            // 서므로 아치와 나란한 각이 따로 있다. 카메라 정면보다 좁게 보이는 대신
+            // 문틀 안에 반듯하게 담긴다. 되돌리지 말 것.
+            Portal = new Vector3(22f, 0f, 34.61f),
+            PortalYaw = 0f,
             LootDropCount = 3,
         };
     }
