@@ -78,6 +78,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     [SerializeField] MannyLocomotionSyncProfile syncProfile;
     [SerializeField] float targetWeightInterpolationSpeed = 5f;
     [SerializeField, Min(0.01f)] float worldMovementDistanceScale = 1f;
+    [SerializeField] float[] directionalWorldMovementDistanceScales =
+        Array.Empty<float>();
 
     [Header("Directional stability")]
     [SerializeField] float directionSectorHysteresis = 6f;
@@ -85,8 +87,6 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     [Header("Orientation warping")]
     [SerializeField] float maxOrientationWarpAngle = 30f;
     [SerializeField] float orientationWarpSmoothTime = 0.08f;
-    [SerializeField] float[] directionalWorldMovementDistanceScales =
-        Array.Empty<float>();
     [SerializeField] float orientationWarpMaxSpeed = 720f;
 
     [Header("Full-body action slot")]
@@ -200,6 +200,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public MannyLocomotionSyncProfile SyncProfile => syncProfile;
     public float WorldMovementDistanceScale =>
         Mathf.Max(worldMovementDistanceScale, 0.01f);
+    public bool HasDirectionalWorldMovementDistanceScales =>
+        directionalWorldMovementDistanceScales != null &&
+        directionalWorldMovementDistanceScales.Length ==
+            WalkDirectionCount &&
+        directionalWorldMovementDistanceScales.All(scale => scale > 0f);
     public bool IsGraphReady => graphReady;
     public bool HasValidSyncProfile =>
         syncProfile != null && syncProfile.IsValid;
@@ -207,11 +212,6 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         Mathf.Repeat((float)locomotionCycle, 1f);
     public float CurrentAnchorAngle =>
         anchorDirectionIndex >= 0
-    public bool HasDirectionalWorldMovementDistanceScales =>
-        directionalWorldMovementDistanceScales != null &&
-        directionalWorldMovementDistanceScales.Length ==
-            WalkDirectionCount &&
-        directionalWorldMovementDistanceScales.All(scale => scale > 0f);
             ? DirectionAngles[anchorDirectionIndex]
             : 0f;
     public float CurrentVisualBaseAngle => currentVisualBaseAngle;
@@ -437,14 +437,6 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         worldMovementDistanceScale = Mathf.Max(scale, 0.01f);
     }
 
-    public bool TryPlayRoll(
-        float directionDegrees,
-        out float duration)
-    {
-        return TryPlayRoll(
-            directionDegrees,
-            requestedDuration: 0f,
-            out duration);
     public void ConfigureDirectionalWorldMovementDistanceScales(
         float[] scales)
     {
@@ -485,6 +477,14 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             directionalIndex - fromIndex);
     }
 
+    public bool TryPlayRoll(
+        float directionDegrees,
+        out float duration)
+    {
+        return TryPlayRoll(
+            directionDegrees,
+            requestedDuration: 0f,
+            out duration);
     }
 
     public bool TryPlayRoll(

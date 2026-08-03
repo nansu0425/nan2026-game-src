@@ -45,7 +45,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
     [Header("Meteor Presentation")]
     [SerializeField, Min(1f)] float fallHeight = 8f;
-    [SerializeField, Min(0f)] float cameraRightSpawnOffset = 12f;
+    [SerializeField, Min(0f)] float cameraViewRightSpawnOffset = 2f;
     [SerializeField, Min(0.1f)] float meteorDiameter = 3.2f;
 
     [Header("Code-built VFX Assets")]
@@ -268,29 +268,17 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
     void LaunchMeteor()
     {
-        Vector3 screenRight = transform.right;
-        Transform cameraTransform =
-            playerController != null
-                ? playerController.FollowCamera
-                : null;
-        if (cameraTransform != null)
-        {
-            screenRight = cameraTransform.right;
-            screenRight.y = 0f;
-            if (screenRight.sqrMagnitude > 0.0001f)
-                screenRight.Normalize();
-        }
-        if (screenRight.sqrMagnitude <= 0.0001f)
-            screenRight = transform.right;
-
-        // Offsetting along the camera-to-target direction only changes depth,
-        // so the meteor still projects over the cursor and looks vertical.
-        // Camera right creates a real screen-space diagonal from upper-right
-        // into the selected ground point.
+        Camera presentationCamera =
+            SorceressMeteorDistortionUtility.ResolveCamera(
+                playerController != null
+                    ? playerController.FollowCamera
+                    : null);
         Vector3 startPoint =
-            targetPoint +
-            Vector3.up * fallHeight +
-            screenRight * cameraRightSpawnOffset;
+            presentationCamera != null
+                ? presentationCamera.transform.position +
+                  presentationCamera.transform.right *
+                  cameraViewRightSpawnOffset
+                : targetPoint + Vector3.up * fallHeight;
         GameObject meteorObject = new("SorceressMeteor");
         activeMeteor =
             meteorObject.AddComponent<SorceressMeteorProjectile>();
@@ -306,10 +294,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             meteorSmokeMaterial,
             meteorFireMaterial,
             meteorEmberMaterial,
-            SorceressMeteorDistortionUtility.ResolveCamera(
-                playerController != null
-                    ? playerController.FollowCamera
-                    : null),
+            presentationCamera,
             OnMeteorImpact);
     }
 

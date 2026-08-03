@@ -704,10 +704,10 @@ public static class SorceressRuntimeSetup
             !Mathf.Approximately(
                 locomotion.WorldMovementDistanceScale,
                 SorceressWorldMovementDistanceScale) ||
+            !locomotion.HasDirectionalWorldMovementDistanceScales ||
             AssetDatabase.GetAssetPath(locomotion.SyncProfile) !=
                 SorceressLocomotionProfilePath ||
             AssetDatabase.GetAssetPath(locomotion.RoarClip) !=
-            !locomotion.HasDirectionalWorldMovementDistanceScales ||
                 SorceressRoarClipPath ||
             AssetDatabase.GetAssetPath(locomotion.UpperBodyAttackClip) !=
                 SorceressUpperBodyAttackClipPath ||
@@ -720,9 +720,6 @@ public static class SorceressRuntimeSetup
                 "SorceressVisual does not use its Mixamo locomotion setup.");
         }
 
-        AnimationClip[] rollClips = locomotion.RollClips;
-        for (int index = 0; index < rollClips.Length; index++)
-        {
         for (int index = 0;
              index < LocomotionDirectionAngles.Length;
              index++)
@@ -739,6 +736,9 @@ public static class SorceressRuntimeSetup
             }
         }
 
+        AnimationClip[] rollClips = locomotion.RollClips;
+        for (int index = 0; index < rollClips.Length; index++)
+        {
             if (!AssetDatabase.GetAssetPath(rollClips[index]).StartsWith(
                     MixamoAnimationRoot + "/Roll/",
                     StringComparison.Ordinal))
