@@ -24,7 +24,7 @@ public sealed class BgmPlayer : MonoBehaviour
 
     [Tooltip("최종 음량. 효과음이 묻히지 않도록 낮게 둔다")]
     [Range(0f, 1f)]
-    [SerializeField] float volume = 0.35f;
+    [SerializeField] float volume = 0.25f;
 
     [Tooltip("무음에서 최종 음량까지 올리는 시간(초). 0 이면 즉시 최대 음량으로 시작한다")]
     [SerializeField] float fadeInSeconds = 2f;
