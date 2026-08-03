@@ -125,12 +125,12 @@ public sealed class RunResultScreen : MonoBehaviour
         SuppressPlaceholder();
         RunSummary summary = flow.Summary;
         bool cleared = state == GameState.Ending && summary.Cleared;
-        titleText.text = cleared ? "승리" : "쓰러짐";
+        titleText.text = cleared ? "승리" : "죽음";
         titleText.color = cleared
             ? new Color(0.92f, 0.76f, 0.32f)
             : new Color(0.78f, 0.16f, 0.14f);
         resultText.text = cleared
-            ? "마지막 적이 쓰러졌습니다"
+            ? "모든 몬스터를 해치웠습니다"
             : "여정이 여기서 끝났습니다";
         stageText.text =
             $"스테이지  {summary.ReachedStage} / {summary.StageCount}";
@@ -403,7 +403,7 @@ public sealed class RunResultScreen : MonoBehaviour
             restartButtonOutline,
             restartFocusMarker,
             "다시 시작",
-            "◆  다시 시작  ◆",
+            "다시 시작",
             selected == restartButton?.gameObject);
         ApplyButtonFocus(
             titleButton,
@@ -411,7 +411,7 @@ public sealed class RunResultScreen : MonoBehaviour
             titleButtonOutline,
             titleFocusMarker,
             "타이틀로 돌아가기",
-            "◆  타이틀로 돌아가기  ◆",
+            "타이틀로 돌아가기",
             selected == titleButton?.gameObject);
     }
 
