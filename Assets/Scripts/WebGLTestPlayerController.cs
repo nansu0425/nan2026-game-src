@@ -1386,17 +1386,6 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             return;
 
         float currentSpeed = worldPlanarVelocity.magnitude;
-        float locomotionDistanceScale =
-            markerSyncedLocomotion != null
-                ? markerSyncedLocomotion.WorldMovementDistanceScale
-                : 1f;
-        float animationSpeed =
-            currentSpeed /
-            Mathf.Max(locomotionDistanceScale, 0.01f);
-        float blendMagnitude =
-            Mathf.Clamp01(
-                animationSpeed /
-                Mathf.Max(EffectiveRunSpeed, 0.001f));
         Vector2 targetLocalMove = Vector2.zero;
         float targetDirection = 0f;
         if (currentSpeed > 0.001f)
@@ -1417,7 +1406,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             Mathf.Max(locomotionDistanceScale, 0.01f);
         float blendMagnitude =
             Mathf.Clamp01(
-                animationSpeed / Mathf.Max(runSpeed, 0.001f));
+                animationSpeed /
+                Mathf.Max(EffectiveRunSpeed, 0.001f));
         targetLocalMove =
             Vector2.ClampMagnitude(
                 targetLocalMove,
