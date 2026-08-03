@@ -64,6 +64,13 @@ public sealed class TempStageTrigger : MonoBehaviour
     [Tooltip("전리품을 줍는 키. 전리품에만 쓴다 — 포탈·위험 지대는 밟는 즉시 발동한다")]
     [SerializeField] Key interactKey = Key.F;
 
+    [Header("Loot Prompt UI")]
+    [Tooltip("전리품 획득 안내가 이 화면 너비에서 원래 크기로 보입니다.")]
+    [SerializeField, Min(1f)] float promptReferenceWidth = 1920f;
+    [SerializeField] Vector2 promptSize = new(260f, 40f);
+    [SerializeField, Range(0f, 1f)] float promptScreenY = 0.72f;
+    [SerializeField, Min(1)] int promptFontSize = 18;
+
     /// <summary>한 번 발동하면 잠근다. 새 판·새 스테이지가 시작될 때 풀린다.</summary>
     bool consumed;
 
@@ -236,25 +243,32 @@ public sealed class TempStageTrigger : MonoBehaviour
         {
             alignment = TextAnchor.MiddleCenter,
             font = RuntimeUiFont.Get(),
-            fontSize = 18,
+            fontSize = promptFontSize,
             fontStyle = FontStyle.Bold,
             normal = { textColor = new Color(1f, 0.92f, 0.55f) },
         };
 
-        const float width = 260f;
-        const float height = 40f;
+        float referenceWidth = Mathf.Max(1f, promptReferenceWidth);
+        float uiScale = Mathf.Max(0.01f, Screen.width / referenceWidth);
+        float virtualWidth = Screen.width / uiScale;
+        float virtualHeight = Screen.height / uiScale;
+        float width = Mathf.Max(1f, promptSize.x);
+        float height = Mathf.Max(1f, promptSize.y);
         Rect box = new(
-            (Screen.width - width) * 0.5f,
-            Screen.height * 0.72f,
+            (virtualWidth - width) * 0.5f,
+            virtualHeight * promptScreenY,
             width,
             height);
 
+        Matrix4x4 previousMatrix = GUI.matrix;
+        GUI.matrix = Matrix4x4.Scale(new Vector3(uiScale, uiScale, 1f));
         Color previous = GUI.color;
         GUI.color = new Color(0.03f, 0.05f, 0.08f, 0.85f);
         GUI.Box(box, GUIContent.none);
         GUI.color = previous;
 
         GUI.Label(box, $"[{interactKey}]  전리품 획득", promptStyle);
+        GUI.matrix = previousMatrix;
     }
 
     /// <summary>
