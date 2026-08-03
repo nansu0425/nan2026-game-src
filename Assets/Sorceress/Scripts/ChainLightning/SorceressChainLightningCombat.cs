@@ -35,9 +35,9 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     static readonly int OpacityId = Shader.PropertyToID("_Opacity");
 
     [Header("Combat")]
-    [SerializeField, Min(0f)] float firstHitDamage = 30f;
-    [SerializeField, Range(0.1f, 1f)] float chainDamageMultiplier = 0.88f;
-    [SerializeField, Range(1, 8)] int maximumTargets = 5;
+    [SerializeField, Min(0f)] float firstHitDamage = 22f;
+    [SerializeField, Range(0.1f, 1f)] float chainDamageMultiplier = 0.8f;
+    [SerializeField, Range(1, 8)] int maximumTargets = 4;
     [SerializeField, Min(1f)] float castRange = 14f;
     [SerializeField, Min(0.5f)] float chainRadius = 5.5f;
     [SerializeField, Min(0.1f)] float cooldownSeconds = 0.8f;

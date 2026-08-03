@@ -8,7 +8,10 @@ public static class AugmentValuePreview
         PlayerAugmentStats stats,
         PlayerHealth health,
         WebGLTestPlayerController controller,
-        DarkKnightRoarCombat roarCombat)
+        DarkKnightRoarCombat roarCombat,
+        CharacterDefinition activeCharacter,
+        SorceressIceNovaSkill iceNova,
+        SorceressMeteorSkill meteor)
     {
         if (definition == null || definition.Effects == null)
             return string.Empty;
@@ -25,7 +28,10 @@ public static class AugmentValuePreview
                 stats,
                 health,
                 controller,
-                roarCombat);
+                roarCombat,
+                activeCharacter,
+                iceNova,
+                meteor);
         }
 
         return string.Join("\n", rows);
@@ -37,7 +43,10 @@ public static class AugmentValuePreview
         PlayerAugmentStats stats,
         PlayerHealth health,
         WebGLTestPlayerController controller,
-        DarkKnightRoarCombat roarCombat)
+        DarkKnightRoarCombat roarCombat,
+        CharacterDefinition activeCharacter,
+        SorceressIceNovaSkill iceNova,
+        SorceressMeteorSkill meteor)
     {
         float amount = effect.Value;
         switch (effect.EffectType)
@@ -108,6 +117,18 @@ public static class AugmentValuePreview
                 float currentMultiplier = stats != null
                     ? stats.QStunRadiusMultiplier
                     : 1f;
+                if (activeCharacter != null &&
+                    activeCharacter.Id == PlayerCharacterId.Sorceress &&
+                    iceNova != null)
+                {
+                    AddMetersRow(
+                        rows,
+                        "빙결 반경",
+                        iceNova.BaseEffectRadius * currentMultiplier,
+                        iceNova.BaseEffectRadius *
+                            (currentMultiplier + amount));
+                    break;
+                }
                 if (roarCombat == null)
                 {
                     AddPercentRow(
@@ -129,6 +150,18 @@ public static class AugmentValuePreview
                 float currentMultiplier = stats != null
                     ? stats.QStunDurationMultiplier
                     : 1f;
+                if (activeCharacter != null &&
+                    activeCharacter.Id == PlayerCharacterId.Sorceress &&
+                    iceNova != null)
+                {
+                    AddSecondsRow(
+                        rows,
+                        "빙결 시간",
+                        iceNova.FreezeDuration * currentMultiplier,
+                        iceNova.FreezeDuration *
+                            (currentMultiplier + amount));
+                    break;
+                }
                 if (roarCombat == null)
                 {
                     AddPercentRow(
@@ -149,6 +182,17 @@ public static class AugmentValuePreview
             {
                 int currentStage = stats != null ? stats.EWaveStage : 0;
                 int nextStage = currentStage + Mathf.RoundToInt(amount);
+                if (activeCharacter != null &&
+                    activeCharacter.Id == PlayerCharacterId.Sorceress &&
+                    meteor != null)
+                {
+                    AddSorceressEPreview(
+                        rows,
+                        meteor,
+                        currentStage,
+                        nextStage);
+                    break;
+                }
                 int currentCount = PlayerAugmentStats.GetEWaveCount(currentStage);
                 int nextCount = PlayerAugmentStats.GetEWaveCount(nextStage);
                 if (currentCount != nextCount)
@@ -170,6 +214,34 @@ public static class AugmentValuePreview
                 break;
             }
         }
+    }
+
+    static void AddSorceressEPreview(
+        List<string> rows,
+        SorceressMeteorSkill meteor,
+        int currentStage,
+        int nextStage)
+    {
+        if (currentStage < 1 && nextStage >= 1)
+        {
+            AddMetersRow(
+                rows,
+                "불길 반경",
+                meteor.BurningGroundRadius,
+                meteor.BurningGroundRadius * 1.2f);
+            return;
+        }
+        if (currentStage < 2 && nextStage >= 2)
+        {
+            AddSecondsRow(
+                rows,
+                "불길 지속 시간",
+                meteor.BurningGroundDuration,
+                meteor.BurningGroundDuration * 1.5f);
+            return;
+        }
+
+        rows.Add("운석 수\n1 → 2");
     }
 
     static void AddRow(

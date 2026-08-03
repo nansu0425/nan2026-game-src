@@ -85,6 +85,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     MannyMarkerSyncedLocomotion markerSyncedLocomotion;
     SorceressChainLightningCombat sorceressChainLightning;
     SorceressIceNovaSkill sorceressIceNova;
+    SorceressMeteorSkill sorceressMeteor;
     GameFlowController gameFlow;
     PlayerHealth playerHealth;
     PlayerAugmentStats augmentStats;
@@ -912,6 +913,17 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             }
 
             FaceDirection(castDirection);
+            return true;
+        }
+
+        if (attackIndex == 2 &&
+            sorceressMeteor != null &&
+            sorceressMeteor.isActiveAndEnabled)
+        {
+            if (!sorceressMeteor.TryCast(requestedAimWorldPoint))
+                return false;
+
+            eCooldownRemaining = ECooldownDuration;
             return true;
         }
 
@@ -1880,6 +1892,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         sorceressIceNova =
             animator != null
                 ? animator.GetComponentInParent<SorceressIceNovaSkill>()
+                : null;
+        sorceressMeteor =
+            animator != null
+                ? animator.GetComponentInParent<SorceressMeteorSkill>()
                 : null;
     }
 

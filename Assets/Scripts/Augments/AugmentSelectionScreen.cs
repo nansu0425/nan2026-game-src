@@ -29,6 +29,8 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
     PlayerAugmentStats augmentStats;
     PlayerHealth playerHealth;
     DarkKnightRoarCombat roarCombat;
+    SorceressIceNovaSkill iceNova;
+    SorceressMeteorSkill meteor;
     bool restorePlaceholder;
     bool restorePlayerInput;
     int selectedIndex;
@@ -140,6 +142,10 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             playerHealth = FindFirstObjectByType<PlayerHealth>();
         if (roarCombat == null)
             roarCombat = FindFirstObjectByType<DarkKnightRoarCombat>();
+        if (iceNova == null)
+            iceNova = FindFirstObjectByType<SorceressIceNovaSkill>();
+        if (meteor == null)
+            meteor = FindFirstObjectByType<SorceressMeteorSkill>();
     }
 
     void OnStateChanged(GameState state)
@@ -152,6 +158,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
 
     void Refresh()
     {
+        ResolveDependencies();
         if (selectionRoot == null || runState == null)
             return;
 
@@ -168,7 +175,10 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
                     augmentStats,
                     playerHealth,
                     playerController,
-                    roarCombat),
+                    roarCombat,
+                    runState.ActiveCharacter,
+                    iceNova,
+                    meteor),
                 OnCardChosen);
         }
 

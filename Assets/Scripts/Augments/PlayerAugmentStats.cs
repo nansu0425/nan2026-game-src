@@ -20,6 +20,12 @@ public sealed class PlayerAugmentStats : MonoBehaviour
     public int EWaveCount => GetEWaveCount(EWaveStage);
     public float EAuxiliaryWaveDamageMultiplier =>
         GetEAuxiliaryWaveDamageMultiplier(EWaveStage);
+    public float SorceressEBurningRadiusMultiplier =>
+        EWaveStage >= 1 ? 1.2f : 1f;
+    public float SorceressEBurningDurationMultiplier =>
+        EWaveStage >= 2 ? 1.5f : 1f;
+    public int SorceressEMeteorCount => EWaveStage >= 3 ? 2 : 1;
+    public float SorceressESecondaryDamageMultiplier => 0.5f;
 
     public static int GetEWaveCount(int stage) => stage <= 0
         ? 1

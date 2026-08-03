@@ -22,8 +22,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     [SerializeField, Min(0f)] float muzzleForwardOffset = 0.62f;
 
     [Header("Damage")]
-    [SerializeField, Min(0f)] float directDamage = 10f;
-    [SerializeField, Min(0f)] float splashDamage = 6f;
+    [SerializeField, Min(0f)] float directDamage = 8f;
+    [SerializeField, Min(0f)] float splashDamage = 4f;
     [SerializeField, Min(0f)] float splashRadius = 1.5f;
     [SerializeField, Min(0.01f)] float collisionRadius = 0.14f;
     [SerializeField] LayerMask enemyLayers = 1 << 8;
@@ -194,14 +194,20 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
             Quaternion.LookRotation(worldDirection, Vector3.up));
         SorceressFireBoltProjectile projectile =
             projectileObject.AddComponent<SorceressFireBoltProjectile>();
+        float scaledDirectDamage = playerController != null
+            ? playerController.ScaleOutgoingDamage(directDamage)
+            : directDamage;
+        float scaledSplashDamage = playerController != null
+            ? playerController.ScaleOutgoingDamage(splashDamage)
+            : splashDamage;
         projectile.Initialize(
             owner.gameObject,
             worldDirection,
             projectileSpeed,
             maximumRange,
             collisionRadius,
-            directDamage,
-            splashDamage,
+            scaledDirectDamage,
+            scaledSplashDamage,
             splashRadius,
             collisionLayers,
             enemyLayers,
