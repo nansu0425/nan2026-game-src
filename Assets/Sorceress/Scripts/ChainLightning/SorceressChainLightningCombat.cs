@@ -26,8 +26,13 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     const int LightPoolSize = 8;
     const int TargetBufferSize = 64;
     const float CastAnimationDuration = 1f;
+    const int CastReleaseFrame = 35;
+    const int CastLastFrame = 69;
+    const float CastReleaseTime =
+        CastAnimationDuration * CastReleaseFrame / CastLastFrame;
     const float HandCastForwardOffset = 0.08f;
-    const string MixamoCastingHandBoneName = "mixamorig:RightHand";
+    const string MixamoLeftHandBoneName = "mixamorig:LeftHand";
+    const string MixamoRightHandBoneName = "mixamorig:RightHand";
 
     static readonly int MainTextureId = Shader.PropertyToID("_MainTex");
     static readonly int TintId = Shader.PropertyToID("_Tint");
@@ -47,6 +52,9 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     [SerializeField, Min(0.1f)] float aimAssistRadius = 2.4f;
     [SerializeField, Range(1f, 60f)] float aimAssistAngle = 22f;
     [SerializeField] LayerMask targetLayers = 1 << 8;
+
+    [Header("Cast Animation")]
+    [SerializeField] AnimationClip castAnimationClip;
 
     [Header("Visuals")]
     [SerializeField] LayerMask groundLayers = 1 << 6;
@@ -83,7 +91,10 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     readonly List<LightSlot> lightSlots = new(LightPoolSize);
 
     WebGLTestPlayerController playerController;
-    Transform castHand;
+    Transform leftCastHand;
+    Transform rightCastHand;
+    SorceressHandChargeVfx leftHandChargeVfx;
+    SorceressHandChargeVfx rightHandChargeVfx;
     Material sharedMaterial;
     Mesh sharedQuad;
     Texture2D boltAtlas;
@@ -95,6 +106,15 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     int nextLightSlot;
     int castSequence;
     bool resourcesReady;
+    bool nextCastUsesLeftHand;
+
+    public AnimationClip CastAnimationClip => castAnimationClip;
+    public bool HasValidCastAnimation => castAnimationClip != null;
+
+    public void ConfigureCastAnimation(AnimationClip animationClip)
+    {
+        castAnimationClip = animationClip;
+    }
 
     sealed class BoltSlot
     {
@@ -137,17 +157,22 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     {
         ResolveDependencies();
         EnsureResources();
+        EnsureHandChargeVfx();
     }
 
     void OnEnable()
     {
+        nextCastUsesLeftHand = false;
         ResolveDependencies();
         EnsureResources();
+        EnsureHandChargeVfx();
     }
 
     void OnDisable()
     {
         StopAllCoroutines();
+        leftHandChargeVfx?.StopImmediately();
+        rightHandChargeVfx?.StopImmediately();
         nextCastAt = 0f;
         HideAllEffects();
     }
@@ -225,15 +250,41 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                 castDirection = targetDirection.normalized;
         }
 
-        if (!PlayUpperBodyAttack())
+        EnsureHandChargeVfx();
+        bool useLeftHand = nextCastUsesLeftHand;
+        Transform castingHand = useLeftHand
+            ? leftCastHand
+            : rightCastHand;
+        SorceressHandChargeVfx chargeVfx = useLeftHand
+            ? leftHandChargeVfx
+            : rightHandChargeVfx;
+
+        if (castingHand == null)
+        {
+            useLeftHand = !useLeftHand;
+            castingHand = useLeftHand
+                ? leftCastHand
+                : rightCastHand;
+            chargeVfx = useLeftHand
+                ? leftHandChargeVfx
+                : rightHandChargeVfx;
+        }
+
+        if (!PlayUpperBodyAttack(useLeftHand))
             return false;
 
+        chargeVfx?.Play(
+            CastReleaseTime,
+            castDirection);
         BeginCooldown();
+        nextCastUsesLeftHand = !nextCastUsesLeftHand;
         if (firstTarget == null)
         {
             StartCoroutine(PlayUntargetedCast(
                 castDirection,
-                castSequence));
+                castSequence,
+                castingHand,
+                chargeVfx));
             return true;
         }
 
@@ -241,17 +292,22 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             instigator != null ? instigator : owner.gameObject,
             firstTarget,
             castDirection,
-            castSequence));
+            castSequence,
+            castingHand,
+            chargeVfx));
         return true;
     }
 
-    bool PlayUpperBodyAttack()
+    bool PlayUpperBodyAttack(bool useLeftHand)
     {
         MannyMarkerSyncedLocomotion locomotion =
             playerController?.MarkerSyncedLocomotion;
         return
             locomotion != null &&
-            locomotion.TryPlayUpperBodyAttackForDuration(
+            locomotion.TryPlayUpperBodyAttackClipForDuration(
+                useLeftHand && castAnimationClip != null
+                    ? castAnimationClip
+                    : locomotion.UpperBodyAttackClip,
                 CastAnimationDuration,
                 out _);
     }
@@ -264,11 +320,14 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
 
     IEnumerator PlayUntargetedCast(
         Vector3 direction,
-        int sequence)
+        int sequence,
+        Transform castingHand,
+        SorceressHandChargeVfx chargeVfx)
     {
         yield return WaitForSkillReleaseFrame();
 
-        Vector3 start = CastOrigin(direction);
+        chargeVfx?.StopImmediately();
+        Vector3 start = CastOrigin(direction, castingHand);
         Vector3 end =
             start +
             direction * Mathf.Max(1f, castRange);
@@ -304,15 +363,18 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         GameObject instigator,
         EnemyHealth firstTarget,
         Vector3 castDirection,
-        int sequence)
+        int sequence,
+        Transform castingHand,
+        SorceressHandChargeVfx chargeVfx)
     {
         yield return WaitForSkillReleaseFrame();
+        chargeVfx?.StopImmediately();
         if (!IsTargetable(firstTarget))
             yield break;
 
         HashSet<EnemyHealth> visited = new();
         EnemyHealth current = firstTarget;
-        Vector3 transferStart = CastOrigin(castDirection);
+        Vector3 transferStart = CastOrigin(castDirection, castingHand);
         SpawnImpact(transferStart, chainImpactSize * 0.55f, sequence);
 
         yield return TravelBolt(
@@ -383,8 +445,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
 
     static WaitForSeconds WaitForSkillReleaseFrame()
     {
-        return new WaitForSeconds(
-            MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime);
+        return new WaitForSeconds(CastReleaseTime);
     }
 
     IEnumerator TravelBolt(
@@ -715,15 +776,26 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                 GetComponentInParent<WebGLTestPlayerController>();
         }
 
-        if (castHand == null)
+        if (leftCastHand == null)
         {
-            castHand = FindDescendant(
+            leftCastHand = FindDescendant(
                 transform,
-                MixamoCastingHandBoneName);
-            if (castHand == null)
-                castHand = FindDescendant(transform, "hand_r");
-            if (castHand == null)
-                castHand = FindDescendant(transform, "ik_hand_r");
+                MixamoLeftHandBoneName);
+            if (leftCastHand == null)
+                leftCastHand = FindDescendant(transform, "hand_l");
+            if (leftCastHand == null)
+                leftCastHand = FindDescendant(transform, "ik_hand_l");
+        }
+
+        if (rightCastHand == null)
+        {
+            rightCastHand = FindDescendant(
+                transform,
+                MixamoRightHandBoneName);
+            if (rightCastHand == null)
+                rightCastHand = FindDescendant(transform, "hand_r");
+            if (rightCastHand == null)
+                rightCastHand = FindDescendant(transform, "ik_hand_r");
         }
     }
 
@@ -759,6 +831,24 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             lightSlots.Add(CreateLightSlot(index));
 
         resourcesReady = true;
+    }
+
+    void EnsureHandChargeVfx()
+    {
+        if (!resourcesReady)
+            return;
+
+        ResolveDependencies();
+        if (leftHandChargeVfx == null && leftCastHand != null)
+        {
+            leftHandChargeVfx =
+                SorceressHandChargeVfx.CreateLightning(leftCastHand);
+        }
+        if (rightHandChargeVfx == null && rightCastHand != null)
+        {
+            rightHandChargeVfx =
+                SorceressHandChargeVfx.CreateLightning(rightCastHand);
+        }
     }
 
     void SpawnBolt(
@@ -1020,12 +1110,14 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             Quaternion.AngleAxis(slot.CameraAngle, Vector3.forward);
     }
 
-    Vector3 CastOrigin(Vector3 castDirection)
+    Vector3 CastOrigin(
+        Vector3 castDirection,
+        Transform castingHand)
     {
-        if (castHand != null)
+        if (castingHand != null)
         {
             return
-                castHand.position +
+                castingHand.position +
                 castDirection * HandCastForwardOffset;
         }
         if (playerController != null)
@@ -1182,6 +1274,8 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
 
     void HideAllEffects()
     {
+        leftHandChargeVfx?.StopImmediately();
+        rightHandChargeVfx?.StopImmediately();
         foreach (BoltSlot slot in boltSlots)
         {
             slot.IsTraveling = false;

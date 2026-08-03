@@ -44,6 +44,9 @@ public static class SorceressRuntimeSetup
     const string SorceressUpperBodyAttackClipPath =
         SorceressLocomotionFolder +
         "/SorceressMagicAttack1H01_UpperBody.anim";
+    const string SorceressLeftHandAttackClipPath =
+        SorceressLocomotionFolder +
+        "/SorceressMagicAttack1H01_UpperBody_Left.anim";
     const string HipsPath = "mixamorig:Hips";
     const string SpinePath = HipsPath + "/mixamorig:Spine";
     const float SorceressWorldMovementDistanceScale = 0.7f;
@@ -216,9 +219,16 @@ public static class SorceressRuntimeSetup
         AnimationClip roarClip = LoadAnimationClip(SorceressRoarClipPath);
         AnimationClip upperBodyAttackClip =
             CreateOrUpdateUpperBodyAttackClip();
+        AnimationClip leftHandAttackClip =
+            CreateOrUpdateMirroredUpperBodyAttackClip(
+                upperBodyAttackClip);
+        SorceressChainLightningCombat chainLightning =
+            root.GetComponent<SorceressChainLightningCombat>();
         if (locomotion == null ||
             roarClip == null ||
-            upperBodyAttackClip == null)
+            upperBodyAttackClip == null ||
+            leftHandAttackClip == null ||
+            chainLightning == null)
         {
             throw new MissingReferenceException(
                 "Sorceress locomotion or cast animation is missing.");
@@ -239,7 +249,9 @@ public static class SorceressRuntimeSetup
             playbackDuration: 1.5f,
             acceleratedEndFrame: 0,
             earlySpeedMultiplier: 1f);
+        chainLightning.ConfigureCastAnimation(leftHandAttackClip);
         EditorUtility.SetDirty(locomotion);
+        EditorUtility.SetDirty(chainLightning);
     }
 
     static AnimationClip CreateOrUpdateUpperBodyAttackClip()
@@ -350,6 +362,205 @@ public static class SorceressRuntimeSetup
         finally
         {
             UnityEngine.Object.DestroyImmediate(sampleRig);
+        }
+    }
+
+    static AnimationClip CreateOrUpdateMirroredUpperBodyAttackClip(
+        AnimationClip source)
+    {
+        if (source == null)
+        {
+            throw new MissingReferenceException(
+                "Sorceress right-hand upper-body clip is missing.");
+        }
+
+        EnsureFolder(SorceressLocomotionFolder);
+        AnimationClip generated = new()
+        {
+            name = "SorceressMagicAttack1H01_UpperBody_Left",
+            frameRate = source.frameRate,
+            wrapMode = WrapMode.Once,
+        };
+        CopyMirroredUpperBodyCurves(source, generated);
+        AnimationUtility.SetAnimationEvents(
+            generated,
+            AnimationUtility.GetAnimationEvents(source));
+
+        AnimationClipSettings settings =
+            AnimationUtility.GetAnimationClipSettings(source);
+        settings.startTime = 0f;
+        settings.stopTime = source.length;
+        settings.loopTime = false;
+        settings.loopBlend = false;
+        AnimationUtility.SetAnimationClipSettings(generated, settings);
+
+        AnimationClip existing =
+            AssetDatabase.LoadAssetAtPath<AnimationClip>(
+                SorceressLeftHandAttackClipPath);
+        if (existing == null)
+        {
+            AssetDatabase.CreateAsset(
+                generated,
+                SorceressLeftHandAttackClipPath);
+            existing = generated;
+        }
+        else
+        {
+            EditorUtility.CopySerialized(generated, existing);
+            EditorUtility.SetDirty(existing);
+            UnityEngine.Object.DestroyImmediate(generated);
+        }
+
+        ValidateGeneratedUpperBodyClip(existing);
+        ValidateMirroredUpperBodyClip(source, existing);
+        return existing;
+    }
+
+    static void CopyMirroredUpperBodyCurves(
+        AnimationClip source,
+        AnimationClip destination)
+    {
+        EditorCurveBinding[] bindings =
+            AnimationUtility.GetCurveBindings(source);
+        for (int index = 0; index < bindings.Length; index++)
+        {
+            EditorCurveBinding sourceBinding = bindings[index];
+            if (!IsSpineOrDescendant(sourceBinding.path))
+                continue;
+
+            AnimationCurve sourceCurve =
+                AnimationUtility.GetEditorCurve(source, sourceBinding);
+            if (sourceCurve == null)
+                continue;
+
+            EditorCurveBinding mirroredBinding = sourceBinding;
+            mirroredBinding.path = MirrorMixamoPath(sourceBinding.path);
+            AnimationUtility.SetEditorCurve(
+                destination,
+                mirroredBinding,
+                CopyCurve(
+                    sourceCurve,
+                    ShouldNegateMirroredCurve(sourceBinding)));
+        }
+
+        EditorCurveBinding[] objectBindings =
+            AnimationUtility.GetObjectReferenceCurveBindings(source);
+        for (int index = 0; index < objectBindings.Length; index++)
+        {
+            EditorCurveBinding sourceBinding = objectBindings[index];
+            if (!IsSpineOrDescendant(sourceBinding.path))
+                continue;
+
+            EditorCurveBinding mirroredBinding = sourceBinding;
+            mirroredBinding.path = MirrorMixamoPath(sourceBinding.path);
+            AnimationUtility.SetObjectReferenceCurve(
+                destination,
+                mirroredBinding,
+                AnimationUtility.GetObjectReferenceCurve(
+                    source,
+                    sourceBinding));
+        }
+    }
+
+    static AnimationCurve CopyCurve(
+        AnimationCurve source,
+        bool negate)
+    {
+        Keyframe[] keys = source.keys;
+        if (negate)
+        {
+            for (int index = 0; index < keys.Length; index++)
+            {
+                Keyframe key = keys[index];
+                key.value = -key.value;
+                key.inTangent = -key.inTangent;
+                key.outTangent = -key.outTangent;
+                keys[index] = key;
+            }
+        }
+
+        return new AnimationCurve(keys)
+        {
+            preWrapMode = source.preWrapMode,
+            postWrapMode = source.postWrapMode,
+        };
+    }
+
+    static string MirrorMixamoPath(string path)
+    {
+        const string marker = "__NAN_MIRROR_LEFT__";
+        return path
+            .Replace("Left", marker)
+            .Replace("Right", "Left")
+            .Replace(marker, "Right");
+    }
+
+    static bool ShouldNegateMirroredCurve(EditorCurveBinding binding)
+    {
+        if (binding.type != typeof(Transform))
+            return false;
+
+        string property = binding.propertyName;
+        if ((property.StartsWith(
+                 "m_LocalPosition",
+                 StringComparison.Ordinal) ||
+             property.StartsWith(
+                 "localPosition",
+                 StringComparison.Ordinal)) &&
+            property.EndsWith(".x", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        bool rotationYOrZ =
+            property.EndsWith(".y", StringComparison.Ordinal) ||
+            property.EndsWith(".z", StringComparison.Ordinal);
+        return rotationYOrZ &&
+               (property.StartsWith(
+                    "m_LocalRotation",
+                    StringComparison.Ordinal) ||
+                property.StartsWith(
+                    "localEulerAngles",
+                    StringComparison.Ordinal));
+    }
+
+    static void ValidateMirroredUpperBodyClip(
+        AnimationClip source,
+        AnimationClip mirrored)
+    {
+        int mirroredSideCurveCount = 0;
+        EditorCurveBinding[] bindings =
+            AnimationUtility.GetCurveBindings(source);
+        for (int index = 0; index < bindings.Length; index++)
+        {
+            EditorCurveBinding sourceBinding = bindings[index];
+            if (!sourceBinding.path.Contains("Left") &&
+                !sourceBinding.path.Contains("Right"))
+            {
+                continue;
+            }
+
+            EditorCurveBinding expectedBinding = sourceBinding;
+            expectedBinding.path = MirrorMixamoPath(sourceBinding.path);
+            AnimationCurve mirroredCurve =
+                AnimationUtility.GetEditorCurve(
+                    mirrored,
+                    expectedBinding);
+            if (mirroredCurve == null)
+            {
+                throw new InvalidOperationException(
+                    "Mirrored Sorceress clip is missing a swapped curve: " +
+                    $"{expectedBinding.path}/" +
+                    expectedBinding.propertyName);
+            }
+
+            mirroredSideCurveCount++;
+        }
+
+        if (mirroredSideCurveCount < 12)
+        {
+            throw new InvalidOperationException(
+                "Mirrored Sorceress clip has too few left/right curves.");
         }
     }
 
@@ -667,7 +878,10 @@ public static class SorceressRuntimeSetup
         if (visualPrefab.GetComponent<Animator>() == null ||
             visualPrefab.GetComponentInChildren<SkinnedMeshRenderer>(true) ==
                 null ||
-            FindDescendant(visualPrefab.transform, "mixamorig:Hips") == null)
+            FindDescendant(visualPrefab.transform, "mixamorig:Hips") == null ||
+            FindDescendant(visualPrefab.transform, "mixamorig:Spine") == null ||
+            FindDescendant(visualPrefab.transform, "mixamorig:Spine1") == null ||
+            FindDescendant(visualPrefab.transform, "mixamorig:Spine2") == null)
         {
             throw new InvalidOperationException(
                 "SorceressVisual does not contain the authored skinned model.");
@@ -693,6 +907,8 @@ public static class SorceressRuntimeSetup
 
         MannyMarkerSyncedLocomotion locomotion =
             visualPrefab.GetComponent<MannyMarkerSyncedLocomotion>();
+        SorceressChainLightningCombat chainLightning =
+            visualPrefab.GetComponent<SorceressChainLightningCombat>();
         SorceressIceNovaSkill iceNova =
             visualPrefab.GetComponent<SorceressIceNovaSkill>();
         if (locomotion == null ||
@@ -711,6 +927,10 @@ public static class SorceressRuntimeSetup
                 SorceressRoarClipPath ||
             AssetDatabase.GetAssetPath(locomotion.UpperBodyAttackClip) !=
                 SorceressUpperBodyAttackClipPath ||
+            chainLightning == null ||
+            !chainLightning.HasValidCastAnimation ||
+            AssetDatabase.GetAssetPath(chainLightning.CastAnimationClip) !=
+                SorceressLeftHandAttackClipPath ||
             iceNova == null ||
             !iceNova.HasValidCastAnimation ||
             AssetDatabase.GetAssetPath(iceNova.CastAnimationClip) !=
@@ -771,6 +991,9 @@ public static class SorceressRuntimeSetup
         ValidateUpperBodyClipBindings(
             visualPrefab,
             locomotion.UpperBodyAttackClip);
+        ValidateUpperBodyClipBindings(
+            visualPrefab,
+            chainLightning.CastAnimationClip);
     }
 
     static void ValidateGeneratedUpperBodyClip(AnimationClip clip)
@@ -998,6 +1221,8 @@ public static class SorceressRuntimeSetup
         {
             AnimationClip generatedClip =
                 CreateOrUpdateUpperBodyAttackClip();
+            AnimationClip mirroredClip =
+                CreateOrUpdateMirroredUpperBodyAttackClip(generatedClip);
             GameObject root =
                 PrefabUtility.LoadPrefabContents(VisualPrefabPath);
             if (root == null)
@@ -1011,12 +1236,15 @@ public static class SorceressRuntimeSetup
             {
                 MannyMarkerSyncedLocomotion locomotion =
                     root.GetComponent<MannyMarkerSyncedLocomotion>();
-                if (locomotion == null)
+                SorceressChainLightningCombat chainLightning =
+                    root.GetComponent<SorceressChainLightningCombat>();
+                if (locomotion == null || chainLightning == null)
                 {
                     throw new MissingComponentException(
-                        "SorceressVisual has no marker-synced locomotion.");
+                        "SorceressVisual is missing its cast components.");
                 }
 
+                bool prefabChanged = false;
                 if (locomotion.UpperBodyAttackClip != generatedClip)
                 {
                     SerializedObject serializedLocomotion = new(locomotion);
@@ -1032,8 +1260,18 @@ public static class SorceressRuntimeSetup
 
                     clipProperty.objectReferenceValue = generatedClip;
                     serializedLocomotion.ApplyModifiedPropertiesWithoutUndo();
-                    PrefabUtility.SaveAsPrefabAsset(root, VisualPrefabPath);
+                    prefabChanged = true;
                 }
+
+                if (chainLightning.CastAnimationClip != mirroredClip)
+                {
+                    chainLightning.ConfigureCastAnimation(mirroredClip);
+                    EditorUtility.SetDirty(chainLightning);
+                    prefabChanged = true;
+                }
+
+                if (prefabChanged)
+                    PrefabUtility.SaveAsPrefabAsset(root, VisualPrefabPath);
             }
             finally
             {

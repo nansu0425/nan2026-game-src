@@ -27,6 +27,8 @@ public static class CharacterSelectionSetup
         "DarkKnightMalePlayerVisual.prefab";
     const string SorceressVisualPath =
         SorceressRuntimeSetup.VisualPrefabPath;
+    const string MonkVisualPath =
+        MonkRuntimeSetup.VisualPrefabPath;
 
     static CharacterSelectionSetup()
     {
@@ -56,6 +58,14 @@ public static class CharacterSelectionSetup
             throw new FileNotFoundException(
                 "Sorceress visual prefab was not found.",
                 SorceressVisualPath);
+        }
+        GameObject monkVisualPrefab =
+            AssetDatabase.LoadAssetAtPath<GameObject>(MonkVisualPath);
+        if (monkVisualPrefab == null)
+        {
+            throw new FileNotFoundException(
+                "Monk visual prefab was not found.",
+                MonkVisualPath);
         }
 
         CharacterDefinition warrior = CreateOrUpdateDefinition(
@@ -92,9 +102,9 @@ public static class CharacterSelectionSetup
             "Monk",
             "Rapid combos, elemental marks, and resonating strikes.",
             new Color(0.18f, 0.78f, 0.94f, 1f),
-            false,
-            null,
-            Vector3.zero);
+            true,
+            monkVisualPrefab,
+            new Vector3(0f, -0.96445894f, 0f));
 
         CharacterRoster roster =
             AssetDatabase.LoadAssetAtPath<CharacterRoster>(RosterPath);
@@ -124,7 +134,7 @@ public static class CharacterSelectionSetup
         Debug.Log(
             "[CharacterSelectionSetup] SampleSceneChanpago and " +
             "BattleSceneNanSu are ready. Four cards are configured; " +
-            "Warrior and Sorceress are selectable.");
+            "Warrior, Sorceress, and Monk are selectable.");
     }
 
     static void ConfigureScene(
@@ -256,7 +266,7 @@ public static class CharacterSelectionSetup
             roster.Find(PlayerCharacterId.Ranger) == null ||
             roster.Find(PlayerCharacterId.Ranger).IsSelectable ||
             roster.Find(PlayerCharacterId.Monk) == null ||
-            roster.Find(PlayerCharacterId.Monk).IsSelectable ||
+            !roster.Find(PlayerCharacterId.Monk).IsSelectable ||
             host == null ||
             screen == null)
         {
