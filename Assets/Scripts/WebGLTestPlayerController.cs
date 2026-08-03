@@ -89,6 +89,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     SorceressChainLightningCombat sorceressChainLightning;
     SorceressIceNovaSkill sorceressIceNova;
     MonkStaffCombat monkStaffCombat;
+    MonkTempleBellSkill monkTempleBell;
     SorceressMeteorSkill sorceressMeteor;
     GameFlowController gameFlow;
     PlayerHealth playerHealth;
@@ -1042,11 +1043,40 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             isRolling ||
             isAttacking ||
             isRoaring ||
-            !HasGroundContact ||
-            markerSyncedLocomotion == null)
+            !HasGroundContact)
         {
             return false;
         }
+
+        if (monkTempleBell != null &&
+            monkTempleBell.isActiveAndEnabled)
+        {
+            if (markerSyncedLocomotion == null)
+                return false;
+
+            FaceAttackDirection();
+            if (!monkTempleBell.TryBeginCast(
+                    markerSyncedLocomotion,
+                    transform.forward,
+                    out _))
+            {
+                return false;
+            }
+
+            isRoaring = true;
+            locomotionMoving = false;
+            running = false;
+            planarVelocity = Vector3.zero;
+            actualPlanarVelocity = Vector3.zero;
+            bufferedAttackRootMotionDelta = Vector3.zero;
+            roarEffectPending = false;
+            RoarStarted?.Invoke();
+            qCooldownRemaining = QCooldownDuration;
+            return true;
+        }
+
+        if (markerSyncedLocomotion == null)
+            return false;
 
         bool animationStarted =
             sorceressIceNova != null &&
@@ -2009,6 +2039,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         monkStaffCombat =
             animator != null
                 ? animator.GetComponentInParent<MonkStaffCombat>()
+                : null;
+        monkTempleBell =
+            animator != null
+                ? animator.GetComponentInParent<MonkTempleBellSkill>()
                 : null;
         sorceressMeteor =
             animator != null

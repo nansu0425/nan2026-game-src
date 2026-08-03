@@ -145,6 +145,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
     [Header("Optional upper-body idle slot")]
     [SerializeField] AnimationClip upperBodyIdleClip;
+    [SerializeField, Min(0.01f)]
+    float upperBodyIdlePlaybackSpeed = 1f;
 
     Animator animator;
     PlayableGraph playableGraph;
@@ -368,6 +370,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public AnimationClip RoarClip => roarClip;
     public AnimationClip UpperBodyAttackClip => upperBodyAttackClip;
     public AnimationClip UpperBodyIdleClip => upperBodyIdleClip;
+    public float UpperBodyIdlePlaybackSpeed =>
+        Mathf.Max(0.01f, upperBodyIdlePlaybackSpeed);
     public int RoarPlaybackEndFrame =>
         Mathf.Max(1, roarPlaybackEndFrame);
     public float FullBodyActionWeight => fullBodyActionWeight;
@@ -533,6 +537,16 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
         if (Application.isPlaying && isActiveAndEnabled)
             RebuildGraph();
+    }
+
+    public void ConfigureUpperBodyIdlePlaybackSpeed(float multiplier)
+    {
+        upperBodyIdlePlaybackSpeed = Mathf.Max(0.01f, multiplier);
+        if (upperBodyIdlePlayable.IsValid())
+        {
+            upperBodyIdlePlayable.SetSpeed(
+                UpperBodyIdlePlaybackSpeed);
+        }
     }
 
     public void ConfigureBasicAttackSourceFrameRanges(
@@ -1634,6 +1648,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 upperBodyIdleClip);
         upperBodyIdlePlayable.SetApplyFootIK(false);
         upperBodyIdlePlayable.SetApplyPlayableIK(false);
+        upperBodyIdlePlayable.SetSpeed(UpperBodyIdlePlaybackSpeed);
 
         playableGraph.Connect(
             basePosePlayable,

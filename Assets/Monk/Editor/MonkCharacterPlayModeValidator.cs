@@ -163,6 +163,8 @@ public static class MonkCharacterPlayModeValidator
             controller.MarkerSyncedLocomotion;
         MonkStaffCombat combat =
             host.ActiveVisual.GetComponent<MonkStaffCombat>();
+        MonkTempleBellSkill templeBellSkill =
+            host.ActiveVisual.GetComponent<MonkTempleBellSkill>();
         TwoHandWeaponGrip grip =
             host.ActiveVisual.GetComponent<TwoHandWeaponGrip>();
         if (locomotion == null ||
@@ -176,15 +178,19 @@ public static class MonkCharacterPlayModeValidator
             locomotion.HasValidAttackClips ||
             !locomotion.HasAnyValidAttackClip ||
             locomotion.HasValidBasicAttackFollowUpClip ||
-            locomotion.HasValidRoarClip ||
+            !locomotion.HasValidRoarClip ||
             locomotion.HasValidUpperBodyAttackClip ||
+            !Mathf.Approximately(
+                locomotion.UpperBodyIdlePlaybackSpeed,
+                MonkRuntimeSetup.UpperBodyIdlePlaybackSpeed) ||
             locomotion.AttackClips.Length != 3 ||
             AssetDatabase.GetAssetPath(locomotion.AttackClips[0]) !=
                 MonkRuntimeSetup.SmashPath ||
             locomotion.AttackClips[1] != null ||
             locomotion.AttackClips[2] != null ||
             locomotion.BasicAttackFollowUpClip != null ||
-            locomotion.RoarClip != null ||
+            AssetDatabase.GetAssetPath(locomotion.RoarClip) !=
+                MonkRuntimeSetup.BellSummonAnimationPath ||
             locomotion.UsesUpperBodyBasicAttacks ||
             !Mathf.Approximately(
                 locomotion.UpperBodyBasicAttackPelvisWeight,
@@ -200,13 +206,24 @@ public static class MonkCharacterPlayModeValidator
             locomotion.ProceduralSpineBoneCount != 3 ||
             combat == null ||
             !combat.HasStaff ||
+            templeBellSkill == null ||
+            !templeBellSkill.HasValidBellPrefab ||
+            !templeBellSkill.HasValidSummonAnimation ||
+            AssetDatabase.GetAssetPath(
+                templeBellSkill.SummonAnimation) !=
+                MonkRuntimeSetup.BellSummonAnimationPath ||
+            !Mathf.Approximately(
+                templeBellSkill.SummonPlaybackSpeed,
+                MonkRuntimeSetup.TempleBellSummonPlaybackSpeed) ||
+            templeBellSkill.SummonFrame !=
+                MonkRuntimeSetup.TempleBellSummonFrame ||
             grip == null ||
             grip.enabled ||
             host.ActiveVisual.GetComponent<SorceressFireBoltSkill>() != null ||
             host.ActiveVisual.GetComponent<SorceressMeteorSkill>() != null)
         {
             throw new System.InvalidOperationException(
-                "Monk runtime does not have the expected LMB-only Smash setup.");
+                "Monk runtime does not have the expected attack and bell setup.");
         }
 
         movementStart = host.transform.position;
@@ -297,13 +314,44 @@ public static class MonkCharacterPlayModeValidator
     {
         WebGLTestPlayerController controller = RequireController();
         ValidateNoCombatMotion(controller, "Q");
+        PlayerCharacterHost host =
+            Object.FindFirstObjectByType<PlayerCharacterHost>();
+        MonkTempleBellSkill templeBellSkill = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkTempleBellSkill>()
+                : null;
+        if (templeBellSkill == null ||
+            templeBellSkill.SpawnCount != 1 ||
+            templeBellSkill.LastSpawnedBell == null ||
+            templeBellSkill.LastSpawnedTarget == null ||
+            !templeBellSkill.LastSpawnedTarget.HasSolidBodyCollider ||
+            !templeBellSkill.LastSpawnedTarget.HasAttackReceiverCollider ||
+            !templeBellSkill.LastSpawnedTarget.HasVisualWobblePivot ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget.ShockwaveRadius,
+                MonkRuntimeSetup.TempleBellShockwaveRadius) ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget.ShockwaveDamage,
+                MonkRuntimeSetup.TempleBellShockwaveDamage) ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget
+                    .ShockwaveExpansionDuration,
+                MonkRuntimeSetup.TempleBellShockwaveExpansionDuration) ||
+            controller.QCooldownRemaining <= 0f)
+        {
+            throw new System.InvalidOperationException(
+                "Monk Q did not summon the temple bell.");
+        }
 
         Debug.Log(
             "[MonkCharacterValidation] PASS: selectable Monk / " +
             "LMB plays Smash 0-40 3x -> blend 3 -> Swing 4-11 " +
             "at duration x1.5 / " +
-            $"RMB, E, and Q ({ClearedCombatMotionSlotCount} combat-motion " +
-            "slots) are unassigned.");
+            "Q plays HeavyWeaponSwing 43-86 and summons a temple bell " +
+            "2m forward for 10s / " +
+            "staff hit triggers a visible expanding 3m / 14 damage shockwave / " +
+            $"RMB and E ({ClearedCombatMotionSlotCount} combat-motion " +
+            "slots) remain unassigned.");
         Finish(true);
     }
 

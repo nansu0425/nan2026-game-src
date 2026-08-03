@@ -1,0 +1,292 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// Monk Q: summons the authored temple bell a fixed distance in the direction
+/// the character is facing. Staff hits make the bell emit a radial shockwave;
+/// the bell removes itself after the configured lifetime.
+/// </summary>
+[DisallowMultipleComponent]
+public sealed class MonkTempleBellSkill : MonoBehaviour
+{
+    [Header("Summon")]
+    [SerializeField] GameObject templeBellPrefab;
+    [SerializeField, Min(0f)] float forwardDistance = 2f;
+    [SerializeField, Min(0.1f)] float lifetime = 10f;
+
+    [Header("Summon animation")]
+    [SerializeField] AnimationClip summonAnimation;
+    [SerializeField, Min(0.1f)] float summonPlaybackSpeed = 3f;
+    [SerializeField, Min(0)] int summonFrame = 40;
+
+    [Header("Shockwave")]
+    [SerializeField, Min(0.01f)] float shockwaveRadius = 3f;
+    [SerializeField, Min(0f)] float shockwaveDamage = 14f;
+    [SerializeField, Min(0.01f)] float shockwaveExpansionDuration = 0.3f;
+    [SerializeField] LayerMask shockwaveTargetLayers = 1 << 8;
+    [SerializeField] bool showShockwaveDebug;
+    [SerializeField] bool showCollisionDebug;
+
+    [Header("Ground placement")]
+    [SerializeField] LayerMask groundLayers =
+        ~((1 << 7) | (1 << 8));
+    [SerializeField, Min(0.1f)] float groundProbeHeight = 4f;
+    [SerializeField, Min(0.1f)] float groundProbeDistance = 12f;
+    [SerializeField, Min(0f)] float groundOffset = 0.01f;
+
+    readonly List<GameObject> activeBells = new();
+    readonly RaycastHit[] groundHitBuffer = new RaycastHit[16];
+
+    Vector3 pendingSummonDirection;
+    float pendingSummonElapsed;
+    float pendingSummonDuration;
+    bool summonPending;
+
+    public int SpawnCount { get; private set; }
+    public GameObject LastSpawnedBell { get; private set; }
+    public MonkTempleBellTarget LastSpawnedTarget { get; private set; }
+    public Vector3 LastSpawnPosition { get; private set; }
+    public bool HasValidBellPrefab => templeBellPrefab != null;
+    public bool HasValidSummonAnimation => summonAnimation != null;
+    public AnimationClip SummonAnimation => summonAnimation;
+    public float SummonPlaybackSpeed =>
+        Mathf.Max(0.1f, summonPlaybackSpeed);
+    public int SummonFrame => Mathf.Max(0, summonFrame);
+    public float SummonNormalizedTime
+    {
+        get
+        {
+            if (summonAnimation == null)
+                return 0f;
+            float lastFrame =
+                summonAnimation.length * summonAnimation.frameRate;
+            return Mathf.Clamp01(
+                SummonFrame / Mathf.Max(lastFrame, 1f));
+        }
+    }
+    public bool IsSummoning => summonPending;
+    public float ForwardDistance => Mathf.Max(0f, forwardDistance);
+    public float Lifetime => Mathf.Max(0.1f, lifetime);
+    public float ShockwaveRadius => Mathf.Max(0.01f, shockwaveRadius);
+    public float ShockwaveDamage => Mathf.Max(0f, shockwaveDamage);
+    public float ShockwaveExpansionDuration =>
+        Mathf.Max(0.01f, shockwaveExpansionDuration);
+
+    public void Configure(
+        GameObject bellPrefab,
+        AnimationClip bellSummonAnimation,
+        float bellSummonPlaybackSpeed,
+        int bellSummonFrame,
+        float summonForwardDistance,
+        float summonLifetime,
+        float summonShockwaveRadius,
+        float summonShockwaveDamage,
+        float summonShockwaveExpansionDuration)
+    {
+        templeBellPrefab = bellPrefab;
+        summonAnimation = bellSummonAnimation;
+        summonPlaybackSpeed = Mathf.Max(
+            0.1f,
+            bellSummonPlaybackSpeed);
+        summonFrame = Mathf.Max(0, bellSummonFrame);
+        forwardDistance = Mathf.Max(0f, summonForwardDistance);
+        lifetime = Mathf.Max(0.1f, summonLifetime);
+        shockwaveRadius = Mathf.Max(0.01f, summonShockwaveRadius);
+        shockwaveDamage = Mathf.Max(0f, summonShockwaveDamage);
+        shockwaveExpansionDuration = Mathf.Max(
+            0.01f,
+            summonShockwaveExpansionDuration);
+    }
+
+    public bool TryBeginCast(
+        MannyMarkerSyncedLocomotion locomotion,
+        Vector3 facingDirection,
+        out float duration)
+    {
+        duration = 0f;
+        if (!isActiveAndEnabled ||
+            templeBellPrefab == null ||
+            summonAnimation == null ||
+            summonPending ||
+            locomotion == null)
+        {
+            return false;
+        }
+
+        if (!locomotion.TryPlayRoarClipForDuration(
+                summonAnimation,
+                summonAnimation.length / SummonPlaybackSpeed,
+                out duration))
+        {
+            return false;
+        }
+
+        pendingSummonDirection = NormalizeFacing(facingDirection);
+        pendingSummonElapsed = 0f;
+        pendingSummonDuration = Mathf.Max(duration, 0.01f);
+        summonPending = true;
+        return true;
+    }
+
+    void Update()
+    {
+        if (!summonPending)
+            return;
+
+        pendingSummonElapsed += Time.deltaTime;
+        float normalizedTime = Mathf.Clamp01(
+            pendingSummonElapsed /
+            Mathf.Max(pendingSummonDuration, 0.01f));
+        if (normalizedTime + 0.0001f < SummonNormalizedTime)
+            return;
+
+        summonPending = false;
+        TryCast(pendingSummonDirection);
+    }
+
+    public bool TryCast(Vector3 facingDirection)
+    {
+        if (!isActiveAndEnabled || templeBellPrefab == null)
+            return false;
+
+        facingDirection.y = 0f;
+        if (facingDirection.sqrMagnitude <= 0.0001f)
+            facingDirection = transform.forward;
+        facingDirection.y = 0f;
+        if (facingDirection.sqrMagnitude <= 0.0001f)
+            facingDirection = Vector3.forward;
+        facingDirection.Normalize();
+
+        Vector3 spawnPosition =
+            transform.position + facingDirection * ForwardDistance;
+        spawnPosition = ResolveGroundPosition(spawnPosition);
+        float groundHeight = spawnPosition.y;
+        Quaternion spawnRotation = Quaternion.LookRotation(
+            facingDirection,
+            Vector3.up);
+        GameObject bell = new("MonkTempleBell");
+        bell.transform.SetPositionAndRotation(
+            spawnPosition,
+            spawnRotation);
+        GameObject bellVisual = Instantiate(
+            templeBellPrefab,
+            bell.transform,
+            false);
+        bellVisual.name = "SM_TempleBell_Visual";
+        AlignBottomToGround(bell, spawnPosition.y);
+        spawnPosition = bell.transform.position;
+        MonkTempleBellTarget bellTarget =
+            bell.GetComponent<MonkTempleBellTarget>();
+        if (bellTarget == null)
+            bellTarget = bell.AddComponent<MonkTempleBellTarget>();
+        bellTarget.Configure(
+            GetComponentInParent<WebGLTestPlayerController>(),
+            groundHeight,
+            ShockwaveRadius,
+            ShockwaveDamage,
+            ShockwaveExpansionDuration,
+            shockwaveTargetLayers,
+            showShockwaveDebug,
+            showCollisionDebug);
+        Destroy(bell, Lifetime);
+
+        activeBells.RemoveAll(candidate => candidate == null);
+        activeBells.Add(bell);
+        LastSpawnedBell = bell;
+        LastSpawnedTarget = bellTarget;
+        LastSpawnPosition = spawnPosition;
+        SpawnCount++;
+        return true;
+    }
+
+    void OnDisable()
+    {
+        summonPending = false;
+        pendingSummonElapsed = 0f;
+        pendingSummonDuration = 0f;
+        for (int index = 0; index < activeBells.Count; index++)
+        {
+            if (activeBells[index] != null)
+                Destroy(activeBells[index]);
+        }
+        activeBells.Clear();
+        LastSpawnedBell = null;
+        LastSpawnedTarget = null;
+    }
+
+    void OnValidate()
+    {
+        forwardDistance = Mathf.Max(0f, forwardDistance);
+        lifetime = Mathf.Max(0.1f, lifetime);
+        shockwaveRadius = Mathf.Max(0.01f, shockwaveRadius);
+        shockwaveDamage = Mathf.Max(0f, shockwaveDamage);
+        shockwaveExpansionDuration = Mathf.Max(
+            0.01f,
+            shockwaveExpansionDuration);
+        groundProbeHeight = Mathf.Max(0.1f, groundProbeHeight);
+        groundProbeDistance = Mathf.Max(0.1f, groundProbeDistance);
+        groundOffset = Mathf.Max(0f, groundOffset);
+        summonPlaybackSpeed = Mathf.Max(0.1f, summonPlaybackSpeed);
+        summonFrame = Mathf.Max(0, summonFrame);
+    }
+
+    static Vector3 NormalizeFacing(Vector3 facingDirection)
+    {
+        facingDirection.y = 0f;
+        if (facingDirection.sqrMagnitude <= 0.0001f)
+            facingDirection = Vector3.forward;
+        return facingDirection.normalized;
+    }
+
+    Vector3 ResolveGroundPosition(Vector3 requestedPosition)
+    {
+        Vector3 probeOrigin =
+            requestedPosition + Vector3.up * groundProbeHeight;
+        int hitCount = Physics.RaycastNonAlloc(
+            probeOrigin,
+            Vector3.down,
+            groundHitBuffer,
+            groundProbeHeight + groundProbeDistance,
+            groundLayers,
+            QueryTriggerInteraction.Ignore);
+        float closestDistance = float.PositiveInfinity;
+        Vector3 closestPoint = default;
+        bool foundGround = false;
+        for (int index = 0; index < hitCount; index++)
+        {
+            RaycastHit hit = groundHitBuffer[index];
+            if (hit.collider == null ||
+                hit.collider.GetComponentInParent<MonkTempleBellTarget>() !=
+                null ||
+                hit.distance >= closestDistance)
+            {
+                continue;
+            }
+
+            closestDistance = hit.distance;
+            closestPoint = hit.point;
+            foundGround = true;
+        }
+
+        if (foundGround)
+            return closestPoint + Vector3.up * groundOffset;
+
+        requestedPosition.y = transform.position.y + groundOffset;
+        return requestedPosition;
+    }
+
+    static void AlignBottomToGround(GameObject bell, float groundHeight)
+    {
+        Renderer[] renderers = bell.GetComponentsInChildren<Renderer>(true);
+        if (renderers.Length == 0)
+            return;
+
+        Bounds combinedBounds = renderers[0].bounds;
+        for (int index = 1; index < renderers.Length; index++)
+            combinedBounds.Encapsulate(renderers[index].bounds);
+
+        Vector3 position = bell.transform.position;
+        position.y += groundHeight - combinedBounds.min.y;
+        bell.transform.position = position;
+    }
+}

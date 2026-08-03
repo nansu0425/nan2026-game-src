@@ -176,13 +176,15 @@ public sealed class CombatArcDebugRenderer : MonoBehaviour
         Vector3 center,
         Quaternion rotation,
         Vector3 halfExtents,
-        Color color)
+        Color color,
+        float lineWidth = 0.045f)
     {
 #if UNITY_EDITOR
         EnsureRenderer();
         if (lineRenderer == null)
             return;
 
+        lineRenderer.widthMultiplier = Mathf.Max(0.005f, lineWidth);
         halfExtents.x = Mathf.Max(0.01f, halfExtents.x);
         halfExtents.y = Mathf.Max(0.01f, halfExtents.y);
         halfExtents.z = Mathf.Max(0.01f, halfExtents.z);
@@ -217,6 +219,108 @@ public sealed class CombatArcDebugRenderer : MonoBehaviour
         lineRenderer.endColor = color;
         for (int index = 0; index < path.Length; index++)
             lineRenderer.SetPosition(index, corners[path[index]]);
+        lineRenderer.enabled = true;
+#endif
+    }
+
+    public void ShowCapsule(
+        Vector3 center,
+        Quaternion rotation,
+        float radius,
+        float height,
+        Color color,
+        float lineWidth = 0.045f)
+    {
+#if UNITY_EDITOR
+        EnsureRenderer();
+        if (lineRenderer == null)
+            return;
+
+        radius = Mathf.Max(0.01f, radius);
+        height = Mathf.Max(radius * 2f, height);
+        float cylinderHalfHeight = height * 0.5f - radius;
+        List<Vector3> points = new();
+
+        void AddLocalPoint(Vector3 localPoint) =>
+            points.Add(center + rotation * localPoint);
+
+        // Upper and lower equator rings, joined by one valid side edge.
+        for (int index = 0; index <= SegmentCount; index++)
+        {
+            float angle = Mathf.PI * 2f * index / SegmentCount;
+            AddLocalPoint(new Vector3(
+                Mathf.Cos(angle) * radius,
+                cylinderHalfHeight,
+                Mathf.Sin(angle) * radius));
+        }
+        AddLocalPoint(new Vector3(radius, -cylinderHalfHeight, 0f));
+        for (int index = 0; index <= SegmentCount; index++)
+        {
+            float angle = Mathf.PI * 2f * index / SegmentCount;
+            AddLocalPoint(new Vector3(
+                Mathf.Cos(angle) * radius,
+                -cylinderHalfHeight,
+                Mathf.Sin(angle) * radius));
+        }
+        AddLocalPoint(new Vector3(radius, cylinderHalfHeight, 0f));
+
+        // X/Y outline, including both rounded caps.
+        for (int index = 0; index <= SegmentCount / 2; index++)
+        {
+            float angle = Mathf.PI * index / (SegmentCount / 2f);
+            AddLocalPoint(new Vector3(
+                Mathf.Cos(angle) * radius,
+                cylinderHalfHeight + Mathf.Sin(angle) * radius,
+                0f));
+        }
+        AddLocalPoint(new Vector3(-radius, -cylinderHalfHeight, 0f));
+        for (int index = 0; index <= SegmentCount / 2; index++)
+        {
+            float angle = Mathf.PI +
+                Mathf.PI * index / (SegmentCount / 2f);
+            AddLocalPoint(new Vector3(
+                Mathf.Cos(angle) * radius,
+                -cylinderHalfHeight + Mathf.Sin(angle) * radius,
+                0f));
+        }
+        AddLocalPoint(new Vector3(radius, cylinderHalfHeight, 0f));
+
+        // Move along the upper ring and draw the perpendicular Z/Y outline.
+        for (int index = 1; index <= SegmentCount / 4; index++)
+        {
+            float angle = Mathf.PI * 0.5f * index /
+                (SegmentCount / 4f);
+            AddLocalPoint(new Vector3(
+                Mathf.Cos(angle) * radius,
+                cylinderHalfHeight,
+                Mathf.Sin(angle) * radius));
+        }
+        for (int index = 0; index <= SegmentCount / 2; index++)
+        {
+            float angle = Mathf.PI * index / (SegmentCount / 2f);
+            AddLocalPoint(new Vector3(
+                0f,
+                cylinderHalfHeight + Mathf.Sin(angle) * radius,
+                Mathf.Cos(angle) * radius));
+        }
+        AddLocalPoint(new Vector3(0f, -cylinderHalfHeight, -radius));
+        for (int index = 0; index <= SegmentCount / 2; index++)
+        {
+            float angle = Mathf.PI +
+                Mathf.PI * index / (SegmentCount / 2f);
+            AddLocalPoint(new Vector3(
+                0f,
+                -cylinderHalfHeight + Mathf.Sin(angle) * radius,
+                Mathf.Cos(angle) * radius));
+        }
+        AddLocalPoint(new Vector3(0f, cylinderHalfHeight, radius));
+
+        lineRenderer.widthMultiplier = Mathf.Max(0.005f, lineWidth);
+        lineRenderer.positionCount = points.Count;
+        lineRenderer.startColor = color;
+        lineRenderer.endColor = color;
+        for (int index = 0; index < points.Count; index++)
+            lineRenderer.SetPosition(index, points[index]);
         lineRenderer.enabled = true;
 #endif
     }

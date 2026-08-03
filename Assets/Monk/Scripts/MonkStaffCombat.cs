@@ -58,6 +58,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
 
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
     readonly HashSet<EnemyHealth> hitEnemies = new();
+    readonly HashSet<MonkTempleBellTarget> hitBells = new();
     readonly List<Vector3> debugBaseSamples = new();
     readonly List<Vector3> debugTipSamples = new();
 
@@ -175,6 +176,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
         {
             activeHitWindow = -1;
             hitEnemies.Clear();
+            hitBells.Clear();
             hasPreviousStaffPose = false;
             ClearDebugSweepTrail();
         }
@@ -187,6 +189,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
         {
             activeHitWindow = hitWindow;
             hitEnemies.Clear();
+            hitBells.Clear();
             hasPreviousStaffPose = false;
             ClearDebugSweepTrail();
         }
@@ -497,7 +500,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
                 hitRadius,
                 hitBuffer,
                 targetLayers,
-                QueryTriggerInteraction.Ignore);
+                QueryTriggerInteraction.Collide);
 
             for (int index = 0; index < hitCount; index++)
             {
@@ -508,6 +511,27 @@ public sealed class MonkStaffCombat : MonoBehaviour
                 {
                     continue;
                 }
+
+                MonkTempleBellTarget bell =
+                    candidate.GetComponentInParent<MonkTempleBellTarget>();
+                if (bell != null)
+                {
+                    if (hitBells.Add(bell))
+                    {
+                        Vector3 bellHitDirection = currentTip - previousTip;
+                        if (bellHitDirection.sqrMagnitude <= 0.0001f)
+                            bellHitDirection = currentTip - currentBase;
+                        bell.Strike(
+                            candidate.ClosestPoint(currentTip),
+                            bellHitDirection);
+                    }
+                    continue;
+                }
+
+                // Enemy trigger volumes were excluded before bell support;
+                // preserve that behaviour while allowing the bell receiver.
+                if (candidate.isTrigger)
+                    continue;
 
                 EnemyHealth enemy =
                     candidate.GetComponentInParent<EnemyHealth>();
@@ -539,6 +563,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
         previousNormalizedTime = 0f;
         hasPreviousStaffPose = false;
         hitEnemies.Clear();
+        hitBells.Clear();
         ClearDebugSweepTrail();
         HideDebugSweep();
     }
