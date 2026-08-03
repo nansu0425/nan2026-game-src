@@ -156,6 +156,10 @@ public static class BattleStageDressingLayouts
                         seamAtStart, seamAtEnd, bodies);
                     break;
 
+                case BattleStageLayouts.WallKind.Woods:
+                    AddWoodsRun(plan, $"Woods_{i:00}", a, b, wall);
+                    break;
+
                 case BattleStageLayouts.WallKind.Palisade:
                     // 목책은 pivot 축이 돌난간과 같다(−Z 끝에서 +Z 로 뻗는다) — 그래서
                     // 같은 헬퍼를 쓴다. 안쪽 면이 경계선에 붙는 것은
@@ -2039,17 +2043,21 @@ public static class BattleStageDressingLayouts
             // z 는 남쪽 경계(−36)를 넘어 −40 까지 간다 — 경계까지 간 플레이어의 화면에
             // 남쪽으로 14.05m 가 들어오므로(<see cref="BattleStageLayouts.CameraGroundReach"/>)
             // 거기가 비면 숲이 뚝 끊겨 보인다.
-            // <b>능선 바로 뒤 줄이 하나 더 필요했다.</b> 위 두 줄만 깔았을 때 시작 화면의
-            // <b>왼쪽 3분의 1이 통째로 맨 암반</b>이었다(실측 — A 단계 렌더). 서쪽 능선이
-            // 5.5m 인데 24m 줄은 9m 나 뒤에 있어, 카메라에 가까운 능선이 그 줄을 통째로
-            // 가려 버린다 — 배경 숲은 <b>가려지지 않을 만큼 가까이</b>도 있어야 한다.
+            // <b>야영지 쪽은 줄을 하나만 남겼다 — 나머지는 둘레가 맡는다.</b>
             //
-            // 21m 는 서쪽 능선 몸통(−20.2~−15.0) 바깥에서 가장 가까운 값이다. 동쪽(x=20)은
-            // 능선 몸통(15.68~20.89) <b>안</b>이라 <c>InsideAnyWall</c> 이 대부분 걸러 내는데,
-            // 그래도 된다 — 동쪽은 이미 구석 나무 셋(⑨-d)이 화면 오른쪽을 채운다.
-            new GroveRow("CampRidge", 21f, -40f, -22f, 6f),
-            new GroveRow("CampBackdrop", 24f, -40f, -22f, 6f),
-            new GroveRow("CampBackdropFar", 29f, -37f, -25f, 6f),
+            // 처음에는 여기에 21·24·29m 세 줄을 깔았다. 능선 뒤를 채우려던 것인데, 능선
+            // 자체가 숲(<see cref="BattleStageLayouts.WallKind.Woods"/>)이 된 지금은
+            // <c>AddWoodsRun</c> 이 <b>경계선에서 0.8·3.8·6.8m</b> 에 세 줄을 세운다 —
+            // 월드로 서쪽 −15.8·−18.8·−21.8, 동쪽 19.1·22.1·25.1 이다.
+            // 21·24 줄은 그 사이에 1~2m 차로 끼어 <b>줄기가 서로 파고든다.</b>
+            //
+            // 한 줄만 남긴 것은 그 자리가 <b>가장 바깥 줄에서 겹치지 않을 만큼</b> 떨어져
+            // 있어서다. 둘레가 숲을 맡고 이 줄이 그 너머를 맡는 구조라, 경계를 옮기면 앞
+            // 네 줄이 따라오고 이 줄만 손으로 맞추면 된다.
+            //
+            // <b>29 에서 31 로 물렸다</b> — 둘레를 네 줄로 늘리면서 가장 바깥 줄기가
+            // 동쪽 27.5m 까지 나와, 29 로 두면 1.5m 차로 줄기가 파고들었다.
+            new GroveRow("CampBackdropFar", 31f, -40f, -22f, 6f),
         }, reachable, bodies);
 
         // ⑨-c <b>길 동쪽의 참나무 셋을 뺐다</b>(옛 <c>Tree_EastPathside_00…02</c>,
@@ -2189,7 +2197,10 @@ public static class BattleStageDressingLayouts
         //    거기가 비면 수풀이 벽에서 뚝 끊겨 "심어 놓은 화단"이 된다. 능선 몸통 안은
         //    <c>InsideAnyWall</c> 이 걸러 준다.
         //
-        //    간격 2.4m 는 <b>덤불 띠(1.5m)보다 성기고 클러터(4m)보다 촘촘한</b> 값이다.
+        //    <b>간격을 2.4 에서 1.7m 로 좁혔다.</b> 2.4 로 깔았을 때 빌드 화면에서
+        //    "숲으로 둘러싸였다고 하기엔 너무 휑하다"는 판정이 나왔다(플레이 확인) —
+        //    수풀 사이 간격이 사람 키의 두 배면 <b>드문드문 난 잡초</b>이지 숲 바닥이 아니다.
+        //    1.7m 는 덤불 띠(1.5m)에 가까워 <b>담과 바닥의 밀도가 거의 이어진다</b>.
         var campKeepClear = new List<(Vector2 Center, float Radius)>
         {
             // 시작점 — 첫 화면에 플레이어 발밑이 깨끗해야 캐릭터가 읽힌다.
@@ -2205,7 +2216,7 @@ public static class BattleStageDressingLayouts
         AddUndergrowth(
             plan, "CampBrush",
             Rect.MinMaxRect(-19f, -40f, 19f, -20f),
-            2.4f, 0.9f,
+            1.4f, 0.6f,
             campKeepClear.ToArray(),
             layout, bodies);
 
@@ -2703,6 +2714,117 @@ public static class BattleStageDressingLayouts
     /// 놓으면 벽면에 박혀 튀어나온다. 능선에 구멍이 나는 것이 아니라, 그 자리를
     /// <b>성벽이 대신 채우고 있는 것</b>이다(연장 성벽이 능선의 밴드를 가로질러 빠져나간다).
     /// </param>
+    /// <summary>
+    /// 한 변을 <b>숲</b>으로 두른다 — <see cref="BattleStageLayouts.WallKind.Woods"/> 의 겉모습.
+    ///
+    /// <para><b>줄이 셋인 것이 이 함수의 전부다.</b> 능선·성벽은 한 겹이면 끝나지만 숲은
+    /// 점의 모임이라 한 줄로는 사이가 비고, 카메라 쪽 변에서는 첫 줄의 키가 시선 한계에
+    /// 눌려 <b>관목 울타리</b>가 된다. 뒤로 갈수록 한계가 풀리므로
+    /// (<see cref="BattleStageLayouts.WoodsScaleAt"/>) 세 줄을 두면 <b>앞이 낮고 뒤가 높은
+    /// 숲 가장자리</b>가 데이터가 아니라 기하에서 나온다.</para>
+    ///
+    /// <para><b>줄마다 반 칸씩 어긋난다</b>(오점형). 정사각 격자 그대로면 나무 사이로
+    /// 곧은 통로가 뚫려 맵 바깥이 보인다 — <c>AddThicketPatch</c> 가 덤불에서 겪은 것과
+    /// 같은 문제이고 해법도 같다.</para>
+    ///
+    /// <para><b>배율이 <c>MinTreeScale</c> 아래면 그 줄은 덤불이 된다.</b> 참나무를 0.45 배
+    /// 아래로 줄이면 실루엣은 덤불인데 잎만 참나무라 오히려 눈에 걸린다(<c>AddGrove</c> 와
+    /// 같은 판단). 카메라 쪽 변의 첫 줄이 실제로 그 경계 근처라, 변의 방향이 그 줄을
+    /// 나무로 만들지 덤불로 만들지까지 정한다.</para>
+    ///
+    /// <para>맨 앞에는 <b>밑동 수풀</b>을 한 줄 더 깐다. 나무만 세우면 줄기 사이로 지면이
+    /// 훤히 보여 <b>기둥이 늘어선 회랑</b>이 되고, 숲은 바닥이 덮여 있어야 숲이다.</para>
+    /// </summary>
+    static void AddWoodsRun(
+        DressingPlan plan,
+        string prefix,
+        Vector2 a,
+        Vector2 b,
+        BattleStageLayouts.Wall wall)
+    {
+        Vector2 delta = b - a;
+        float length = delta.magnitude;
+        if (length < 0.01f)
+            return;
+
+        Vector2 direction = delta / length;
+        Vector2 outward = new(direction.y, -direction.x);
+
+        float[] pushes = BattleStageLayouts.WoodsRowPush;
+        float spacing = BattleStageLayouts.WoodsSpacing;
+
+        for (int row = 0; row < pushes.Length; row++)
+        {
+            float scale = BattleStageLayouts.WoodsScaleAt(wall, pushes[row]);
+
+            // 0.05 단위로 끊는다 — 줄마다 소수점 아래가 다르면 같은 규칙에서 나온 값도
+            // 제각각으로 보인다(AddGrove 와 같은 처리).
+            scale = Mathf.Floor(scale * 20f) / 20f;
+            bool treeRow = scale >= MinTreeScale;
+
+            int count = Mathf.Max(2, Mathf.RoundToInt(length / spacing));
+            float stagger = (row & 1) == 0 ? 0f : 0.5f;
+
+            for (int i = 0; i <= count; i++)
+            {
+                float t = (i + stagger) / count;
+                if (t > 1f)
+                    continue;
+
+                Vector2 spot = a + direction * (t * length) + outward * pushes[row];
+                string mark = $"{prefix}_R{row}_{i:00}";
+
+                if (treeRow)
+                {
+                    plan.Props.Add(new PropPlacement(
+                        mark, "SM_TreeOak",
+                        new Vector3(spot.x, 0f, spot.y),
+                        Deterministic(prefix + row, i, 0) * 360f,
+                        Vector3.one * scale));
+                    continue;
+                }
+
+                // 덤불 줄 — 한 자리에 셋을 흩어 나무 한 그루의 부피를 대신한다.
+                for (int k = 0; k < 3; k++)
+                {
+                    (string prefab, float bushScale, float _, float __) =
+                        ThicketProps[(i * 3 + k) % ThicketProps.Length];
+
+                    Vector2 jitter =
+                        direction * ((Deterministic(prefix + "bush", i * 3 + k, 0) - 0.5f) * spacing)
+                        + outward * ((Deterministic(prefix + "bush", i * 3 + k, 1) - 0.5f) * 1.8f);
+
+                    plan.Props.Add(new PropPlacement(
+                        $"{mark}_{k}", prefab,
+                        new Vector3(spot.x + jitter.x, 0f, spot.y + jitter.y),
+                        Deterministic(prefix + "bush", i * 3 + k, 2) * 360f,
+                        Vector3.one * bushScale));
+                }
+            }
+        }
+
+        // 밑동 수풀 — 가장 안쪽 줄보다 <b>더 안쪽</b>에 깐다. 나무만 세우면 줄기 사이로
+        // 지면이 훤히 보여 회랑이 된다.
+        int skirt = Mathf.Max(3, Mathf.RoundToInt(length / 1.6f));
+        for (int i = 0; i <= skirt; i++)
+        {
+            (string prefab, float bushScale, float _, float __) =
+                ThicketProps[i % ThicketProps.Length];
+
+            float slide = (Deterministic(prefix + "skirt", i, 0) - 0.5f) * 1.2f;
+            float depth = pushes[0] * Deterministic(prefix + "skirt", i, 1);
+
+            Vector2 spot =
+                a + direction * (((float)i / skirt) * length + slide) + outward * depth;
+
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_Skirt_{i:00}", prefab,
+                new Vector3(spot.x, 0f, spot.y),
+                Deterministic(prefix + "skirt", i, 2) * 360f,
+                Vector3.one * bushScale));
+        }
+    }
+
     static void AddCragRun(
         DressingPlan plan,
         string prefix,
@@ -3340,7 +3462,10 @@ public static class BattleStageDressingLayouts
         (Vector2 Center, float Radius)[] keepClear,
         BattleStageLayouts.Layout layout, List<Corridor> bodies)
     {
-        const float PropKeepout = 1.1f;
+        // <b>0.85m 다 — 1.1 에서 내렸다.</b> 간격을 좁혀도 이 값이 크면 후보가 줄줄이
+        // 걸러져 <b>밀도가 안 오른다</b>. 여기 놓는 것은 1m 안팎의 수풀이라 0.85m 면
+        // 잎이 살짝 겹치는 정도이고, 숲 바닥은 원래 그렇게 겹쳐 있다.
+        const float PropKeepout = 0.85f;
         const float CoverMargin = 0.3f;
 
         var occupied = new List<Vector2>(plan.Props.Count);
