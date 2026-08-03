@@ -40,9 +40,9 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     static readonly int OpacityId = Shader.PropertyToID("_Opacity");
 
     [Header("Combat")]
-    [SerializeField, Min(0f)] float firstHitDamage = 30f;
-    [SerializeField, Range(0.1f, 1f)] float chainDamageMultiplier = 0.88f;
-    [SerializeField, Range(1, 8)] int maximumTargets = 5;
+    [SerializeField, Min(0f)] float firstHitDamage = 22f;
+    [SerializeField, Range(0.1f, 1f)] float chainDamageMultiplier = 0.8f;
+    [SerializeField, Range(1, 8)] int maximumTargets = 4;
     [SerializeField, Min(1f)] float castRange = 14f;
     [SerializeField, Min(0.5f)] float chainRadius = 5.5f;
     [SerializeField, Min(0.1f)] float cooldownSeconds = 0.8f;
@@ -274,7 +274,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             return false;
 
         chargeVfx?.Play(
-            CastReleaseTime,
+            ScaleActionDuration(CastReleaseTime),
             castDirection);
         BeginCooldown();
         nextCastUsesLeftHand = !nextCastUsesLeftHand;
@@ -308,13 +308,14 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                 useLeftHand && castAnimationClip != null
                     ? castAnimationClip
                     : locomotion.UpperBodyAttackClip,
-                CastAnimationDuration,
+                ScaleActionDuration(CastAnimationDuration),
                 out _);
     }
 
     void BeginCooldown()
     {
-        nextCastAt = Time.time + Mathf.Max(0.1f, cooldownSeconds);
+        nextCastAt = Time.time +
+            Mathf.Max(0.1f, ScaleActionDuration(cooldownSeconds));
         castSequence++;
     }
 
@@ -431,7 +432,8 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                 yield break;
 
             yield return new WaitForSeconds(
-                Mathf.Clamp(chainDelaySeconds, 0.01f, 0.3f));
+                ScaleActionDuration(
+                    Mathf.Clamp(chainDelaySeconds, 0.01f, 0.3f)));
 
             yield return TravelBolt(
                 hitPoint,
@@ -445,9 +447,10 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         }
     }
 
-    static WaitForSeconds WaitForSkillReleaseFrame()
+    WaitForSeconds WaitForSkillReleaseFrame()
     {
-        return new WaitForSeconds(CastReleaseTime);
+        return new WaitForSeconds(
+            ScaleActionDuration(CastReleaseTime));
     }
 
     IEnumerator TravelBolt(
@@ -462,6 +465,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         float duration = Mathf.Max(
             minimumTravelSeconds,
             distance / Mathf.Max(1f, speed));
+        duration = ScaleActionDuration(duration);
         BoltSlot slot = ActivateBolt(
             start,
             start,
@@ -799,6 +803,13 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             if (rightCastHand == null)
                 rightCastHand = FindDescendant(transform, "ik_hand_r");
         }
+    }
+
+    float ScaleActionDuration(float duration)
+    {
+        return playerController != null
+            ? playerController.ScaleActionDuration(duration)
+            : Mathf.Max(0f, duration);
     }
 
     void EnsureResources()

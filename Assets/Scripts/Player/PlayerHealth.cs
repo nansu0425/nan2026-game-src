@@ -126,15 +126,15 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
     void ApplyAugmentStats()
     {
         float previousMaximum = Max;
-        float healthRatio = previousMaximum > 0f
-            ? Mathf.Clamp01(Current / previousMaximum)
-            : 1f;
         bool wasDead = IsDead;
 
         maximumHealthMultiplier = augmentStats != null
             ? augmentStats.MaximumHealthMultiplier
             : 1f;
-        Current = wasDead ? 0f : Max * healthRatio;
+        float maximumDifference = Max - previousMaximum;
+        Current = wasDead
+            ? 0f
+            : Mathf.Clamp(Current + maximumDifference, 0f, Max);
         HealthChanged?.Invoke(Current, Max);
     }
 }

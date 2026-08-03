@@ -33,6 +33,7 @@ public sealed class RunResultScreen : MonoBehaviour
     [SerializeField] Sprite eIcon;
 
     readonly Dictionary<AugmentCategory, Text> stackValues = new();
+    readonly Dictionary<AugmentCategory, Image> stackIcons = new();
     GameObject screenRoot;
     Text titleText;
     Text resultText;
@@ -138,6 +139,8 @@ public sealed class RunResultScreen : MonoBehaviour
 
         foreach (AugmentCategory category in Categories)
         {
+            if (stackIcons.TryGetValue(category, out Image icon))
+                icon.sprite = GetIcon(category);
             if (stackValues.TryGetValue(category, out Text value))
             {
                 int count = runState != null ? runState.GetStack(category) : 0;
@@ -314,6 +317,7 @@ public sealed class RunResultScreen : MonoBehaviour
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f),
                 new Vector2(0f, 0.5f));
             icon.color = Color.white;
+            stackIcons[category] = icon;
             CreateText(
                 "Name", badge.transform, GetLabel(category), 17,
                 FontStyle.Bold, TextAnchor.MiddleLeft, color,
@@ -434,16 +438,38 @@ public sealed class RunResultScreen : MonoBehaviour
             : new Color(0.96f, 0.9f, 0.82f);
     }
 
-    Sprite GetIcon(AugmentCategory category) => category switch
+    Sprite GetIcon(AugmentCategory category)
     {
-        AugmentCategory.Vitality => vitalityIcon,
-        AugmentCategory.Damage => damageIcon,
-        AugmentCategory.Agility => agilityIcon,
-        AugmentCategory.SkillCooldown => cooldownIcon,
-        AugmentCategory.QSkill => qIcon,
-        AugmentCategory.ESkill => eIcon,
-        _ => null,
-    };
+        CharacterDefinition character = runState != null
+            ? runState.ActiveCharacter
+            : null;
+        if (character != null)
+        {
+            if (category == AugmentCategory.Damage &&
+                character.DamageAugmentIcon != null)
+                return character.DamageAugmentIcon;
+            if (category == AugmentCategory.Agility &&
+                character.AgilityAugmentIcon != null)
+                return character.AgilityAugmentIcon;
+            if (category == AugmentCategory.QSkill &&
+                character.QSkillIcon != null)
+                return character.QSkillIcon;
+            if (category == AugmentCategory.ESkill &&
+                character.ESkillIcon != null)
+                return character.ESkillIcon;
+        }
+
+        return category switch
+        {
+            AugmentCategory.Vitality => vitalityIcon,
+            AugmentCategory.Damage => damageIcon,
+            AugmentCategory.Agility => agilityIcon,
+            AugmentCategory.SkillCooldown => cooldownIcon,
+            AugmentCategory.QSkill => qIcon,
+            AugmentCategory.ESkill => eIcon,
+            _ => null,
+        };
+    }
 
     static string GetLabel(AugmentCategory category) => category switch
     {

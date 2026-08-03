@@ -30,10 +30,11 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     [SerializeField, Min(0.1f)] float waveTravelDuration = 0.42f;
     [SerializeField, Min(0f)] float waveBandThickness = 0.22f;
     [SerializeField, Min(0.1f)] float freezeDuration = 4f;
-    [SerializeField, Min(0f)] float damage = 30f;
+    [SerializeField, Min(0f)] float damage = 18f;
 
     WebGLTestPlayerController playerController;
     PlayerCharacterHost characterHost;
+    PlayerAugmentStats augmentStats;
     readonly List<FreezeTarget> freezeTargets = new();
     readonly HashSet<EnemyController> frozenEnemies = new();
     bool subscribed;
@@ -48,11 +49,16 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     public Vector3 LastSpawnPosition { get; private set; }
     public int FreezeHitCount { get; private set; }
     public float FreezeDuration => freezeDuration;
+    public float BaseEffectRadius => 4.25f;
+    public float EffectiveFreezeDuration => freezeDuration *
+        (augmentStats != null ? augmentStats.QStunDurationMultiplier : 1f);
     public float Damage => damage;
     public AnimationClip CastAnimationClip => castAnimationClip;
     public bool HasValidCastAnimation => castAnimationClip != null;
     public float CastAnimationDuration =>
         Mathf.Max(0.1f, castAnimationDuration);
+    public float EffectiveCastAnimationDuration =>
+        ScaleActionDuration(CastAnimationDuration);
     public float CastEffectNormalizedTime =>
         Mathf.Clamp01(castEffectNormalizedTime);
 
@@ -74,7 +80,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
             locomotion != null &&
             locomotion.TryPlayRoarClipForDuration(
                 castAnimationClip,
-                CastAnimationDuration,
+                EffectiveCastAnimationDuration,
                 out duration);
     }
 
@@ -130,6 +136,16 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
         }
         if (characterHost == null)
             characterHost = GetComponentInParent<PlayerCharacterHost>();
+        if (augmentStats == null)
+            augmentStats = GetComponentInParent<PlayerAugmentStats>() ??
+                FindFirstObjectByType<PlayerAugmentStats>();
+    }
+
+    float ScaleActionDuration(float duration)
+    {
+        return playerController != null
+            ? playerController.ScaleActionDuration(duration)
+            : Mathf.Max(0f, duration);
     }
 
     void Subscribe()
@@ -168,7 +184,10 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
         LastEffect = effect;
         LastSpawnPosition = spawnPosition;
         EffectSpawnCount++;
-        BeginFreezeWave(spawnPosition, effect.EffectRadius);
+        float radiusMultiplier = augmentStats != null
+            ? augmentStats.QStunRadiusMultiplier
+            : 1f;
+        BeginFreezeWave(spawnPosition, effect.EffectRadius * radiusMultiplier);
     }
 
     void BeginFreezeWave(Vector3 origin, float radius)
@@ -189,7 +208,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
 
         float progress = Mathf.Clamp01(
             (Time.time - freezeWaveStartedAt) /
-            Mathf.Max(0.1f, waveTravelDuration));
+            Mathf.Max(0.01f, ScaleActionDuration(waveTravelDuration)));
         float easedProgress = Mathf.SmoothStep(0f, 1f, progress);
         float currentRadius = Mathf.Max(
             previousFreezeWaveRadius,
@@ -231,7 +250,9 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
 
             frozenEnemies.Add(enemy);
             bool stunApplied =
-                enemy.ApplyCrowdControlStun(freezeDuration);
+                enemy.ApplyCrowdControlStun(
+                    EffectiveFreezeDuration,
+                    EnemyCrowdControlMode.Freeze);
 
             bool freezeVisualPlayed = false;
             if (stunApplied)
@@ -244,7 +265,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
                         EnemyDirectionalFreezeVfx>();
                 }
                 freezeVisualPlayed = feedback.Play(
-                    freezeDuration,
+                    EffectiveFreezeDuration,
                     hitOrigin,
                     freezeDirection);
             }
@@ -252,8 +273,11 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
             EnemyHealth health = enemy.Health;
             if (health != null && !health.IsDead && damage > 0f)
             {
+                float outgoingDamage = playerController != null
+                    ? playerController.ScaleOutgoingDamage(damage)
+                    : damage;
                 health.TakeDamage(
-                    damage,
+                    outgoingDamage,
                     new DamageInfo(
                         playerController != null
                             ? playerController.gameObject

@@ -26,6 +26,11 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
     Font uiFont;
     FlowPlaceholderUI placeholderUi;
     WebGLTestPlayerController playerController;
+    PlayerAugmentStats augmentStats;
+    PlayerHealth playerHealth;
+    DarkKnightRoarCombat roarCombat;
+    SorceressIceNovaSkill iceNova;
+    SorceressMeteorSkill meteor;
     bool restorePlaceholder;
     bool restorePlayerInput;
     int selectedIndex;
@@ -131,6 +136,16 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             placeholderUi = FindFirstObjectByType<FlowPlaceholderUI>();
         if (playerController == null)
             playerController = FindFirstObjectByType<WebGLTestPlayerController>();
+        if (augmentStats == null)
+            augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
+        if (playerHealth == null)
+            playerHealth = FindFirstObjectByType<PlayerHealth>();
+        if (roarCombat == null)
+            roarCombat = FindFirstObjectByType<DarkKnightRoarCombat>();
+        if (iceNova == null)
+            iceNova = FindFirstObjectByType<SorceressIceNovaSkill>();
+        if (meteor == null)
+            meteor = FindFirstObjectByType<SorceressMeteorSkill>();
     }
 
     void OnStateChanged(GameState state)
@@ -143,6 +158,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
 
     void Refresh()
     {
+        ResolveDependencies();
         if (selectionRoot == null || runState == null)
             return;
 
@@ -154,6 +170,15 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             cards[index].Bind(
                 definition,
                 runState.GetStack(definition),
+                AugmentValuePreview.Build(
+                    definition,
+                    augmentStats,
+                    playerHealth,
+                    playerController,
+                    roarCombat,
+                    runState.ActiveCharacter,
+                    iceNova,
+                    meteor),
                 OnCardChosen);
         }
 
@@ -410,19 +435,19 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             FontStyle.Normal,
             TextAnchor.UpperCenter,
             new Color(0.78f, 0.72f, 0.68f, 1f),
-            new Vector2(34f, -500f),
-            new Vector2(-34f, -370f));
+            new Vector2(34f, -426f),
+            new Vector2(-34f, -348f));
         Text stack = CreateText(
-            "Stack",
+            "ValuePreview",
             card.transform,
-            "중첩 0 / 5",
-            20,
-            FontStyle.Bold,
+            "효과  100 > 112",
+            18,
+            FontStyle.Normal,
             TextAnchor.MiddleCenter,
             new Color(0.72f, 0.66f, 0.60f, 1f),
-            new Vector2(24f, 28f),
-            new Vector2(-24f, 70f),
-            anchorFromBottom: true);
+            new Vector2(28f, -510f),
+            new Vector2(-28f, -415f));
+        stack.lineSpacing = 0.8f;
         GameObject gaugeObject = new(
             "StackGauge",
             typeof(RectTransform),

@@ -38,6 +38,7 @@ public sealed class CombatHud : MonoBehaviour
     GameObject hudRoot;
     PlayerHealth playerHealth;
     WebGLTestPlayerController playerController;
+    PlayerCharacterHost characterHost;
     PlacedEnemyManager activeEnemyManager;
     Font uiFont;
     bool subscribed;
@@ -54,6 +55,8 @@ public sealed class CombatHud : MonoBehaviour
     Text enemyValue;
     SkillView qSkill;
     SkillView eSkill;
+    SkillView lightAttack;
+    SkillView heavyAttack;
     readonly Dictionary<AugmentCategory, StackView> stackViews = new();
 
     public bool IsVisible => hudRoot != null && hudRoot.activeSelf;
@@ -85,6 +88,7 @@ public sealed class CombatHud : MonoBehaviour
     sealed class StackView
     {
         public SegmentedStackGauge Gauge;
+        public Image Icon;
         public Color CategoryColor;
     }
 
@@ -133,6 +137,8 @@ public sealed class CombatHud : MonoBehaviour
                 FindFirstObjectByType<AugmentRunState>();
         if (playerController == null)
             playerController = FindFirstObjectByType<WebGLTestPlayerController>();
+        if (characterHost == null && playerController != null)
+            characterHost = playerController.GetComponent<PlayerCharacterHost>();
 
         PlayerHealth nextHealth = playerController != null
             ? playerController.GetComponent<PlayerHealth>()
@@ -166,6 +172,8 @@ public sealed class CombatHud : MonoBehaviour
         }
         if (playerHealth != null)
             playerHealth.HealthChanged += OnHealthChanged;
+        if (characterHost != null)
+            characterHost.CharacterSelected += OnCharacterSelected;
     }
 
     void Unsubscribe()
@@ -185,6 +193,8 @@ public sealed class CombatHud : MonoBehaviour
         }
         if (playerHealth != null)
             playerHealth.HealthChanged -= OnHealthChanged;
+        if (characterHost != null)
+            characterHost.CharacterSelected -= OnCharacterSelected;
         subscribed = false;
     }
 
@@ -213,6 +223,12 @@ public sealed class CombatHud : MonoBehaviour
         RefreshStacks();
     }
 
+    void OnCharacterSelected(CharacterDefinition _)
+    {
+        RefreshCharacterArtwork();
+        RefreshStacks();
+    }
+
     void RefreshAll()
     {
         if (hudRoot == null)
@@ -220,6 +236,7 @@ public sealed class CombatHud : MonoBehaviour
 
         hudRoot.SetActive(flow != null && flow.State == GameState.Battle);
         RefreshHealth();
+        RefreshCharacterArtwork();
         RefreshCooldowns();
         RefreshStageAndEnemies();
         RefreshStacks();
@@ -401,7 +418,10 @@ public sealed class CombatHud : MonoBehaviour
         {
             foreach (AugmentDefinition definition in definitions)
             {
-                if (definition != null && definition.Category == category)
+                if (definition != null &&
+                    definition.Category == category &&
+                    definition.IsAvailableFor(
+                        runState != null ? runState.ActiveCharacter : null))
                     maximum += definition.MaxStack;
             }
         }
@@ -643,6 +663,7 @@ public sealed class CombatHud : MonoBehaviour
             stackViews[category] = new StackView
             {
                 Gauge = gauge,
+                Icon = augmentIcon,
                 CategoryColor = GetCategoryColor(category),
             };
         }
@@ -659,9 +680,9 @@ public sealed class CombatHud : MonoBehaviour
             new Vector2(1f, 0f), new Vector2(-30f, 24f),
             new Vector2(392f, 112f));
 
-        BuildCompactActionSlot(dock.transform, "LightAttack", "LMB",
+        lightAttack = BuildCompactActionSlot(dock.transform, "LightAttack", "LMB",
             lightAttackIcon, new Color(0.64f, 0.16f, 0.14f), 32f, false);
-        BuildCompactActionSlot(dock.transform, "HeavyAttack", "RMB",
+        heavyAttack = BuildCompactActionSlot(dock.transform, "HeavyAttack", "RMB",
             heavyAttackIcon, new Color(0.72f, 0.47f, 0.18f), 116f, false);
         qSkill = BuildCompactActionSlot(dock.transform, "QSkill", "Q",
             qSkillIcon, new Color(0.46f, 0.2f, 0.62f), 205f, true, -1f);
@@ -707,7 +728,13 @@ public sealed class CombatHud : MonoBehaviour
         Stretch(keyText.rectTransform);
 
         if (!hasCooldown)
-            return null;
+        {
+            return new SkillView
+            {
+                Icon = icon,
+                Key = keyText,
+            };
+        }
 
         Image cooldown = CreateIcon(
             "Cooldown", slot.transform, iconSprite,
@@ -1052,6 +1079,25 @@ public sealed class CombatHud : MonoBehaviour
 
     Sprite GetAugmentIcon(AugmentCategory category)
     {
+        CharacterDefinition character = runState != null
+            ? runState.ActiveCharacter
+            : characterHost != null ? characterHost.ActiveCharacter : null;
+        if (character != null)
+        {
+            if (category == AugmentCategory.Damage &&
+                character.DamageAugmentIcon != null)
+                return character.DamageAugmentIcon;
+            if (category == AugmentCategory.Agility &&
+                character.AgilityAugmentIcon != null)
+                return character.AgilityAugmentIcon;
+            if (category == AugmentCategory.QSkill &&
+                character.QSkillIcon != null)
+                return character.QSkillIcon;
+            if (category == AugmentCategory.ESkill &&
+                character.ESkillIcon != null)
+                return character.ESkillIcon;
+        }
+
         return category switch
         {
             AugmentCategory.Vitality => vitalityIcon,
@@ -1062,6 +1108,30 @@ public sealed class CombatHud : MonoBehaviour
             AugmentCategory.ESkill => eAugmentIcon,
             _ => null,
         };
+    }
+
+    void RefreshCharacterArtwork()
+    {
+        CharacterDefinition character = characterHost != null
+            ? characterHost.ActiveCharacter
+            : runState != null ? runState.ActiveCharacter : null;
+        if (character == null)
+            return;
+
+        if (lightAttack?.Icon != null && character.LightAttackIcon != null)
+            lightAttack.Icon.sprite = character.LightAttackIcon;
+        if (heavyAttack?.Icon != null && character.HeavyAttackIcon != null)
+            heavyAttack.Icon.sprite = character.HeavyAttackIcon;
+        if (qSkill?.Icon != null && character.QSkillIcon != null)
+            qSkill.Icon.sprite = character.QSkillIcon;
+        if (eSkill?.Icon != null && character.ESkillIcon != null)
+            eSkill.Icon.sprite = character.ESkillIcon;
+
+        foreach (KeyValuePair<AugmentCategory, StackView> pair in stackViews)
+        {
+            if (pair.Value.Icon != null)
+                pair.Value.Icon.sprite = GetAugmentIcon(pair.Key);
+        }
     }
 
     static Color GetCategoryColor(AugmentCategory category)

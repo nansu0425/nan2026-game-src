@@ -24,6 +24,14 @@ public sealed class CharacterDefinition : ScriptableObject
     [SerializeField] Vector3 visualLocalEulerAngles;
     [SerializeField] Vector3 visualLocalScale = Vector3.one;
 
+    [Header("Combat UI")]
+    [SerializeField] Sprite lightAttackIcon;
+    [SerializeField] Sprite heavyAttackIcon;
+    [SerializeField] Sprite qSkillIcon;
+    [SerializeField] Sprite eSkillIcon;
+    [SerializeField] Sprite damageAugmentIcon;
+    [SerializeField] Sprite agilityAugmentIcon;
+
     public PlayerCharacterId Id => id;
     public string DisplayName =>
         string.IsNullOrWhiteSpace(displayName)
@@ -40,5 +48,11 @@ public sealed class CharacterDefinition : ScriptableObject
         visualLocalScale.sqrMagnitude > 0.0001f
             ? visualLocalScale
             : Vector3.one;
+    public Sprite LightAttackIcon => lightAttackIcon;
+    public Sprite HeavyAttackIcon => heavyAttackIcon;
+    public Sprite QSkillIcon => qSkillIcon;
+    public Sprite ESkillIcon => eSkillIcon;
+    public Sprite DamageAugmentIcon => damageAugmentIcon;
+    public Sprite AgilityAugmentIcon => agilityAugmentIcon;
     public bool IsSelectable => implemented && visualPrefab != null;
 }

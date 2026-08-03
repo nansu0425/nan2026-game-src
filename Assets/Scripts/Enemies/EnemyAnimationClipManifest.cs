@@ -25,7 +25,7 @@ using UnityEngine;
 /// </summary>
 public sealed class EnemyAnimationClipManifest : MonoBehaviour
 {
-    [Tooltip("Attack 트리거로 재생되는 클립. 타격 지연·재생 배율 계산의 기준이 된다")]
+    [Tooltip("Attack 트리거로 재생되는 클립. 재생 배율 계산의 기준이 된다")]
     [SerializeField] string attackClipName;
 
     [Tooltip("피격 변형. 순서가 곧 DamageVariant 값이다")]
