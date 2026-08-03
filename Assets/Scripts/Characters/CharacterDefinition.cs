@@ -24,6 +24,13 @@ public sealed class CharacterDefinition : ScriptableObject
     [SerializeField] Vector3 visualLocalEulerAngles;
     [SerializeField] Vector3 visualLocalScale = Vector3.one;
 
+    [Header("Selection UI")]
+    [SerializeField] Sprite selectionPortrait;
+    [SerializeField, Range(1, 3)] int attackRating = 2;
+    [SerializeField, Range(1, 3)] int mobilityRating = 2;
+    [SerializeField, Range(1, 3)] int rangeRating = 2;
+    [SerializeField, Range(1, 3)] int controlRating = 2;
+
     [Header("Combat UI")]
     [SerializeField] Sprite lightAttackIcon;
     [SerializeField] Sprite heavyAttackIcon;
@@ -48,6 +55,11 @@ public sealed class CharacterDefinition : ScriptableObject
         visualLocalScale.sqrMagnitude > 0.0001f
             ? visualLocalScale
             : Vector3.one;
+    public Sprite SelectionPortrait => selectionPortrait;
+    public int AttackRating => Mathf.Clamp(attackRating, 1, 3);
+    public int MobilityRating => Mathf.Clamp(mobilityRating, 1, 3);
+    public int RangeRating => Mathf.Clamp(rangeRating, 1, 3);
+    public int ControlRating => Mathf.Clamp(controlRating, 1, 3);
     public Sprite LightAttackIcon => lightAttackIcon;
     public Sprite HeavyAttackIcon => heavyAttackIcon;
     public Sprite QSkillIcon => qSkillIcon;
