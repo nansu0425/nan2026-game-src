@@ -72,7 +72,8 @@ public static class CharacterSelectionSetup
             "Character_Warrior.asset",
             PlayerCharacterId.Warrior,
             "기사",
-            "대검 공격과 핏빛 힘으로 지면을 뒤흔드는 전사입니다.",
+            "장검",
+            "검 공격과 핏빛 힘으로 지면을 뒤흔드는 전사입니다.",
             new Color(0.9f, 0.16f, 0.08f, 1f),
             true,
             warriorVisualPrefab,
@@ -81,7 +82,8 @@ public static class CharacterSelectionSetup
             "Character_Sorceress.asset",
             PlayerCharacterId.Sorceress,
             "마법사",
-            "원소 투사체와 연쇄 주문으로 전장을 장악합니다.",
+            "원소 마법",
+            "원거리 원소 마법 주문으로 전장을 장악합니다.",
             new Color(0.48f, 0.38f, 1f, 1f),
             true,
             sorceressVisualPrefab,
@@ -90,6 +92,7 @@ public static class CharacterSelectionSetup
             "Character_Ranger.asset",
             PlayerCharacterId.Ranger,
             "레인저",
+            "활",
             "빠른 원거리 공격과 정밀 사격으로 적의 접근을 막습니다.",
             new Color(0.2f, 0.78f, 0.35f, 1f),
             false,
@@ -99,7 +102,8 @@ public static class CharacterSelectionSetup
             "Character_Monk.asset",
             PlayerCharacterId.Monk,
             "수도승",
-            "빠른 연계 공격과 원소 표식, 공명 타격을 사용합니다.",
+            "장봉",
+            "빠른 연계 공격과 기동성으로 전장을 휘어잡습니다.",
             new Color(0.18f, 0.78f, 0.94f, 1f),
             true,
             monkVisualPrefab,
@@ -214,6 +218,7 @@ public static class CharacterSelectionSetup
         string fileName,
         PlayerCharacterId id,
         string displayName,
+        string archetypeLabel,
         string description,
         Color themeColor,
         bool implemented,
@@ -233,6 +238,8 @@ public static class CharacterSelectionSetup
         SerializedObject serialized = new(definition);
         serialized.FindProperty("id").enumValueIndex = (int)id;
         serialized.FindProperty("displayName").stringValue = displayName;
+        serialized.FindProperty("archetypeLabel").stringValue =
+            archetypeLabel;
         serialized.FindProperty("description").stringValue = description;
         serialized.FindProperty("themeColor").colorValue = themeColor;
         serialized.FindProperty("implemented").boolValue = implemented;
