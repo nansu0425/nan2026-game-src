@@ -106,7 +106,8 @@ public sealed class CombatArcDebugRenderer : MonoBehaviour
     public void ShowSweepTrail(
         IReadOnlyList<Vector3> baseSamples,
         IReadOnlyList<Vector3> tipSamples,
-        Color color)
+        Color color,
+        float lineWidth = 0.045f)
     {
 #if UNITY_EDITOR
         EnsureRenderer();
@@ -120,6 +121,7 @@ public sealed class CombatArcDebugRenderer : MonoBehaviour
         }
 
         int sampleCount = baseSamples.Count;
+        lineRenderer.widthMultiplier = Mathf.Max(0.005f, lineWidth);
         lineRenderer.positionCount = sampleCount * 2 + 1;
         lineRenderer.startColor = color;
         lineRenderer.endColor = color;

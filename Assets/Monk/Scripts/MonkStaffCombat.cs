@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Applies Monk melee damage along the staff's animated path. The hit shape is
-/// derived from the authored staff mesh, so it continues to follow the weapon
-/// when a different Monk attack clip is assigned.
+/// Applies Monk melee damage along a virtual staff driven by the animated hand
+/// positions. The visible staff is aligned to that virtual segment during the
+/// primary attack, but its authored local transform is restored afterwards.
 /// </summary>
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(610)]
@@ -35,22 +35,44 @@ public sealed class MonkStaffCombat : MonoBehaviour
     };
     [SerializeField] float[] damage = { 14f, 22f, 18f, 16f };
 
-    [Header("Staff sweep")]
+    [Header("Hand-driven primary sweep")]
+    [SerializeField] string leftHandObjectName = "mixamorig:LeftHand";
+    [SerializeField] string rightHandObjectName = "mixamorig:RightHand";
+    [SerializeField, Min(0.1f)] float virtualStaffLength = 2f;
+
+    [Header("Visual staff and fallback sweep")]
     [SerializeField] string staffObjectName = "MonkStaff";
     [SerializeField, Range(0.5f, 1f)] float usableStaffLength = 0.9f;
-    [SerializeField, Min(0.01f)] float hitRadius = 0.13f;
+    [SerializeField, Min(0.01f)] float hitRadius = 0.26f;
     [SerializeField, Min(0.01f)] float maximumSweepStep = 0.08f;
 
     [Header("Targeting")]
     [SerializeField] LayerMask targetLayers = 1 << 8;
 
+    [Header("PIE debug")]
+    [SerializeField] bool showAttackHitboxes;
+    [SerializeField] Color firstHitDebugColor =
+        new(0.1f, 0.8f, 1f, 1f);
+    [SerializeField] Color secondHitDebugColor =
+        new(1f, 0.32f, 0.08f, 1f);
+
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
     readonly HashSet<EnemyHealth> hitEnemies = new();
+    readonly List<Vector3> debugBaseSamples = new();
+    readonly List<Vector3> debugTipSamples = new();
 
     MannyMarkerSyncedLocomotion attackSource;
     WebGLTestPlayerController playerController;
+    Transform leftHand;
+    Transform rightHand;
     Transform staff;
     MeshFilter staffMeshFilter;
+    CombatArcDebugRenderer debugRenderer;
+    Vector3 staffRestLocalPosition;
+    Quaternion staffRestLocalRotation;
+    Vector3 staffRestLocalScale;
+    bool staffRestCaptured;
+    bool staffVisualOverridden;
     int previousAttackIndex = -1;
     int activeHitWindow = -1;
     float previousAttackSourceTime;
@@ -123,7 +145,6 @@ public sealed class MonkStaffCombat : MonoBehaviour
         ResolveDependencies();
         if (attackSource == null ||
             playerController == null ||
-            !ResolveStaff() ||
             !attackSource.IsAttacking)
         {
             EndAttack();
@@ -131,6 +152,18 @@ public sealed class MonkStaffCombat : MonoBehaviour
         }
 
         int attackIndex = attackSource.CurrentAttackIndex;
+        bool isPrimaryAttack = attackIndex == PrimaryAttackIndex;
+        if (!isPrimaryAttack)
+            RestoreVisualStaff();
+
+        Vector3 currentBase;
+        Vector3 currentTip;
+        bool hasCurrentSegment = isPrimaryAttack
+            ? TryGetHandDrivenStaffSegment(
+                alignVisualStaff: true,
+                out currentBase,
+                out currentTip)
+            : TryGetStaffSegment(out currentBase, out currentTip);
         float normalizedTime = attackSource.AttackNormalizedTime;
         float sourceTime = attackSource.CurrentAttackSourceTime;
         bool restarted =
@@ -143,6 +176,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
             activeHitWindow = -1;
             hitEnemies.Clear();
             hasPreviousStaffPose = false;
+            ClearDebugSweepTrail();
         }
 
         int hitWindow = GetHitWindow(
@@ -154,15 +188,16 @@ public sealed class MonkStaffCombat : MonoBehaviour
             activeHitWindow = hitWindow;
             hitEnemies.Clear();
             hasPreviousStaffPose = false;
+            ClearDebugSweepTrail();
         }
 
         if (hitWindow < 0)
         {
             hasPreviousStaffPose = false;
+            ClearDebugSweepTrail();
+            HideDebugSweep();
         }
-        else if (TryGetStaffSegment(
-                     out Vector3 currentBase,
-                     out Vector3 currentTip))
+        else if (hasCurrentSegment)
         {
             ApplySweep(
                 hasPreviousStaffPose ? previousStaffBase : currentBase,
@@ -173,6 +208,11 @@ public sealed class MonkStaffCombat : MonoBehaviour
             previousStaffBase = currentBase;
             previousStaffTip = currentTip;
             hasPreviousStaffPose = true;
+            AddDebugSweepSample(currentBase, currentTip);
+            ShowDebugSweep(
+                hitWindow == 0
+                    ? firstHitDebugColor
+                    : secondHitDebugColor);
         }
 
         wasAttacking = true;
@@ -185,6 +225,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
 
     void OnValidate()
     {
+        virtualStaffLength = Mathf.Max(0.1f, virtualStaffLength);
         usableStaffLength = Mathf.Clamp(usableStaffLength, 0.5f, 1f);
         hitRadius = Mathf.Max(0.01f, hitRadius);
         maximumSweepStep = Mathf.Max(0.01f, maximumSweepStep);
@@ -208,7 +249,15 @@ public sealed class MonkStaffCombat : MonoBehaviour
         attackSource ??= GetComponent<MannyMarkerSyncedLocomotion>();
         playerController ??=
             GetComponentInParent<WebGLTestPlayerController>();
+        ResolveHands();
         ResolveStaff();
+    }
+
+    bool ResolveHands()
+    {
+        leftHand ??= FindDescendantByName(transform, leftHandObjectName);
+        rightHand ??= FindDescendantByName(transform, rightHandObjectName);
+        return leftHand != null && rightHand != null;
     }
 
     bool ResolveStaff()
@@ -221,7 +270,40 @@ public sealed class MonkStaffCombat : MonoBehaviour
             return false;
 
         staffMeshFilter = staff.GetComponentInChildren<MeshFilter>(true);
-        return staffMeshFilter != null && staffMeshFilter.sharedMesh != null;
+        bool resolved =
+            staffMeshFilter != null && staffMeshFilter.sharedMesh != null;
+        if (resolved && !staffRestCaptured)
+            CaptureVisualStaffRest();
+        return resolved;
+    }
+
+    bool TryGetHandDrivenStaffSegment(
+        bool alignVisualStaff,
+        out Vector3 staffBase,
+        out Vector3 staffTip)
+    {
+        staffBase = Vector3.zero;
+        staffTip = Vector3.zero;
+        if (!ResolveHands())
+            return false;
+
+        Vector3 handAxis = rightHand.position - leftHand.position;
+        if (!IsFinite(handAxis) || handAxis.sqrMagnitude <= 0.0001f)
+            return false;
+
+        handAxis.Normalize();
+        Vector3 centre = (leftHand.position + rightHand.position) * 0.5f;
+        float halfLength = Mathf.Max(0.1f, virtualStaffLength) * 0.5f;
+        staffBase = centre - handAxis * halfLength;
+        staffTip = centre + handAxis * halfLength;
+
+        if (alignVisualStaff)
+            AlignVisualStaff(centre, handAxis);
+
+        return
+            IsFinite(staffBase) &&
+            IsFinite(staffTip) &&
+            Vector3.Distance(staffBase, staffTip) > 0.1f;
     }
 
     bool TryGetStaffSegment(out Vector3 staffBase, out Vector3 staffTip)
@@ -231,27 +313,12 @@ public sealed class MonkStaffCombat : MonoBehaviour
         if (!ResolveStaff())
             return false;
 
-        Bounds bounds = staffMeshFilter.sharedMesh.bounds;
-        Vector3 extents = bounds.extents;
-        int longestAxis =
-            extents.x >= extents.y && extents.x >= extents.z
-                ? 0
-                : extents.y >= extents.z
-                    ? 1
-                    : 2;
-        Vector3 axis = longestAxis switch
-        {
-            0 => Vector3.right,
-            1 => Vector3.up,
-            _ => Vector3.forward,
-        };
+        GetStaffMeshGeometry(
+            out Bounds bounds,
+            out Vector3 axis,
+            out float meshHalfLength);
         float halfLength = Mathf.Max(
-            longestAxis switch
-            {
-                0 => extents.x,
-                1 => extents.y,
-                _ => extents.z,
-            } * usableStaffLength,
+            meshHalfLength * usableStaffLength,
             0.1f);
 
         staffBase = staffMeshFilter.transform.TransformPoint(
@@ -262,6 +329,80 @@ public sealed class MonkStaffCombat : MonoBehaviour
             IsFinite(staffBase) &&
             IsFinite(staffTip) &&
             Vector3.Distance(staffBase, staffTip) > 0.1f;
+    }
+
+    void AlignVisualStaff(Vector3 centre, Vector3 handAxis)
+    {
+        if (!ResolveStaff() || handAxis.sqrMagnitude <= 0.0001f)
+            return;
+
+        GetStaffMeshGeometry(
+            out Bounds bounds,
+            out Vector3 meshAxisLocal,
+            out _);
+        Vector3 currentAxis = staffMeshFilter.transform
+            .TransformDirection(meshAxisLocal)
+            .normalized;
+        Vector3 targetAxis = handAxis.normalized;
+        if (Vector3.Dot(currentAxis, targetAxis) < 0f)
+            targetAxis = -targetAxis;
+
+        staff.rotation =
+            Quaternion.FromToRotation(currentAxis, targetAxis) *
+            staff.rotation;
+        Vector3 currentCentre =
+            staffMeshFilter.transform.TransformPoint(bounds.center);
+        staff.position += centre - currentCentre;
+        staffVisualOverridden = true;
+    }
+
+    void CaptureVisualStaffRest()
+    {
+        if (staff == null)
+            return;
+
+        staffRestLocalPosition = staff.localPosition;
+        staffRestLocalRotation = staff.localRotation;
+        staffRestLocalScale = staff.localScale;
+        staffRestCaptured = true;
+    }
+
+    void RestoreVisualStaff()
+    {
+        if (!staffVisualOverridden || !staffRestCaptured || staff == null)
+            return;
+
+        staff.localPosition = staffRestLocalPosition;
+        staff.localRotation = staffRestLocalRotation;
+        staff.localScale = staffRestLocalScale;
+        staffVisualOverridden = false;
+    }
+
+    void GetStaffMeshGeometry(
+        out Bounds bounds,
+        out Vector3 axis,
+        out float halfLength)
+    {
+        bounds = staffMeshFilter.sharedMesh.bounds;
+        Vector3 extents = bounds.extents;
+        int longestAxis =
+            extents.x >= extents.y && extents.x >= extents.z
+                ? 0
+                : extents.y >= extents.z
+                    ? 1
+                    : 2;
+        axis = longestAxis switch
+        {
+            0 => Vector3.right,
+            1 => Vector3.up,
+            _ => Vector3.forward,
+        };
+        halfLength = longestAxis switch
+        {
+            0 => extents.x,
+            1 => extents.y,
+            _ => extents.z,
+        };
     }
 
     int GetHitWindow(
@@ -390,6 +531,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
 
     void EndAttack()
     {
+        RestoreVisualStaff();
         wasAttacking = false;
         previousAttackIndex = -1;
         activeHitWindow = -1;
@@ -397,6 +539,56 @@ public sealed class MonkStaffCombat : MonoBehaviour
         previousNormalizedTime = 0f;
         hasPreviousStaffPose = false;
         hitEnemies.Clear();
+        ClearDebugSweepTrail();
+        HideDebugSweep();
+    }
+
+    void ShowDebugSweep(Color color)
+    {
+#if UNITY_EDITOR
+        if (!showAttackHitboxes)
+        {
+            HideDebugSweep();
+            return;
+        }
+
+        if (debugRenderer == null)
+        {
+            debugRenderer = CombatArcDebugRenderer.Create(
+                transform,
+                "MonkAttackHitboxDebug");
+        }
+
+        debugRenderer.ShowSweepTrail(
+            debugBaseSamples,
+            debugTipSamples,
+            color,
+            hitRadius * 2f);
+#endif
+    }
+
+    void AddDebugSweepSample(Vector3 staffBase, Vector3 staffTip)
+    {
+        const int maximumDebugSamples = 48;
+        if (debugBaseSamples.Count >= maximumDebugSamples)
+        {
+            debugBaseSamples.RemoveAt(0);
+            debugTipSamples.RemoveAt(0);
+        }
+
+        debugBaseSamples.Add(staffBase);
+        debugTipSamples.Add(staffTip);
+    }
+
+    void ClearDebugSweepTrail()
+    {
+        debugBaseSamples.Clear();
+        debugTipSamples.Clear();
+    }
+
+    void HideDebugSweep()
+    {
+        debugRenderer?.Hide();
     }
 
     static Transform FindDescendantByName(Transform root, string objectName)
