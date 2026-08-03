@@ -127,9 +127,7 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
 
         float attackNormalized =
             attackSource.AttackNormalizedTime;
-        float attackElapsed =
-            attackNormalized *
-            attackSource.CurrentAttackDuration;
+        float attackElapsed = attackSource.CurrentAttackSourceTime;
         if (!wasSupportedAttack ||
             attackIndex != previousAttackIndex ||
             attackElapsed + 0.0001f < previousAttackElapsed)
@@ -180,6 +178,7 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
                     : hitWindow == 0
                         ? firstHitDamage
                         : secondHitDamage;
+            damage = playerController.ScaleOutgoingDamage(damage);
 
             if (hasPreviousBladePose)
             {

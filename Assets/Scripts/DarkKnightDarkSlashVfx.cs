@@ -143,8 +143,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             : 0f;
     public float CurrentAttackElapsedTime =>
         attackSource != null
-            ? attackSource.AttackNormalizedTime *
-              attackSource.CurrentAttackDuration
+            ? attackSource.CurrentAttackSourceTime
             : 0f;
     public float SlashTrailStartTime => FirstSlashStartTime;
     public float SlashTrailDuration =>
@@ -259,9 +258,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             primaryAttack || qAttack;
         float normalizedTime =
             attackSource.AttackNormalizedTime;
-        float attackElapsedTime =
-            normalizedTime *
-            attackSource.CurrentAttackDuration;
+        float attackElapsedTime = attackSource.CurrentAttackSourceTime;
         bool attackRestarted =
             supportedAttack &&
             (!wasAttacking ||
@@ -562,14 +559,14 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         qSlashStartNormalized *
         Mathf.Max(
             attackSource != null
-                ? attackSource.CurrentAttackDuration
+                ? attackSource.CurrentAttackSourceDuration
                 : 0f,
             0.01f);
     float QSlashEndTime =>
         qSlashEndNormalized *
         Mathf.Max(
             attackSource != null
-                ? attackSource.CurrentAttackDuration
+                ? attackSource.CurrentAttackSourceDuration
                 : 0f,
             0.01f);
     bool IsInsideSlashWindow(int attackIndex, float attackTime)

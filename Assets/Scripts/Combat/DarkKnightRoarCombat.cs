@@ -24,6 +24,7 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
 
     DarkKnightRoarVfx roarVfx;
     DarkKnightGroundScorchVfx groundScorchVfx;
+    PlayerAugmentStats augmentStats;
     bool subscribed;
     bool waveActive;
     float waveStartedAt;
@@ -38,7 +39,9 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
     public int HitCount => hitCount;
     public float CurrentRadius => previousRadius;
     public float LastHitWaveRadius => lastHitWaveRadius;
-    public float StunDuration => stunDuration;
+    public float StunDuration =>
+        stunDuration *
+        (augmentStats != null ? augmentStats.QStunDurationMultiplier : 1f);
     public float MaximumRadius =>
         (groundScorchVfx != null
             ? groundScorchVfx.RoarImpactDistortionMaximumRadius
@@ -94,6 +97,8 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
                 GetComponent<DarkKnightGroundScorchVfx>() ??
                 GetComponentInParent<DarkKnightGroundScorchVfx>();
         }
+        if (augmentStats == null)
+            augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
     }
 
     void Subscribe()
@@ -211,14 +216,14 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
                 continue;
 
             hitEnemies.Add(enemy);
-            if (!enemy.ApplyCrowdControlStun(stunDuration))
+            if (!enemy.ApplyCrowdControlStun(StunDuration))
                 continue;
 
             EnemyRoarStunVfx feedback =
                 enemy.GetComponent<EnemyRoarStunVfx>();
             if (feedback == null)
                 feedback = enemy.gameObject.AddComponent<EnemyRoarStunVfx>();
-            feedback.Play(stunDuration, waveOrigin);
+            feedback.Play(StunDuration, waveOrigin);
 
             hitCount++;
             lastHitWaveRadius = toRadius;
