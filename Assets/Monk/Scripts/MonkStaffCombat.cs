@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -10,7 +11,19 @@ using UnityEngine;
 [DefaultExecutionOrder(610)]
 public sealed class MonkStaffCombat : MonoBehaviour
 {
+    const int PrimaryAttackIndex = 0;
     const int HitBufferSize = 32;
+
+    [Header("Primary attack animation frames")]
+    [SerializeField, Min(1f)] float attackFrameRate = 60f;
+    [SerializeField, Min(0)] int firstHitStartFrame = 11;
+    [SerializeField, Min(1)] int firstHitEndFrame = 26;
+    [SerializeField, Min(0)] int secondHitStartFrame = 31;
+    [SerializeField, Min(1)] int secondHitEndFrame = 46;
+
+    [Header("Primary attack per-hit damage")]
+    [SerializeField, Min(0f)] float firstHitDamage = 14f;
+    [SerializeField, Min(0f)] float secondHitDamage = 14f;
 
     [Header("Attack windows (normalized)")]
     [SerializeField] Vector2[] hitWindows =
@@ -18,8 +31,9 @@ public sealed class MonkStaffCombat : MonoBehaviour
         new(0.12f, 0.68f),
         new(0.22f, 0.72f),
         new(0.2f, 0.7f),
+        new(0.32f, 0.88f),
     };
-    [SerializeField] float[] damage = { 14f, 22f, 18f };
+    [SerializeField] float[] damage = { 14f, 22f, 18f, 16f };
 
     [Header("Staff sweep")]
     [SerializeField] string staffObjectName = "MonkStaff";
@@ -38,6 +52,8 @@ public sealed class MonkStaffCombat : MonoBehaviour
     Transform staff;
     MeshFilter staffMeshFilter;
     int previousAttackIndex = -1;
+    int activeHitWindow = -1;
+    float previousAttackSourceTime;
     float previousNormalizedTime;
     bool wasAttacking;
     bool hasPreviousStaffPose;
@@ -46,6 +62,59 @@ public sealed class MonkStaffCombat : MonoBehaviour
 
     public int HitCount { get; private set; }
     public bool HasStaff => ResolveStaff();
+    public int AttackProfileCount => Mathf.Min(
+        hitWindows?.Length ?? 0,
+        damage?.Length ?? 0);
+    public float PrimaryAttackFrameRate =>
+        Mathf.Max(attackFrameRate, 1f);
+    public Vector2Int FirstHitFrames =>
+        new(firstHitStartFrame, firstHitEndFrame);
+    public Vector2Int SecondHitFrames =>
+        new(secondHitStartFrame, secondHitEndFrame);
+    public float FirstHitDamage => Mathf.Max(0f, firstHitDamage);
+    public float SecondHitDamage => Mathf.Max(0f, secondHitDamage);
+
+    public void ConfigurePrimaryAttackHitFrames(
+        float frameRate,
+        Vector2Int firstHitFrames,
+        Vector2Int secondHitFrames,
+        float firstDamage,
+        float secondDamage)
+    {
+        attackFrameRate = Mathf.Max(1f, frameRate);
+        firstHitStartFrame = Mathf.Max(0, firstHitFrames.x);
+        firstHitEndFrame = Mathf.Max(
+            firstHitStartFrame + 1,
+            firstHitFrames.y);
+        secondHitStartFrame = Mathf.Max(
+            firstHitEndFrame + 1,
+            secondHitFrames.x);
+        secondHitEndFrame = Mathf.Max(
+            secondHitStartFrame + 1,
+            secondHitFrames.y);
+        firstHitDamage = Mathf.Max(0f, firstDamage);
+        secondHitDamage = Mathf.Max(0f, secondDamage);
+    }
+
+    public void ConfigureBasicAttackFollowUp(
+        Vector2 hitWindow,
+        float hitDamage)
+    {
+        int index = MannyMarkerSyncedLocomotion.BasicAttackFollowUpIndex;
+        if (hitWindows == null)
+            hitWindows = Array.Empty<Vector2>();
+        if (damage == null)
+            damage = Array.Empty<float>();
+        if (hitWindows.Length <= index)
+            Array.Resize(ref hitWindows, index + 1);
+        if (damage.Length <= index)
+            Array.Resize(ref damage, index + 1);
+
+        hitWindows[index] = new Vector2(
+            Mathf.Clamp01(hitWindow.x),
+            Mathf.Clamp01(hitWindow.y));
+        damage[index] = Mathf.Max(0f, hitDamage);
+    }
 
     void Awake() => ResolveDependencies();
 
@@ -63,17 +132,31 @@ public sealed class MonkStaffCombat : MonoBehaviour
 
         int attackIndex = attackSource.CurrentAttackIndex;
         float normalizedTime = attackSource.AttackNormalizedTime;
+        float sourceTime = attackSource.CurrentAttackSourceTime;
         bool restarted =
             !wasAttacking ||
             attackIndex != previousAttackIndex ||
+            sourceTime + 0.0001f < previousAttackSourceTime ||
             normalizedTime + 0.0001f < previousNormalizedTime;
         if (restarted)
         {
+            activeHitWindow = -1;
             hitEnemies.Clear();
             hasPreviousStaffPose = false;
         }
 
-        if (!IsInsideHitWindow(attackIndex, normalizedTime))
+        int hitWindow = GetHitWindow(
+            attackIndex,
+            sourceTime,
+            normalizedTime);
+        if (hitWindow != activeHitWindow)
+        {
+            activeHitWindow = hitWindow;
+            hitEnemies.Clear();
+            hasPreviousStaffPose = false;
+        }
+
+        if (hitWindow < 0)
         {
             hasPreviousStaffPose = false;
         }
@@ -86,7 +169,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
                 hasPreviousStaffPose ? previousStaffTip : currentTip,
                 currentBase,
                 currentTip,
-                DamageFor(attackIndex));
+                DamageFor(attackIndex, hitWindow));
             previousStaffBase = currentBase;
             previousStaffTip = currentTip;
             hasPreviousStaffPose = true;
@@ -94,6 +177,7 @@ public sealed class MonkStaffCombat : MonoBehaviour
 
         wasAttacking = true;
         previousAttackIndex = attackIndex;
+        previousAttackSourceTime = sourceTime;
         previousNormalizedTime = normalizedTime;
     }
 
@@ -104,6 +188,19 @@ public sealed class MonkStaffCombat : MonoBehaviour
         usableStaffLength = Mathf.Clamp(usableStaffLength, 0.5f, 1f);
         hitRadius = Mathf.Max(0.01f, hitRadius);
         maximumSweepStep = Mathf.Max(0.01f, maximumSweepStep);
+        attackFrameRate = Mathf.Max(1f, attackFrameRate);
+        firstHitStartFrame = Mathf.Max(0, firstHitStartFrame);
+        firstHitEndFrame = Mathf.Max(
+            firstHitStartFrame + 1,
+            firstHitEndFrame);
+        secondHitStartFrame = Mathf.Max(
+            firstHitEndFrame + 1,
+            secondHitStartFrame);
+        secondHitEndFrame = Mathf.Max(
+            secondHitStartFrame + 1,
+            secondHitEndFrame);
+        firstHitDamage = Mathf.Max(0f, firstHitDamage);
+        secondHitDamage = Mathf.Max(0f, secondHitDamage);
     }
 
     void ResolveDependencies()
@@ -167,22 +264,49 @@ public sealed class MonkStaffCombat : MonoBehaviour
             Vector3.Distance(staffBase, staffTip) > 0.1f;
     }
 
-    bool IsInsideHitWindow(int attackIndex, float normalizedTime)
+    int GetHitWindow(
+        int attackIndex,
+        float sourceTime,
+        float normalizedTime)
     {
+        if (attackIndex == PrimaryAttackIndex)
+        {
+            float frame = sourceTime * PrimaryAttackFrameRate;
+            if (frame >= firstHitStartFrame && frame <= firstHitEndFrame)
+                return 0;
+            if (frame >= secondHitStartFrame && frame <= secondHitEndFrame)
+                return 1;
+            return -1;
+        }
+
         if (hitWindows == null ||
             attackIndex < 0 ||
             attackIndex >= hitWindows.Length)
         {
-            return false;
+            return -1;
         }
 
         Vector2 window = hitWindows[attackIndex];
         return normalizedTime >= Mathf.Clamp01(window.x) &&
-               normalizedTime <= Mathf.Clamp01(window.y);
+               normalizedTime <= Mathf.Clamp01(window.y)
+            ? 0
+            : -1;
     }
 
-    float DamageFor(int attackIndex)
+    float DamageFor(int attackIndex, int hitWindow)
     {
+        if (attackIndex == PrimaryAttackIndex)
+        {
+            float baseDamage = hitWindow == 0
+                ? FirstHitDamage
+                : hitWindow == 1
+                    ? SecondHitDamage
+                    : 0f;
+            return playerController != null
+                ? playerController.ScaleOutgoingDamage(baseDamage)
+                : baseDamage;
+        }
+
         if (damage == null ||
             attackIndex < 0 ||
             attackIndex >= damage.Length)
@@ -190,7 +314,10 @@ public sealed class MonkStaffCombat : MonoBehaviour
             return 0f;
         }
 
-        return Mathf.Max(0f, damage[attackIndex]);
+        float fallbackDamage = Mathf.Max(0f, damage[attackIndex]);
+        return playerController != null
+            ? playerController.ScaleOutgoingDamage(fallbackDamage)
+            : fallbackDamage;
     }
 
     void ApplySweep(
@@ -265,6 +392,8 @@ public sealed class MonkStaffCombat : MonoBehaviour
     {
         wasAttacking = false;
         previousAttackIndex = -1;
+        activeHitWindow = -1;
+        previousAttackSourceTime = 0f;
         previousNormalizedTime = 0f;
         hasPreviousStaffPose = false;
         hitEnemies.Clear();

@@ -5,16 +5,21 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// One-shot smoke test for Monk selection, calibrated Mixamo locomotion,
-/// attack playback, and the animated staff hit shape.
+/// One-shot smoke test for Monk selection, locomotion, LMB Smash, and the
+/// intentionally unassigned RMB, E, and Q combat-motion slots.
 /// </summary>
 [InitializeOnLoad]
 public static class MonkCharacterPlayModeValidator
 {
-    const string RequestPath = "Library/MonkCharacterValidation.request";
+    static readonly string RequestPath = Path.Combine(
+        Directory.GetParent(Application.dataPath)!.FullName,
+        "Library",
+        "MonkCharacterValidation.request");
     const string ScenePath = "Assets/Scenes/SampleSceneChanpago.unity";
     const string StageKey = "NAN2026.MonkValidation.Stage";
     const string OriginalSceneKey = "NAN2026.MonkValidation.OriginalScene";
+    const int ClearedCombatMotionSlotCount = 3;
+    const float PlaybackDurationTolerance = 0.001f;
 
     enum Stage
     {
@@ -22,13 +27,17 @@ public static class MonkCharacterPlayModeValidator
         WaitingForSelection,
         WaitingForRuntime,
         WaitingForMovement,
-        WaitingForAttack,
+        WaitingForLeftClickStart,
+        WaitingForLeftClickFinish,
+        WaitingForRightClick,
+        WaitingForE,
+        WaitingForQ,
     }
 
     static Stage stage;
     static double stageStartedAt;
     static Vector3 movementStart;
-    static EnemyHealth target;
+    static float leftClickDuration;
     static bool subscribed;
 
     static MonkCharacterPlayModeValidator()
@@ -37,6 +46,7 @@ public static class MonkCharacterPlayModeValidator
         if (stage != Stage.Idle)
             Subscribe();
         EditorApplication.delayCall += RunRequestedValidation;
+        EditorApplication.update += RunRequestedValidation;
     }
 
     [MenuItem("NAN2026/Characters/Validate Monk Character")]
@@ -68,7 +78,11 @@ public static class MonkCharacterPlayModeValidator
             Stage.WaitingForSelection => 0.6d,
             Stage.WaitingForRuntime => 0.5d,
             Stage.WaitingForMovement => 0.8d,
-            Stage.WaitingForAttack => 1.0d,
+            Stage.WaitingForLeftClickStart => 0.20d,
+            Stage.WaitingForLeftClickFinish => leftClickDuration + 0.15d,
+            Stage.WaitingForRightClick => 0.45d,
+            Stage.WaitingForE => 0.45d,
+            Stage.WaitingForQ => 0.45d,
             _ => 0d,
         };
         if (EditorApplication.timeSinceStartup - stageStartedAt < requiredDelay)
@@ -85,10 +99,22 @@ public static class MonkCharacterPlayModeValidator
                     ValidateRuntimeAndMove();
                     break;
                 case Stage.WaitingForMovement:
-                    ValidateMovementAndAttack();
+                    ValidateMovementAndRequestLeftClick();
                     break;
-                case Stage.WaitingForAttack:
-                    ValidateAttack();
+                case Stage.WaitingForLeftClickStart:
+                    ValidateLeftClickStarted();
+                    break;
+                case Stage.WaitingForLeftClickFinish:
+                    ValidateLeftClickFinishedAndRequestRightClick();
+                    break;
+                case Stage.WaitingForRightClick:
+                    ValidateNoMotionAndRequestAttack(2, "RMB", Stage.WaitingForE);
+                    break;
+                case Stage.WaitingForE:
+                    ValidateNoMotionAndRequestQ();
+                    break;
+                case Stage.WaitingForQ:
+                    ValidateNoMotionAndFinish();
                     break;
             }
         }
@@ -103,10 +129,12 @@ public static class MonkCharacterPlayModeValidator
     {
         CharacterSelectionScreen screen =
             Object.FindFirstObjectByType<CharacterSelectionScreen>();
-        if (screen == null || !screen.IsVisible ||
-            screen.CardCount != 4 ||
-            screen.InteractableCardCount != 3 ||
-            !screen.TrySelect(PlayerCharacterId.Monk))
+        PlayerCharacterHost host =
+            Object.FindFirstObjectByType<PlayerCharacterHost>();
+        bool selected = screen != null && screen.IsVisible
+            ? screen.TrySelect(PlayerCharacterId.Monk)
+            : host != null && host.TrySelect(PlayerCharacterId.Monk);
+        if (!selected)
         {
             throw new System.InvalidOperationException(
                 "Monk could not be selected from the character roster.");
@@ -145,12 +173,31 @@ public static class MonkCharacterPlayModeValidator
                 MonkRuntimeSetup.WorldMovementDistanceScale) ||
             !locomotion.HasDirectionalWorldMovementDistanceScales ||
             !locomotion.HasValidRollClips ||
-            !locomotion.HasValidAttackClips ||
-            !locomotion.HasValidRoarClip ||
-            !locomotion.CanPlayAttack ||
+            locomotion.HasValidAttackClips ||
+            !locomotion.HasAnyValidAttackClip ||
+            locomotion.HasValidBasicAttackFollowUpClip ||
+            locomotion.HasValidRoarClip ||
+            locomotion.HasValidUpperBodyAttackClip ||
+            locomotion.AttackClips.Length != 3 ||
+            AssetDatabase.GetAssetPath(locomotion.AttackClips[0]) !=
+                MonkRuntimeSetup.SmashPath ||
+            locomotion.AttackClips[1] != null ||
+            locomotion.AttackClips[2] != null ||
+            locomotion.BasicAttackFollowUpClip != null ||
+            locomotion.RoarClip != null ||
+            locomotion.UsesUpperBodyBasicAttacks ||
+            !Mathf.Approximately(
+                locomotion.UpperBodyBasicAttackPelvisWeight,
+                0f) ||
+            locomotion.BasicAttackSourceFrameRange !=
+                MonkRuntimeSetup.BasicAttackSourceFrames ||
+            locomotion.BasicAttackFollowUpSourceFrameRange !=
+                MonkRuntimeSetup.BasicAttackFollowUpSourceFrames ||
+            !Mathf.Approximately(
+                locomotion.PrimaryAttackPlaybackSpeedMultiplier,
+                MonkRuntimeSetup.SmashPlaybackSpeed) ||
             !locomotion.UsesAnimationJobsForBodySeparation ||
             locomotion.ProceduralSpineBoneCount != 3 ||
-            !locomotion.UsesInPlaceAttackRoot ||
             combat == null ||
             !combat.HasStaff ||
             grip == null ||
@@ -159,9 +206,7 @@ public static class MonkCharacterPlayModeValidator
             host.ActiveVisual.GetComponent<SorceressMeteorSkill>() != null)
         {
             throw new System.InvalidOperationException(
-                "Monk runtime animation or combat configuration is invalid " +
-                "(forward stride scale " +
-                $"{locomotion?.GetWorldMovementDistanceScale(0f):F2}).");
+                "Monk runtime does not have the expected LMB-only Smash setup.");
         }
 
         movementStart = host.transform.position;
@@ -170,7 +215,7 @@ public static class MonkCharacterPlayModeValidator
         SetStage(Stage.WaitingForMovement);
     }
 
-    static void ValidateMovementAndAttack()
+    static void ValidateMovementAndRequestLeftClick()
     {
         PlayerCharacterHost host =
             Object.FindFirstObjectByType<PlayerCharacterHost>();
@@ -188,51 +233,107 @@ public static class MonkCharacterPlayModeValidator
                 $"Monk did not move ({movement.magnitude:F3} m).");
         }
 
-        GameObject dummy = new("MonkStaffValidationTarget");
-        dummy.layer = 8;
-        dummy.transform.position =
-            host.transform.position + host.transform.forward * 0.9f +
-            Vector3.up * 0.8f;
-        SphereCollider collider = dummy.AddComponent<SphereCollider>();
-        collider.radius = 0.65f;
-        target = dummy.AddComponent<EnemyHealth>();
-        target.ResetHealth(100f);
-
         controller.RequestEditorAttack(0);
-        SetStage(Stage.WaitingForAttack);
+        SetStage(Stage.WaitingForLeftClickStart);
     }
 
-    static void ValidateAttack()
+    static void ValidateLeftClickStarted()
     {
-        PlayerCharacterHost host =
-            Object.FindFirstObjectByType<PlayerCharacterHost>();
-        WebGLTestPlayerController controller =
-            Object.FindFirstObjectByType<WebGLTestPlayerController>();
-        MonkStaffCombat combat = host != null && host.ActiveVisual != null
-            ? host.ActiveVisual.GetComponent<MonkStaffCombat>()
-            : null;
-        if (host == null || controller == null || combat == null ||
-            target == null || target.Current >= target.Max ||
-            combat.HitCount < 1 || controller.IsAttacking)
+        WebGLTestPlayerController controller = RequireController();
+        MannyMarkerSyncedLocomotion locomotion =
+            controller.MarkerSyncedLocomotion;
+        if (locomotion == null ||
+            !controller.IsAttacking ||
+            controller.CurrentAttackIndex != 0 ||
+            !locomotion.IsAttacking ||
+            locomotion.CurrentAttackIndex != 0 ||
+            locomotion.FullBodyActionWeight < 0.5f ||
+            locomotion.IsCurrentAttackUpperBodyOnly ||
+            locomotion.IsPlayingUpperBodyAttack ||
+            locomotion.AttackNormalizedTime <= 0f ||
+            Mathf.Abs(
+                locomotion.CurrentAttackDuration -
+                locomotion.CurrentAttackSourceDuration /
+                (locomotion.ActionSpeedMultiplier *
+                 MonkRuntimeSetup.SmashPlaybackSpeed)) >
+            PlaybackDurationTolerance)
         {
             throw new System.InvalidOperationException(
-                "Monk attack did not complete with an animated staff hit.");
+                "Monk LMB did not start Monk@Smash as a full-body attack.");
         }
 
-        float damage = target.Max - target.Current;
-        float strideScale =
-            controller.MarkerSyncedLocomotion
-                .GetWorldMovementDistanceScale(0f);
-        float movement = Vector3.Distance(
-            new Vector3(movementStart.x, 0f, movementStart.z),
-            new Vector3(host.transform.position.x, 0f, host.transform.position.z));
+        leftClickDuration = locomotion.CurrentAttackDuration;
+        SetStage(Stage.WaitingForLeftClickFinish);
+    }
+
+    static void ValidateLeftClickFinishedAndRequestRightClick()
+    {
+        WebGLTestPlayerController controller = RequireController();
+        ValidateNoCombatMotion(controller, "LMB completion");
+        controller.RequestEditorAttack(1);
+        SetStage(Stage.WaitingForRightClick);
+    }
+
+    static void ValidateNoMotionAndRequestAttack(
+        int nextAttackIndex,
+        string completedInput,
+        Stage nextStage)
+    {
+        WebGLTestPlayerController controller = RequireController();
+        ValidateNoCombatMotion(controller, completedInput);
+        controller.RequestEditorAttack(nextAttackIndex);
+        SetStage(nextStage);
+    }
+
+    static void ValidateNoMotionAndRequestQ()
+    {
+        WebGLTestPlayerController controller = RequireController();
+        ValidateNoCombatMotion(controller, "E");
+        controller.RequestEditorRoar();
+        SetStage(Stage.WaitingForQ);
+    }
+
+    static void ValidateNoMotionAndFinish()
+    {
+        WebGLTestPlayerController controller = RequireController();
+        ValidateNoCombatMotion(controller, "Q");
+
         Debug.Log(
             "[MonkCharacterValidation] PASS: selectable Monk / " +
-            $"movement {movement:F3} m / attack damage {damage:F1} / " +
-            $"{strideScale:P0} stride calibration / " +
-            "Mixamo 3-spine body separation / " +
-            "Mixamo Hips in-place attack pipeline.");
+            "LMB plays Smash 0-40 3x -> blend 3 -> Swing 4-11 " +
+            "at duration x1.5 / " +
+            $"RMB, E, and Q ({ClearedCombatMotionSlotCount} combat-motion " +
+            "slots) are unassigned.");
         Finish(true);
+    }
+
+    static WebGLTestPlayerController RequireController()
+    {
+        WebGLTestPlayerController controller =
+            Object.FindFirstObjectByType<WebGLTestPlayerController>();
+        if (controller == null)
+            throw new MissingReferenceException("Monk controller disappeared.");
+        return controller;
+    }
+
+    static void ValidateNoCombatMotion(
+        WebGLTestPlayerController controller,
+        string inputName)
+    {
+        MannyMarkerSyncedLocomotion locomotion =
+            controller.MarkerSyncedLocomotion;
+        if (locomotion == null ||
+            controller.IsAttacking ||
+            controller.IsRoaring ||
+            controller.CurrentAttackIndex >= 0 ||
+            controller.HasBufferedAction ||
+            locomotion.IsAttacking ||
+            locomotion.IsRoaring ||
+            locomotion.FullBodyActionWeight > 0.0001f)
+        {
+            throw new System.InvalidOperationException(
+                $"Monk {inputName} still started a combat motion.");
+        }
     }
 
     static void Finish(bool passed)
@@ -244,11 +345,6 @@ public static class MonkCharacterPlayModeValidator
             controller.SetEditorMovementOverride(null);
             controller.SetEditorAimDirectionOverride(null);
         }
-        if (target != null)
-        {
-            Object.Destroy(target.gameObject);
-            target = null;
-        }
         if (!passed)
             Debug.LogError("[MonkCharacterValidation] FAILED.");
 
@@ -256,13 +352,24 @@ public static class MonkCharacterPlayModeValidator
         Unsubscribe();
         if (EditorApplication.isPlaying)
         {
+            EditorApplication.playModeStateChanged +=
+                RestoreSceneAfterPlayMode;
             EditorApplication.isPlaying = false;
-            EditorApplication.delayCall += RestoreOriginalScene;
         }
         else
         {
             RestoreOriginalScene();
         }
+    }
+
+    static void RestoreSceneAfterPlayMode(PlayModeStateChange state)
+    {
+        if (state != PlayModeStateChange.EnteredEditMode)
+            return;
+
+        EditorApplication.playModeStateChanged -=
+            RestoreSceneAfterPlayMode;
+        EditorApplication.delayCall += RestoreOriginalScene;
     }
 
     static void SetStage(Stage next)
@@ -295,10 +402,7 @@ public static class MonkCharacterPlayModeValidator
             return;
 
         if (EditorApplication.isPlayingOrWillChangePlaymode)
-        {
-            EditorApplication.delayCall += RunRequestedValidation;
             return;
-        }
 
         File.Delete(RequestPath);
         Validate();

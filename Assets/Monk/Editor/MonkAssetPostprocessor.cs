@@ -4,7 +4,7 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// <c>Assets/Characters/Monk/Animations/</c> 아래 FBX 의 import 설정을 강제한다.
+/// <c>Assets/Monk/Animations/</c> 아래 FBX 의 import 설정을 강제한다.
 /// ASSET_PIPELINE.md 규칙 2-2 — <i>"수작업 import 설정은 3인이 동시에 에셋을 넣는
 /// 일정에서 반드시 어긋난다. 폴더 규칙에 따라 코드가 강제해야 한다."</i>
 ///
@@ -33,7 +33,7 @@ using UnityEngine;
 /// </summary>
 public sealed class MonkAssetPostprocessor : AssetPostprocessor
 {
-    const string AnimationRoot = "Assets/Characters/Monk/Animations/";
+    const string AnimationRoot = "Assets/Monk/Animations/";
     const string ImportMarker = "NAN2026_MONK_IMPORT_V1";
 
     void OnPreprocessModel()

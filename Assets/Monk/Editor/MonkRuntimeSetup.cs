@@ -7,16 +7,33 @@ using UnityEditorInternal;
 using UnityEngine;
 
 /// <summary>
-/// Turns the authored Mixamo Monk visual into a selectable playable character.
+/// Turns the authored Mixamo Monk visual into a selectable character.
 /// The Sorceress visual supplies only the common locomotion component and
 /// Animator controller; class-specific spell components are never copied.
 /// </summary>
 [InitializeOnLoad]
 public static class MonkRuntimeSetup
 {
+    public const string RootFolder = "Assets/Monk";
+    public const string DefinitionFolder = RootFolder + "/Definitions";
+    public const string DefinitionPath =
+        DefinitionFolder + "/Character_Monk.asset";
     public const string VisualPrefabPath =
-        "Assets/Characters/Monk/Prefabs/Default/MonkVisual.prefab";
+        RootFolder + "/Prefabs/Default/MonkVisual.prefab";
     public const float WorldMovementDistanceScale = 0.5f;
+    public const float BasicAttackPelvisWeight = 0f;
+    public const float SmashPlaybackSpeed = 1f;
+    public const float PrimaryAttackHitFrameRate = 60f;
+    public const float PrimaryFirstHitDamage = 14f;
+    public const float PrimarySecondHitDamage = 14f;
+    public static readonly Vector2Int PrimaryFirstHitFrames =
+        new(11, 26);
+    public static readonly Vector2Int PrimarySecondHitFrames =
+        new(31, 46);
+    public static readonly Vector2Int BasicAttackSourceFrames =
+        new(-1, -1);
+    public static readonly Vector2Int BasicAttackFollowUpSourceFrames =
+        new(-1, -1);
     static readonly float[] LocomotionDirectionAngles =
     {
         0f,
@@ -42,20 +59,16 @@ public static class MonkRuntimeSetup
 
     const string RuntimeTemplatePath =
         "Assets/Characters/Sorceress/Prefabs/Default/SorceressVisual.prefab";
-    const string DefinitionPath =
-        "Assets/Characters/Definitions/Character_Monk.asset";
-    const string GeneratedSwingPath =
-        "Assets/Characters/Monk/Animations/Default/Generated/" +
-        "Monk@SwingHorizontalHigh.anim";
-    const string HeavySwingPath =
-        "Assets/Characters/Monk/Animations/Default/" +
-        "Monk@HeavyWeaponSwing.fbx";
-    const string AdvancePath =
-        "Assets/Characters/Monk/Animations/Default/" +
-        "Monk@SlashAdvance.fbx";
-    const string SmashPath =
-        "Assets/Characters/Monk/Animations/Default/Monk@Smash.fbx";
-    const string RequestPath = "Library/MonkRuntimeSetup.request";
+    public const string SmashPath =
+        RootFolder + "/Animations/Default/Generated/" +
+        "Monk@Smash_0_40_3x_Swing4_11_Blend3.anim";
+    public const string UpperBodyIdlePath =
+        RootFolder + "/Animations/Default/Generated/" +
+        "Monk@Smash_0_10_UpperBodyIdle.anim";
+    static readonly string RequestPath = Path.Combine(
+        Directory.GetParent(Application.dataPath)!.FullName,
+        "Library",
+        "MonkRuntimeSetup.request");
     const float VisualGroundOffset = -0.96445894f;
 
     static MonkRuntimeSetup()
@@ -87,18 +100,16 @@ public static class MonkRuntimeSetup
                 "Sorceress runtime template has no reusable locomotion setup.");
         }
 
-        AnimationClip[] attackClips =
-        {
-            LoadAnimationClip(GeneratedSwingPath),
-            LoadAnimationClip(HeavySwingPath),
-            LoadAnimationClip(AdvancePath),
-        };
-        AnimationClip roarClip = LoadAnimationClip(SmashPath);
-        if (attackClips.Any(clip => clip == null) || roarClip == null)
+        AnimationClip smashClip = LoadAnimationClip(SmashPath);
+        AnimationClip upperBodyIdleClip =
+            LoadAnimationClip(UpperBodyIdlePath);
+        if (smashClip == null || upperBodyIdleClip == null)
         {
             throw new MissingReferenceException(
-                "One or more Monk combat animations are missing.");
+                "A generated Monk attack or upper-body idle animation " +
+                "is missing.");
         }
+        AnimationClip[] attackClips = { smashClip, null, null };
 
         GameObject root = PrefabUtility.LoadPrefabContents(VisualPrefabPath);
         if (root == null)
@@ -130,20 +141,23 @@ public static class MonkRuntimeSetup
                 templateLocomotion.SyncProfile,
                 templateLocomotion.RollClips,
                 attackClips,
-                roarClip,
+                fullBodyRoarClip: null,
                 optionalUpperBodyAttackClip: null);
+            locomotion.ConfigureBasicAttackFollowUp(null);
+            locomotion.ConfigureUpperBodyIdle(upperBodyIdleClip);
+            locomotion.ConfigureBasicAttackSourceFrameRanges(
+                BasicAttackSourceFrames,
+                BasicAttackFollowUpSourceFrames);
+            locomotion.ConfigurePrimaryAttackPlaybackSpeed(
+                SmashPlaybackSpeed);
+            locomotion.ConfigureAttackInPlaceRoot(false);
+            locomotion.ConfigureBasicAttacksAsUpperBody(false);
+            locomotion.ConfigureUpperBodyBasicAttackPelvisWeight(
+                BasicAttackPelvisWeight);
             locomotion.ConfigureWorldMovementDistanceScale(
                 WorldMovementDistanceScale);
             locomotion.ConfigureDirectionalWorldMovementDistanceScales(
                 DirectionalMovementDistanceScales);
-            locomotion.ConfigureRoarPlayback(
-                playbackEndFrame: Mathf.Max(
-                    1,
-                    Mathf.RoundToInt(roarClip.length * roarClip.frameRate)),
-                playbackDuration: 1.25f,
-                acceleratedEndFrame: 0,
-                earlySpeedMultiplier: 1f);
-
             SerializedObject serializedLocomotion = new(locomotion);
             serializedLocomotion.FindProperty(
                 "combo3PlaybackEndNormalized").floatValue = 1f;
@@ -155,6 +169,15 @@ public static class MonkRuntimeSetup
             MonkStaffCombat combat = root.GetComponent<MonkStaffCombat>();
             if (combat == null)
                 combat = root.AddComponent<MonkStaffCombat>();
+            combat.ConfigurePrimaryAttackHitFrames(
+                PrimaryAttackHitFrameRate,
+                PrimaryFirstHitFrames,
+                PrimarySecondHitFrames,
+                PrimaryFirstHitDamage,
+                PrimarySecondHitDamage);
+            combat.ConfigureBasicAttackFollowUp(
+                new Vector2(0.33f, 0.78f),
+                16f);
             EditorUtility.SetDirty(combat);
 
             // This optional LateUpdate solver was authored for the existing
@@ -211,8 +234,12 @@ public static class MonkRuntimeSetup
 
         Debug.Log(
             "[MonkRuntimeSetup] PASS: selectable Monk / Mixamo locomotion / " +
-            "50% stride calibration / 8-way roll / three staff attacks / " +
-            "Q smash / staff sweep combat.");
+            "50% stride calibration / 8-way roll / " +
+            "upper-body idle Smash frames 0-10 / " +
+            "LMB trimmed 0-11 / Smash 12-40 3x -> blend 3 -> " +
+            "Swing 4-11 / hit frames 11-26 + 31-46 / " +
+            "duration x1.5 / " +
+            "RMB, Q, and E combat motions unassigned.");
     }
 
     public static void ApplyBatch() => Apply();
@@ -238,11 +265,42 @@ public static class MonkRuntimeSetup
                 WorldMovementDistanceScale) ||
             !locomotion.HasDirectionalWorldMovementDistanceScales ||
             !locomotion.HasValidRollClips ||
-            !locomotion.HasValidAttackClips ||
-            !locomotion.HasValidRoarClip ||
+            locomotion.HasValidAttackClips ||
+            !locomotion.HasAnyValidAttackClip ||
+            locomotion.HasValidBasicAttackFollowUpClip ||
+            locomotion.HasValidRoarClip ||
             locomotion.HasValidUpperBodyAttackClip ||
+            !locomotion.HasValidUpperBodyIdleClip ||
+            locomotion.UsesUpperBodyBasicAttacks ||
+            locomotion.AttackClips.Length != 3 ||
+            AssetDatabase.GetAssetPath(locomotion.AttackClips[0]) !=
+                SmashPath ||
+            AssetDatabase.GetAssetPath(locomotion.UpperBodyIdleClip) !=
+                UpperBodyIdlePath ||
+            locomotion.AttackClips[1] != null ||
+            locomotion.AttackClips[2] != null ||
+            locomotion.BasicAttackSourceFrameRange !=
+                BasicAttackSourceFrames ||
+            locomotion.BasicAttackFollowUpSourceFrameRange !=
+                BasicAttackFollowUpSourceFrames ||
+            !Mathf.Approximately(
+                locomotion.PrimaryAttackPlaybackSpeedMultiplier,
+                SmashPlaybackSpeed) ||
+            locomotion.UsesInPlaceAttackRoot ||
             combat == null ||
             !combat.HasStaff ||
+            combat.AttackProfileCount <= 0 ||
+            !Mathf.Approximately(
+                combat.PrimaryAttackFrameRate,
+                PrimaryAttackHitFrameRate) ||
+            combat.FirstHitFrames != PrimaryFirstHitFrames ||
+            combat.SecondHitFrames != PrimarySecondHitFrames ||
+            !Mathf.Approximately(
+                combat.FirstHitDamage,
+                PrimaryFirstHitDamage) ||
+            !Mathf.Approximately(
+                combat.SecondHitDamage,
+                PrimarySecondHitDamage) ||
             grip == null ||
             grip.enabled)
         {
@@ -285,20 +343,20 @@ public static class MonkRuntimeSetup
             "idle");
         ValidateClipBindings(
             visualPrefab,
+            locomotion.UpperBodyIdleClip,
+            "upper-body idle");
+        ValidateClipBindings(
+            visualPrefab,
             locomotion.SyncProfile.WalkClips[0].Clip,
             "forward walk");
         ValidateClipBindings(
             visualPrefab,
             locomotion.SyncProfile.JogClips[0].Clip,
             "forward run");
-        for (int index = 0; index < locomotion.AttackClips.Length; index++)
-        {
-            ValidateClipBindings(
-                visualPrefab,
-                locomotion.AttackClips[index],
-                $"attack {index}");
-        }
-        ValidateClipBindings(visualPrefab, locomotion.RoarClip, "Q smash");
+        ValidateClipBindings(
+            visualPrefab,
+            locomotion.AttackClips[0],
+            "LMB Smash");
     }
 
     static void ValidateClipBindings(

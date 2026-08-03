@@ -13,9 +13,11 @@ public static class CharacterSelectionSetup
 {
     const string RequestPath =
         "Library/CharacterSelectionSetup.request";
+    const string DevelopmentScenePath =
+        "Assets/Scenes/SampleSceneChanpago.unity";
     static readonly string[] ScenePaths =
     {
-        "Assets/Scenes/SampleSceneChanpago.unity",
+        DevelopmentScenePath,
         "Assets/Scenes/BattleSceneNanSu.unity"
     };
     const string DefinitionFolder =
@@ -40,6 +42,7 @@ public static class CharacterSelectionSetup
     {
         EnsureFolder("Assets/Characters");
         EnsureFolder(DefinitionFolder);
+        EnsureFolder(MonkRuntimeSetup.DefinitionFolder);
 
         GameObject warriorVisualPrefab =
             AssetDatabase.LoadAssetAtPath<GameObject>(
@@ -69,7 +72,7 @@ public static class CharacterSelectionSetup
         }
 
         CharacterDefinition warrior = CreateOrUpdateDefinition(
-            "Character_Warrior.asset",
+            DefinitionFolder + "/Character_Warrior.asset",
             PlayerCharacterId.Warrior,
             "기사",
             "대검 공격과 핏빛 힘으로 지면을 뒤흔드는 전사입니다.",
@@ -78,7 +81,7 @@ public static class CharacterSelectionSetup
             warriorVisualPrefab,
             new Vector3(0f, -0.96445894f, 0f));
         CharacterDefinition sorceress = CreateOrUpdateDefinition(
-            "Character_Sorceress.asset",
+            DefinitionFolder + "/Character_Sorceress.asset",
             PlayerCharacterId.Sorceress,
             "마법사",
             "원소 투사체와 연쇄 주문으로 전장을 장악합니다.",
@@ -87,7 +90,7 @@ public static class CharacterSelectionSetup
             sorceressVisualPrefab,
             new Vector3(0f, -0.96445894f, 0f));
         CharacterDefinition ranger = CreateOrUpdateDefinition(
-            "Character_Ranger.asset",
+            DefinitionFolder + "/Character_Ranger.asset",
             PlayerCharacterId.Ranger,
             "레인저",
             "빠른 원거리 공격과 정밀 사격으로 적의 접근을 막습니다.",
@@ -96,7 +99,7 @@ public static class CharacterSelectionSetup
             null,
             Vector3.zero);
         CharacterDefinition monk = CreateOrUpdateDefinition(
-            "Character_Monk.asset",
+            MonkRuntimeSetup.DefinitionPath,
             PlayerCharacterId.Monk,
             "수도승",
             "빠른 연계 공격과 원소 표식, 공명 타격을 사용합니다.",
@@ -201,6 +204,8 @@ public static class CharacterSelectionSetup
         screenSerialized.FindProperty("characterHost").objectReferenceValue =
             host;
         screenSerialized.FindProperty("showOnStart").boolValue = true;
+        screenSerialized.FindProperty("showTitleScreen").boolValue =
+            scenePath != DevelopmentScenePath;
         screenSerialized.FindProperty("pauseWhileOpen").boolValue = true;
         screenSerialized.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(screen);
@@ -211,7 +216,7 @@ public static class CharacterSelectionSetup
     }
 
     static CharacterDefinition CreateOrUpdateDefinition(
-        string fileName,
+        string path,
         PlayerCharacterId id,
         string displayName,
         string description,
@@ -220,7 +225,6 @@ public static class CharacterSelectionSetup
         GameObject visualPrefab,
         Vector3 visualLocalPosition)
     {
-        string path = DefinitionFolder + "/" + fileName;
         CharacterDefinition definition =
             AssetDatabase.LoadAssetAtPath<CharacterDefinition>(path);
         if (definition == null)

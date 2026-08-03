@@ -283,12 +283,12 @@ ASSET_PIPELINE §2-1 의 폴더·네이밍 규약(`Assets/Characters/<이름>/<�
 
 | 에셋 | 내용 |
 | --- | --- |
-| `Assets/Characters/Monk/Models/Default/SKM_Monk.fbx` | 기본 모델. 65본 · 노드 포즈 == bind 포즈(편차 0.0000°) · 클립 0 |
-| `Assets/Characters/Monk/Materials/Default/M_Monk_Body.mat` | URP/Lit. FBX 의 `Material_0` 슬롯에 remap |
-| `Assets/Characters/Monk/Textures/Default/T_Monk_Body_D.png` | 512 · sRGB(규칙 10). `_D` 접미사는 import 자동설정의 입력(§2-1) |
-| `Assets/Characters/Monk/Animations/Default/Monk@Idle.fbx` (2026-08-02) | **대기 클립.** 2.53 s · 30 fps · 76프레임 · in-place(Hips XZ 순이동 **0.00 cm**) · 커브 355 · 경로 52 가 `SKM_Monk` 에서 **전부 해결(마네킹 0)** · 루프 이음새 첫↔끝 프레임 **0.000°**(Hips 0.003 cm) — Mixamo 가 루프로 만든 클립이다. 본 세그먼트 길이 대조 **0.00054 mm**(대조군 `Monk@Smash` 0.00050 mm). 출처는 Mixamo `Sword And Shield Idle` 이고, 봉 그립 IK 가 해제되지 않는다 — **§3-7** A/B 표 참조. 먼저 있던 `Monk_Idle.anim` 을 대체하며 그것은 지웠다. **`Assets/Animations/Idle/` 에 두지 않는다** — 마네킹 클립과 섞이면 규칙 9 가 경고한 조용한 실패를 부른다 |
-| `Assets/Characters/Monk/Animations/Default/Monk@*.fbx` **공격 4개** (2026-08-02) | 공격 클립 — `BayonetStab` 3.27 s · `HeavyWeaponSwing` 5.20 s · `SlashAdvance` 2.50 s · `Smash` 3.00 s. 전부 30 fps · in-place(Hips 순이동 XZ **0.00 cm**) · 클립당 커브 355 (rot 208 / scale 144 / pos 3) · 경로 52 가 `SKM_Monk` 에서 **전부 해결(미해결 0)**. 나머지 13본은 `*_End`·손가락 `*4` 팁이라 Mixamo 가 원래 애니메이션하지 않는다. import 설정은 `MonkAssetPostprocessor` 가 강제(규칙 2-2). **`loopTime` 은 클립 이름으로 정한다** — Mixamo 는 루프용 클립도 `loopTime` 을 끈 채 내보내서 파일만 봐서는 구분되지 않으므로, `MonkAssetPostprocessor.IsLooping` 이 `Idle`·`Walk`·`Run` 으로 끝나는 이름만 켠다 |
-| `Assets/Characters/Monk/Models/Default/SM_MonkStaff.fbx` · `Materials/Default/M_MonkStaff.mat` · `Textures/Default/T_MonkStaff_D.png` · `Prefabs/Default/MonkVisual.prefab` (2026-08-02) | **봉 무기 + 부착 프리팹.** 스킨 없는 프롭이라 이 절의 경로를 타지 않는다 — 절차·실측·함정은 **§3-7** |
+| `Assets/Monk/Models/Default/SKM_Monk.fbx` | 기본 모델. 65본 · 노드 포즈 == bind 포즈(편차 0.0000°) · 클립 0 |
+| `Assets/Monk/Materials/Default/M_Monk_Body.mat` | URP/Lit. FBX 의 `Material_0` 슬롯에 remap |
+| `Assets/Monk/Textures/Default/T_Monk_Body_D.png` | 512 · sRGB(규칙 10). `_D` 접미사는 import 자동설정의 입력(§2-1) |
+| `Assets/Monk/Animations/Default/Monk@Idle.fbx` (2026-08-02) | **대기 클립.** 2.53 s · 30 fps · 76프레임 · in-place(Hips XZ 순이동 **0.00 cm**) · 커브 355 · 경로 52 가 `SKM_Monk` 에서 **전부 해결(마네킹 0)** · 루프 이음새 첫↔끝 프레임 **0.000°**(Hips 0.003 cm) — Mixamo 가 루프로 만든 클립이다. 본 세그먼트 길이 대조 **0.00054 mm**(대조군 `Monk@Smash` 0.00050 mm). 출처는 Mixamo `Sword And Shield Idle` 이고, 봉 그립 IK 가 해제되지 않는다 — **§3-7** A/B 표 참조. 먼저 있던 `Monk_Idle.anim` 을 대체하며 그것은 지웠다. **`Assets/Animations/Idle/` 에 두지 않는다** — 마네킹 클립과 섞이면 규칙 9 가 경고한 조용한 실패를 부른다 |
+| `Assets/Monk/Animations/Default/Monk@*.fbx` **공격 4개** (2026-08-02) | 공격 클립 — `BayonetStab` 3.27 s · `HeavyWeaponSwing` 5.20 s · `SlashAdvance` 2.50 s · `Smash` 3.00 s. 전부 30 fps · in-place(Hips 순이동 XZ **0.00 cm**) · 클립당 커브 355 (rot 208 / scale 144 / pos 3) · 경로 52 가 `SKM_Monk` 에서 **전부 해결(미해결 0)**. 나머지 13본은 `*_End`·손가락 `*4` 팁이라 Mixamo 가 원래 애니메이션하지 않는다. import 설정은 `MonkAssetPostprocessor` 가 강제(규칙 2-2). **`loopTime` 은 클립 이름으로 정한다** — Mixamo 는 루프용 클립도 `loopTime` 을 끈 채 내보내서 파일만 봐서는 구분되지 않으므로, `MonkAssetPostprocessor.IsLooping` 이 `Idle`·`Walk`·`Run` 으로 끝나는 이름만 켠다 |
+| `Assets/Monk/Models/Default/SM_MonkStaff.fbx` · `Materials/Default/M_MonkStaff.mat` · `Textures/Default/T_MonkStaff_D.png` · `Prefabs/Default/MonkVisual.prefab` (2026-08-02) | **봉 무기 + 부착 프리팹.** 스킨 없는 프롭이라 이 절의 경로를 타지 않는다 — 절차·실측·함정은 **§3-7** |
 
 Unity 가 고른 import 설정은 `Generic` · `NoAvatar` · `bakeAxisConversion=False` 로 **손댈 것이
 없었습니다.** 정점당 영향본은 FBX 에서 7이지만 Unity 가 기본값 4로 잘라 들어오고, 잘리는 양은
@@ -572,7 +572,7 @@ albedo 검정 + 채도(보라 천 배제)로 하고, **원본 존과 대조하�
 **평균 5.6~13.9 cm(최악 26.1 cm)** 뜹니다. 쿼터뷰 17.5 m 에서 25 cm 는 약 19 px 이라 보입니다.
 Mixamo 공격 클립이 양손 봉 그립으로 만들어진 것이 아니기 때문입니다.
 
-`Assets/Scripts/Characters/TwoHandWeaponGrip.cs` 가 **매 `LateUpdate` 왼팔을 봉으로 당깁니다.**
+`Assets/Monk/Scripts/TwoHandWeaponGrip.cs` 가 **매 `LateUpdate` 왼팔을 봉으로 당깁니다.**
 디스크는 아무것도 안 바뀝니다 — 클립도 skeleton 도 그대로고, 바뀌는 것은 그 프레임의 왼팔
 3본(+필요할 때 소켓) transform 뿐입니다. 컴포넌트를 끄면 다음 프레임에 원래 포즈로 돌아옵니다.
 
@@ -649,7 +649,7 @@ Mixamo 공격 클립이 양손 봉 그립으로 만들어진 것이 아니기 �
 0.0 cm). 다행히 왼손이 오른손과 비슷하게 쥐어져 있어(`Smash` 16.0 vs 14.8 cm) 그립으로
 읽히지만, **손이 펴진 클립을 가져오면 봉을 편 손으로 통과하게 됩니다.**
 
-##### 눈으로 보려면 — `Assets/Scenes/MonkStaffGripPreview.unity`
+##### 눈으로 보려면 — `Assets/Monk/Scenes/MonkStaffGripPreview.unity`
 
 **에디터 애니메이션 프리뷰 창에서는 절대 안 보입니다.** MonoBehaviour 가 안 돌기 때문입니다.
 그래서 씬을 하나 둡니다. 열고 **Play** 를 누르면 됩니다.
@@ -1184,7 +1184,7 @@ Assets/Animations/{Idle,Roll,Run,Walk}/   ← UE5 마네킹 89본 (원본, 그�
 Assets/Animations/Mixamo/{Idle,Roll,Run,Walk}/   ← Mixamo 65본, 이름 동일, 39 MB
 ```
 
-도구는 `Assets/Editor/MixamoClipRetarget.cs` 하나이고 메뉴가 셋입니다 —
+도구는 `Assets/Monk/Editor/MixamoClipRetarget.cs` 하나이고 메뉴가 셋입니다 —
 **Retarget**(생성) · **Verify**(수치 판정 → `Temp/mixamo-retarget-report.txt`) ·
 **Look**(A/B 렌더 → `Temp/mixamo-look/`). 재실행 멱등이며 기존 에셋을 GUID 를 지킨 채
 덮어씁니다.
