@@ -32,7 +32,6 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
         radius = Mathf.Max(0.1f, effectRadius);
         warningDuration = Mathf.Max(0.1f, duration);
         CreateMagicCircle(circleMaterial);
-        CreateCenterGlow(glowMaterial);
         UpdateMagicCircle(0f);
     }
 
@@ -88,7 +87,13 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
         circle.transform.localScale = Vector3.one * radius * 2.17f;
         Collider collider = circle.GetComponent<Collider>();
         if (collider != null)
+        {
+            // Destroy is deferred until the end of the frame. Disable first
+            // so the player's CharacterController cannot collide with this
+            // purely visual primitive during that frame.
+            collider.enabled = false;
             Destroy(collider);
+        }
         circleRenderer = circle.GetComponent<MeshRenderer>();
         circleRenderer.sharedMaterial = material;
         circleRenderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -108,7 +113,12 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
             radius * 0.72f);
         Collider collider = glow.GetComponent<Collider>();
         if (collider != null)
+        {
+            // A non-uniformly scaled SphereCollider uses the largest axis,
+            // which otherwise creates a large invisible collision sphere.
+            collider.enabled = false;
             Destroy(collider);
+        }
         centerGlowRenderer = glow.GetComponent<MeshRenderer>();
         centerGlowRenderer.sharedMaterial = material;
         centerGlowRenderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -148,6 +158,9 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
 /// </summary>
 static class SorceressMeteorDistortionUtility
 {
+    // Disabled temporarily to isolate the meteor's full-screen GPU cost.
+    public static readonly bool Enabled = true;
+
     const float WarriorRoarReferenceRadius = 5f;
     const float MeteorWaveForwardToRightPixelRatio = 0.52f;
     const string DistortionTextureRoot =
@@ -160,6 +173,14 @@ static class SorceressMeteorDistortionUtility
     static Texture noiseTexture;
     static Texture opacityMask;
     static bool texturesLoaded;
+
+    public static void PreloadAssets()
+    {
+        if (!Enabled)
+            return;
+
+        EnsureTextures();
+    }
 
     public static Camera ResolveCamera(Transform preferredTransform)
     {
@@ -184,7 +205,8 @@ static class SorceressMeteorDistortionUtility
         float worldRadius,
         float normalizedFallTime)
     {
-        if (!DarkKnightImpactDistortionRendererFeature.IsAvailable ||
+        if (!Enabled ||
+            !DarkKnightImpactDistortionRendererFeature.IsAvailable ||
             owner == null ||
             camera == null)
         {
@@ -250,7 +272,8 @@ static class SorceressMeteorDistortionUtility
         float progress,
         float seed)
     {
-        if (!DarkKnightImpactDistortionRendererFeature.IsAvailable ||
+        if (!Enabled ||
+            !DarkKnightImpactDistortionRendererFeature.IsAvailable ||
             owner == null ||
             camera == null)
         {
@@ -1003,7 +1026,10 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         core.transform.localScale = Vector3.one * diameter * 0.32f;
         Collider collider = core.GetComponent<Collider>();
         if (collider != null)
+        {
+            collider.enabled = false;
             Destroy(collider);
+        }
         MeshRenderer renderer = core.GetComponent<MeshRenderer>();
         renderer.sharedMaterial = CreateProjectileRenderMaterial(
             material,
@@ -1941,6 +1967,11 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
 /// </summary>
 public static partial class SorceressMeteorLargeSubUvImpact
 {
+    public static void PreloadAssets()
+    {
+        EnsureAssets();
+    }
+
     public static void Spawn(
         Transform root,
         float effectRadius,
@@ -1960,42 +1991,57 @@ public static partial class SorceressMeteorLargeSubUvImpact
 /// </summary>
 public sealed class SorceressMeteorImpactEffect : MonoBehaviour
 {
+    // Disabled temporarily to isolate mesh-rock particle cost at impact.
+    static readonly bool ImpactRocksEnabled = true;
+    // The imported SubUV system emits 24 debris sprites that also read as
+    // flying rocks, so keep those disabled for the same isolation test.
+    static readonly bool ImpactDebrisEnabled = true;
+
     const float ImpactVisualDuration = 3.4f;
     const float DistortionDuration = 0.82f;
     const float FragmentMinimumLifetime = 0.9f;
     const float FragmentMaximumLifetime = 1.7f;
-    const int FragmentCount = 30;
-    const int LargeRimRockCount = 11;
+    const int FragmentCount = 14;
+    const int LargeRimRockCount = 7;
 
+    Action<SorceressMeteorImpactEffect> releaseHandler;
+    SorceressMeteorExplosionDome explosionDome;
+    SorceressMeteorRadialSmokeEmitter[] radialSmokeEmitters =
+        Array.Empty<SorceressMeteorRadialSmokeEmitter>();
+    ParticleSystem[] replayableParticles = Array.Empty<ParticleSystem>();
+    Material rockOccluderMaterial;
     Camera distortionCamera;
     Vector3 distortionProjectionReferenceCenter;
     float maximumDistortionRadius;
     float distortionElapsed;
+    float visualElapsed;
     float distortionSeed;
+    int playSequence;
+    bool prepared;
+    bool playing;
     public float MaximumDistortionRadius => maximumDistortionRadius;
     public int RockFragmentCount => FragmentCount;
+    public bool IsPlaying => playing;
 
-    public void Initialize(
+    public void Prepare(
         float effectRadius,
         float meteorDiameter,
-        Mesh rockMesh,
+        Mesh largeRockMesh,
+        Mesh fragmentRockMesh,
         Material rockMaterial,
-        Camera effectCamera,
-        Vector3 projectionReferenceCenter)
+        Action<SorceressMeteorImpactEffect> onReleased)
     {
+        if (prepared)
+            return;
+
         float safeRadius = Mathf.Max(0.1f, effectRadius);
         float safeDiameter = Mathf.Max(0.1f, meteorDiameter);
         maximumDistortionRadius = Mathf.Max(
             safeRadius * 3.3f,
             safeDiameter * 4f);
-        distortionCamera = effectCamera;
-        distortionProjectionReferenceCenter =
-            projectionReferenceCenter;
-        distortionSeed = Mathf.Repeat(
-            Time.unscaledTime * 0.6180339f,
-            1f);
+        releaseHandler = onReleased;
 
-        SorceressMeteorExplosionDome.Spawn(
+        explosionDome = SorceressMeteorExplosionDome.Spawn(
             transform,
             safeRadius,
             safeDiameter);
@@ -2003,43 +2049,156 @@ public sealed class SorceressMeteorImpactEffect : MonoBehaviour
             transform,
             safeRadius,
             safeDiameter);
-        SorceressMeteorLargeSubUvImpact.Spawn(
-            transform,
-            safeRadius,
-            safeDiameter);
-        Material rockOccluderMaterial = CreateRockOccluderMaterial(
-            rockMaterial);
-        CreateLargeRimRocks(
-            rockMesh,
-            rockOccluderMaterial,
-            safeRadius,
-            safeDiameter);
-        CreateRockFragments(
-            rockMesh,
-            rockOccluderMaterial,
-            safeRadius,
-            safeDiameter);
-        if (rockOccluderMaterial != null)
+        if (ImpactDebrisEnabled)
         {
-            Destroy(
+            SorceressMeteorLargeSubUvImpact.Spawn(
+                transform,
+                safeRadius,
+                safeDiameter);
+        }
+        if (ImpactRocksEnabled)
+        {
+            rockOccluderMaterial = CreateRockOccluderMaterial(
+                rockMaterial);
+            CreateLargeRimRocks(
+                largeRockMesh,
                 rockOccluderMaterial,
-                ImpactVisualDuration + 0.2f);
+                safeRadius,
+                safeDiameter);
+            CreateRockFragments(
+                fragmentRockMesh,
+                rockOccluderMaterial,
+                safeRadius,
+                safeDiameter);
+        }
+
+        radialSmokeEmitters =
+            GetComponentsInChildren<SorceressMeteorRadialSmokeEmitter>(
+                true);
+        ParticleSystem[] allParticles =
+            GetComponentsInChildren<ParticleSystem>(true);
+        List<ParticleSystem> replayable = new(allParticles.Length);
+        foreach (ParticleSystem particles in allParticles)
+        {
+            if (particles == null ||
+                particles.GetComponent<SorceressMeteorRadialSmokeEmitter>() !=
+                    null)
+            {
+                continue;
+            }
+
+            replayable.Add(particles);
+        }
+        replayableParticles = replayable.ToArray();
+        prepared = true;
+        StopVisuals();
+    }
+
+    public void PlayImpact(
+        Vector3 worldPosition,
+        Camera effectCamera,
+        Vector3 projectionReferenceCenter)
+    {
+        if (!prepared)
+            return;
+
+        transform.position = worldPosition;
+        distortionCamera = effectCamera;
+        distortionProjectionReferenceCenter =
+            projectionReferenceCenter;
+        distortionElapsed = 0f;
+        visualElapsed = 0f;
+        distortionSeed = Mathf.Repeat(
+            Time.unscaledTime * 0.6180339f,
+            1f);
+        playSequence++;
+        playing = true;
+        gameObject.SetActive(true);
+
+        explosionDome?.PlayEffect();
+        int emissionSeed =
+            gameObject.GetInstanceID() ^ playSequence * 486187739;
+        foreach (SorceressMeteorRadialSmokeEmitter emitter in
+                 radialSmokeEmitters)
+        {
+            emitter?.PlayEffect(emissionSeed);
+        }
+        foreach (ParticleSystem particles in replayableParticles)
+        {
+            if (particles == null)
+                continue;
+            particles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            particles.Play(true);
         }
         UpdateDistortionWave(0f);
-        Destroy(gameObject, ImpactVisualDuration + 0.15f);
     }
 
     void Update()
     {
+        if (!playing)
+            return;
+
+        visualElapsed += Time.unscaledDeltaTime;
         distortionElapsed += Time.unscaledDeltaTime;
-        float progress = Mathf.Clamp01(
-            distortionElapsed / DistortionDuration);
-        UpdateDistortionWave(progress);
+        if (distortionElapsed <= DistortionDuration)
+        {
+            float progress = Mathf.Clamp01(
+                distortionElapsed / DistortionDuration);
+            UpdateDistortionWave(progress);
+        }
+        if (visualElapsed >= ImpactVisualDuration)
+            ReleaseToPool();
     }
 
     void OnDisable()
     {
         SorceressMeteorDistortionUtility.Clear(this);
+    }
+
+    void OnDestroy()
+    {
+        SorceressMeteorDistortionUtility.Clear(this);
+        if (rockOccluderMaterial != null)
+            Destroy(rockOccluderMaterial);
+    }
+
+    public void StopImmediately()
+    {
+        ReleaseToPool();
+    }
+
+    void ReleaseToPool()
+    {
+        if (!playing)
+            return;
+
+        playing = false;
+        SorceressMeteorDistortionUtility.Clear(this);
+        StopVisuals();
+        if (releaseHandler != null)
+            releaseHandler(this);
+        else
+            gameObject.SetActive(false);
+    }
+
+    void StopVisuals()
+    {
+        explosionDome?.StopEffect();
+        foreach (SorceressMeteorRadialSmokeEmitter emitter in
+                 radialSmokeEmitters)
+        {
+            emitter?.StopEffect();
+        }
+        foreach (ParticleSystem particles in replayableParticles)
+        {
+            if (particles == null)
+                continue;
+            particles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
     }
 
     void UpdateDistortionWave(float progress)
@@ -2107,7 +2266,7 @@ public sealed class SorceressMeteorImpactEffect : MonoBehaviour
         main.playOnAwake = false;
         main.duration = 0.14f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 14;
+        main.maxParticles = LargeRimRockCount;
         main.startLifetime = new ParticleSystem.MinMaxCurve(1.42f, 1.82f);
         main.startSpeed = new ParticleSystem.MinMaxCurve(3.8f, 7.2f);
         main.startSize = new ParticleSystem.MinMaxCurve(
@@ -2173,6 +2332,7 @@ public sealed class SorceressMeteorImpactEffect : MonoBehaviour
         renderer.receiveShadows = false;
         renderer.lightProbeUsage = LightProbeUsage.Off;
         renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        renderer.enableGPUInstancing = true;
         rocks.Play();
     }
 
@@ -2214,7 +2374,7 @@ public sealed class SorceressMeteorImpactEffect : MonoBehaviour
         main.playOnAwake = false;
         main.duration = 0.1f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 40;
+        main.maxParticles = FragmentCount;
         main.startLifetime = new ParticleSystem.MinMaxCurve(
             FragmentMinimumLifetime,
             FragmentMaximumLifetime);
@@ -2275,6 +2435,7 @@ public sealed class SorceressMeteorImpactEffect : MonoBehaviour
         renderer.receiveShadows = false;
         renderer.lightProbeUsage = LightProbeUsage.Off;
         renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        renderer.enableGPUInstancing = true;
         fragments.Play();
     }
 }

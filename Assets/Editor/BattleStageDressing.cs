@@ -54,6 +54,12 @@ public static class BattleStageDressing
     const string LightName = "Directional Light";
     const string VolumeName = "Global Volume";
 
+    /// <summary><see cref="BattleStageGreyboxSetup"/> 와 같은 이름이어야 한다.</summary>
+    const string PlayerName = "Basic Character";
+
+    /// <summary>플레이어에 붙는 광원의 이름. 이름으로 찾아 재사용하므로 멱등하다(규칙 18 ①).</summary>
+    const string HeroLightName = "Hero Light";
+
     /// <summary>드레싱이 소유하는 컨테이너. 이 밖은 건드리지 않는다.</summary>
     const string DressingName = "Dressing";
 
@@ -62,8 +68,26 @@ public static class BattleStageDressing
 
     // ---- 분위기 상수 (원본 MedievalCastle.unity 에서 읽음) --------------------
 
-    /// <summary>원본 <c>m_FogColor</c>. 어두운 청록 — 성채의 돌 색과 보색이라 거리감이 난다.</summary>
-    static readonly Color FogColor = new(0.107467f, 0.138220f, 0.141509f, 1f);
+    /// <summary>
+    /// 원본 <c>m_FogColor</c> 계열의 어두운 청록 — 성채의 돌 색과 보색이라 거리감이 난다.
+    ///
+    /// <para><b>원본값(0.107, 0.138, 0.142)에서 밝기만 1.6배 올렸다(색상은 그대로).</b> 안개는
+    /// 어두울수록 화면을 어둡게 만드는 것이 아니라 <b>원경의 물체를 배경에 묻는다</b> — 원본값은
+    /// 명도가 어두운 성벽·탑과 거의 같아서 실루엣이 배경과 한 덩어리가 됐다. 안개를 물체보다
+    /// 밝게 두면 어두운 물체가 <b>밝은 안개 앞에 실루엣으로 떠올라</b> 오히려 잘 읽힌다.
+    /// 실루엣 대비로 가시성을 사는 것이라 <b>전역 밝기를 올리지 않는다.</b></para>
+    ///
+    /// <para><b>가까운 화면은 이 값에 거의 반응하지 않는다</b>(실측 — 전투 구도에서 원본값과
+    /// 1.6배가 구분되지 않았다). 효과는 원경 구도에서만 났으므로, 이 값을 더 올려 근경까지
+    /// 뿌옇게 만들 이유가 없다. 처음에 근경이 뿌옇게 보였던 것은 안개가 아니라
+    /// <c>LiftGammaGain</c> 의 lift 를 0.022 로 잡았던 탓이다(<see cref="EnsureVolumeProfile"/>
+    /// 의 lift 주석) — 안개를 원본값으로 되돌려도 뿌연 것이 그대로여서 원인이 갈렸다.</para>
+    ///
+    /// <para>카메라 배경색도 이 값을 쓴다(아래 <see cref="ApplyAtmosphere"/> 참조) — 맵 밖이
+    /// 같이 밝아지는 것은 의도한 것이다. 지평선에서 배경과 원경이 계속 같은 색이어야 띠가
+    /// 안 생긴다.</para>
+    /// </summary>
+    static readonly Color FogColor = new(0.172f, 0.221f, 0.226f, 1f);
 
     /// <summary>
     /// fog 가 시작·끝나는 거리.
@@ -236,6 +260,8 @@ public static class BattleStageDressing
             }
 
             propCount += BuildDressing(stageRoot, layout);
+            EnsureLightProbes(stageRoot, layout);
+            ConfigureGroundLightmapScale(stageRoot, layout);
         }
 
         AssetDatabase.SaveAssets();
@@ -304,6 +330,8 @@ public static class BattleStageDressing
             }
         }
 
+        EnsureHeroLight(scene);
+
         VolumeProfile profile = EnsureVolumeProfile();
 
         GameObject volumeObject = FindRoot(scene, VolumeName);
@@ -317,6 +345,123 @@ public static class BattleStageDressing
             }
         }
     }
+
+    /// <summary>
+    /// 플레이어에 <b>따라다니는 약한 광원</b>을 붙인다 — 쿼터뷰 ARPG 의 hero light.
+    ///
+    /// <para><b>왜 등불을 더 놓지 않고 이것을 쓰나.</b> 문제는 "빛이 부족하다"가 아니라
+    /// <b>"플레이어가 서 있는 곳이 어두울 수 있다"</b> 이다. 등불을 촘촘히 깔아 그것을 막으면
+    /// 웅덩이가 균질해져 <see cref="LanternIntensity"/> 주석이 세운 "어두운 바닥에 불빛 웅덩이"
+    /// 라는 대비가 무너진다. 반대로 광원 하나를 플레이어에 묶으면 <b>어둠은 그대로 두고
+    /// 최소 시야만 보장</b>된다 — 맵의 몇 %가 밝은지와 무관하게 항상 성립하므로, 앞으로 지형이
+    /// 늘어도 가시성 검증을 다시 하지 않아도 된다.</para>
+    ///
+    /// <para><b>출처를 설명할 필요가 없다.</b> 등불은 불꽃 프롭이 없으면 "왜 여기가 밝은가"가
+    /// 걸려 <see cref="EnsureFlames"/> 가 필요했지만, 플레이어 주변 광량은 ARPG 의 관습이라
+    /// 화면에서 광원으로 읽히지 않는다.</para>
+    ///
+    /// <para><b>웅덩이의 넓이는 세기가 아니라 높이가 정한다.</b> 지면 조도는
+    /// <c>I·h/(h²+r²)^1.5</c> 라 <b>특징 폭이 h 에 비례</b>한다 — 처음에 h=2.2m·I=3.2 으로
+    /// 잡았더니 반경 4m 에서 이미 조도가 0.074 로 ambient(0.060)에 닿아 <b>웅덩이가 4m 안에서
+    /// 끝났고</b>, 가장 밝은 중심은 캐릭터 몸에 가려 쿼터뷰에서 보이지도 않았다. 그래서 화면에
+    /// 남는 것은 "캐릭터만 밝다"였고 <b>주변이 밝다고 인지되지 않았다</b>(실측 — 광원에서
+    /// 35.7m 떨어진 지점에서 켜고 끈 A/B). 벽 근처에서만 광원이 티가 났던 것은 수직면이
+    /// 가까이서 정면으로 받기 때문이다.</para>
+    ///
+    /// <para>그래서 <b>높이를 2.5배 올리고 세기를 그에 맞춰 키웠다.</b> h·I 를 같이 올리지
+    /// 않으면(<c>1/h²</c>) 중심만 어두워지고 웅덩이는 여전히 안 보인다 — 실제로 h=5·I=6.5 로
+    /// 높이만 올렸을 때가 그랬다.</para>
+    ///
+    /// <para><b>색은 차갑게.</b> 등불의 주황(<see cref="LanternColor"/>)을 쓰면 플레이어가
+    /// 걸어다니는 횃불이 되어 화면에서 등불과 구분되지 않는다. <see cref="SunColor"/> 쪽
+    /// 창백한 청색으로 두면 "달빛이 이 사람만 비춘다"로 읽혀 온기는 여전히 등불의 것으로
+    /// 남는다.</para>
+    ///
+    /// <para><b>그림자는 끈다</b> — point light 그림자는 큐브맵이라 하나가 shadow map 6장을
+    /// 쓴다(<see cref="ConfigureLights"/> 주석). 플레이어에 붙어 매 프레임 움직이므로 비용이
+    /// 가장 나쁜 자리이고, 태양이 이미 캐릭터 그림자를 만든다.</para>
+    ///
+    /// <para><b>Generate 가 지우지 않는다.</b> <c>PruneChildren</c> 은 <c>Stage Areas</c> 안의
+    /// 컨테이너만 훑고 <see cref="PlayerName"/> 의 자식은 건드리지 않는다(확인). 이름으로 찾아
+    /// 없을 때만 만들므로 재실행이 diff 를 만들지 않는다(규칙 18 ①).</para>
+    /// </summary>
+    static void EnsureHeroLight(Scene scene)
+    {
+        GameObject player = FindRoot(scene, PlayerName);
+        if (player == null)
+        {
+            // 플레이어가 아직 없는 것은 실패가 아니다 — Generate 전에 분위기만 돌릴 수 있다.
+            Debug.LogWarning(
+                $"[BattleStage] '{PlayerName}' 를 찾지 못해 hero light 를 붙이지 못했습니다. " +
+                "Generate Greybox 또는 Sync Player 를 먼저 실행하세요.");
+            return;
+        }
+
+        Transform existing = player.transform.Find(HeroLightName);
+        GameObject lightObject = existing != null ? existing.gameObject : null;
+        if (lightObject == null)
+        {
+            lightObject = new GameObject(HeroLightName);
+            lightObject.transform.SetParent(player.transform, false);
+        }
+
+        lightObject.SetActive(true);
+        lightObject.transform.localPosition = HeroLightOffset;
+        lightObject.transform.localRotation = Quaternion.identity;
+        lightObject.transform.localScale = Vector3.one;
+
+        Light light = lightObject.GetComponent<Light>();
+        if (light == null)
+            light = lightObject.AddComponent<Light>();
+
+        light.type = LightType.Point;
+        light.color = HeroLightColor;
+        light.intensity = HeroLightIntensity;
+        light.range = HeroLightRange;
+        light.shadows = LightShadows.None;
+
+        EditorUtility.SetDirty(light);
+    }
+
+    /// <summary>
+    /// hero light 세기. <b><see cref="LanternIntensity"/>(14)와 거의 같게 두는 것이 상한이다.</b>
+    /// 여기서 더 올리면 플레이어가 화면에서 가장 밝은 것이 되어 <b>불빛 웅덩이가 시선을 끄는
+    /// 구조</b>가 뒤집힌다. 같은 세기라도 hero 쪽이 <see cref="HeroLightOffset"/> 만큼 높아
+    /// 퍼지므로 국소 최대 밝기는 등불이 계속 가져간다(실측 — 화로 옆 구도에서 화로가 여전히
+    /// 가장 밝다).
+    ///
+    /// <para><b>그 실측은 <see cref="HeroLightOffset"/> 이 5.5m 이던 때 것이다.</b> 지금은
+    /// 2.32m 라 hero 쪽 국소 최대가 더 높다 — 화로 옆에서 역전이 보이면 내릴 값은 이것이다.</para>
+    /// </summary>
+    const float HeroLightIntensity = 15f;
+
+    /// <summary>
+    /// 조도가 ambient 로 수렴하는 반경(약 10m)보다 넉넉히 크게 둔다. URP 의 range 는 감쇠를
+    /// <b>잘라내는 창</b>이라, 조도가 아직 남은 자리에서 끊기면 <b>웅덩이 가장자리에 원형 경계가
+    /// 보인다.</b> 밝기를 정하는 것은 range 가 아니라 세기와 높이다.
+    /// </summary>
+    const float HeroLightRange = 18f;
+
+    /// <summary>
+    /// <b>웅덩이의 넓이를 정하는 값이다</b>(위 <see cref="EnsureHeroLight"/> 요약 참조).
+    /// 낮출수록 웅덩이가 좁아지고 진해진다. 2.32m 는 씬에서 눈으로 정해 백포트한 값이다
+    /// (이전 5.5m 는 반경 4m 까지 지면이 읽히고 10m 에서 ambient 로 수렴하는 선이었다 —
+    /// 지금은 그보다 <b>좁고 진한 웅덩이</b>를 택한 것이다).
+    ///
+    /// <para><b>이 값은 <see cref="HeroLightIntensity"/> 와 묶여 있다.</b> 낮추면 국소 최대
+    /// 밝기가 올라가므로, 등불보다 플레이어가 밝아 보이면 손댈 곳은 여기가 아니라 세기다.</para>
+    ///
+    /// <para><b>수평 오프셋을 주지 않는다.</b> 이 오브젝트는 플레이어의 자식이라 수평으로
+    /// 밀면 <b>플레이어가 회전할 때 웅덩이가 같이 돈다.</b> 순수 수직이면 회전과 무관하다.</para>
+    ///
+    /// <para><b>여기가 유일한 자리다.</b> 이 오브젝트는 <c>Basic Character</c> 의 자식이라
+    /// <see cref="BattleStageSceneDiff"/> 의 감시 컨테이너 밖이다 — 씬에서 손으로 옮겨도
+    /// diff 에 안 잡히고 가드도 안 막으며, 다음 <see cref="Apply"/> 가 이 값으로 되돌린다.</para>
+    /// </summary>
+    static readonly Vector3 HeroLightOffset = new(0f, 2.32f, 0f);
+
+    /// <summary>창백한 청색. <see cref="SunColor"/> 와 같은 계열이다(위 요약 참조).</summary>
+    static readonly Color HeroLightColor = new(0.68f, 0.76f, 0.95f, 1f);
 
     /// <summary>
     /// 전투 씬 전용 프로필을 만들거나 값을 다시 맞춘다. 값은 원본
@@ -374,11 +519,39 @@ public static class BattleStageDressing
         // 불빛"의 punchy 한 대비가 나지 않는다. contrast 를 올려 그 간격을 벌리고, saturation 을
         // 내려 지면의 붉은 갈색을 탈색해 grim 한 톤으로 만든다. colorFilter 도 원본보다 파랑을
         // 더 실어 창백한 전역광을 돕는다.
+        //
+        // <b>contrast 를 24 에서 내렸다.</b> 24 는 ACES 의 가파른 shadow toe 위에 얹혀 저조도
+        // 구간을 통째로 눌렀고, 그 결과 어두운 영역의 값들이 <b>전부 검정 근처로 뭉쳐</b>
+        // 명암 차이 = 실루엣이 소멸했다(실측 — 좌하단 암벽이 형태 없는 검은 면이 됐다).
+        // "너무 어두워 안 보인다"의 원인은 빛의 양이 아니라 여기다. 대비는 아래 lift 가
+        // <b>검정의 하한선</b>을 만들어 준 뒤에도 충분히 남는다.
         ColorAdjustments color = EnsureOverride<ColorAdjustments>(profile);
         SetParam(color.postExposure, 0.95f);
-        SetParam(color.contrast, 24f);
+        SetParam(color.contrast, 21f);
         SetParam(color.saturation, -22f);
         SetParam(color.colorFilter, new Color(0.72f, 0.80f, 1f, 1f));
+
+        // LiftGammaGain — <b>이 씬 가시성 문제의 핵심 도구다.</b>
+        //
+        // lift 는 셰이더에서 <c>color * gain + lift</c> 로 <b>더해지므로</b>, 곱셈인 ambient·
+        // 광원 세기와 달리 <b>0에 가까운 값도 들어올린다.</b> 그래서 하이라이트(등불·불꽃)를
+        // 건드리지 않고 <b>검정 근처만</b> 밀어올릴 수 있다 — 등불 웅덩이의 대비는 그대로 두고
+        // 어둠 속 실루엣만 되살리는, 이 문제에 정확히 맞는 손잡이다. 전역 밝기를 올리는
+        // (ambient·노출) 방법은 반대로 밝은 곳까지 같이 올려 화면을 평평하게 만든다.
+        //
+        // <b>파랑 쪽으로 기울인다.</b> 트랙볼 색은 셰이더로 갈 때 자기 휘도를 빼고 오프셋(w)을
+        // 더하므로, (1,1,1) 이 중립이고 파랑을 조금 올리면 <b>들어올려진 어둠이 차갑게</b>
+        // 된다. <see cref="SunColor"/> 를 창백한 청색으로 잡은 것과 같은 방향이라, 밝아지면서도
+        // 등불의 주황과 색이 갈려 음산함은 유지된다.
+        //
+        // <b>오프셋(w)이 이 파일에서 가장 예민한 값이다 — 0.022 는 과했다.</b> lift 는 밝은 곳에도
+        // 똑같이 더해지는데, 이 씬의 밝은 지면이 선형 0.15 언저리라 0.022 는 그 15% 를 얹는
+        // 셈이었다. 그 결과 화면 전체가 <b>라벤더로 뜨고 지면의 온기가 빠져</b> "밝아지되
+        // 흐려졌다"(실측). 안개를 원본값으로 되돌려도 그대로여서 원인이 여기로 좁혀졌다.
+        // 0.010 은 어둠 속 실루엣이 읽히면서 지면의 갈색이 남는 선이다 — <b>올릴 때는 0.002씩</b>
+        // 올려 보고 붉은 위험 지대의 채도가 빠지는지를 기준으로 삼는다(가장 먼저 무너진다).
+        LiftGammaGain liftGammaGain = EnsureOverride<LiftGammaGain>(profile);
+        SetParam(liftGammaGain.lift, new Vector4(1f, 1f, 1.03f, 0.010f));
 
         // Tonemapping — ACES. 원본과 같고 기존 프로필과도 같다.
         Tonemapping tonemapping = EnsureOverride<Tonemapping>(profile);
@@ -475,7 +648,7 @@ public static class BattleStageDressing
                     $"Stage {layout.Index}: 프롭 이름이 겹칩니다 — {name}");
             }
 
-            EnsureProp(root.transform, placement);
+            EnsureProp(root.transform, placement, LanternBakeType(layout.Index));
         }
 
         PruneChildren(root.transform, expected);
@@ -484,6 +657,118 @@ public static class BattleStageDressing
         AssertBoundaryCovered(stageRoot, layout);
 
         return plan.Props.Count;
+    }
+
+    /// <summary>구운 스테이지에 까는 light probe 격자.</summary>
+    const string LightProbesName = "LightProbes";
+
+    /// <summary>
+    /// probe 격자 간격(m). 4m 는 <b>등불 반경 12m 를 세 칸으로 나누는</b> 값이라, 웅덩이의
+    /// 중심과 가장자리가 서로 다른 probe 를 잡는다. 더 촘촘히 해도 프롭이 probe 하나를
+    /// 통째로 쓰므로(오브젝트당 SH 하나) 얻는 것이 빨리 사라진다.
+    /// </summary>
+    const float ProbeSpacing = 4f;
+
+    /// <summary>
+    /// probe 를 놓는 높이. 바닥 가까이(0.6) · 캐릭터 가슴(3.5) · 나무 캐노피(7.0) 다.
+    /// 렌더러는 <b>바운즈 중심에서</b> probe 를 고르므로, 8m 짜리 참나무의 잎을 제대로
+    /// 물리려면 위쪽 층이 있어야 한다.
+    /// </summary>
+    static readonly float[] ProbeHeights = { 0.6f, 3.5f, 7f };
+
+    /// <summary>
+    /// 라이트맵에 들어가지 <b>않는</b> 것들 — 프롭·식생·플레이어·적 — 이 구운 등불 빛을
+    /// 받게 하는 유일한 통로다.
+    ///
+    /// <para><b>왜 필요한가.</b> Baked 광원은 정적 라이트맵에만 들어간다. probe 가 없으면
+    /// 이들은 등불을 <b>전혀</b> 못 받아, 플레이어가 횃불 웅덩이 한가운데 서도 어둡다.
+    /// 지금 씬에는 <c>LightProbeGroup</c> 이 <b>하나도 없다</b>(확인).</para>
+    ///
+    /// <para><b>굽는 스테이지에만 둔다.</b> 2·3번은 등불이 Realtime 이라
+    /// (<see cref="LanternBakeType"/>) probe 가 담을 것이 없다 — 깔아 봐야 베이크 시간만 든다.
+    /// 나중에 그쪽을 Baked 로 넘기면 이 함수가 자동으로 같이 깔아 준다.</para>
+    ///
+    /// <para>격자는 <see cref="BattleStageLayouts.Layout.TerrainMin"/>~<c>TerrainMax</c> 를
+    /// 덮는다. 위치는 stage 로컬 좌표라 <c>Ground</c> 와 같은 기준이다.</para>
+    /// </summary>
+    static void EnsureLightProbes(Transform stageRoot, BattleStageLayouts.Layout layout)
+    {
+        Transform existing = stageRoot.Find(LightProbesName);
+
+        if (LanternBakeType(layout.Index) != LightmapBakeType.Baked)
+        {
+            // Realtime 으로 되돌린 스테이지에 옛 격자가 남아 있으면 치운다.
+            if (existing != null)
+                UnityEngine.Object.DestroyImmediate(existing.gameObject);
+            return;
+        }
+
+        GameObject host = EnsureChild(stageRoot, LightProbesName);
+        ResetLocal(host.transform);
+
+        LightProbeGroup group = host.GetComponent<LightProbeGroup>();
+        if (group == null)
+            group = host.AddComponent<LightProbeGroup>();
+
+        Vector2 min = layout.TerrainMin;
+        Vector2 max = layout.TerrainMax;
+
+        List<Vector3> positions = new();
+        for (float x = min.x; x <= max.x + 0.001f; x += ProbeSpacing)
+        {
+            for (float z = min.y; z <= max.y + 0.001f; z += ProbeSpacing)
+            {
+                foreach (float y in ProbeHeights)
+                    positions.Add(new Vector3(x, y, z));
+            }
+        }
+
+        group.probePositions = positions.ToArray();
+    }
+
+    /// <summary>
+    /// 구운 스테이지 지면의 라이트맵 텍셀 배율. 전역 해상도 6 과 곱해 <b>12 texels/unit</b> 이
+    /// 된다 — 등불 웅덩이 하나가 100 텍셀 넘게 걸쳐 부드럽게 떨어진다.
+    /// </summary>
+    const float BakedGroundLightmapScale = 2f;
+
+    /// <summary>굽지 않는 스테이지 지면의 배율.</summary>
+    const float UnbakedGroundLightmapScale = 0.5f;
+
+    /// <summary>
+    /// <b>지면만</b> 라이트맵 텍셀을 촘촘하게 준다.
+    ///
+    /// <para><b>전역 해상도를 올리면 안 된다.</b> <c>ContributeGI</c> 를 가진 렌더러가
+    /// 2,697개(프리팹에서 물려받은 것)라, 개략 면적 25.9만 m² 다. 전역을 10 texels/unit 로
+    /// 올리면 <b>약 2,600만 텍셀 = 1024² 아틀라스 25장</b>이 되어 WebGL 메모리로 감당이 안 된다
+    /// (실측 계산). 반대로 낮게만 두면 <b>등불 웅덩이가 뭉개진다</b> — 웅덩이가 필요한 곳은
+    /// 바닥뿐이므로, 전역은 낮게 두고 지면 렌더러에만 배율을 준다.</para>
+    ///
+    /// <para>굽지 않는 스테이지의 지면은 실시간 광원만 받으므로 라이트맵에 담길 것이
+    /// 주변광뿐이다. 거기에 텍셀을 쓰면 베이크 시간만 늘어 <b>배율을 오히려 내린다.</b></para>
+    /// </summary>
+    static void ConfigureGroundLightmapScale(
+        Transform stageRoot,
+        BattleStageLayouts.Layout layout)
+    {
+        // 이름은 BattleStageGreyboxSetup.GroundObjectName 과 짝이다.
+        Transform ground = stageRoot.Find("Ground");
+        if (ground == null)
+            return;
+
+        MeshRenderer renderer = ground.GetComponent<MeshRenderer>();
+        if (renderer == null)
+            return;
+
+        float scale = LanternBakeType(layout.Index) == LightmapBakeType.Baked
+            ? BakedGroundLightmapScale
+            : UnbakedGroundLightmapScale;
+
+        if (Mathf.Approximately(renderer.scaleInLightmap, scale))
+            return;
+
+        renderer.scaleInLightmap = scale;
+        EditorUtility.SetDirty(renderer);
     }
 
     /// <summary>
@@ -700,7 +985,10 @@ public static class BattleStageDressing
     /// 프리팹 인스턴스를 <b>재사용한다.</b> 매번 새로 만들면 씬 안의 fileID 가 통째로 바뀌어
     /// 재실행마다 거대한 diff 가 난다(규칙 18 ①).
     /// </summary>
-    static void EnsureProp(Transform parent, PropPlacement placement)
+    static void EnsureProp(
+        Transform parent,
+        PropPlacement placement,
+        LightmapBakeType lanternBake)
     {
         string prefabPath = $"{PrefabFolder}/{placement.Prefab}.prefab";
 
@@ -735,13 +1023,105 @@ public static class BattleStageDressing
         instance.transform.localScale = placement.Scale;
 
         StripColliders(instance);
-        ConfigureLights(instance);
+        ConfigureLights(instance, lanternBake);
+        ConfigurePropGI(instance);
         EnsureFlames(instance);
 
         // 불꽃보다 <b>뒤에</b> 둔다 — 이 호출은 지정한 오브젝트에만 적용되므로 방금 심은
         // 불꽃(자식)은 static 플래그를 받지 않는다. 파티클은 매 프레임 움직이므로 그래야 맞다.
         GameObjectUtility.SetStaticEditorFlags(instance, StaticEditorFlags.BatchingStatic);
     }
+
+    /// <summary>
+    /// <b>광원을 품은 프롭</b>의 라이트맵 텍셀 배율.
+    ///
+    /// <para><b>왜 이것만 따로 올리는가.</b> 횃불·등불은 <b>자기 광원이 표면에서 0.5m 안</b>에
+    /// 붙어 있다(<c>SM_CastleTorch1</c> 는 높이 0.97m 에 광원이 0.75m 위·0.44m 옆). 역제곱
+    /// 감쇠 때문에 불꽃 근처 조도가 극단적으로 큰데, 배율 1 로 구우면 이 메시가 받는 텍셀이
+    /// <b>가로 2 × 세로 2, 총 4개</b>뿐이다(실측). 그 4개에 불꽃 근처 값이 평균되고 dilation 이
+    /// 번지면서 <b>횃불 전체가 흰 덩어리로 발광한다.</b> 굽기 전에는 실시간 조명이 픽셀마다
+    /// N·L 과 거리를 계산해 아래쪽 브래킷이 제대로 어두웠다.</para>
+    ///
+    /// <para>4 를 곱하면 1m 짜리 횃불이 세로 20~30 텍셀을 받아 불꽃 쪽만 밝고 손잡이는
+    /// 어두운 <b>기울기</b>가 생긴다. 대상이 프롭 수십 개뿐이라 아틀라스 비용은 무시할 만하다.</para>
+    /// </summary>
+    const float LightFixtureLightmapScale = 4f;
+
+    /// <summary>
+    /// 프롭 렌더러의 GI 참여 방식을 정한다. <b>LOD1 이상을 라이트맵에서 빼는 것이 핵심이다.</b>
+    ///
+    /// <para>MedCastle 프리팹의 자식 렌더러들은 static 플래그가 <c>Everything</c> 으로 박혀
+    /// 있어 <b>LOD1·2·3 까지 전부 라이트맵 자리를 차지한다.</b> 실측으로 <c>ContributeGI</c>
+    /// 렌더러 2,697개 중 <b>1,986개(74%)가 LOD1 이상</b>이었다. 그런데 이 씬은
+    /// <c>lodBias=2</c> 에 <c>SM_TreeOak</c> 기준 LOD0 이 약 250m 까지 유지되고 카메라 far 는
+    /// 200m 라, <b>LOD1 이상은 사실상 화면에 나오지 않는다.</b> 아틀라스의 3/4 를 안 보이는
+    /// 것에 쓰고 있었던 셈이다.</para>
+    ///
+    /// <para>빼면 같은 메모리로 <b>해상도를 올릴 수 있고</b>, LOD1+ 는 light probe 로 받으므로
+    /// 혹시 전환되더라도 검게 나오지 않는다.</para>
+    /// </summary>
+    static void ConfigurePropGI(GameObject instance)
+    {
+        // 프롭 안에 광원이 있으면 그 프롭 전체가 점광원 근접 조명을 받는다.
+        bool hasOwnLight = instance.GetComponentInChildren<Light>(true) != null;
+
+        foreach (MeshRenderer renderer in instance.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            GameObject target = renderer.gameObject;
+            string name = target.name;
+
+            // "_LOD0" 은 남기고 "_LOD1"·"_LOD2"·… 를 뺀다. LOD 가 없는 메시도 남긴다.
+            bool isHighLod = name.Contains("_LOD") && !name.EndsWith("_LOD0");
+
+            // <b>광원을 품은 프롭은 LOD1+ 도 라이트맵에 남긴다.</b> 빼 봤더니 등불이
+            // <b>일정 거리에서 꺼졌다</b> — <c>SM_MedievalLantern</c>(램프 머리)은 기둥과 별개로
+            // <b>자체 LODGroup</b> 을 갖는데 size 가 0.586 으로 유독 작아 <b>LOD0 이 23.2m 에서
+            // 끝난다</b>(실측). 그 순간 머리가 라이트맵에서 light probe 로 갈아타는데, probe 는
+            // 4m 격자라 <b>자기 광원 바로 옆의 밝기를 담지 못해</b> 불이 꺼진 것처럼 보였다.
+            // 다른 광원이 멀쩡했던 것도 같은 숫자로 설명된다 — WallTorch 는 size 1.02 로 73.9m,
+            // 등불 기둥은 2.19 로 78.9m, Brazier 는 LODGroup 자체가 없다.
+            //
+            // <para>대상이 광원 프롭 수십 개뿐이고 메시도 작아 아틀라스 비용은 무시할 만하다.
+            // LOD1+ 를 빼서 얻는 이득(74% 감소)은 <b>광원 없는 프롭에서 거의 다 나온다.</b></para>
+            bool dropFromGI = isHighLod && !hasOwnLight;
+
+            StaticEditorFlags flags = GameObjectUtility.GetStaticEditorFlags(target);
+            StaticEditorFlags wanted = dropFromGI
+                ? flags & ~StaticEditorFlags.ContributeGI
+                : flags | StaticEditorFlags.ContributeGI;
+
+            if (flags != wanted)
+                GameObjectUtility.SetStaticEditorFlags(target, wanted);
+
+            float scale = hasOwnLight ? LightFixtureLightmapScale : 1f;
+            if (!Mathf.Approximately(renderer.scaleInLightmap, scale))
+            {
+                renderer.scaleInLightmap = scale;
+                EditorUtility.SetDirty(renderer);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 등불의 <see cref="LightmapBakeType"/>. <b>스테이지마다 다르다.</b>
+    ///
+    /// <para><b>왜 1번만 굽는가.</b> 실시간 point light 의 비용은 alpha-test 식생이 겹친
+    /// 화면에서만 문제가 된다. 잎 셰이더 렌더러가 <b>스테이지 1 은 444개인데 2번은 4개,
+    /// 3번은 9개뿐이다.</b> 실측(2560×1600)으로도 숲 시점만 14.0ms 고 성벽 시점은 3.4ms 로
+    /// 개활지와 같다. 그 숲에서 실시간 point light 20개를 끄면 <b>3.65ms 가 준다</b> —
+    /// 굽는 값이 있는 곳은 1번뿐이다.</para>
+    ///
+    /// <para><b>2·3번을 Realtime 으로 두는 것은 작업 속도 때문이다.</b> 라이트맵 베이크는
+    /// <b>씬 단위</b>라 스테이지를 나눠 부분만 구울 수 없다. 2·3번 등불을 Baked 로 두면 그쪽
+    /// 배치를 손볼 때마다 <b>1번까지 통째로 다시 구워야 한다.</b> 실시간 광원은 베이크에
+    /// 참여하지 않으므로, Realtime 으로 두면 2·3번은 얼마든지 고쳐도 재베이크가 필요 없다.
+    /// 배치가 확정되면 그때 이 함수만 고쳐 Baked 로 넘긴다.</para>
+    ///
+    /// <para><b>Mixed 는 쓰지 않는다.</b> Shadowmask 든 Baked Indirect 든 <b>직접광은 여전히
+    /// 매 픽셀 실시간</b>이라, 구워도 위의 3.65ms 를 돌려받지 못한다.</para>
+    /// </summary>
+    static LightmapBakeType LanternBakeType(int stageIndex) =>
+        stageIndex == 1 ? LightmapBakeType.Baked : LightmapBakeType.Realtime;
 
     /// <summary>
     /// 프리팹에 딸려 온 광원을 이 씬에 맞게 고친다. <b>프리팹 에셋은 건드리지 않고 인스턴스에서만
@@ -757,7 +1137,7 @@ public static class BattleStageDressing
     /// 우리 어두운 화면에서는 <b>있는지도 모를 만큼 약하다.</b> 원본 씬이 횃불에 15~51 을
     /// 쓴 것을 감안해 그 아래쪽으로 잡았다.</para>
     /// </summary>
-    static void ConfigureLights(GameObject instance)
+    static void ConfigureLights(GameObject instance, LightmapBakeType lanternBake)
     {
         foreach (Light light in instance.GetComponentsInChildren<Light>(true))
         {
@@ -770,6 +1150,17 @@ public static class BattleStageDressing
                 continue;
 
             bool changed = false;
+
+            // bake type 은 <see cref="LanternBakeType"/> 이 스테이지별로 정한다. 지금까지는
+            // <b>아무도 정하지 않아</b> MedCastle 프리팹이 준 값이 그대로 남았고, 그 결과 등불
+            // 59개가 <b>Baked 39 · Mixed 20 으로 갈려 있었다 — 누가 고른 값이 아니다</b>(실측).
+            // 라이트맵을 한 번도 굽지 않았으므로 그 Baked 39개는 런타임에 아무것도 하지 않는다.
+            // <b>등불의 3분의 2가 사실상 꺼져 있었다.</b>
+            if (light.lightmapBakeType != lanternBake)
+            {
+                light.lightmapBakeType = lanternBake;
+                changed = true;
+            }
 
             if (light.shadows != LightShadows.None)
             {
@@ -801,12 +1192,16 @@ public static class BattleStageDressing
     }
 
     /// <summary>
-    /// 등불 세기. <b>7 에서 두 배로 올렸다.</b> <see cref="AmbientIntensity"/> 를 2.6 → 1.5 로
-    /// 내리며 전역 조명이 하던 몫을 이쪽으로 넘긴 것이다 — 그래야 밝기 총량은 지키면서
-    /// <b>"어두운 바닥에 불빛 웅덩이"</b> 라는 대비가 생긴다. 원본이 횃불에 15~51 을 쓴 것을
-    /// 감안하면 여전히 아래쪽이다.
+    /// 등불 세기. <b>7 에서 두 배로 올렸다가, 라이트맵을 구운 뒤 10 으로 내렸다.</b>
+    /// <see cref="AmbientIntensity"/> 를 2.6 → 1.5 로 내리며 전역 조명이 하던 몫을 이쪽으로
+    /// 넘긴 것이 14 의 근거였다 — 그래야 밝기 총량은 지키면서 <b>"어두운 바닥에 불빛 웅덩이"</b>
+    /// 라는 대비가 생긴다. 원본이 횃불에 15~51 을 쓴 것을 감안하면 여전히 아래쪽이다.
+    ///
+    /// <para><b>왜 다시 내렸나.</b> 실시간일 때는 14 가 맞았는데, 구우면 <b>간접광(bounce)이
+    /// 더해져 같은 값이 더 밝게 나온다.</b> 등불·횃불이 과하게 밝다는 판단이 나와 10 으로
+    /// 낮췄다. 이 값을 만지면 <b>재베이크가 필요하다</b>(스테이지 1 만 Baked, 실측 172초).</para>
     /// </summary>
-    const float LanternIntensity = 14f;
+    const float LanternIntensity = 10f;
 
     const float LanternRange = 12f;
 

@@ -61,6 +61,7 @@ public static class DarkKnightPlayerSetup
     const string VisualName = "DarkKnightMalePlayerVisual";
     const string SwordName = "DarkKnightSword";
     const string SwordSocketName = "RightHandSwordSocket";
+    const float DarkKnightWorldMovementDistanceScale = 0.7f;
     const float WebGLClothSolverFrequency = 60f;
     const float Spine05ClothColliderRadius = 0.165f;
     static readonly Vector3 SwordSocketLocalPosition =
@@ -311,6 +312,8 @@ public static class DarkKnightPlayerSetup
             if (locomotion == null)
                 locomotion = instance.AddComponent<MannyMarkerSyncedLocomotion>();
             EditorUtility.CopySerialized(sourceLocomotion, locomotion);
+            locomotion.ConfigureWorldMovementDistanceScale(
+                DarkKnightWorldMovementDistanceScale);
             PrefabUtility.RecordPrefabInstancePropertyModifications(locomotion);
 
             Cloth cloak = FindCloth(instance, "SKM_DKM_Cloak");
@@ -696,11 +699,21 @@ public static class DarkKnightPlayerSetup
                 "Animator/controller.");
         }
 
-        if (visual.GetComponent<MannyMarkerSyncedLocomotion>() == null)
+        MannyMarkerSyncedLocomotion locomotion =
+            visual.GetComponent<MannyMarkerSyncedLocomotion>();
+        if (locomotion == null)
         {
             throw new InvalidOperationException(
                 "The generated Dark Knight visual has no marker-synchronized " +
                 "locomotion component.");
+        }
+        if (!Mathf.Approximately(
+                locomotion.WorldMovementDistanceScale,
+                DarkKnightWorldMovementDistanceScale))
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight visual has an unexpected world " +
+                "movement distance scale.");
         }
 
         DarkKnightDarkSlashVfx[] darkSlashVfx =

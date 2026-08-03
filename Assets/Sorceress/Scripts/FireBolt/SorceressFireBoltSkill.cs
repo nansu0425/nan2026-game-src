@@ -1,16 +1,21 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Animation-free Sorceress primary spell. Input and visuals live on the
+/// Sorceress primary spell. Input, animation, and visuals live on the
 /// Sorceress visual prefab, so selecting another class cannot fire it.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class SorceressFireBoltSkill : MonoBehaviour
 {
+    const float CastAnimationDuration = 1f;
+    const float HandMuzzleForwardOffset = 0.08f;
+    const string CastingHandBoneName = "mixamorig:RightHand";
+
     [Header("Cast")]
-    [SerializeField, Min(0.05f)] float castInterval = 0.35f;
+    [SerializeField, Min(0.05f)] float castInterval = 1f;
     [SerializeField, Min(0.1f)] float projectileSpeed = 16f;
     [SerializeField, Min(0.5f)] float maximumRange = 12f;
     [SerializeField, Min(0f)] float muzzleHeight = 0.8f;
@@ -38,6 +43,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
 
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
+    Transform castingHand;
     float nextCastTime;
 
     public int FiredCount { get; private set; }
@@ -61,14 +67,21 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     void Awake()
     {
         ResolveOwner();
+        ResolveCastingHand();
     }
 
     void OnEnable()
     {
         ResolveOwner();
+        ResolveCastingHand();
         // Prevent the mouse release used to select the class card from also
         // becoming the first spell cast.
         nextCastTime = Time.time + 0.1f;
+    }
+
+    void OnDisable()
+    {
+        StopAllCoroutines();
     }
 
     void Update()
@@ -80,7 +93,9 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
             return;
         }
 
-        Fire(GetAimDirection());
+        if (!BeginCast(GetAimDirection()))
+            return;
+
         nextCastTime = Time.time + Mathf.Max(0.05f, castInterval);
     }
 
@@ -109,32 +124,57 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         Vector3 worldDirection)
     {
         ResolveOwner();
-        return Fire(worldDirection);
+        ResolveCastingHand();
+        return SpawnProjectile(
+            NormalizeCastDirection(worldDirection),
+            GetHoveredTarget());
     }
 #endif
 
-    SorceressFireBoltProjectile Fire(Vector3 worldDirection)
+    bool BeginCast(Vector3 worldDirection)
     {
-        worldDirection = Vector3.ProjectOnPlane(
-            worldDirection,
-            Vector3.up);
-        if (worldDirection.sqrMagnitude <= 0.0001f)
-            worldDirection = transform.forward;
-        worldDirection.Normalize();
+        Vector3 castDirection =
+            NormalizeCastDirection(worldDirection);
+        EnemyController hoveredTarget = GetHoveredTarget();
+        MannyMarkerSyncedLocomotion locomotion =
+            playerController?.MarkerSyncedLocomotion;
+        bool animationStarted =
+            locomotion != null &&
+            locomotion.TryPlayUpperBodyAttackForDuration(
+                CastAnimationDuration,
+                out _);
+
+        if (!animationStarted)
+            return false;
+
+        StartCoroutine(
+            ReleaseProjectileAtCastFrame(
+                castDirection,
+                hoveredTarget));
+        return true;
+    }
+
+    IEnumerator ReleaseProjectileAtCastFrame(
+        Vector3 castDirection,
+        EnemyController hoveredTarget)
+    {
+        yield return new WaitForSeconds(
+            MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime);
+
+        SpawnProjectile(castDirection, hoveredTarget);
+    }
+
+    SorceressFireBoltProjectile SpawnProjectile(
+        Vector3 worldDirection,
+        EnemyController hoveredTarget)
+    {
+        ResolveCastingHand();
 
         Transform owner =
             playerController != null
                 ? playerController.transform
                 : transform;
-        Vector3 origin =
-            owner.position +
-            Vector3.up * muzzleHeight +
-            worldDirection * muzzleForwardOffset;
-
-        EnemyController hoveredTarget =
-            playerController != null
-                ? playerController.HoveredEnemy
-                : null;
+        Vector3 origin = GetProjectileOrigin(owner, worldDirection);
         if (EnemyHoverTargetRuntime.IsTargetable(hoveredTarget))
         {
             Collider targetCollider =
@@ -179,6 +219,41 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         return projectile;
     }
 
+    Vector3 GetProjectileOrigin(
+        Transform owner,
+        Vector3 worldDirection)
+    {
+        if (castingHand != null)
+        {
+            return
+                castingHand.position +
+                worldDirection * HandMuzzleForwardOffset;
+        }
+
+        return
+            owner.position +
+            Vector3.up * muzzleHeight +
+            worldDirection * muzzleForwardOffset;
+    }
+
+    Vector3 NormalizeCastDirection(Vector3 worldDirection)
+    {
+        worldDirection = Vector3.ProjectOnPlane(
+            worldDirection,
+            Vector3.up);
+        if (worldDirection.sqrMagnitude <= 0.0001f)
+            worldDirection = transform.forward;
+        return worldDirection.normalized;
+    }
+
+    EnemyController GetHoveredTarget()
+    {
+        return
+            playerController != null
+                ? playerController.HoveredEnemy
+                : null;
+    }
+
     Vector3 GetAimDirection()
     {
         if (playerController != null &&
@@ -219,5 +294,22 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         if (playerController == null)
             playerController =
                 GetComponentInParent<WebGLTestPlayerController>();
+    }
+
+    void ResolveCastingHand()
+    {
+        if (castingHand != null)
+            return;
+
+        Transform[] transforms =
+            GetComponentsInChildren<Transform>(true);
+        foreach (Transform candidate in transforms)
+        {
+            if (candidate.name != CastingHandBoneName)
+                continue;
+
+            castingHand = candidate;
+            return;
+        }
     }
 }

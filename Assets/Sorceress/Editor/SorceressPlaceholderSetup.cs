@@ -24,6 +24,9 @@ public static class SorceressPlaceholderSetup
         "Assets/Environment/MedCastle/Prefabs/SM_Rock9.prefab";
     const string MeteorCastClipPath =
         "Assets/Animations/Attack/Roar_Combo1Hands.anim";
+    const string IceNovaCastClipPath =
+        "Assets/Characters/Sorceress/Animations/Default/" +
+        "Sorceress@CastSpell2H01.fbx";
     const string MeteorVfxFolder =
         "Assets/Sorceress/Resources/VFX/Meteor";
     const string MeteorMaterialFolder = MeteorVfxFolder + "/Materials";
@@ -120,6 +123,12 @@ public static class SorceressPlaceholderSetup
         AnimationClip meteorCastClip =
             AssetDatabase.LoadAssetAtPath<AnimationClip>(
                 MeteorCastClipPath);
+        AnimationClip iceNovaCastClip =
+            AssetDatabase.LoadAllAssetsAtPath(
+                    IceNovaCastClipPath)
+                .OfType<AnimationClip>()
+                .FirstOrDefault(
+                    clip => clip.name == "Sorceress@CastSpell2H01");
         if (warriorPrefab == null)
         {
             throw new InvalidOperationException(
@@ -131,20 +140,38 @@ public static class SorceressPlaceholderSetup
             throw new InvalidOperationException(
                 "Character_Sorceress.asset was not found.");
         }
-        if (meteorRockPrefab == null || meteorCastClip == null)
+        if (meteorRockPrefab == null ||
+            meteorCastClip == null ||
+            iceNovaCastClip == null)
         {
             throw new InvalidOperationException(
-                "Sorceress Meteor source mesh or cast clip was not found.");
+                "Sorceress Meteor source mesh or required cast clip was not found.");
         }
 
         MeshFilter meteorRockFilter =
             meteorRockPrefab.GetComponentInChildren<MeshFilter>(true);
         MeshRenderer meteorRockRenderer =
             meteorRockPrefab.GetComponentInChildren<MeshRenderer>(true);
+        Mesh[] meteorRockMeshes = meteorRockPrefab
+            .GetComponentsInChildren<MeshFilter>(true)
+            .Select(filter => filter.sharedMesh)
+            .Where(mesh => mesh != null)
+            .Distinct()
+            .ToArray();
+        Mesh impactLargeRockMesh = meteorRockMeshes.FirstOrDefault(
+            mesh => mesh.name.EndsWith(
+                "_LOD2",
+                StringComparison.OrdinalIgnoreCase));
+        Mesh impactFragmentRockMesh = meteorRockMeshes.FirstOrDefault(
+            mesh => mesh.name.EndsWith(
+                "_LOD3",
+                StringComparison.OrdinalIgnoreCase));
         if (meteorRockFilter == null ||
             meteorRockFilter.sharedMesh == null ||
             meteorRockRenderer == null ||
-            meteorRockRenderer.sharedMaterial == null)
+            meteorRockRenderer.sharedMaterial == null ||
+            impactLargeRockMesh == null ||
+            impactFragmentRockMesh == null)
         {
             throw new InvalidOperationException(
                 "SM_Rock9 does not contain a reusable mesh and material.");
@@ -216,6 +243,8 @@ public static class SorceressPlaceholderSetup
             ConfigureMeteor(
                 instance,
                 meteorRockFilter.sharedMesh,
+                impactLargeRockMesh,
+                impactFragmentRockMesh,
                 meteorRockMaterial,
                 meteorRockRenderer.sharedMaterial,
                 meteorCoreMaterial,
@@ -225,7 +254,7 @@ public static class SorceressPlaceholderSetup
                 meteorFireMaterial,
                 meteorEmberMaterial);
             ConfigureChainLightning(instance);
-            ConfigureIceNova(instance);
+            ConfigureIceNova(instance, iceNovaCastClip);
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(
                 instance,
@@ -323,6 +352,11 @@ public static class SorceressPlaceholderSetup
             locomotion.RollClips,
             Array.Empty<AnimationClip>(),
             meteorCastClip);
+        locomotion.ConfigureRoarPlayback(
+            playbackEndFrame: 64,
+            playbackDuration: 1.5f,
+            acceleratedEndFrame: 0,
+            earlySpeedMultiplier: 1f);
         EditorUtility.SetDirty(locomotion);
     }
 
@@ -357,6 +391,8 @@ public static class SorceressPlaceholderSetup
     static void ConfigureMeteor(
         GameObject root,
         Mesh meteorMesh,
+        Mesh impactLargeRockMesh,
+        Mesh impactFragmentRockMesh,
         Material meteorRockMaterial,
         Material impactRockMaterial,
         Material coreMaterial,
@@ -381,6 +417,9 @@ public static class SorceressPlaceholderSetup
             smokeMaterial,
             meteorFireMaterial,
             emberMaterial);
+        skill.ConfigureImpactRockMeshes(
+            impactLargeRockMesh,
+            impactFragmentRockMesh);
         EditorUtility.SetDirty(skill);
     }
 
@@ -394,13 +433,16 @@ public static class SorceressPlaceholderSetup
         EditorUtility.SetDirty(skill);
     }
 
-    static void ConfigureIceNova(GameObject root)
+    static void ConfigureIceNova(
+        GameObject root,
+        AnimationClip castAnimationClip)
     {
         SorceressIceNovaSkill skill =
             root.GetComponent<SorceressIceNovaSkill>();
         if (skill == null)
             skill = root.AddComponent<SorceressIceNovaSkill>();
 
+        skill.ConfigureCastAnimation(castAnimationClip);
         EditorUtility.SetDirty(skill);
     }
 
@@ -459,6 +501,7 @@ public static class SorceressPlaceholderSetup
             !meteor.HasValidVisuals ||
             chainLightning == null ||
             iceNova == null ||
+            !iceNova.HasValidCastAnimation ||
             renderers.Length == 0 ||
             hasForbiddenWarriorComponent ||
             FindDescendant(prefab.transform, "DarkKnightSword") != null ||

@@ -25,6 +25,9 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     const int ImpactPoolSize = 16;
     const int LightPoolSize = 8;
     const int TargetBufferSize = 64;
+    const float CastAnimationDuration = 1f;
+    const float HandCastForwardOffset = 0.08f;
+    const string MixamoCastingHandBoneName = "mixamorig:RightHand";
 
     static readonly int MainTextureId = Shader.PropertyToID("_MainTex");
     static readonly int TintId = Shader.PropertyToID("_Tint");
@@ -213,27 +216,44 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             preferredTarget,
             castDirection,
             aimWorldPoint);
+        if (firstTarget != null)
+        {
+            Vector3 targetDirection =
+                GetTargetPoint(firstTarget) - owner.position;
+            targetDirection.y = 0f;
+            if (targetDirection.sqrMagnitude > 0.0001f)
+                castDirection = targetDirection.normalized;
+        }
+
+        if (!PlayUpperBodyAttack())
+            return false;
+
+        BeginCooldown();
         if (firstTarget == null)
         {
-            BeginCooldown();
             StartCoroutine(PlayUntargetedCast(
                 castDirection,
                 castSequence));
             return true;
         }
 
-        Vector3 targetDirection =
-            GetTargetPoint(firstTarget) - owner.position;
-        targetDirection.y = 0f;
-        if (targetDirection.sqrMagnitude > 0.0001f)
-            castDirection = targetDirection.normalized;
-
-        BeginCooldown();
         StartCoroutine(PlayCastSequence(
             instigator != null ? instigator : owner.gameObject,
             firstTarget,
+            castDirection,
             castSequence));
         return true;
+    }
+
+    bool PlayUpperBodyAttack()
+    {
+        MannyMarkerSyncedLocomotion locomotion =
+            playerController?.MarkerSyncedLocomotion;
+        return
+            locomotion != null &&
+            locomotion.TryPlayUpperBodyAttackForDuration(
+                CastAnimationDuration,
+                out _);
     }
 
     void BeginCooldown()
@@ -246,7 +266,9 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         Vector3 direction,
         int sequence)
     {
-        Vector3 start = CastOrigin();
+        yield return WaitForSkillReleaseFrame();
+
+        Vector3 start = CastOrigin(direction);
         Vector3 end =
             start +
             direction * Mathf.Max(1f, castRange);
@@ -281,11 +303,16 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     IEnumerator PlayCastSequence(
         GameObject instigator,
         EnemyHealth firstTarget,
+        Vector3 castDirection,
         int sequence)
     {
+        yield return WaitForSkillReleaseFrame();
+        if (!IsTargetable(firstTarget))
+            yield break;
+
         HashSet<EnemyHealth> visited = new();
         EnemyHealth current = firstTarget;
-        Vector3 transferStart = CastOrigin();
+        Vector3 transferStart = CastOrigin(castDirection);
         SpawnImpact(transferStart, chainImpactSize * 0.55f, sequence);
 
         yield return TravelBolt(
@@ -354,6 +381,12 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
 
             current = next;
         }
+    }
+
+    static WaitForSeconds WaitForSkillReleaseFrame()
+    {
+        return new WaitForSeconds(
+            MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime);
     }
 
     IEnumerator TravelBolt(
@@ -686,7 +719,11 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
 
         if (castHand == null)
         {
-            castHand = FindDescendant(transform, "hand_r");
+            castHand = FindDescendant(
+                transform,
+                MixamoCastingHandBoneName);
+            if (castHand == null)
+                castHand = FindDescendant(transform, "hand_r");
             if (castHand == null)
                 castHand = FindDescendant(transform, "ik_hand_r");
         }
@@ -985,10 +1022,14 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             Quaternion.AngleAxis(slot.CameraAngle, Vector3.forward);
     }
 
-    Vector3 CastOrigin()
+    Vector3 CastOrigin(Vector3 castDirection)
     {
         if (castHand != null)
-            return castHand.position;
+        {
+            return
+                castHand.position +
+                castDirection * HandCastForwardOffset;
+        }
         if (playerController != null)
             return playerController.transform.position + Vector3.up * 1.2f;
         return transform.position + Vector3.up * 1.2f;

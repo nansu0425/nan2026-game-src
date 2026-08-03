@@ -2,6 +2,84 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
+/// Stores one radial-smoke emitter's immutable configuration so a pooled
+/// meteor impact can clear and replay it without rebuilding components.
+/// </summary>
+public sealed class SorceressMeteorRadialSmokeEmitter : MonoBehaviour
+{
+    ParticleSystem particles;
+    int particleCount;
+    float minimumLifetime;
+    float maximumLifetime;
+    float minimumSize;
+    float maximumSize;
+    float minimumSpeed;
+    float maximumSpeed;
+    float minimumHeight;
+    float maximumHeight;
+    int seedSalt;
+
+    public void Initialize(
+        ParticleSystem configuredParticles,
+        int configuredParticleCount,
+        float configuredMinimumLifetime,
+        float configuredMaximumLifetime,
+        float configuredMinimumSize,
+        float configuredMaximumSize,
+        float configuredMinimumSpeed,
+        float configuredMaximumSpeed,
+        float configuredMinimumHeight,
+        float configuredMaximumHeight,
+        int configuredSeedSalt)
+    {
+        particles = configuredParticles;
+        particleCount = configuredParticleCount;
+        minimumLifetime = configuredMinimumLifetime;
+        maximumLifetime = configuredMaximumLifetime;
+        minimumSize = configuredMinimumSize;
+        maximumSize = configuredMaximumSize;
+        minimumSpeed = configuredMinimumSpeed;
+        maximumSpeed = configuredMaximumSpeed;
+        minimumHeight = configuredMinimumHeight;
+        maximumHeight = configuredMaximumHeight;
+        seedSalt = configuredSeedSalt;
+    }
+
+    public void PlayEffect(int seed)
+    {
+        if (particles == null)
+            return;
+
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        particles.Play(true);
+        SorceressMeteorRadialSmoke.EmitRadialParticles(
+            particles,
+            particleCount,
+            minimumLifetime,
+            maximumLifetime,
+            minimumSize,
+            maximumSize,
+            minimumSpeed,
+            maximumSpeed,
+            minimumHeight,
+            maximumHeight,
+            seed ^ seedSalt);
+    }
+
+    public void StopEffect()
+    {
+        if (particles != null)
+        {
+            particles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+    }
+}
+
+/// <summary>
 /// Unity port of the two-emitter Unreal Cascade particle P_Smoke_C.
 /// Unreal centimetres are converted to Unity metres while preserving the
 /// radial cylinder velocity, Drag 2 slowdown, lifetimes, and 8x8 SubUV layer.
@@ -15,8 +93,8 @@ public static class SorceressMeteorRadialSmoke
         "VFX/Meteor/Imported/P_Fire_Big/Textures/T_Smoke_A";
     const string NoiseTextureResourcePath =
         "VFX/Meteor/Imported/P_Smoke_C/Textures/T_Smoke_B";
-    const int AnimatedParticleCount = 84;
-    const int NoiseParticleCount = 48;
+    const int AnimatedParticleCount = 48;
+    const int NoiseParticleCount = 24;
     const float RadialSpreadMultiplier = 1.5f;
 
     static bool loadAttempted;
@@ -25,6 +103,11 @@ public static class SorceressMeteorRadialSmoke
     static Texture2D noiseSmokeTexture;
     static Material animatedSmokeMaterial;
     static Material noiseSmokeMaterial;
+
+    public static void PreloadAssets()
+    {
+        EnsureAssets();
+    }
 
     public static void Spawn(
         Transform root,
@@ -220,8 +303,9 @@ public static class SorceressMeteorRadialSmoke
         ConfigureTextureSheet(particles, animateSubUv);
         ConfigureRenderer(particles, material, sortingFudge);
 
-        particles.Play(true);
-        EmitRadialParticles(
+        SorceressMeteorRadialSmokeEmitter pooledEmitter =
+            particleObject.AddComponent<SorceressMeteorRadialSmokeEmitter>();
+        pooledEmitter.Initialize(
             particles,
             particleCount,
             minimumLifetime,
@@ -232,7 +316,8 @@ public static class SorceressMeteorRadialSmoke
             maximumSpeed,
             minimumHeight,
             maximumHeight,
-            root.GetInstanceID() ^ seedSalt);
+            seedSalt);
+        pooledEmitter.PlayEffect(root.GetInstanceID());
     }
 
     static void ConfigureLifetimeModules(ParticleSystem particles)
@@ -324,7 +409,7 @@ public static class SorceressMeteorRadialSmoke
         renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
     }
 
-    static void EmitRadialParticles(
+    internal static void EmitRadialParticles(
         ParticleSystem particles,
         int particleCount,
         float minimumLifetime,
@@ -337,7 +422,7 @@ public static class SorceressMeteorRadialSmoke
         float maximumHeight,
         int seed)
     {
-        System.Random random = new(seed);
+        DeterministicRandom random = new(seed);
         Vector3 center = particles.transform.position;
         float angleStep = Mathf.PI * 2f / Mathf.Max(1, particleCount);
         for (int index = 0; index < particleCount; index++)
@@ -345,7 +430,7 @@ public static class SorceressMeteorRadialSmoke
             // Preserve a readable circular shock front. A small amount of
             // angular variation keeps the smoke organic without opening
             // visible gaps or turning the wave into scattered puffs.
-            float jitter = NextRange(random, -0.08f, 0.08f);
+            float jitter = NextRange(ref random, -0.08f, 0.08f);
             float angle = (index + jitter) * angleStep;
             Vector3 direction = new(
                 Mathf.Cos(angle),
@@ -353,25 +438,28 @@ public static class SorceressMeteorRadialSmoke
                 Mathf.Sin(angle));
             float speedRange = maximumSpeed - minimumSpeed;
             float speed = NextRange(
-                random,
+                ref random,
                 minimumSpeed + speedRange * 0.35f,
                 minimumSpeed + speedRange * 0.65f);
             float height = NextRange(
-                random,
+                ref random,
                 minimumHeight,
                 maximumHeight);
-            float upwardSpeed = NextRange(random, 0.22f, 0.48f);
+            float upwardSpeed = NextRange(
+                ref random,
+                0.22f,
+                0.48f);
 
             ParticleSystem.EmitParams emit = new()
             {
                 position = center + Vector3.up * height,
                 velocity = direction * speed + Vector3.up * upwardSpeed,
                 startLifetime = NextRange(
-                    random,
+                    ref random,
                     minimumLifetime,
                     maximumLifetime),
                 startSize = NextRange(
-                    random,
+                    ref random,
                     minimumSize,
                     maximumSize),
                 startColor = Color.white
@@ -381,13 +469,35 @@ public static class SorceressMeteorRadialSmoke
     }
 
     static float NextRange(
-        System.Random random,
+        ref DeterministicRandom random,
         float minimum,
         float maximum)
     {
         return Mathf.Lerp(
             minimum,
             maximum,
-            (float)random.NextDouble());
+            random.Next01());
+    }
+
+    struct DeterministicRandom
+    {
+        uint state;
+
+        public DeterministicRandom(int seed)
+        {
+            state = unchecked((uint)seed);
+            if (state == 0u)
+                state = 0x6D2B79F5u;
+        }
+
+        public float Next01()
+        {
+            uint value = state;
+            value ^= value << 13;
+            value ^= value >> 17;
+            value ^= value << 5;
+            state = value;
+            return (value & 0x00FFFFFFu) / 16777216f;
+        }
     }
 }

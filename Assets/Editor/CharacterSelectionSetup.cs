@@ -26,8 +26,7 @@ public static class CharacterSelectionSetup
         "Assets/Characters/DarkKnight/Prefabs/Default/" +
         "DarkKnightMalePlayerVisual.prefab";
     const string SorceressVisualPath =
-        "Assets/Sorceress/Prefabs/Placeholder/" +
-        "SorceressPlaceholderVisual.prefab";
+        SorceressRuntimeSetup.VisualPrefabPath;
 
     static CharacterSelectionSetup()
     {
@@ -55,7 +54,7 @@ public static class CharacterSelectionSetup
         if (sorceressVisualPrefab == null)
         {
             throw new FileNotFoundException(
-                "Sorceress placeholder visual prefab was not found.",
+                "Sorceress visual prefab was not found.",
                 SorceressVisualPath);
         }
 

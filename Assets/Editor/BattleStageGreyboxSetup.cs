@@ -73,6 +73,7 @@ public static class BattleStageGreyboxSetup
     const string PlacedEnemiesName = "PlacedEnemies";
     const string InteractionsName = "Interactions";
     const string StagePortalName = "StagePortal";
+    const string HazardPadName = "HazardPad";
     const int GroundLayer = 6;
 
     /// <summary>
@@ -85,6 +86,17 @@ public static class BattleStageGreyboxSetup
         "NAN2026/Lit Crevasse Stencil";
 
     const string LootDropPrefabPath = "Assets/Prefabs/LootDrop_Temp.prefab";
+
+    /// <summary>
+    /// 스테이지 출구의 겉모습. <see cref="StagePortalVfxSetup"/> 가 굽는 프리팹이며
+    /// <c>Closed</c>(늘 켜지는 바닥 룬 원) · <c>Open</c>(잠금이 풀릴 때 켜지는 소용돌이)
+    /// 두 갈래를 갖는다 — 그 갈래가 <see cref="TempStageTrigger"/> 의
+    /// <c>unlockedVisual</c> 배선에 그대로 맞물린다.
+    /// </summary>
+    const string StagePortalVfxPrefabPath = "Assets/VFX/StagePortal/StagePortal.prefab";
+
+    /// <summary>전멸 후에만 켜지는 갈래의 이름. 프리팹 구조와 맞물린 값이다.</summary>
+    const string StagePortalOpenName = "Open";
 
     /// <summary>
     /// 유형별 적 프리팹. <b>유형이 곧 프리팹이다</b> — 세 프리팹이 각자
@@ -1328,28 +1340,31 @@ public static class BattleStageGreyboxSetup
         GameObject interactions = EnsureChild(stageRoot, InteractionsName);
         ResetLocal(interactions.transform);
 
-        // 옛 필드 전리품을 치운다. 이름으로만 지우므로 사람이 추가한 것은 남는다.
-        for (int i = 0; i < 8; i++)
-        {
-            Transform stale = interactions.transform.Find($"Loot_{i + 1:00}");
-            if (stale != null)
-                UnityEngine.Object.DestroyImmediate(stale.gameObject);
-        }
+        HashSet<string> expected = new() { StagePortalName };
 
         EnsurePortal(
-            interactions.transform, StagePortalName, layout.Portal, flow, materials.Portal);
+            interactions.transform,
+            StagePortalName,
+            layout.Portal,
+            layout.PortalYaw,
+            flow);
 
-        // 게임 오버 화면도 걸어서 확인할 수 있게 위험 지대를 하나 둔다. 첫 구역에만 두면
-        // 충분하고, 지우고 싶으면 이 호출만 지우면 된다.
-        if (layout.Index == 1)
+        // 게임 오버 화면도 걸어서 확인할 수 있게 위험 지대를 둔다. 어느 구역에 두는지는
+        // 데이터가 정하고(<c>Hazard</c> 가 null 이면 없다), 여기서는 있는 대로 세운다.
+        if (layout.Hazard.HasValue)
         {
+            expected.Add(HazardPadName);
             EnsureHazard(
                 interactions.transform,
-                "HazardPad",
-                new Vector3(11f, 0f, -32f),
+                HazardPadName,
+                layout.Hazard.Value,
                 flow,
                 materials.Hazard);
         }
+
+        // 다른 컨테이너와 <b>같은 방식</b>으로 정리한다 — 옛 필드 전리품(Loot_NN)처럼 데이터가
+        // 모르는 자식은 여기서 사라지고, 그 사실을 Diff 가 미리 알린다.
+        PruneChildren(interactions.transform, expected);
     }
 
     /// <summary>
@@ -1357,20 +1372,34 @@ public static class BattleStageGreyboxSetup
     /// 잠긴 동안은 밟아도 발동하지 않고, <see cref="PlacedEnemyManager"/> 의 전멸 판정이
     /// <see cref="TempStageTrigger.Unlock"/> 을 부른다.
     ///
-    /// <para><b>Pad 는 늘 보이고 Beacon 만 나중에 켜진다.</b> 출구가 어디인지는 처음부터
-    /// 알아야 동선을 정할 수 있고(§4-3 의 "어느 무리와 언제 싸울지를 플레이어가 정한다"),
-    /// 열렸다는 사실은 그와 별개로 눈에 띄어야 하기 때문이다. 기둥이 솟는 것이 그 신호다.</para>
+    /// <para><b>바닥 룬 원은 늘 보이고 소용돌이만 나중에 켜진다.</b> 출구가 어디인지는
+    /// 처음부터 알아야 동선을 정할 수 있고(§4-3 의 "어느 무리와 언제 싸울지를 플레이어가
+    /// 정한다"), 열렸다는 사실은 그와 별개로 눈에 띄어야 하기 때문이다. 소용돌이가
+    /// 도는 것이 그 신호다.</para>
+    ///
+    /// <para><b>겉모습은 <see cref="StagePortalVfxPrefabPath"/> 프리팹이 통째로 갖는다.</b>
+    /// 옛 녹색 큐브 <c>Pad</c>/<c>Beacon</c> 이 하던 두 역할이 프리팹의
+    /// <c>Closed</c>/<c>Open</c> 갈래로 그대로 옮겨 갔으므로,
+    /// <see cref="TempStageTrigger"/> 배선(잠금·<c>unlockedVisual</c>)도 밟는 판정
+    /// (트리거 박스)도 바뀌지 않는다 — 바뀐 것은 보이는 것뿐이다.</para>
+    ///
+    /// <para><b>회전은 자식이 아니라 이 루트가 갖는다.</b> 겉모습만 놓고 보면 어느 쪽이든
+    /// 같아 보이지만, 감시·백포트가 <b>컨테이너의 직계 자식 transform 하나</b>를 단위로
+    /// 삼기 때문이다(<see cref="BattleStageSceneDiff"/>) — 회전이 <c>Visual</c> 자식에
+    /// 있으면 씬에서 포탈을 돌린 손편집을 아무도 보지 못하고 다음 생성에서 조용히
+    /// 사라진다. 위치와 회전이 한 transform 에 모여야 엄폐물·프롭과 같은 취급을 받는다.
+    /// 트리거는 정육면체(3×3×3)라 돌아도 밟는 판정이 사실상 같다.</para>
     /// </summary>
     static void EnsurePortal(
         Transform parent,
         string name,
         Vector3 groundPosition,
-        GameFlowController flow,
-        Material material)
+        float yaw,
+        GameFlowController flow)
     {
         GameObject portal = EnsureChild(parent, name);
         portal.transform.localPosition = groundPosition;
-        portal.transform.localRotation = Quaternion.identity;
+        portal.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
         portal.transform.localScale = Vector3.one;
 
         BoxCollider trigger = EnsureComponent<BoxCollider>(portal);
@@ -1378,17 +1407,37 @@ public static class BattleStageGreyboxSetup
         trigger.size = new Vector3(3f, 3f, 3f);
         trigger.center = new Vector3(0f, 1.5f, 0f);
 
-        GameObject pad = EnsureVisual(
-            portal.transform, "Pad", PrimitiveType.Cube, material);
-        pad.transform.localPosition = new Vector3(0f, 0.1f, 0f);
-        pad.transform.localScale = new Vector3(3f, 0.2f, 3f);
+        // 옛 큐브 겉모습을 치운다. 남겨 두면 소용돌이 한가운데에 녹색 상자가 박힌다.
+        DestroyChild(portal.transform, "Pad");
+        DestroyChild(portal.transform, "Beacon");
 
-        // 멀리서도 보이도록 기둥을 세운다. 포탈은 −X/+Z 쪽에 있어 캐릭터를 가리지 않는다.
-        // 전멸 전에는 꺼져 있으므로 이 기둥이 곧 "열렸다"는 신호다.
-        GameObject beacon = EnsureVisual(
-            portal.transform, "Beacon", PrimitiveType.Cube, material);
-        beacon.transform.localPosition = new Vector3(0f, 2f, 0f);
-        beacon.transform.localScale = new Vector3(0.5f, 4f, 0.5f);
+        GameObject prefab =
+            AssetDatabase.LoadAssetAtPath<GameObject>(StagePortalVfxPrefabPath);
+        if (prefab == null)
+        {
+            throw new InvalidOperationException(
+                "스테이지 포탈 VFX 프리팹을 찾지 못했습니다: " +
+                StagePortalVfxPrefabPath +
+                " (메뉴 NAN2026/VFX/스테이지 포탈 생성 이 만듭니다).");
+        }
+
+        GameObject visual = EnsureVisualInstance(
+            portal.scene,
+            portal.transform,
+            prefab,
+            StagePortalVfxPrefabPath,
+            "Visual");
+        visual.transform.localPosition = Vector3.zero;
+        visual.transform.localRotation = Quaternion.identity;   // 방향은 루트가 갖는다
+        visual.transform.localScale = Vector3.one;
+
+        Transform open = visual.transform.Find(StagePortalOpenName);
+        if (open == null)
+        {
+            throw new InvalidOperationException(
+                $"{StagePortalVfxPrefabPath} 에 {StagePortalOpenName} 자식이 없습니다. " +
+                "열린 포탈을 켤 대상이 없어 배선할 수 없습니다.");
+        }
 
         TempStageTrigger behaviour = EnsureComponent<TempStageTrigger>(portal);
         behaviour.EditorAssign(
@@ -1396,7 +1445,7 @@ public static class BattleStageGreyboxSetup
             flow,
             visualObject: null,
             locksUntilCleared: true,
-            unlockedVisualObject: beacon);
+            unlockedVisualObject: open.gameObject);
         EditorUtility.SetDirty(behaviour);
     }
 
@@ -2132,6 +2181,17 @@ public static class BattleStageGreyboxSetup
         return created;
     }
 
+    /// <summary>
+    /// 이름이 같은 자식이 있으면 지운다. <b>겉모습을 갈아탈 때 옛것을 치우는 통로</b>다 —
+    /// 생성은 멱등이라 옛 오브젝트를 아무도 지워 주지 않는다.
+    /// </summary>
+    static void DestroyChild(Transform parent, string name)
+    {
+        Transform stale = parent.Find(name);
+        if (stale != null)
+            UnityEngine.Object.DestroyImmediate(stale.gameObject);
+    }
+
     static void ResetLocal(Transform target)
     {
         target.localPosition = Vector3.zero;
@@ -2288,7 +2348,6 @@ public static class BattleStageGreyboxSetup
             Material ramp,
             Material obstacle,
             Material loot,
-            Material portal,
             Material hazard)
         {
             Wall = wall;
@@ -2296,7 +2355,6 @@ public static class BattleStageGreyboxSetup
             Ramp = ramp;
             Obstacle = obstacle;
             Loot = loot;
-            Portal = portal;
             Hazard = hazard;
         }
 
@@ -2305,7 +2363,6 @@ public static class BattleStageGreyboxSetup
         public Material Ramp { get; }
         public Material Obstacle { get; }
         public Material Loot { get; }
-        public Material Portal { get; }
         public Material Hazard { get; }
     }
 
@@ -2320,9 +2377,10 @@ public static class BattleStageGreyboxSetup
             // 경사로만 눈에 띄는 색을 준다 — 올라갈 수 있는 곳을 한눈에 읽게 한다.
             EnsureMaterial("M_Greybox_Ramp", new Color(0.70f, 0.56f, 0.26f)),
             EnsureMaterial("M_Greybox_Obstacle", new Color(0.31f, 0.35f, 0.42f)),
-            // 밟아야 하는 것 셋은 지형과 확실히 구분되는 색으로 둔다.
+            // 밟아야 하는 것들은 지형과 확실히 구분되는 색으로 둔다. 포탈만 빠진 이유는
+            // 겉모습이 greybox 를 졸업하고 VFX 프리팹으로 갔기 때문이다
+            // (<see cref="StagePortalVfxPrefabPath"/>).
             EnsureMaterial("M_Greybox_Loot", new Color(0.20f, 0.85f, 0.95f), emissive: true),
-            EnsureMaterial("M_Greybox_Portal", new Color(0.35f, 0.90f, 0.45f), emissive: true),
             EnsureMaterial("M_Greybox_Hazard", new Color(0.85f, 0.15f, 0.15f), emissive: true));
     }
 

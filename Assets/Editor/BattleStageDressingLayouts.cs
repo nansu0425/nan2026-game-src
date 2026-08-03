@@ -30,11 +30,12 @@ public static class BattleStageDressingLayouts
     const float CastleWallLength = BattleStageLayouts.CastleWallLength;
 
     /// <summary>
-    /// <c>SM_FenceStoneS</c> 한 장의 길이. 성벽과 달리 pivot 이 <b>−Z 끝</b>이고 +Z 로 뻗는다.
-    /// 높이는 1.82m 로 엄폐물 기준(1.2m)보다 높지만, 오클루전 한계가
-    /// <c>1.82 / 1.333 = 1.37m</c> 라 <b>담에서 한 걸음만 떨어지면 가리지 않는다.</b>
+    /// <c>SM_FenceWoodRopeS</c>(나무기둥에 밧줄) 한 장의 길이. 성벽과 달리 pivot 이
+    /// <b>−Z 끝</b>이고 +Z 로 뻗는다 — 담류의 공통 축이라 <see cref="AddFenceRun"/> 을
+    /// 그대로 쓴다. 높이 1.03m 라 <b>어디에 서도 플레이어를 가리지 않는다</b>
+    /// (오클루전 한계 1.09m — 예전에 쓰던 돌난간 1.82m 는 1.37m 였다).
     /// </summary>
-    const float StoneFenceLength = 9.15f;
+    const float WoodRailingLength = 2.02f;
 
     /// <summary>
     /// <c>SM_WickerFence</c> 한 장의 길이. 돌 울타리와 달리 <b>pivot 이 가운데</b>이고 높이가
@@ -132,14 +133,22 @@ public static class BattleStageDressingLayouts
             switch (wall.Kind)
             {
                 case BattleStageLayouts.WallKind.Railing:
-                    // 난간은 <b>밀지 않는다</b>(이격 0). 1.82m 라 경계선 위에 그대로 서도
-                    // 거의 가리지 않고, 낭떠러지 가장자리는 물러나 있으면 뜻이 흐려진다.
+                    // 난간은 <b>밀지 않는다</b>(이격 0). 1m 남짓이라 경계선 위에 그대로 서도
+                    // 가리지 않고, 낭떠러지 가장자리는 물러나 있으면 뜻이 흐려진다.
                     //
                     // 그래도 <b>끝점은 오프셋 폴리곤의 것을 쓴다.</b> 이웃한 성벽이 밀려 나갔으면
                     // 난간이 거기까지 이어져야 링이 닫힌다 — 원래 끝점을 쓰면 모서리에
                     // 이격만큼의 틈이 그대로 벌어진다.
+                    //
+                    // <b>돌기둥+쇠사슬(<c>SM_FenceStoneS</c>)에서 나무기둥+밧줄로 바꿨다.</b>
+                    // 난간이 서는 곳은 스테이지 1 의 협곡뿐이고(다른 두 맵은 이 종류를 쓰지
+                    // 않는다) 거기는 성 <b>바깥</b>이다. 석재 난간은 성벽과 같은 재질이라
+                    // 성 밖 들판에 성의 어휘를 흩뿌리는 셈이었다 — 둘레를 능선·목책으로
+                    // 가른 이유(<see cref="BattleStageLayouts.WallKind"/>)와 같은 판단이다.
+                    // 덤으로 1.82m → 1.03m 라 다리 위 플레이어와 더 무관해지고, 한 장이
+                    // 8506 → 2000 tris 다.
                     AddFenceRun(plan, $"Railing_{i:00}", a, b,
-                        0f, "SM_FenceStoneS", StoneFenceLength);
+                        0f, "SM_FenceWoodRopeS", WoodRailingLength);
                     break;
 
                 case BattleStageLayouts.WallKind.Crag:
@@ -749,11 +758,24 @@ public static class BattleStageDressingLayouts
         if (layout.Covers == null)
             return;
 
+        Vector2 heart = PolygonHeart(layout);
+
         foreach (BattleStageLayouts.Cover cover in layout.Covers)
         {
             string suffix = cover.Name.StartsWith("Cover_")
                 ? cover.Name.Substring("Cover_".Length)
                 : cover.Name;
+
+            switch (cover.Kind)
+            {
+                case BattleStageLayouts.CoverKind.Palisade:
+                    AddCoverPalisade(plan, "Palisade_" + suffix, cover);
+                    continue;
+
+                case BattleStageLayouts.CoverKind.Thicket:
+                    AddThicket(plan, "Thicket_" + suffix, cover, heart);
+                    continue;
+            }
 
             float longSide = Mathf.Max(cover.Size.x, cover.Size.y);
             float shortSide = Mathf.Max(0.01f, Mathf.Min(cover.Size.x, cover.Size.y));
@@ -764,6 +786,208 @@ public static class BattleStageDressingLayouts
                 AddCoverPile(plan, "Pile_" + suffix, cover);
         }
     }
+
+    /// <summary>
+    /// 경계 폴리곤 꼭짓점의 평균. <see cref="AddThicket"/> 이 <b>어느 면이 안쪽인지</b>를
+    /// 이걸로 정한다 — 덤불 줄은 길을 보는 면에 깔려야 "막히는 선"이 되고, 반대 면에 깔면
+    /// 아무도 보지 않는 숲 뒤에 깔린다.
+    ///
+    /// <para>정확한 무게중심일 필요가 없다 — <b>네 면 중 하나를 고르는 데만</b> 쓰므로
+    /// 대략 가운데면 충분하다(스테이지 1 은 −0.5, 실제 대칭축은 −1).</para>
+    /// </summary>
+    static Vector2 PolygonHeart(BattleStageLayouts.Layout layout)
+    {
+        Vector2 sum = Vector2.zero;
+        foreach (BattleStageLayouts.Wall wall in layout.Walls)
+            sum += wall.A;
+
+        return layout.Walls.Length == 0 ? Vector2.zero : sum / layout.Walls.Length;
+    }
+
+    /// <summary>
+    /// 맵 안쪽 엄폐물을 <b>목책</b>으로 덮는다(<c>SM_WallWoodB</c> — 통나무를 세워 엮고
+    /// 버팀목을 댄 방벽). 둘레의 <see cref="BattleStageLayouts.WallKind.Palisade"/> 와 같은
+    /// 프리팹이므로 <b>어휘가 늘지 않는다</b> — 성 밖에서 나무로 세운 것은 둘레든 안쪽이든
+    /// 같은 물건이다.
+    ///
+    /// <para><b>왜 돌기둥이 아닌가.</b> 성 <b>바깥</b>의 칸막이이기 때문이다. 석재로 세우면
+    /// 성벽과 같은 재질이 성문 앞까지 내려와 "여기부터 성"이라는 선이 흐려지는데, 둘레를
+    /// 능선·목책으로 갈라 놓은 이유(<see cref="BattleStageLayouts.WallKind"/>)가 그대로
+    /// 적용된다 — 다른 재질이 옆에 서야 성벽이 <b>성</b>으로 읽힌다.</para>
+    ///
+    /// <para><b>키를 누르지 않는다.</b> 다른 <see cref="BattleStageLayouts.CoverKind"/> 는
+    /// 보이는 높이를 <c>Cover</c> 박스(1.2m)에 맞추지만, 4.75m 통나무를 4배로 누르면 결이
+    /// 뭉개져 바닥에 누운 판이 된다(<see cref="AddLowWall"/> 이 성벽으로 저벽을 만들려다
+    /// 두 번 실패한 것과 같은 이유). 막는 일은 여전히 박스가 하고, <b>보이는 것이 더 높은
+    /// 것은 어긋남이 아니다</b> — 어느 쪽 높이로 재도 지나갈 수 없다.</para>
+    ///
+    /// <para>pivot 이 −Z 끝이라 담류의 공통 축을 그대로 쓴다(<see cref="AddFenceRun"/>).</para>
+    /// </summary>
+    static void AddCoverPalisade(
+        DressingPlan plan, string prefix, BattleStageLayouts.Cover cover)
+    {
+        bool alongX = cover.Size.x >= cover.Size.y;
+        float runLength = alongX ? cover.Size.x : cover.Size.y;
+        Vector2 direction = alongX ? new Vector2(1f, 0f) : new Vector2(0f, 1f);
+
+        AddFenceRun(
+            plan, prefix,
+            cover.Center - direction * (runLength * 0.5f),
+            cover.Center + direction * (runLength * 0.5f),
+            cover.Ground, "SM_WallWoodB", BattleStageLayouts.PalisadeLength, cover.Name);
+    }
+
+    // ---- 숲이 길을 죄는 자리 --------------------------------------------------
+
+    /// <summary>
+    /// 엄폐물을 <b>숲의 밑동</b>으로 덮는다 — 덤불·통나무·풀·이끼 낀 돌.
+    ///
+    /// <para><b>이 함수가 맡는 것은 "막히는 선" 하나다.</b> 위에 서는 나무는
+    /// <see cref="AddGrove"/> 가 따로 심는다. 둘을 나눈 이유는 <b>키 제한이 서로 다르기</b>
+    /// 때문이다 — 밑동은 <c>Cover</c> 박스와 같은 1.2m 를 넘으면 안 되지만(눈과 손이
+    /// 어긋난다), 나무는 카메라와의 거리가 정하는 훨씬 큰 상한을 갖는다.</para>
+    ///
+    /// <para>선을 깔지 않으면 플레이어는 <b>이유 없이 멈춘 것</b>으로 느낀다 —
+    /// <see cref="AddRampartApron"/> 의 kerb 가 성벽 아래에서 하는 일과 같고, 이유도 같다.
+    /// 그래서 안쪽 면(길을 보는 면)에는 <b>끊기지 않게</b> 깔고, 박스 안쪽은 나무가
+    /// 채우므로 성기게만 둔다.</para>
+    ///
+    /// <para><b>차례가 정해져 있다.</b> 해시로 종류를 뽑으면 같은 줄에 같은 것이 몰리거나
+    /// 비는 자리가 생기는데, 이 선은 <b>산울타리</b>라 고른 반복이 맞다. 자리와 종류는
+    /// 규칙적으로 가고 <b>회전만</b> 해시로 흔들어 복제 티를 지운다.</para>
+    /// </summary>
+    static void AddThicket(
+        DressingPlan plan, string prefix, BattleStageLayouts.Cover cover, Vector2 heart)
+    {
+        Vector2 toHeart = heart - cover.Center;
+        bool faceAlongX = Mathf.Abs(toHeart.x) >= Mathf.Abs(toHeart.y);
+        float sign = faceAlongX
+            ? Mathf.Sign(toHeart.x == 0f ? 1f : toHeart.x)
+            : Mathf.Sign(toHeart.y == 0f ? 1f : toHeart.y);
+
+        Vector2 normal = faceAlongX ? new Vector2(sign, 0f) : new Vector2(0f, sign);
+        Vector2 along = faceAlongX ? new Vector2(0f, 1f) : new Vector2(1f, 0f);
+
+        float depth = faceAlongX ? cover.Size.x : cover.Size.y;
+        float runLength = faceAlongX ? cover.Size.y : cover.Size.x;
+        Vector2 face = cover.Center + normal * (depth * 0.5f);
+
+        // ① 막히는 선 — 안쪽 면 바로 안쪽에 끊기지 않게.
+        int edgeCount = Mathf.Max(2, Mathf.RoundToInt(runLength / ThicketEdgeSpacing));
+        for (int i = 0; i < edgeCount; i++)
+        {
+            (string prefab, float scale) = ThicketProps[i % ThicketProps.Length];
+            Vector2 spot =
+                face
+                + along * ((i + 0.5f) / edgeCount - 0.5f) * runLength
+                - normal * ThicketEdgeInset;
+
+            plan.Props.Add(new PropPlacement(
+                $"{prefix}_Edge_{i:00}", prefab,
+                new Vector3(spot.x, cover.Ground, spot.y),
+                Deterministic(prefix + "edge", i, 0) * 360f,
+                Vector3.one * scale));
+        }
+
+        // ② 앞 띠 — 안쪽 면에서 <see cref="ThicketBandDepth"/> 까지 <b>촘촘하게.</b>
+        //    여기가 플레이어가 실제로 보는 부분이다(그 뒤는 나무 밑동에 가린다). 처음에
+        //    깊이 전체를 3m 격자로 고르게 깔았더니 <b>덤불이 띄엄띄엄 놓인 빈 땅</b>이 되어,
+        //    막히는 자리가 눈에 보이지 않았다(렌더 확인).
+        int fill = 0;
+        fill = AddThicketPatch(
+            plan, prefix, cover, face, normal, along, runLength,
+            0f, Mathf.Min(ThicketBandDepth, depth), ThicketBandSpacing, fill);
+
+        // ③ 속 — 나머지 깊이는 성기게. 나무가 서고 클러터가 바닥을 메운다.
+        if (depth > ThicketBandDepth)
+        {
+            AddThicketPatch(
+                plan, prefix, cover, face, normal, along, runLength,
+                ThicketBandDepth, depth, ThicketDeepSpacing, fill);
+        }
+
+        plan.HiddenGreybox.Add(cover.Name);
+    }
+
+    /// <summary>
+    /// 안쪽 면에서 <paramref name="fromDepth"/>~<paramref name="toDepth"/> 사이를 격자로 채운다.
+    /// <b>줄을 하나 걸러 반 칸씩 밀어</b> 오점형(quincunx)으로 놓는다 — 정사각 격자 그대로면
+    /// 덤불 사이로 곧은 통로가 보여 "지나갈 수 있어 보이는데 막힌다"가 된다.
+    /// </summary>
+    static int AddThicketPatch(
+        DressingPlan plan, string prefix, BattleStageLayouts.Cover cover,
+        Vector2 face, Vector2 normal, Vector2 along, float runLength,
+        float fromDepth, float toDepth, float spacing, int index)
+    {
+        int rows = Mathf.Max(1, Mathf.RoundToInt((toDepth - fromDepth) / spacing));
+        int columns = Mathf.Max(1, Mathf.RoundToInt(runLength / spacing));
+
+        for (int row = 0; row < rows; row++)
+        {
+            float depth = fromDepth + (row + 0.5f) / rows * (toDepth - fromDepth);
+            float stagger = (row & 1) == 0 ? 0f : 0.5f;
+
+            for (int column = 0; column < columns; column++)
+            {
+                (string prefab, float scale) = ThicketProps[index % ThicketProps.Length];
+
+                float t = (column + 0.5f + stagger) / columns - 0.5f;
+                if (t > 0.5f)
+                    t -= 1f;
+
+                Vector2 spot = face + along * (t * runLength) - normal * depth;
+
+                plan.Props.Add(new PropPlacement(
+                    $"{prefix}_Fill_{index:00}", prefab,
+                    new Vector3(spot.x, cover.Ground, spot.y),
+                    Deterministic(prefix + "fill", index, 0) * 360f,
+                    Vector3.one * scale));
+
+                index++;
+            }
+        }
+
+        return index;
+    }
+
+    /// <summary>막히는 선의 간격. 촘촘해야 <b>줄</b>로 읽힌다(kerb 와 같은 이유).</summary>
+    const float ThicketEdgeSpacing = 0.9f;
+
+    /// <summary>선을 면에서 안으로 물리는 거리. 밖으로 나가면 길 위에 덤불이 놓인다.</summary>
+    const float ThicketEdgeInset = 0.35f;
+
+    /// <summary>안쪽 면에서 이 깊이까지가 <b>보이는 부분</b>이라 촘촘히 채운다.</summary>
+    const float ThicketBandDepth = 4.5f;
+
+    const float ThicketBandSpacing = 1.5f;
+
+    const float ThicketDeepSpacing = 3.5f;
+
+    /// <summary>
+    /// 숲 밑동의 어휘. <b>전부 1.2m 이하</b>가 되도록 배율을 미리 곱해 두었다
+    /// (native 높이 × 배율: 잡초 0.45×2.6 = 1.17 · 풀 0.38×2.9 = 1.10 · 삭정이 0.35 · 잔가지 0.21).
+    /// <c>Cover</c> 박스 높이를 넘으면 눈에 보이는 것과 막히는 높이가 어긋난다.
+    ///
+    /// <para><b>돌(<c>SM_Rock9</c>)과 각재(<c>SM_TimbersS</c>)를 뺐다.</b> 처음에는 둘을 섞어
+    /// 넣었는데, 렌더해 보니 동쪽 띠가 <b>숲이 아니라 목재 야적장</b>으로 보였다 — 켜켜이
+    /// 쌓인 각재는 <b>켜서 쌓은 것</b>이라 사람 손을 말하고, 1.07m 짜리 바위가 줄지어 서면
+    /// 채석장이 된다. 이 띠의 일은 "숲이 여기서 막는다"이므로 <b>초록이 지배해야</b> 하고,
+    /// 나무 요소는 <b>삭정이</b>(쓰러져 삭은 것)만 남긴다.</para>
+    ///
+    /// <para>배율이 큰 것은 잡초·풀 프리팹이 원래 <b>발밑 장식용</b>이라 작기 때문이다 —
+    /// 2.6~2.9 배로 키워야 사람 허리높이 <b>덤불</b>이 된다.</para>
+    /// </summary>
+    static readonly (string Prefab, float Scale)[] ThicketProps =
+    {
+        ("SM_Weed", 2.6f),
+        ("SM_Grass22", 2.9f),
+        ("SM_Weed", 2.1f),
+        ("SM_Grass22", 2.4f),
+        ("SM_PileOfWoodS1", 1f),
+        ("SM_Weed", 2.4f),
+        ("SM_Grass22", 2.7f),
+        ("SM_BranchesBig1", 1.5f),
+    };
 
     /// <summary>
     /// 칸막이로 볼 길쭉함의 기준. 2.5 로 잡으면 마당 담(3×8) · 우물 광장 담(2.5×12) ·
@@ -841,11 +1065,20 @@ public static class BattleStageDressingLayouts
         //    다리 목의 어깨(변 2·14)에 성벽을 세우지 않는 것도 레이아웃이 정한다 — 길이는
         //    10.5m 로 충분하지만 다리 위 플레이어의 남동 5.2m 지점에 오므로, 5.9m 짜리
         //    성벽이면 시선 높이 4.9m 를 넘어 <b>플레이어를 덮는다.</b>
-        AddRockCluster(plan, "Rock_ShoulderEast", new Vector3(11f, 0f, -18.5f), 3, bodies);
+        //    <b>양쪽 어깨 여섯 개가 전부 명시 배치다</b>(씬에서 손으로 잡아 Diff → 백포트).
+        //    서쪽이 먼저였고 동쪽은 절차 생성으로 남아 있었는데, 그쪽도 손으로 잡으면서
+        //    형식이 하나로 맞았다. 회전·크기는 원래 <see cref="AddRockCluster"/> 가 낸 값
+        //    그대로다 — <b>옮긴 것은 위치뿐</b>이라 무리의 크기 분포가 유지된다.
+        plan.Props.Add(new PropPlacement(
+            "Rock_ShoulderEast_00", "SM_Rock9",
+            new Vector3(10.01f, 0f, -17.99f), 284.786f, new Vector3(0.476f, 0.428f, 0.476f)));
+        plan.Props.Add(new PropPlacement(
+            "Rock_ShoulderEast_01", "SM_Rock9",
+            new Vector3(14.33f, 0f, -13.46f), 305.529f, new Vector3(0.587f, 0.529f, 0.587f)));
+        plan.Props.Add(new PropPlacement(
+            "Rock_ShoulderEast_02", "SM_Rock9",
+            new Vector3(12.38f, 0f, -10.47f), 234.871f, new Vector3(0.671f, 0.604f, 0.671f)));
 
-        //    서쪽 어깨 세 개는 씬에서 손으로 자리를 잡아 명시 배치로 굳혔다(Diff → 백포트).
-        //    회전·크기는 원래 AddRockCluster 가 낸 값 그대로다(위치만 옮겼다). 동쪽은 아직
-        //    절차 생성이라, 둘의 형식이 다른 것은 의도된 것이다.
         plan.Props.Add(new PropPlacement(
             "Rock_ShoulderWest_00", "SM_Rock9",
             new Vector3(-9.89f, 0f, -12.06f), 177.552f, new Vector3(0.726f, 0.654f, 0.726f)));
@@ -870,15 +1103,23 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement(
             "Tower_Watch", "SM_WatchC", new Vector3(-20.8f, 0f, 24f), 30f));
 
-        // ②-b 야영지 감시탑 — 목책을 뺀 뒤 <b>"우리 진영"을 말하는 몫이 여기로 왔다</b>
-        //     (목책을 뺀 이유는 BattleStageLayouts 의 Wall_15 주석에 있다). 원본 씬도 성 밖에
-        //     SM_WatchC 6기를 세웠고, 그 중 몇은 담 없이 암반 위에 그냥 서 있다(실측).
+        // ②-b 숲 어귀 감시탑 <b>한 쌍</b> — 목책을 뺀 뒤 "우리 진영"을 말하는 몫이 여기로
+        //     왔다(목책을 뺀 이유는 BattleStageLayouts 의 Wall_15 주석에 있다). 원본 씬도
+        //     성 밖에 SM_WatchC 6기를 세웠고, 그 중 몇은 담 없이 암반 위에 그냥 서 있다.
         //
-        //     <b>능선 바깥에 세운다.</b> 서쪽 야영지 능선의 바깥 면이 x=−20.21 이므로
-        //     x=−22 면 바위에 박히지 않는다. Terrain 서쪽 끝(−24) 안이라 밑동이 떠 보이지
-        //     않고, 카메라 반대편(서)이라 10.95m 여도 아무것도 가리지 않는다.
+        //     <b>야영지(−22, −27)에 한 기 서 있던 것을 숲 어귀로 옮기고 짝을 채웠다</b>
+        //     (씬에서 손으로 잡아 Diff → 백포트). 마당이 끝나고 숲이 시작되는 z≈−3.4 의
+        //     좌우에 서서 <b>문설주</b> 노릇을 한다 — 숲길로 들어가는 자리가 지형만이 아니라
+        //     구조물로도 표시된다. 이름을 Camp_* 에서 Yard_* 로 바꾼 것은 더 이상 야영지에
+        //     서 있지 않기 때문이다(참조하는 코드는 없다).
+        //
+        //     10.95m 로 높지만 <b>둘 다 안전하다.</b> 서쪽은 카메라 반대편이라 애초에 못
+        //     가리고, 동쪽(10.53, −3.3)은 길 축에서 11.5m 라 북서로 그만큼 떨어져야 시선에
+        //     드는데 그 자리는 마당(z ≤ 0.75)이 아니라 숲 담 안이다.
         plan.Props.Add(new PropPlacement(
-            "Camp_WatchTower", "SM_WatchC", new Vector3(-22f, 0f, -27f), -20f));
+            "Yard_WatchTowerWest", "SM_WatchC", new Vector3(-11.29f, 0f, -3.4f), 340f));
+        plan.Props.Add(new PropPlacement(
+            "Yard_WatchTowerEast", "SM_WatchC", new Vector3(10.53f, 0f, -3.3f), 295f));
 
         // ③ 성문 — 포탈이 선 자리에 씌운다. 9.2m 라 통과용으로 쓰면 9.8m 이내를 가리지만,
         //    여기는 맵의 북쪽 끝이고 플레이어가 그 앞에서 다음 구역으로 넘어가므로
@@ -907,21 +1148,10 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement(
             "Gate_BannerEast", "SM_Banner4", new Vector3(0f, 3.8f, 32.5f)));
 
-        // ④ 마당 담의 <b>옆에</b> 놓는 소품. 막는 일은 AddInteriorLowWalls 가 세운 석벽이
-        //    하고, 이것들은 "여기가 마당이다"만 말한다. 전부 담 바깥 한 뼘에 둔다 —
-        //    담 위에 겹치면 돌 안에 통이 박힌다.
-        plan.Props.Add(new PropPlacement("Yard_WestBarrel", "SM_BarrelClosed",
-            new Vector3(-11.6f, 0f, -2.2f)));
-        plan.Props.Add(new PropPlacement("Yard_WestCrate", "SM_crate",
-            new Vector3(-12.4f, 0f, 8f), 22f));
-
-        plan.Props.Add(new PropPlacement("Yard_EastCrate", "SM_crate",
-            new Vector3(11.6f, 0f, -6.5f), -15f));
-        plan.Props.Add(new PropPlacement("Yard_EastBox", "SM_WoodenBoxClosed",
-            new Vector3(12.3f, 0f, 2.5f), 35f));
-
-        plan.Props.Add(new PropPlacement("Yard_NorthBarrel", "SM_BarrelClosed",
-            new Vector3(3.6f, 0f, 11.4f)));
+        // ④ <b>마당 담의 소품은 전부 걷어냈다</b>(통·상자 다섯). 그 소품들은 낮은 석담
+        //    옆에 놓여 "여기가 마당이다"를 말하던 것인데, 담이 숲으로 바뀐 지금은 <b>숲
+        //    한복판에 놓인 짐</b>이 된다. 자리도 셋은 새 숲 담 안이었다
+        //    (Yard_NorthBarrel 은 동쪽 매복 자리에서 0.65m 였다).
 
         // ⑥ 야영지 — 성을 치러 온 쪽의 진영이다. 짐수레 · 장작 · 천막으로 "여기서 자고
         //    있었다"를 말한다. 천막(3.6m)은 구역 중심의 <b>남서</b>에 둔다 — 카메라 반대편이라
@@ -950,16 +1180,22 @@ public static class BattleStageDressingLayouts
         // ⑦ 성문 앞 짐더미는 AddCoverPile 이 채운다(3×3 이라 덩어리 판정). 손으로 상자를
         //    네 개 더 놓았다가 뺐다 — 같은 자리에 두 벌이 겹쳐 열세 개가 됐다.
 
-        // ⑦-b 성문 문턱(z=17)의 좌우 석벽은 AddInteriorBlockers 가 세운다.
-        //      문기둥 등불은 <b>양쪽에 세운다.</b> 예전에는 서쪽 한 짝만 두었는데, 2.72m 라
-        //      양쪽에 세우면 문을 지나는 플레이어의 남동 3m 안에 동쪽 것이 들어와 아슬아슬하게
-        //      걸린다는 계산(2.97m) 때문이었다. <b>씬에서 눈으로 확인하고 동쪽을 되살렸다</b> —
-        //      실제로 놓아 보니 문을 지나는 순간에만 스치고 시야를 끊지 않으며, 한 짝만 있을 때
-        //      문이 한쪽으로 기울어 보이던 것이 더 문제였다. 계산이 잡아내지 못한 차이다.
-        plan.Props.Add(new PropPlacement("Threshold_LanternWest", "SM_MedievalLanternBase",
-            new Vector3(-4.2f, 0f, 17f)));
-        plan.Props.Add(new PropPlacement("Threshold_LanternEast", "SM_MedievalLanternBase",
-            new Vector3(1.87f, 0f, 17f)));
+        // ⑦-b 성문 문턱(z=17)의 좌우 목책은 AddInteriorBlockers 가 세운다. 문을 표시하는
+        //      불은 <b>바닥 등불에서 벽 횃불로 갈아탔다</b>(씬에서 손으로 잡아 Diff → 백포트).
+        //
+        //      <b>문턱이 1.2m 울타리에서 4.73m 목책이 된 것이 이유다.</b> 등불
+        //      (<c>SM_MedievalLanternBase</c>, 2.72m)은 그 앞에 서면 <b>목책 밑동에 파묻혀</b>
+        //      문기둥 노릇을 못 한다 — 불이 벽보다 낮으면 벽을 밝히지 못하고 발치만 밝힌다.
+        //      횃불을 목책 <b>끝면 y=2.55</b> 에 걸면 통나무 결이 위아래로 드러나면서
+        //      <b>열린 7m 가 빛 두 점 사이</b>로 읽힌다.
+        //
+        //      x −5.53 · 3.55 는 문이 열린 구간(−4.5~2.5) 바로 <b>바깥</b>, 즉 목책이 시작되는
+        //      자리다. 축(−1)에서 4.53m · 4.55m 라 좌우가 2cm 안에서 대칭이다. 회전은 둘 다
+        //      270° 로 같다 — 브래킷이 정면에서 좌우 대칭이라 남동 카메라에서는 갈리지 않는다.
+        plan.Props.Add(new PropPlacement("Threshold_TorchWest", "SM_CastleTorch1",
+            new Vector3(-5.53f, 2.55f, 16.83f), 270f));
+        plan.Props.Add(new PropPlacement("Threshold_TorchEast", "SM_CastleTorch1",
+            new Vector3(3.55f, 2.55f, 16.83f), 270f));
 
         // ⑧ 등불 — <b>동선의 마디</b>(다리 양 끝 · 성문)를 맡는다.
         //    2.72m 라 남동 2.9m 밖이면 가리지 않으므로 길 가장자리에 세운다.
@@ -1007,13 +1243,19 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("Brazier_02", "SM_bowlwfire",
             new Vector3(7.84f, 0f, -28.43f)));
         plan.Props.Add(new PropPlacement("Brazier_03", "SM_bowlwfire",
-            new Vector3(-8.12f, 0f, -1.39f)));
+            new Vector3(-4.66f, 0f, -3.15f)));
         plan.Props.Add(new PropPlacement("Brazier_04", "SM_bowlwfire",
-            new Vector3(7.58f, 0f, -1.34f)));
+            new Vector3(3.95f, 0f, -2.65f)));
+        //      <b>북쪽 한 쌍(05·06)은 숲길 안으로 옮겼다.</b> 옛 자리(−8.12, 9.87) ·
+        //      (7.58, 9.07) 는 지금 숲 담 안이라 덤불에 파묻힌다. 새 자리는 길 축(x=−1)에서
+        //      좌우 3m, 가운데 좁은 칸의 한복판(z 8.25)이다 — 숲에 들어선 뒤 <b>두 매복
+        //      사이</b>를 밝히므로, 남쪽 두 쌍이 마당에서 하던 "사다리" 리듬이 길 위에서
+        //      이어진다. 이 쌍만 좌우가 완전 대칭인 것은 여기부터가 대칭축을 따라가는
+        //      길이기 때문이다.
         plan.Props.Add(new PropPlacement("Brazier_05", "SM_bowlwfire",
-            new Vector3(-8.12f, 0f, 9.87f)));
+            new Vector3(-4f, 0f, 8.25f)));
         plan.Props.Add(new PropPlacement("Brazier_06", "SM_bowlwfire",
-            new Vector3(7.58f, 0f, 9.07f)));
+            new Vector3(2f, 0f, 8.25f)));
 
         // ⑧-c 벽 횃불 — <b>성벽 모듈이 곧 리듬이다.</b> <c>SM_CastleWall</c> 한 장이 14.23m 라
         //      벽마다 하나씩 붙이면 자동으로 <b>14m 등간격</b>이 되고, 광원 반경 12m 와 맞물려
@@ -1044,30 +1286,129 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("WallTorch_06", "SM_CastleTorch1",
             new Vector3(14.95f, 2.6f, 30.7f), 180f));
 
-        // ⑨ 자연물 — 성 <b>바깥</b>이라 여기만 나무가 자란다(안뜰·본성은 포장된 땅이다).
-        //    나무는 8.2m 로 높으므로 전부 서쪽 경계 바깥에 세운다. 캐노피가 성벽을 넘어
-        //    걸치는 것은 오히려 자연스럽고, 뿌리는 terrain 안에 있어 떠 보이지 않는다.
-        // <b>서쪽 나무는 연장 성벽 <i>뒤</i>에 선다.</b> 예전 자리(−20, −12) · (−19.5, 6) 는
-        // 지금 <c>Backdrop_10_B</c> 의 몸통(x −17.8~−27.0, z −7.3~11.2) 안이라 <b>줄기가
-        // 성벽을 뚫고</b> 자랐다(실측 — Tree_West2 는 밑동 9점 중 5점이 벽 안이었다).
+        // ⑨ 숲 — 성 <b>바깥</b>이라 여기만 나무가 자란다(안뜰·본성은 포장된 땅이다).
         //
-        // 벽 바깥(x ≤ −27) 으로 물리면 8.24m 라 5.86m 성벽 위로 캐노피만 걸치는데,
-        // 그게 원래 이 나무들이 하던 일이다 — 서쪽은 카메라 반대편이라 높이 제한이 없다.
-        plan.Props.Add(new PropPlacement("Tree_West1", "SM_TreeOak",
-            new Vector3(-27.5f, 0f, -10f), 40f));
-        plan.Props.Add(new PropPlacement("Tree_West2", "SM_TreeOak",
-            new Vector3(-28f, 0f, 6f), -70f, new Vector3(0.85f, 0.9f, 0.85f)));
+        //    <b>예전에는 참나무 세 그루를 손으로 놓았다</b>(Tree_West1·2·South). 그 셋은
+        //    "여기가 성 밖"을 말하는 표식이었을 뿐 지형을 만들지 않았고, 자리도 성벽 몸통을
+        //    피하느라 경계 바깥으로 밀려 나 있었다. 지금은 <b>숲이 마당에서 성문까지의 길을
+        //    직접 만든다</b> — 좌우를 죄는 것이 담이 아니라 나무이므로, 그 나무를 손으로
+        //    놓는 것은 (셋이 아니라 마흔 그루라) 유지될 수 없다.
+        //
+        //    <b>격자 밖 한 그루만 손으로 둔다</b>(옛 Tree_South). 야영지 서쪽(−22, −33)에
+        //    있던 것을 <b>협곡 동쪽 능선 너머(25.73, −9.8)로 옮겼다</b>(씬에서 손으로 잡아
+        //    Diff → 백포트) — 다리를 건너는 동안 동쪽 화면 끝에 서서 "숲은 계속된다"를
+        //    말한다. 이름을 자리에 맞게 바꿨다(참조하는 코드는 없다).
+        //
+        //    x=25.73 은 동쪽 능선 몸통(16.69~21.89) 바깥이라 바위를 뚫지 않고, 그 능선이
+        //    밑동을 가려 주므로 경계 밖이어도 떠 보이지 않는다.
+        plan.Props.Add(new PropPlacement("Tree_RavineEast", "SM_TreeOak",
+            new Vector3(25.73f, 0f, -9.8f), 120f, new Vector3(0.9f, 1.05f, 0.9f)));
 
-        // 야영지 서쪽 나무는 <b>능선 바깥으로 물렸다.</b> 예전 자리(−18, −34)는 지금
-        // 능선 몸통(x −20.21~−15) 안이라 나무가 바위를 뚫고 섰다.
-        plan.Props.Add(new PropPlacement("Tree_South", "SM_TreeOak",
-            new Vector3(-22f, 0f, -33f), 120f, new Vector3(0.9f, 1.05f, 0.9f)));
+        // ⑨-a 플레이어가 갈 수 있는 자리 — <b>나무 키의 상한을 재는 기준</b>이다
+        //      (<see cref="MaxTreeScale"/>). 숲 담이 사방을 닫아 두어 목록이 이만큼 짧다.
+        //      <b>여기 없는 곳은 갈 수 없으므로 그쪽 나무는 아무리 커도 된다</b> — 반대로
+        //      숲 담에 틈이 하나라도 생기면 이 목록이 커지고 동쪽 나무가 통째로 작아진다.
+        //      좌표는 BattleStageLayouts.BuildStage1 의 숲길 상수와 같은 수다.
+        //      <b>문턱 담이 막는 z 15.75~18.25 를 빼는 것이 중요하다.</b> 처음에 성문 앞을
+        //      z 15.75 부터 폭 전체로 잡았더니, 숲 안쪽 줄까지 "성문 앞 서쪽 끝에 선
+        //      플레이어"를 기준으로 재게 되어 <b>서쪽 숲이 통째로 덤불이 됐다</b>. 그 자리는
+        //      실제로는 문턱 담(Cover_GateThreshold*) 안이라 설 수 없다.
+        Rect[] reachable =
+        {
+            Rect.MinMaxRect(-18.5f, -40f, 16.5f, 0.75f),    // 마당 · 다리 · 야영지
+            Rect.MinMaxRect(-4.5f, 0.75f, 2.5f, 18.25f),    // 좁은 길 — 문턱을 지나 성문 앞까지
+            Rect.MinMaxRect(-6.5f, 3.75f, 4.5f, 6.75f),     // 트인 자리 1 (매복)
+            Rect.MinMaxRect(-6.5f, 9.75f, 4.5f, 12.75f),    // 트인 자리 2 (매복)
+            Rect.MinMaxRect(-16f, 18.25f, 14f, 34f),        // 성문 앞 — 문턱 담 <b>북쪽</b>부터
+        };
+
+        // ⑨-b 줄 — 길 축(x=−1)에서의 거리로만 적는다. 거리를 고른 근거:
+        //
+        //        8.5  트인 자리(반폭 7.0) 바로 바깥 — 길가 줄.
+        //       12.0  숲 속 한 겹.
+        //       15.5  경계선(±16~18) 안쪽 1.5~2.5m. 경계가 좁아지기 시작하는 z=10 에서 끊는다.
+        //       24.0  경계 <b>바깥</b>의 배경 숲. 능선 몸통(동 16.7~21.9 · 서 18.0~23.2)을
+        //       29.0  피한 값이고, 성벽 팔은 InsideAnyWall 이 걸러 준다. 배경이라 칸을 성기게.
+        //
+        //      z 칸 간격 3m 는 <b>숲길의 칸 길이와 같다</b> — 담이 바뀌는 자리와 나무가 서는
+        //      자리가 같은 격자 위에 있어야 길이 한 리듬으로 읽힌다.
+        //
+        //      <b>안쪽 두 줄은 남북으로 끊어 각각 두 줄이다.</b> 성문 앞(z 18.25 위)은 사람이
+        //      드나드는 마당이라, 거기 선 플레이어를 기준으로 재면 숲의 <b>북쪽 끝</b>이 시선
+        //      한계 아래로 떨어진다 — 한 줄로 두면 "한 줄 한 배율"의 min 이 남쪽 큰 나무까지
+        //      끌어내린다. 끊고 나면 결과가 오히려 뜻에 맞는다: <b>성 앞으로 갈수록 숲이
+        //      낮아진다.</b> 바깥 줄(15.5)은 경계가 좁아지는 z=10 에서 어차피 끝난다.
+        //      줄 이름은 <b>거리를 말로 옮긴 것</b>이다 — Edge(길가) · Inner(숲 속) ·
+        //      Outer(경계 안쪽) · Backdrop(경계 밖 배경). 남북으로 끊긴 줄은 뒤에 South/North
+        //      가 붙는다. 그래서 씬에서 <c>Tree_WestEdgeSouth_00</c> 을 보면 어느 줄의 몇
+        //      번째인지가 이름만으로 읽힌다(<see cref="GroveRow.Label"/>).
+        AddGrove(plan, -1f, new[]
+        {
+            new GroveRow("EdgeSouth", 8.5f, 0.75f, 9.75f, 3f),
+            new GroveRow("EdgeNorth", 8.5f, 12.75f, 15.75f, 3f),
+            new GroveRow("InnerSouth", 12f, 2.25f, 8.25f, 3f),
+            new GroveRow("InnerNorth", 12f, 11.25f, 14.25f, 3f),
+            new GroveRow("Outer", 15.5f, 0.75f, 9.75f, 3f),
+            new GroveRow("Backdrop", 24f, -6f, 24f, 6f),
+            new GroveRow("BackdropFar", 29f, -3f, 27f, 6f),
+        }, reachable, bodies);
+
+        // ⑨-c 길 동쪽의 다 큰 참나무 셋 — <b>손으로 놓았고, 규칙을 일부러 벗어난다.</b>
+        //
+        //      <see cref="AddGrove"/> 의 시선 규칙은 이 자리(축에서 9.3~9.45m)에 배율 0.35
+        //      아래(≈3m)만 허용한다. 여기 선 것은 배율 1.0(8.24m)이라 <b>길에서 플레이어를
+        //      실제로 덮는다</b> — 실측: 좁은 길 동쪽 가장자리 (2.5, 10.5)·(2.5, 13.5) 에서
+        //      캡슐이 캐노피에 거의 통째로 가렸다(렌더 확인). 트인 자리(반폭 5.5)까지 나오면
+        //      더 심하다.
+        //
+        //      그럼에도 데이터에 넣는 이유는 <b>이 자리가 사람이 보고 정한 것</b>이기 때문이고,
+        //      백포트는 판단이 아니라 받아쓰기다. 되돌리려면 이 블록을 지우면 되고, 살리되
+        //      가림만 없애려면 배율을 0.35 로 내리거나 x 를 축에서 17m 밖(≈16)으로 밀면 된다 —
+        //      둘 다 이 세 줄의 숫자 하나씩이다.
+        plan.Props.Add(new PropPlacement("Tree_EastPathside_00", "SM_TreeOak",
+            new Vector3(8.3f, 0f, 4.7f), 165.252f));
+        plan.Props.Add(new PropPlacement("Tree_EastPathside_01", "SM_TreeOak",
+            new Vector3(8.45f, 0f, 7.67f), 47.292f));
+        plan.Props.Add(new PropPlacement("Tree_EastPathside_02", "SM_TreeOak",
+            new Vector3(8.3f, 0f, 13.7f), 60.6f));
 
         // 예전 Rock_West 무리(−19.5, −22)는 <b>없앴다.</b> 서쪽 야영지가 능선이 된 뒤로는
         // 같은 자리에 AddCragRun 이 훨씬 큰 덩이를 놓으므로, 작은 무리를 겹쳐 두면
         // 능선 안에 다른 크기의 바위가 박혀 오히려 크기 기준이 흔들린다.
-        AddRockCluster(plan, "Rock_Ravine", new Vector3(9f, 0f, -14f), 3, bodies);
-        AddRockCluster(plan, "Rock_North", new Vector3(-13f, 0f, 14f), 2, bodies);
+        //
+        // <b>Rock_North(−13, 14) 도 뺐다</b> — 지금 그 자리는 서쪽 숲 한복판이고,
+        // ±3m 로 흩뿌리는 무리라 줄 맞춰 선 나무 사이에서 혼자 불규칙하게 보인다.
+        //
+        // <b>협곡 무리는 명시 배치가 됐다</b>(씬에서 손으로 잡아 Diff → 백포트). 셋 중 둘만
+        // 옮겨졌지만 <see cref="AddRockCluster"/> 는 무리 단위라 한 개만 따로 뺄 수 없어,
+        // 어깨 무리(Rock_Shoulder*)와 같이 세 개 전부를 적는다 — 옮기지 않은 _01 의 값은
+        // 절차 생성이 내던 값 그대로다.
+        plan.Props.Add(new PropPlacement(
+            "Rock_Ravine_00", "SM_Rock9",
+            new Vector3(12.21f, 0f, -17.43f), 153.168f, new Vector3(0.75f, 0.675f, 0.75f)));
+        plan.Props.Add(new PropPlacement(
+            "Rock_Ravine_01", "SM_Rock9",
+            new Vector3(9.067f, 0f, -15.762f), 35.209f, new Vector3(0.773f, 0.696f, 0.773f)));
+        plan.Props.Add(new PropPlacement(
+            "Rock_Ravine_02", "SM_Rock9",
+            new Vector3(8.16f, 0f, -11.24f), 53.51f, new Vector3(0.649f, 0.584f, 0.649f)));
+
+        // 협곡 어깨의 능선 바위 넷 — <b>손으로 더 놓았다</b>(Diff → 백포트). 다리 목이
+        // 좌우로 열리는 z −11~−16 구간에서 <c>AddCragRun</c> 의 줄이 성기게 나던 자리를
+        // 메운다. 배율은 그 줄이 쓰는 값대로라(<see cref="BattleStageLayouts.CragScale"/>
+        // 에서 나온 1.24~1.44) 같은 능선으로 읽힌다. 좌우가 짝이다.
+        plan.Props.Add(new PropPlacement(
+            "Crag_RavineEast_00", "SM_Rock9",
+            new Vector3(19.08f, 0f, -15.47f), 11.489f, Vector3.one * 1.401f));
+        plan.Props.Add(new PropPlacement(
+            "Crag_RavineEast_01", "SM_Rock9",
+            new Vector3(17.66f, 0f, -11.94f), 195.949f, Vector3.one * 1.24f));
+        plan.Props.Add(new PropPlacement(
+            "Crag_RavineWest_00", "SM_Rock9",
+            new Vector3(-17.5f, 0f, -15.46f), 326.597f, Vector3.one * 1.24f));
+        plan.Props.Add(new PropPlacement(
+            "Crag_RavineWest_01", "SM_Rock9",
+            new Vector3(-19.35f, 0f, -11.04f), 176.345f, Vector3.one * 1.436f));
 
         return plan;
     }
@@ -1234,8 +1575,21 @@ public static class BattleStageDressingLayouts
             "Tower_SouthWest", "SM_TowerAHigh2", new Vector3(-31f, 0f, -27f)));
 
         // ③ 본성 문 — 포탈이 선 자리. 여기를 지나면 게임이 끝난다.
+        //
+        // <b>yaw 를 180° 에서 90° 로 돌렸다 — 포탈이 안 보였기 때문이다.</b> 이 프리팹은
+        // 9.2m 짜리 <b>통로</b>라 축이 남북(180°)이면 포탈(z=38)이 통로 <b>안</b>에 갇히는데,
+        // 카메라는 남동에서 고정으로 내려다보므로(offset 9,12,−9) 통로 옆벽이 시선을 통째로
+        // 막았다 — 소용돌이는 하나도 안 보이고 아치 틈으로 보라 빛만 샜다. 축을 동서로
+        // 돌리면 아치 입구가 광장을 향해 열려 원반이 그 안에 <b>액자처럼</b> 담긴다.
+        //
+        // 90° 인 이유(15° 간격으로 돌려 포탈 픽셀 수를 실측): 0·180° 는 0%, 75° 가 97%,
+        // 90° 가 91% 로 둘 다 사실상 전부 보인다. 그중 <b>성벽선과 평행한</b> 90° 를
+        // 택한다 — 75° 는 2% 더 보이자고 성문만 벽에서 비스듬히 틀어져 있게 된다.
+        //
+        // <b>동선·NavMesh 는 영향받지 않는다</b> — 이 프롭의 MeshCollider 는 전부 꺼져
+        // 있고(드레싱 공통), 막는 일은 greybox 의 Cover·Wall 박스가 한다.
         plan.Props.Add(new PropPlacement(
-            "Gate_Keep", "SM_Gate", new Vector3(-24f, 0f, 39.5f), 180f));
+            "Gate_Keep", "SM_Gate", new Vector3(-24f, 0f, 39.5f), 90f));
 
         // ③-b 서쪽 뜰 문턱(z=−2)의 좌우 석벽은 AddInteriorLowWalls 가 세운다. 여기에
         //      <c>SM_Gate</c> 를 쓰지 않는 이유는 그대로다 — 9.2m 짜리라 지나간 직후
@@ -1759,6 +2113,211 @@ public static class BattleStageDressingLayouts
         }
     }
 
+    // ---- 숲 -----------------------------------------------------------------
+
+    /// <summary><c>SM_TreeOak</c> 실측 — 높이 8.24m, 캐노피가 줄기에서 −X 로 4.19m 나간다.</summary>
+    const float TreeHeight = 8.24f;
+
+    const float TreeCanopyReach = 4.19f;
+
+    /// <summary>
+    /// 배율 1 인 나무가 <b>시선에 대해 갖는 유효 두께</b>. 높이만으로 재면 안 된다 —
+    /// 카메라 쪽 나무는 <b>캐노피가 줄기보다 먼저</b> 시선에 걸리기 때문이다. 캐노피의 가장
+    /// 바깥은 꼭대기보다 낮으므로 그 몫을 2/3 로 깎아 더한다(8.24 + 4.19×0.66 = 11.00).
+    /// </summary>
+    const float TreeOcclusionMass = TreeHeight + TreeCanopyReach * 0.66f;
+
+    const float TreeRayStep = 0.5f;
+
+    /// <summary>이보다 멀리까지 갈 자리가 없으면 상한이 없는 것으로 본다(배율 1 은 11.7m 면 난다).</summary>
+    const float TreeRayReach = 14f;
+
+    /// <summary>
+    /// 이보다 작아지면 나무 대신 덤불을 심는다. 0.45배 = 3.7m 이고, 그 아래는 참나무 실루엣이
+    /// <b>덤불로 보이는데 잎만 참나무</b>라 오히려 눈에 걸린다.
+    /// </summary>
+    const float MinTreeScale = 0.45f;
+
+    /// <summary>
+    /// 이 자리에 설 수 있는 <b>가장 큰 나무의 배율</b>.
+    ///
+    /// <para><b>북서로 광선을 쏜다.</b> 카메라가 플레이어의 남동에 고정이므로, 어떤 물건이
+    /// 플레이어를 덮으려면 <b>플레이어의 남동쪽</b>에 있어야 한다 — 뒤집으면 이 나무가 덮을
+    /// 수 있는 플레이어는 <b>나무의 북서쪽</b>에만 있다. 그래서 그 방향으로 걸어 나가
+    /// <b>플레이어가 갈 수 있는 첫 자리</b>까지의 거리 d 를 재면, 그 나무가 절대 아무도 못
+    /// 가리는 높이가 <c>0.943 · d</c> 로 바로 나온다.</para>
+    ///
+    /// <para>그래서 <b>서쪽 숲은 상한이 없다</b> — 북서로 아무리 가도 길이 안 나온다(길은
+    /// 동쪽에 있다). 동쪽 숲만 길에서 멀어질수록 커진다. 좌우 대칭인 배치에서 키만 한쪽으로
+    /// 기우는 것은 <b>카메라가 한쪽에만 있기 때문</b>이지 배치가 흐트러진 것이 아니다.</para>
+    ///
+    /// <para>이것은 <see cref="AddRampartApron"/> 이 성벽 아래 띠에서 쓰는 규칙과 같다 —
+    /// 거기서도 깊이가 높이 상한을 주어 쐐기가 저절로 만들어진다.</para>
+    /// </summary>
+    static float MaxTreeScale(Vector2 point, Rect[] reachable)
+    {
+        Vector2 step = new Vector2(-0.70711f, 0.70711f) * TreeRayStep;
+        Vector2 probe = point;
+
+        for (float travelled = 0f; travelled <= TreeRayReach; travelled += TreeRayStep)
+        {
+            foreach (Rect rect in reachable)
+            {
+                if (rect.Contains(probe))
+                {
+                    return travelled * BattleStageLayouts.OcclusionSlope /
+                        TreeOcclusionMass;
+                }
+            }
+
+            probe += step;
+        }
+
+        return 1f;
+    }
+
+    /// <summary>
+    /// 나무 한 줄이 서는 자리. <b>축에서의 거리로만 적는다</b> — 좌우는 부호로 만들므로
+    /// 대칭이 데이터에서 보장되고, 한쪽만 고쳐 어긋날 수가 없다.
+    /// </summary>
+    readonly struct GroveRow
+    {
+        public GroveRow(string label, float distance, float fromZ, float toZ, float rankStep)
+        {
+            Label = label;
+            Distance = distance;
+            FromZ = fromZ;
+            ToZ = toZ;
+            RankStep = rankStep;
+        }
+
+        /// <summary>
+        /// 이 줄이 <b>무슨 줄인지</b>. 오브젝트 이름(<c>Tree_WestEdgeSouth_00</c>)과
+        /// 회전 해시의 씨앗이 둘 다 여기서 나온다.
+        ///
+        /// <para><b>번호가 아니라 이름인 이유.</b> 처음에는 배열 첨자를 그대로 써서
+        /// <c>Tree_W0_00</c> 같은 이름이 나왔는데, 씬에서 그걸 보고는 <b>어느 줄인지 알 수가
+        /// 없다</b> — 사람이 씬에서 나무를 복사해 옮기는 것이 이 프로젝트의 정상 경로인데
+        /// (<c>.claude/CLAUDE.md</c> 의 되먹임 경로) 그 사본 이름이 <c>Tree_W0_00 (1)</c> 이
+        /// 되면 백포트할 때 무엇의 사본인지도 안 남는다.</para>
+        ///
+        /// <para>해시 씨앗을 첨자가 아니라 이름으로 삼은 덕에 <b>줄 순서를 바꿔도 회전이
+        /// 뒤섞이지 않는다.</b> 좌우는 같은 씨앗을 쓰고 부호만 뒤집어 거울이 유지된다.</para>
+        /// </summary>
+        public string Label { get; }
+
+        public float Distance { get; }
+        public float FromZ { get; }
+        public float ToZ { get; }
+        public float RankStep { get; }
+    }
+
+    /// <summary>
+    /// 길 양옆에 <b>줄과 칸을 맞춰</b> 숲을 심는다.
+    ///
+    /// <para><b>흩뿌리지 않는다.</b> 여기는 성문 앞이고, 성 앞의 땅이 아무렇게나 자란 것으로
+    /// 보이면 안 된다. 그래서 자리는 <b>축에서의 거리(줄) × 일정한 z 간격(칸)</b> 이라는
+    /// 격자에서만 나오고, 좌우는 축에 대해 완전한 거울이다. 해시로 흔드는 것은 <b>회전
+    /// 하나</b>뿐이며, 그것도 좌우가 서로 반대로 돌아 거울을 깨지 않는다.</para>
+    ///
+    /// <para><b>한 줄은 한 배율이다.</b> 칸마다 <see cref="MaxTreeScale"/> 를 따로 쓰면 같은
+    /// 줄 안에서 나무 키가 오르내려 조잡해 보인다 — 둘레 능선의 배율을 한 값으로 못 박은
+    /// 이유(<see cref="BattleStageLayouts.CragScale"/>)가 여기에도 그대로 적용된다. 그래서
+    /// 그 줄의 <b>가장 빡빡한 칸</b>이 줄 전체의 배율을 정한다. 그 값이
+    /// <see cref="MinTreeScale"/> 아래면 그 줄은 나무가 아니라 <b>덤불 줄</b>이 된다 —
+    /// 길가에서 시작해 안쪽으로 갈수록 키가 커지는 <b>숲의 가장자리</b>가 그렇게 저절로 생긴다.</para>
+    /// </summary>
+    static void AddGrove(
+        DressingPlan plan,
+        float axisX,
+        GroveRow[] rows,
+        Rect[] reachable,
+        List<Corridor> bodies)
+    {
+        foreach (GroveRow row in rows)
+        {
+            for (int side = 0; side < 2; side++)
+            {
+                float sign = side == 0 ? -1f : 1f;
+                float x = axisX + sign * row.Distance;
+
+                // 이름은 <b>읽어서 자리를 알 수 있어야</b> 한다 — Tree_WestEdgeSouth_00 은
+                // "서쪽 · 길가 줄 · 남쪽 구간의 첫 그루"다(<see cref="GroveRow.Label"/>).
+                string mark = (side == 0 ? "West" : "East") + row.Label;
+
+                // ① 줄의 배율 — 가장 빡빡한 칸이 정한다.
+                float scale = 1f;
+                for (float z = row.FromZ; z <= row.ToZ + 0.001f; z += row.RankStep)
+                    scale = Mathf.Min(scale, MaxTreeScale(new Vector2(x, z), reachable));
+
+                // 0.05 단위로 끊는다 — 줄마다 소수점 아래가 다르면 같은 규칙에서 나온 값도
+                // 제각각으로 보인다.
+                scale = Mathf.Floor(scale * 20f) / 20f;
+                bool treeRow = scale >= MinTreeScale;
+
+                // ② 칸마다 심는다. 덤불 줄은 한 칸에 셋이 들어가므로 번호를 따로 센다 —
+                //    이름의 마지막 수는 <b>언제나 그 줄 안에서 이어지는 일련번호</b>다.
+                int rank = 0;
+                int serial = 0;
+                for (float z = row.FromZ; z <= row.ToZ + 0.001f; z += row.RankStep, rank++)
+                {
+                    Vector2 spot = new(x, z);
+
+                    // 성벽 몸통(둘레 + 꺾여 나가는 팔) 안이면 건너뛴다 — 줄기가 석축을
+                    // 뚫고 자란다(예전 Tree_West2 가 실제로 그랬다).
+                    if (InsideAnyWall(bodies, spot, 1f))
+                        continue;
+
+                    float turn = Deterministic("Grove" + row.Label, rank, 0) * 360f;
+
+                    if (treeRow)
+                    {
+                        plan.Props.Add(new PropPlacement(
+                            $"Tree_{mark}_{serial++:00}", "SM_TreeOak",
+                            new Vector3(x, 0f, z),
+                            sign * turn,               // 좌우가 서로의 거울이다
+                            Vector3.one * scale));
+                        continue;
+                    }
+
+                    // 덤불 줄 — <b>자리는 그대로 두고 심는 것만 바꾼다.</b> 격자를 비우면
+                    // 길가만 휑해져 숲이 갑자기 시작하는 것으로 보인다. 이름도 <c>Tree_</c> 가
+                    // 아니라 <c>Bush_</c> 로 갈라, 씬에서 하이어라키만 봐도 어느 줄이 나무고
+                    // 어느 줄이 덤불인지 알 수 있게 한다.
+                    for (int b = 0; b < GroveBushProps.Length; b++)
+                    {
+                        (string prefab, float bushScale) = GroveBushProps[b];
+                        float angle = (b / (float)GroveBushProps.Length + rank * 0.25f) *
+                            Mathf.PI * 2f;
+
+                        plan.Props.Add(new PropPlacement(
+                            $"Bush_{mark}_{serial++:00}", prefab,
+                            new Vector3(
+                                x + Mathf.Cos(angle) * GroveBushRadius,
+                                0f,
+                                z + Mathf.Sin(angle) * GroveBushRadius),
+                            sign * turn + b * 90f,
+                            Vector3.one * bushScale));
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 덤불 줄에서 한 칸을 채우는 것들 — 나무 한 그루 자리를 이 셋이 대신한다.
+    /// <see cref="ThicketProps"/> 와 같은 이유로 <b>초록만</b> 쓰고 1.2m 를 넘지 않는다.
+    /// </summary>
+    static readonly (string Prefab, float Scale)[] GroveBushProps =
+    {
+        ("SM_Weed", 2.6f),
+        ("SM_Grass22", 2.9f),
+        ("SM_Weed", 2.2f),
+    };
+
+    /// <summary>덤불을 나무 자리에서 흩는 반지름. 격자점이 하나의 덩이로 읽힐 만큼만.</summary>
+    const float GroveBushRadius = 0.9f;
+
     // ---- 바닥 클러터 -------------------------------------------------------
 
     /// <summary>
@@ -1794,15 +2353,36 @@ public static class BattleStageDressingLayouts
         const float Jitter = 1.6f;       // 셀 안 흔들림(±). Step/2 미만이라 이웃 셀과 안 넘나든다
         const float PropKeepout = 0.9f;  // 기존 프롭 밑동에서 최소 거리
 
+        // 경계 폴리곤 바깥으로 클러터를 더 까는 폭. 벽 바로 바깥의 좁은 띠는 낮은 능선
+        // 너머로 보이므로 덮고, 그보다 멀리는 덮지 않는다.
+        const float OutsideBand = 8f;
+
         // 겹침 검사용 자리 스냅샷. 이 시점에 plan.Props 는 완성돼 있다(Build 가 둘레까지 채운 뒤 부름).
         var occupied = new List<Vector2>(plan.Props.Count);
         foreach (PropPlacement p in plan.Props)
             occupied.Add(new Vector2(p.Position.x, p.Position.z));
 
-        float minX = layout.TerrainMin.x + EdgeInset;
-        float maxX = layout.TerrainMax.x - EdgeInset;
-        float minZ = layout.TerrainMin.y + EdgeInset;
-        float maxZ = layout.TerrainMax.y - EdgeInset;
+        // 덮을 범위는 <b>지면 전체가 아니라 경계 폴리곤 둘레</b>다. 예전에는 terrain 가장자리
+        // 에서 6m 안으로만 잡았고, 그때는 terrain 이 경계선보다 5~15m 넓은 정도라 결과가 거의
+        // 같았다. 지금 terrain 은 카메라 시야를 덮느라 경계선 밖으로 38m 까지 나가므로
+        // (<see cref="BattleStageLayouts.CameraGroundReach"/>) 같은 식을 그대로 쓰면
+        // <b>아무도 가지 않고 성벽에 가려 보이지도 않는 땅에 클러터가 301개 더 깔린다</b>
+        // (실측 2026-08-02 — 지면을 넓히자 스테이지 1 프롭이 331 → 632개가 됐다).
+        //
+        // 클러터의 일은 <b>플레이어가 내려다보는 바닥</b>의 타일 반복을 가리는 것이므로,
+        // 경계 폴리곤과 그 바로 바깥 띠까지만 깐다. terrain 안쪽이라는 조건은 그대로 둔다.
+        Vector2 wallMin = new(float.MaxValue, float.MaxValue);
+        Vector2 wallMax = new(float.MinValue, float.MinValue);
+        foreach (BattleStageLayouts.Wall wall in layout.Walls)
+        {
+            wallMin = Vector2.Min(wallMin, Vector2.Min(wall.A, wall.B));
+            wallMax = Vector2.Max(wallMax, Vector2.Max(wall.A, wall.B));
+        }
+
+        float minX = Mathf.Max(layout.TerrainMin.x + EdgeInset, wallMin.x - OutsideBand);
+        float maxX = Mathf.Min(layout.TerrainMax.x - EdgeInset, wallMax.x + OutsideBand);
+        float minZ = Mathf.Max(layout.TerrainMin.y + EdgeInset, wallMin.y - OutsideBand);
+        float maxZ = Mathf.Min(layout.TerrainMax.y - EdgeInset, wallMax.y + OutsideBand);
 
         int cols = Mathf.Max(1, Mathf.FloorToInt((maxX - minX) / Step));
         int rows = Mathf.Max(1, Mathf.FloorToInt((maxZ - minZ) / Step));

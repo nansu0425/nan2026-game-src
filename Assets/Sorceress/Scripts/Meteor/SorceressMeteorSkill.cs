@@ -20,6 +20,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     }
 
     const int HitBufferSize = 96;
+    const int ImpactPoolPrewarmCount = 3;
 
     [Header("Cast")]
     [SerializeField, Min(1f)] float maximumCastRange = 12f;
@@ -49,6 +50,8 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
     [Header("Code-built VFX Assets")]
     [SerializeField] Mesh meteorMesh;
+    [SerializeField] Mesh impactLargeRockMesh;
+    [SerializeField] Mesh impactFragmentRockMesh;
     [SerializeField] Material meteorRockMaterial;
     [SerializeField] Material impactRockMaterial;
     [SerializeField] Material coreMaterial;
@@ -62,7 +65,11 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
     readonly HashSet<EnemyHealth> damagedEnemies = new();
+    readonly Queue<SorceressMeteorImpactEffect> availableImpactEffects =
+        new();
+    readonly List<SorceressMeteorImpactEffect> allImpactEffects = new();
 
+    Transform impactPoolRoot;
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
     MannyMarkerSyncedLocomotion locomotion;
@@ -73,6 +80,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     float castStartedAt;
     float impactOccurredAt;
     float nextReadyTime;
+    bool distortionWarmupRequested;
 
     public int CastCount { get; private set; }
     public int ImpactCount { get; private set; }
@@ -86,8 +94,11 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     public float ImpactRadius => impactRadius;
     public float ImpactDamage => impactDamage;
     public float BurningGroundTickDamage => burningGroundTickDamage;
+    public int ImpactPoolSize => allImpactEffects.Count;
     public bool HasValidVisuals =>
         meteorMesh != null &&
+        impactLargeRockMesh != null &&
+        impactFragmentRockMesh != null &&
         meteorRockMaterial != null &&
         impactRockMaterial != null &&
         coreMaterial != null &&
@@ -100,6 +111,17 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     void Awake()
     {
         ResolveOwner();
+        SorceressMeteorExplosionDome.PreloadAssets();
+        SorceressMeteorRadialSmoke.PreloadAssets();
+        SorceressMeteorLargeSubUvImpact.PreloadAssets();
+        SorceressMeteorDistortionUtility.PreloadAssets();
+        SorceressVefectsFireGroundVfx.PreloadAssets();
+    }
+
+    void Start()
+    {
+        WarmImpactPool();
+        RequestDistortionWarmup();
     }
 
     void OnEnable()
@@ -111,6 +133,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     void Update()
     {
         ResolveOwner();
+        RequestDistortionWarmup();
 
         if (phase != CastPhase.Ready)
         {
@@ -125,6 +148,18 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     void OnDisable()
     {
         CancelCast();
+        foreach (SorceressMeteorImpactEffect impactEffect in
+                 allImpactEffects)
+        {
+            if (impactEffect != null && impactEffect.IsPlaying)
+                impactEffect.StopImmediately();
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (impactPoolRoot != null)
+            Destroy(impactPoolRoot.gameObject);
     }
 
     public void Configure(
@@ -147,6 +182,16 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         meteorSmokeMaterial = smokeMaterial;
         meteorFireMaterial = meteorFlameMaterial;
         meteorEmberMaterial = emberMaterial;
+        if (Application.isPlaying)
+            WarmImpactPool();
+    }
+
+    public void ConfigureImpactRockMeshes(
+        Mesh largeRockMesh,
+        Mesh fragmentRockMesh)
+    {
+        impactLargeRockMesh = largeRockMesh;
+        impactFragmentRockMesh = fragmentRockMesh;
     }
 
 #if UNITY_EDITOR
@@ -275,15 +320,10 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         ImpactCount++;
         ApplyImpactDamage(point);
 
-        GameObject impactObject = new("SorceressMeteorImpact");
-        impactObject.transform.position = point;
         SorceressMeteorImpactEffect impactEffect =
-            impactObject.AddComponent<SorceressMeteorImpactEffect>();
-        impactEffect.Initialize(
-            impactRadius,
-            meteorDiameter,
-            meteorMesh,
-            impactRockMaterial,
+            AcquireImpactEffect();
+        impactEffect?.PlayImpact(
+            point,
             SorceressMeteorDistortionUtility.ResolveCamera(
                 playerController != null
                     ? playerController.FollowCamera
@@ -312,6 +352,93 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         telegraph = null;
         impactOccurredAt = Time.time;
         phase = CastPhase.Recovery;
+    }
+
+    void WarmImpactPool()
+    {
+        if (meteorMesh == null ||
+            impactLargeRockMesh == null ||
+            impactFragmentRockMesh == null ||
+            impactRockMaterial == null)
+            return;
+
+        while (allImpactEffects.Count < ImpactPoolPrewarmCount)
+            CreatePooledImpactEffect();
+    }
+
+    SorceressMeteorImpactEffect AcquireImpactEffect()
+    {
+        WarmImpactPool();
+        while (availableImpactEffects.Count > 0)
+        {
+            SorceressMeteorImpactEffect candidate =
+                availableImpactEffects.Dequeue();
+            if (candidate != null)
+                return candidate;
+        }
+
+        CreatePooledImpactEffect();
+        return availableImpactEffects.Count > 0
+            ? availableImpactEffects.Dequeue()
+            : null;
+    }
+
+    SorceressMeteorImpactEffect CreatePooledImpactEffect()
+    {
+        EnsureImpactPoolRoot();
+        GameObject impactObject = new("SorceressMeteorImpact_Pooled");
+        impactObject.SetActive(false);
+        impactObject.transform.SetParent(impactPoolRoot, false);
+        SorceressMeteorImpactEffect impactEffect =
+            impactObject.AddComponent<SorceressMeteorImpactEffect>();
+        impactEffect.Prepare(
+            impactRadius,
+            meteorDiameter,
+            impactLargeRockMesh,
+            impactFragmentRockMesh,
+            impactRockMaterial,
+            ReturnImpactEffect);
+        allImpactEffects.Add(impactEffect);
+        availableImpactEffects.Enqueue(impactEffect);
+        return impactEffect;
+    }
+
+    void EnsureImpactPoolRoot()
+    {
+        if (impactPoolRoot != null)
+            return;
+
+        GameObject poolObject = new("SorceressMeteorImpactPool");
+        impactPoolRoot = poolObject.transform;
+        impactPoolRoot.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        impactPoolRoot.localScale = Vector3.one;
+    }
+
+    void ReturnImpactEffect(SorceressMeteorImpactEffect impactEffect)
+    {
+        if (impactEffect == null)
+            return;
+
+        impactEffect.gameObject.SetActive(false);
+        availableImpactEffects.Enqueue(impactEffect);
+    }
+
+    void RequestDistortionWarmup()
+    {
+        if (!SorceressMeteorDistortionUtility.Enabled ||
+            distortionWarmupRequested)
+            return;
+
+        Camera effectCamera =
+            SorceressMeteorDistortionUtility.ResolveCamera(
+                playerController != null
+                    ? playerController.FollowCamera
+                    : null);
+        if (effectCamera == null)
+            return;
+
+        DarkKnightImpactDistortionRuntime.RequestWarmup(effectCamera);
+        distortionWarmupRequested = true;
     }
 
     void ApplyImpactDamage(Vector3 point)
@@ -366,6 +493,8 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             playerController.IsAttacking ||
             playerController.IsRoaring ||
             playerController.IsPerformingScriptedAction ||
+            (locomotion != null &&
+             locomotion.IsUpperBodySkillInputLocked) ||
             Time.timeScale <= 0f ||
             (!bypassCooldown && Time.time + 0.0001f < nextReadyTime))
         {

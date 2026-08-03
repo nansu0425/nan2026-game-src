@@ -91,6 +91,90 @@ public static class BattleStageLayouts
     }
 
     /// <summary>
+    /// 카메라 세로 시야각. <c>WebGLTestPlayerController.cameraFieldOfView</c> 와 같아야 한다.
+    /// </summary>
+    public const float CameraFieldOfView = 45f;
+
+    /// <summary>
+    /// 카메라가 무는 초점이 플레이어 발보다 높은 만큼 —
+    /// <c>WebGLTestPlayerController</c> 는 <c>transform.position + up * 0.8</c> 를 따라간다.
+    /// <b>여기가 높으면 카메라도 그만큼 높아져 지면을 더 멀리까지 본다.</b>
+    /// </summary>
+    public const float CameraFocusLift = 0.8f;
+
+    /// <summary>
+    /// 설계가 감당하기로 한 <b>가장 넓은 창 비율</b>. 카메라 FOV 는 세로 기준이라
+    /// 창이 옆으로 넓어질수록 가로로 더 멀리 본다. WebGL 은 캔버스 비율이 정해져 있지 않으므로
+    /// 21:9(2.33)보다 넉넉한 값을 전제로 못 박는다 — 이보다 넓은 창에서는 맵 끝이 보일 수 있다.
+    /// </summary>
+    public const float WidestAspect = 2.4f;
+
+    /// <summary>
+    /// 플레이어를 원점으로 봤을 때 <b>지면이 화면에 들어오는 사각형</b>(x = X, y = Z).
+    ///
+    /// <para>이것이 필요한 이유 — 카메라가 남동 위에서 내려다보므로 <b>플레이어보다 한참
+    /// 북서쪽 지면까지 프레임에 들어온다</b>. 지금 값으로 서·북 38.2m, 동·남 14.1m 다.
+    /// 지면이 거기까지 깔려 있지 않으면 <b>지면의 가장자리가 화면 안에서 끊겨</b> 맵이
+    /// 덜 만들어진 것으로 보인다(실측 — 경계선을 79곳 훑어 62곳에서 샜고 최악은 화면의 23.6%).
+    /// <see cref="Layout.TerrainMin"/>·<see cref="Layout.TerrainMax"/> 가 이 범위를 덮어야 하고,
+    /// 규칙 ⑩ 이 그것을 기계로 지킨다.</para>
+    ///
+    /// <para><b>네 모서리만 보면 된다</b> — 시야 사각뿔이 지면을 자른 단면은 볼록사각형이라
+    /// 축 방향 최대·최소가 반드시 모서리에서 난다.</para>
+    /// </summary>
+    public static Rect CameraGroundReach()
+    {
+        float cameraHeight = CameraOffset.y + CameraFocusLift;
+        float tanVertical = Mathf.Tan(CameraFieldOfView * 0.5f * Mathf.Deg2Rad);
+        float tanHorizontal = tanVertical * WidestAspect;
+
+        // 카메라는 초점을 정확히 겨눈다 — 방향이 −CameraOffset 이다.
+        Quaternion rotation = Quaternion.LookRotation(-CameraOffset, Vector3.up);
+        Vector3 forward = rotation * Vector3.forward;
+        Vector3 up = rotation * Vector3.up;
+        Vector3 right = rotation * Vector3.right;
+
+        float minX = 0f, maxX = 0f, minZ = 0f, maxZ = 0f;
+        for (int corner = 0; corner < 4; corner++)
+        {
+            float vertical = (corner & 1) == 0 ? 1f : -1f;
+            float horizontal = (corner & 2) == 0 ? -1f : 1f;
+            Vector3 ray =
+                forward + up * (tanVertical * vertical) + right * (tanHorizontal * horizontal);
+
+            // 위를 향하는 모서리가 하나라도 있으면 지면이 무한히 멀리까지 보이므로
+            // "덮을 수 있는 범위"가 성립하지 않는다. 조용히 넘어가면 규칙 ⑩ 이
+            // 아무 뜻 없는 수를 검사하게 되므로 여기서 멈춘다.
+            if (ray.y >= -0.0001f)
+            {
+                throw new System.InvalidOperationException(
+                    "카메라 시야의 윗변이 수평 위를 향한다 — 지면 범위를 정의할 수 없다. " +
+                    $"CameraOffset({CameraOffset}) · FOV({CameraFieldOfView}°) 를 확인하라.");
+            }
+
+            float travel = cameraHeight / -ray.y;
+            Vector2 hit = new(
+                CameraOffset.x + ray.x * travel,
+                CameraOffset.z + ray.z * travel);
+
+            minX = Mathf.Min(minX, hit.x);
+            maxX = Mathf.Max(maxX, hit.x);
+            minZ = Mathf.Min(minZ, hit.y);
+            maxZ = Mathf.Max(maxZ, hit.y);
+        }
+
+        return Rect.MinMaxRect(minX, minZ, maxX, maxZ);
+    }
+
+    /// <summary>
+    /// <see cref="CameraGroundReach"/> 위에 더 두는 지면 여유. 카메라 흔들림
+    /// (<c>WebGLTestPlayerController.EvaluateCameraShakeOffset</c>)과 좌표를 정수로 맞추는
+    /// 반올림을 흡수한다. <b>규칙 ⑩ 은 이 여유를 요구하지 않는다</b> — 여유는 데이터를 적는
+    /// 사람의 몫이고, 규칙은 진짜 최소선만 지킨다.
+    /// </summary>
+    public const float TerrainReachSlack = 2.5f;
+
+    /// <summary>
     /// 경사로 각도. <c>CharacterController.slopeLimit</c>(50°)와 NavMesh 기본 에이전트의
     /// <c>maxSlope</c>(45°) <b>양쪽 아래</b>여야 사람과 적이 같은 지형을 같게 읽는다.
     /// </summary>
@@ -100,6 +184,17 @@ public static class BattleStageLayouts
     public const float WallHeight = 4f;
 
     public const float WallThickness = 1f;
+
+    /// <summary>
+    /// 세로로 선 것이 카메라를 정면으로 보는 yaw. 카메라가 고정 쿼터뷰라
+    /// (<see cref="WebGLTestPlayerController"/> 의 <c>cameraOffset (9, 12, −9)</c> 가 시선을
+    /// <c>(−1, 0, +1)</c> 로 못 박는다) 이 각 하나로 정해진다.
+    ///
+    /// <para><see cref="Layout.PortalYaw"/> 의 기본값으로 쓴다 — 상수를 이름으로 두는 이유는
+    /// 새 구역을 만들 때 <b>무엇을 적어야 하는지가 보이게</b> 하기 위해서다. 값을 잊으면
+    /// yaw 0 이 되어 원반이 모서리만 보인다.</para>
+    /// </summary>
+    public const float CameraFacingYaw = 315f;
 
     /// <summary>
     /// 플레이어 중심이 경계선에 다가갈 수 있는 최소 거리.
@@ -243,7 +338,7 @@ public static class BattleStageLayouts
 
     /// <summary>
     /// <c>SM_WallWoodB</c> 실측. pivot 이 <b>−Z 끝·밑동</b>이고 +Z 로 8.29m 뻗는다
-    /// (<see cref="WallKind.Railing"/> 이 쓰는 <c>SM_FenceStoneS</c> 와 같은 축이라
+    /// (<see cref="WallKind.Railing"/> 이 쓰는 <c>SM_FenceWoodRopeS</c> 와 같은 축이라
     /// <c>AddFenceRun</c> 을 그대로 쓸 수 있다). 원본 씬도 이 프리팹을 8.3~8.4m 간격으로
     /// 이어 붙여 성 밖 아래 외곽을 둘렀다(실측 15장).
     ///
@@ -388,8 +483,14 @@ public static class BattleStageLayouts
         Rampart,
 
         /// <summary>
-        /// 돌난간(<c>SM_FenceStoneS</c>). 협곡·다리처럼 <b>벽이 아니라 떨어지는 가장자리</b>인
-        /// 곳에만 쓴다. 1.82m 라 가릴 일이 거의 없어 이격 없이 경계선 위에 그대로 선다.
+        /// 난간(<c>SM_FenceWoodRopeS</c> — 나무기둥에 밧줄). 협곡·다리처럼 <b>벽이 아니라
+        /// 떨어지는 가장자리</b>인 곳에만 쓴다. 1.03m 라 가릴 일이 없어 이격 없이 경계선
+        /// 위에 그대로 선다.
+        ///
+        /// <para><b>돌난간이었다가 나무로 바꿨다.</b> 이 종류가 서는 곳은 스테이지 1 의
+        /// 협곡뿐이고 거기는 성 <b>바깥</b>인데, 석재 난간은 성벽과 같은 재질이라 성의
+        /// 어휘를 성 밖 들판에 흩뿌리는 셈이었다 — 이 열거형이 존재하는 이유(§어디가
+        /// 성 밖인가) 자체가 그것을 금한다.</para>
         /// </summary>
         Railing,
 
@@ -518,6 +619,15 @@ public static class BattleStageLayouts
     static readonly EnemyDefinition.Archetype[] ChaserTrio =
         { Chaser, Chaser, Chaser };
 
+    /// <summary>
+    /// 숲길 매복이 붙은 <c>Zone2_OuterYard</c> 의 편성 — 추격형 7(다리 목 3 + 매복 4).
+    /// <b>유형은 늘리지 않았다</b> — §7-1 이 스테이지 1 을 "추격형만"으로 못 박았고,
+    /// "수를 늘려 어렵게 한다"가 그 문장이 허용하는 유일한 손잡이다. 늘어난 넷이 서는
+    /// 자리는 <see cref="Stage1YardSpawns"/> 뒤쪽 넷이다.
+    /// </summary>
+    static readonly EnemyDefinition.Archetype[] ChaserSeven =
+        { Chaser, Chaser, Chaser, Chaser, Chaser, Chaser, Chaser };
+
     // 편성을 한 줄로 적기 위한 별칭. `EnemyDefinition.Archetype.Shooter` 를 그대로 쓰면
     // 한 줄에 두 개만 들어가 표처럼 읽히지 않는다.
     const EnemyDefinition.Archetype Chaser = EnemyDefinition.Archetype.Chaser;
@@ -556,19 +666,66 @@ public static class BattleStageLayouts
     /// 남동 1.3m 밖이면 절대 못 가린다. 즉 <b>어디에 놓아도 안전한 유일한 높이대</b>이고,
     /// 그래서 지상 구조는 전부 이 높이로 만든다.</para>
     /// </summary>
+    /// <summary>
+    /// 이 엄폐물을 <b>무엇으로 덮을지</b>. <see cref="WallKind"/> 와 같은 자리의 개념이다 —
+    /// greybox 는 어느 쪽이든 같은 1.2m 박스를 세우지만(막는 일은 박스가 한다) 드레싱이
+    /// 그 위에 올릴 물건이 갈린다.
+    ///
+    /// <para><b>기본이 <see cref="Auto"/> 인 것이 이 열거형의 요점이다.</b>
+    /// <c>AddInteriorBlockers</c> 는 원래 <b>길쭉함 하나로</b> 석벽과 짐더미를 갈랐다 —
+    /// 사람이 엄폐물마다 고르게 두었더니 같은 기능이 네 어휘로 갈라졌기 때문이다. 그 규칙은
+    /// 그대로 남고, 여기서 종류를 적는 것은 <b>모양만 봐서는 알 수 없는 것</b>뿐이다:
+    /// "이 담은 돌이 아니라 나무다" · "이 줄은 담이 아니라 숲이다". 그 판단의 기준은
+    /// <see cref="WallKind"/> 와 같다 — <b>이 바깥이 무엇인가.</b></para>
+    /// </summary>
+    public enum CoverKind
+    {
+        /// <summary>모양이 정한다 — 길쭉하면 석벽, 뭉툭하면 짐더미.</summary>
+        Auto,
+
+        /// <summary>
+        /// 목책(<c>SM_WallWoodB</c>). <b>성 밖</b>의 칸막이다 — 돌기둥으로 세우면 성벽과
+        /// 같은 재질이라 "여기도 성"으로 읽히는데, 스테이지 1 은 제목부터 성 바깥이다.
+        /// <see cref="WallKind.Palisade"/> 와 <b>같은 프리팹·같은 뜻</b>이고, 둘레가 아니라
+        /// 맵 안쪽 칸막이로 선다는 것만 다르다.
+        ///
+        /// <para><b>키를 누르지 않는다 — 이것이 다른 <see cref="CoverKind"/> 와 다른 점이다.</b>
+        /// 나머지는 <c>Cover</c> 박스(1.2m)에 보이는 높이를 맞추지만, 목책은 4.75m 짜리를
+        /// 4배로 누르면 통나무 결이 뭉개져 <b>바닥에 누운 판</b>이 된다(성벽으로 저벽을
+        /// 만들려다 실패한 것과 같은 이유 — <c>AddLowWall</c> 주석). 막는 일은 여전히 박스가
+        /// 하고, 보이는 것이 그보다 <b>높은</b> 것은 어긋남이 아니다 — 어느 쪽이든 못 지나간다.</para>
+        ///
+        /// <para><b>값이 공짜는 아니다.</b> 4.75m 는 남동 5.0m 안쪽을 가리므로, 이 담 <b>북쪽</b>
+        /// 5m 띠에 선 플레이어는 담 뒤로 들어간다. 성문 문턱처럼 <b>지나가고 마는 자리</b>에는
+        /// 그 띠에 머물 이유가 없어 감수할 만하다.</para>
+        /// </summary>
+        Palisade,
+
+        /// <summary>
+        /// 숲의 밑동(덤불·통나무·풀). <b>길을 죄는 것이 담이 아니라 숲</b>일 때 쓴다.
+        /// 위에 서는 나무는 <c>AddGrove</c> 가 따로 심는다 — 여기는 <b>발이 못 들어가는 선</b>만
+        /// 맡는다.
+        /// </summary>
+        Thicket,
+    }
+
     public readonly struct Cover
     {
-        public Cover(string name, Vector2 center, Vector2 size, float ground = 0f)
+        public Cover(string name, Vector2 center, Vector2 size, float ground = 0f,
+            CoverKind kind = CoverKind.Auto)
         {
             Name = name;
             Center = center;
             Size = size;
             Ground = ground;
+            Kind = kind;
         }
 
         public string Name { get; }
         public Vector2 Center { get; }
         public Vector2 Size { get; }
+
+        public CoverKind Kind { get; }
 
         /// <summary>
         /// 이 엄폐물이 서 있는 바닥의 y. <b>지금은 전부 0 이다</b>(<see cref="Validate"/> ⑧).
@@ -652,12 +809,45 @@ public static class BattleStageLayouts
     /// 반드시 상대해야 하고, 적이 다가올 때는 좁은 목으로 <b>일렬로</b> 밀려 들어온다 —
     /// 스테이지 1 요약이 말하는 "일렬 접근 → 지진 파동(스킬 3)"의 자리가 이렇게 생긴다.</para>
     /// </summary>
+    /// <remarks>
+    /// <b>뒤의 넷은 숲길 매복이다</b> — 앞 셋과 하는 일이 다르다. 앞 셋이 다리 목을 <b>막고
+    /// 서서</b> 지나가려면 상대하게 만드는 무리라면, 뒤 넷은 <b>길 양옆 숲의 트인 자리에
+    /// 숨어</b> 있다가 지나갈 때 나온다. 자리는 길 축(x=−1)에서 좌우로 <b>정확히 4m</b>씩,
+    /// 트인 자리 두 칸의 한가운데(z 5.25 · 11.25)다 — 좌우가 축에 대해 완전 대칭이라
+    /// 한쪽에서만 나오는 일이 없다.
+    ///
+    /// <para>월드 (−5.00, 5.25) · (3.00, 5.25) · (−5.00, 11.25) · (3.00, 11.25).
+    /// <b>4m 는 트인 자리의 반폭(5.5)에서 규칙 ③ 여유(1.2)를 뺀 값 안이다</b> — 그보다
+    /// 밖에 세우면 그 적이 숲 담 안에 갇힌다. 덤으로 길 <b>반대쪽 가장자리</b>(3.5m 건너)를
+    /// 걷는 플레이어에게서도 7.5m 라 어그로(8m) 안이므로, 길 어디로 지나가도
+    /// <b>양쪽이 함께</b> 걸린다.</para>
+    ///
+    /// <para><b>구역 중심에서 최대 12.3m 라 다른 자리들이 지키는 "구역 반경 9m" 관례를
+    /// 넘고, 그 대가가 실제로 있다.</b> 도달 가능 영역을 0.25m 격자로 훑으면(경계 폴리곤에서
+    /// 엄폐물을 빼고 시작점에서 flood fill) <b>43.9m²</b> 에서 뒤 매복 한 쌍과
+    /// <c>Zone3_GateField</c> 를 <b>동시에</b> 어그로 반경 8m 안에 넣을 수 있다 — 가장 가까운
+    /// 적끼리 8.91m 이기 때문이다.</para>
+    ///
+    /// <para>그래도 두는 이유: 그 겹치는 자리가 <b>트인 자리 2 의 북쪽 끝</b>, 즉 매복을 이미
+    /// 만난 뒤 성문으로 밀고 올라가는 구간이다. 개정 3 이 지키려던 "어느 무리와 언제 싸울지를
+    /// 플레이어가 정한다"는 여기서도 성립한다 — 물러서면 안 걸리고, <b>더 갈지 말지가 곧 그
+    /// 선택</b>이다. 구역 중심끼리는 24.08m 로 <see cref="MinZoneSeparation"/> 을 지킨다.</para>
+    ///
+    /// <para>런타임은 구역 반경을 쓰지 않는다 — 구역은 생성 시 이름 묶음일 뿐이고 적은
+    /// 절대 좌표에 선다.</para>
+    /// </remarks>
     static readonly Vector2[] Stage1YardSpawns =
     {
         // 다리 목(x −4.5~4.5)에서 북쪽 2~5m. 월드 (−1.50,−5.32) · (1.50,−5.32) · (0,−2.38)
         new(-0.05f, -0.38f),
         new(0.05f, -0.38f),
         new(0.00f, -0.17f),
+
+        // ---- 숲길 매복 (트인 자리 두 칸 × 좌우) ----
+        new(-0.16666667f, 0.375f),
+        new(0.1f, 0.375f),
+        new(-0.16666667f, 0.80357143f),
+        new(0.1f, 0.80357143f),
     };
 
     static readonly Vector2[] Stage1GateFieldSpawns =
@@ -752,6 +942,28 @@ public static class BattleStageLayouts
         public Vector3 Portal;
 
         /// <summary>
+        /// 포탈이 바라보는 방향(도). 포탈 겉모습이 <b>세로로 선 원반</b>이라 이 각이
+        /// 어긋나면 모서리만 보여 사라진다. 기본값 315° 는 고정 쿼터뷰 카메라
+        /// (<see cref="WebGLTestPlayerController"/> 의 <c>cameraOffset (9, 12, −9)</c>)를
+        /// 정면으로 보는 각이다 — 카메라가 고정이라 그 각도 하나로 정해진다.
+        ///
+        /// <para><b>상수가 아니라 데이터인 이유</b>: 씬에서 포탈을 돌린 손편집을
+        /// <see cref="BattleStageSceneDiff"/> 가 되돌려 적을 자리가 있어야 한다.
+        /// 되돌릴 자리가 없으면 그 손편집은 백포트할 수 없어 조용히 사라진다.</para>
+        /// </summary>
+        public float PortalYaw;
+
+        /// <summary>
+        /// 밟으면 게임 오버로 가는 위험 지대. <b>없는 구역은 <c>null</c></b> — 게임 오버
+        /// 화면을 걸어서 확인하려고 둔 임시 오브젝트라 한 구역이면 충분하다.
+        ///
+        /// <para>좌표가 <see cref="BattleStageGreyboxSetup"/> 안 리터럴이 아니라 여기
+        /// 있는 이유는 <see cref="PortalYaw"/> 와 같다 — 감시·백포트 대상이 되려면
+        /// 데이터에 자리가 있어야 한다.</para>
+        /// </summary>
+        public Vector3? Hazard;
+
+        /// <summary>
         /// 이 구역에서 전리품을 들고 있는 적의 수(§7-1 — 3 / 3 / 4). 필드에 미리
         /// 깔아 두던 <c>Loot[]</c> 좌표를 <b>대체한다</b> — §5-2 의 사전 배정은 원래
         /// "몬스터가 죽으며 떨군다"이고, 필드 배치는 적이 없던 동안의 임시였다.
@@ -811,6 +1023,11 @@ public static class BattleStageLayouts
         // 성문 문턱이 서는 z. 좌우 담이 여기서 마당을 끊는다.
         const float gateThresholdZ = 17f;
 
+        // 문턱 담이 <b>실제로 차지하는 깊이</b> — 목책 프리팹(<c>SM_WallWoodB</c>)의 두께
+        // 그대로다. 콜라이더가 이보다 얇으면 플레이어가 통나무 안으로 들어가고, 두꺼우면
+        // 보이지 않는 벽에 막힌다. 프리팹을 바꾸면 이 값이 따라오게 상수에서 유도한다.
+        const float gateThresholdDepth = PalisadeInnerHalf + PalisadeOuterHalf;
+
         // 마당(폭 34m)에서 성문 앞(폭 28m)으로 좁아지는 구간. 좌우가 여기서 대각으로
         // 3m 씩 죈다. 문턱(z=17)이 이 구간 안에 있어 <b>좁아지는 도중에 문을 지나게</b> 된다.
         const float yardNarrowFromZ = 10f;
@@ -821,6 +1038,47 @@ public static class BattleStageLayouts
         float narrowT = (gateThresholdZ - yardNarrowFromZ) / (yardNarrowToZ - yardNarrowFromZ);
         float thresholdEastX = Mathf.Lerp(16f, 13f, narrowT);
         float thresholdWestX = Mathf.Lerp(-18f, -15f, narrowT);
+
+        // ---- 숲길 — 마당에서 성문까지 -------------------------------------------
+        //
+        // <b>축은 x = −1 이다.</b> 이 맵의 대칭축이 거기다 — 경계 폴리곤(−18~16 · −15~13),
+        // 북벽(−15~13), 성문 문턱이 열어 둔 7m(−4.5~2.5) 가 전부 그 선을 가운데 둔다.
+        // 그래서 아래 수는 <b>전부 축에서의 거리</b>로 적고, 좌우는 부호만 바꿔 만든다 —
+        // 대칭을 지키려고 두 벌을 손으로 맞추는 것이 아니라 <b>애초에 한 벌만 적는다.</b>
+        const float pathAxisX = -1f;
+
+        // 좁은 길의 반폭 — <b>성문 문턱이 열어 둔 7m 과 같다.</b> 숲길과 문의 폭이 같아
+        // 길이 문으로 그대로 이어지고, 문턱이 새 병목을 만들지 않는다.
+        const float pathHalfWidth = 3.5f;
+
+        // 트인 자리(매복)의 반폭. 좁은 길보다 2m 넓어 "숲이 열렸다"가 읽히되,
+        // <b>더 넓히면 동쪽 나무가 통째로 작아진다.</b> 트인 자리는 플레이어가 설 수 있는
+        // 곳이고, 카메라 쪽(동) 나무의 키 상한은 <b>설 수 있는 자리에서 재기</b> 때문이다
+        // (<c>AddGrove</c> 의 시선 규칙). 7.0 으로 뒀을 때 동쪽 숲이 x=11 까지 덤불이었고,
+        // 5.5 로 줄이자 같은 자리에 나무가 섰다 — 트인 자리 1.5m 가 나무 한 줄 값이다.
+        const float gladeHalfWidth = 5.5f;
+
+        // 숲 담이 바깥으로 닿는 곳. 경계 폴리곤(±16~18)을 <b>넘겨서</b> 닫는다 — 넘긴 부분은
+        // 경계벽·능선 몸통 안이라 보이지 않고, 대신 숲 옆으로 새어 나갈 틈이 남지 않는다.
+        // 틈이 하나라도 있으면 플레이어가 숲 안으로 들어가고, 그 순간 <b>동쪽 나무 키의
+        // 상한이 통째로 내려간다</b>(AddGrove 의 시선 규칙이 갈 수 있는 자리에서 잰다).
+        const float forestOuterHalf = 17.5f;
+
+        // z 리듬 — <b>같은 길이로 다섯 칸.</b> 좁음·트임·좁음·트임·좁음이라 양 끝이 좁고
+        // 매복 두 자리가 그 사이에 고르게 놓인다. 남쪽 끝은 마당(구역 2 의 전투 자리 z≈−5)을
+        // 비워 두고, 북쪽 끝(0.75 + 5×3 = 15.75)은 <b>성문 문턱 담의 남쪽 면에 정확히 닿는다.</b>
+        const float forestFromZ = 0.75f;
+        const float forestBay = 3f;
+
+        // 숲 담 한 칸. 안쪽 반폭과 부호만 주면 좌우 대칭인 짝이 나온다.
+        Cover ForestBay(string side, int bay, float innerHalf, float sign) => new Cover(
+            $"Cover_Forest{side}_{bay}",
+            new Vector2(
+                pathAxisX + sign * (innerHalf + forestOuterHalf) * 0.5f,
+                forestFromZ + (bay + 0.5f) * forestBay),
+            new Vector2(forestOuterHalf - innerHalf, forestBay),
+            0f,
+            CoverKind.Thicket);
 
         return new Layout
         {
@@ -847,8 +1105,28 @@ public static class BattleStageLayouts
             // <b>넓어진 띠가 화면에 빈 땅으로 남지는 않는다.</b> 카메라가 남동에서 북서를
             // 보므로 성벽의 <b>안쪽 면</b>이 보이고, 그 바깥의 지면은 성벽과 능선이 가린다.
             // 플레이어가 갈 수 있는 범위는 경계 박스가 정하므로 바뀌지 않는다.
-            TerrainMin = new Vector2(-31f, -44f),
-            TerrainMax = new Vector2(31f, 38f),
+            //
+            // ---- 지금 값을 정하는 것은 드레싱이 아니라 <b>카메라</b>다 ----
+            //
+            // 위의 계산은 전부 "밑동이 지면을 벗어나지 않는가"였고, 그 요건은 5~15m 면
+            // 충분했다. 그런데 그렇게 정한 지면은 <b>플레이 중 가장자리가 화면 안에 들어온다</b> —
+            // 카메라가 남동 위에서 내려다보므로 플레이어보다 서·북으로 38.2m 앞의 지면까지
+            // 프레임에 있는데(<see cref="CameraGroundReach"/>), 여유가 13~15m 뿐이었다.
+            // 실측: 경계선을 79곳 훑어 62곳에서 지면 밖이 보였고 최악은 화면의 23.65% 였다.
+            //
+            // 그래서 지금 값은 <b>경계 폴리곤 bbox + 카메라 도달 범위 + 여유</b>다.
+            // x[−18, 16] · z[−36, 33] 에 서·북 38.20 / 동·남 14.05 를 더하고
+            // <see cref="TerrainReachSlack"/> 만큼 더 둔 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
+            //
+            // <b>넓어진 띠가 화면에 빈 땅으로 남지는 않는다</b> — 카메라가 남동에서 북서를
+            // 보므로 성벽의 안쪽 면이 보이고 그 바깥의 지면은 성벽과 능선이 가린다. 플레이어가
+            // 갈 수 있는 범위는 경계 박스가 정하므로 바뀌지 않는다.
+            //
+            // <b>텍스처가 늘어나 흐려지지 않는다</b> — tiling 이 <c>TerrainSize / BigCoverMeters</c>
+            // 라 월드 반복 주기(40m)가 크기와 무관하다. 지면을 62×82 → 92×127 로 키우고 같은
+            // 카메라 5곳을 렌더해 고주파 에너지를 재 봤을 때 −1.1% ~ +7.6% 로 변화가 없었다.
+            TerrainMin = new Vector2(-59f, -53f),
+            TerrainMax = new Vector2(33f, 74f),
 
             // Terrain 이던 동안 이 값은 <b>길 밑에 깔린 바탕</b>이었고, 실제로 화면을 채운
             // 것은 그 위에 칠한 흙길과 자갈 얼룩이었다. 지면이 mesh 가 되며 재질이 한 장으로
@@ -974,34 +1252,74 @@ public static class BattleStageLayouts
             {
                 new Zone("Zone1_Camp", new Vector2(0f, -28f), new Vector2(26f, 14f),
                     pattern: Stage1EntrySpawns),
+                // 다리 목 3 + 숲길 매복 4. 매복이 이 구역에 붙는 이유는 <b>붙일 데가 여기뿐</b>
+                // 이어서다 — 매복 자리(z 5.25·11.25)는 구역 2 와 3 사이의 길이고, 그 사이에
+                // 구역을 새로 두면 MinZoneSeparation(24m) 이 어느 쪽과도 안 맞는다
+                // (구역 2 와 3 의 중심 거리 자체가 24.08m 다).
                 new Zone("Zone2_OuterYard", new Vector2(0f, 0f), new Vector2(30f, 14f),
-                    pattern: Stage1YardSpawns),
+                    squad: ChaserSeven, pattern: Stage1YardSpawns),
                 new Zone("Zone3_GateField", new Vector2(-2f, 24f), new Vector2(24f, 14f),
                     pattern: Stage1GateFieldSpawns),
             },
 
             Platforms = System.Array.Empty<Platform>(),
 
-            // 야영지의 짐더미와 마당의 낮은 담. 튜토리얼 구역이라 <b>일부러 성기게</b> 둔다 —
-            // 첫 30초에 조작을 익혀야 하는데 장애물이 많으면 이동이 답답해진다.
+            // 야영지의 짐더미와 <b>마당 북쪽을 죄는 숲.</b> 튜토리얼 구역이라 마당 자체는
+            // <b>일부러 성기게</b> 둔다 — 첫 30초에 조작을 익혀야 하는데 장애물이 많으면
+            // 이동이 답답해진다. 막는 것은 마당이 끝나는 z 0.75 부터다.
+            //
+            // <b>마당의 낮은 돌담 셋(YardWest·YardEast·YardNorth)은 걷어냈다.</b> 이 맵은
+            // 제목부터 성 <b>바깥</b> 진입로인데, 그 담들은 성벽과 같은 석재라 마당을
+            // "성 안뜰"로 읽히게 하고 있었다(둘레를 능선·목책으로 바꾼 것과 같은 이유 —
+            // <see cref="WallKind"/> 주석 참조). 같은 자리에서 같은 일(공간 분할)을
+            // <b>숲</b>이 대신한다.
             Covers = new[]
             {
                 new Cover("Cover_CampWagon", new Vector2(-12f, -31f), new Vector2(4f, 2.5f)),
                 new Cover("Cover_CampWood", new Vector2(8f, -24f), new Vector2(2.5f, 5f)),
-                new Cover("Cover_YardWest", new Vector2(-12f, 3f), new Vector2(3f, 8f)),
-                new Cover("Cover_YardEast", new Vector2(12f, -2f), new Vector2(3f, 7f)),
-                new Cover("Cover_YardNorth", new Vector2(8f, 11f), new Vector2(7f, 2.5f)),
+
+                // ---- 숲길 — 좁음 · 트임 · 좁음 · 트임 · 좁음 ----
+                // 좌우가 부호 하나로 갈리므로 대칭이 데이터에서 보장된다.
+                ForestBay("West", 0, pathHalfWidth, -1f),
+                ForestBay("East", 0, pathHalfWidth, 1f),
+                ForestBay("West", 1, gladeHalfWidth, -1f),
+                ForestBay("East", 1, gladeHalfWidth, 1f),
+                ForestBay("West", 2, pathHalfWidth, -1f),
+                ForestBay("East", 2, pathHalfWidth, 1f),
+                ForestBay("West", 3, gladeHalfWidth, -1f),
+                ForestBay("East", 3, gladeHalfWidth, 1f),
+                ForestBay("West", 4, pathHalfWidth, -1f),
+                ForestBay("East", 4, pathHalfWidth, 1f),
 
                 // 성문 문턱 — 옛 단(2.5m)과 경사로를 대신한다. 그 z 에서의 경계
                 // (좁아지는 대각선 위라 −15.9 ~ 13.9)를 좌우에서 막고 <b>x −4.5~2.5 의
                 // 7m 만 연다.</b> 열린 자리가 옛 경사로가 지나던 축(x=−1)에 걸쳐 있어
                 // 동선이 바뀌지 않는다. 폭은 경계에서 유도하므로 대각선을 고치면 따라온다.
+                //
+                // <b>돌기둥이 아니라 목책이다.</b> 여기는 성문 <b>앞</b>, 즉 아직 성
+                // 바깥이다. 석재로 세우면 성벽과 같은 재질이 문 앞까지 내려와 어디부터가
+                // 성인지가 흐려지는데, 그 경계를 세우는 것이 이 맵의 일이다.
+                //
+                // <b>엮은 가지(SM_WickerFence, 1.2m)에서 통나무 목책(SM_WallWoodB, 4.75m)으로
+                // 올렸다.</b> 1.2m 짜리는 성문 바로 앞에서 <b>텃밭 울타리</b>로 보였다 —
+                // 뒤에 5.85m 성벽이 서 있어서 낮은 것이 더 낮아 보인다. 목책은 성벽과 높이가
+                // 비슷해(4.75 vs 5.85) 재질 대비가 그대로 <b>돌 ↔ 나무 = 성 ↔ 성 밖</b>으로
+                // 읽히고, 그 대비가 이 문턱의 일이다. 값은 <see cref="CoverKind.Palisade"/> 의
+                // 주석에 적은 가림(북쪽 5m 띠)이다.
+                //
+                // <b>깊이는 프리팹 실측에서 나온다.</b> 2.5m 로 두었더니 목책 메시(두께
+                // 5.33m)가 박스 밖으로 1.4m 씩 삐져나와 <b>플레이어가 통나무 안으로 걸어
+                // 들어갔다</b>(실측 — 성문 앞 (7, 19) 에서 캡슐이 통째로 버팀목에 묻혔다).
+                // 위커(0.22m)일 때는 박스가 넉넉해서 안 드러나던 문제고, 두꺼운 프리팹으로
+                // 바꾼 이상 <b>막는 넓이도 그 프리팹이 정해야</b> 한다.
                 new Cover("Cover_GateThresholdWest",
                     new Vector2((thresholdWestX - 4.5f) * 0.5f, gateThresholdZ),
-                    new Vector2(-4.5f - thresholdWestX, 2.5f)),
+                    new Vector2(-4.5f - thresholdWestX, gateThresholdDepth),
+                    0f, CoverKind.Palisade),
                 new Cover("Cover_GateThresholdEast",
                     new Vector2((2.5f + thresholdEastX) * 0.5f, gateThresholdZ),
-                    new Vector2(thresholdEastX - 2.5f, 2.5f)),
+                    new Vector2(thresholdEastX - 2.5f, gateThresholdDepth),
+                    0f, CoverKind.Palisade),
 
                 new Cover("Cover_GateCrates", new Vector2(6f, 30f), new Vector2(3f, 3f)),
             },
@@ -1012,7 +1330,15 @@ public static class BattleStageLayouts
 
             PlayerStart = new Vector3(6f, 0f, -32f),
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 화면 안쪽
-            Portal = new Vector3(-6f, 0f, 29f),
+            // 씬에서 눈으로 잡은 자리를 그대로 받아쓴 값이다(백포트, 2026-08-03).
+            // yaw 가 <see cref="CameraFacingYaw"/>(315°) 가 아니라 거의 정남(0°)인 것은
+            // 실수가 아니다 — 이 포탈은 성문 아치 안에 서 있어서 아치와 나란한 각이
+            // 따로 있다. 카메라 정면보다 15% 쯤 좁게 보이는 대신 문틀 안에 반듯하게
+            // 담긴다. 되돌리지 말 것.
+            Portal = new Vector3(-5.943f, 0f, 28.632f),
+            PortalYaw = 0.15f,
+            // 게임 오버 화면을 걸어서 확인할 자리. 첫 구역에만 둔다.
+            Hazard = new Vector3(11f, 0f, -32f),
             LootDropCount = 3,
         };
     }
@@ -1044,8 +1370,13 @@ public static class BattleStageLayouts
 
             // 남동 대각 변은 카메라를 정면으로 마주보므로 이격이 가장 크다(5.57m).
             // 두께까지 9.75m 가 그 방향으로 나간다 — 동쪽·남쪽 여유가 그만큼 필요하다.
-            TerrainMin = new Vector2(-34f, -37f),
-            TerrainMax = new Vector2(35f, 32f),
+            //
+            // 다만 지금 값을 정하는 것은 그 요건이 아니라 <b>카메라</b>다(스테이지 1 의 같은
+            // 자리 주석 참조). 경계 폴리곤 bbox x[−28, 26] · z[−28, 26] 에 카메라 도달 범위
+            // (서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
+            // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
+            TerrainMin = new Vector2(-69f, -45f),
+            TerrainMax = new Vector2(43f, 67f),
 
             // <b>성벽 안쪽은 포장된 안뜰이다.</b> 성벽·건물이 전부 석재인데 바닥만 흙이면
             // (예전 <c>RockyPath</c>) 성 안에 들어왔다는 것이 바닥에서 부정된다 — 성벽과
@@ -1128,6 +1459,7 @@ public static class BattleStageLayouts
             // 포탈을 회랑 북단에 둬 <b>맵을 가로질러 서쪽 끝까지</b> 가게 만든다. 옛 순찰로
             // 포탈이 강제하던 것도 높이가 아니라 이 동선 길이였다.
             Portal = new Vector3(-23f, 0f, 23f),
+            PortalYaw = CameraFacingYaw,
             LootDropCount = 3,
         };
     }
@@ -1164,8 +1496,16 @@ public static class BattleStageLayouts
 
             // 남쪽 회랑 벽(z=−30)과 동쪽 벽(x=42)이 카메라 쪽이라 8m 씩 필요하다.
             // 옛 값은 각각 8m 로 딱 맞아떨어져 여유가 0 이었다.
-            TerrainMin = new Vector2(-38f, -39f),
-            TerrainMax = new Vector2(51f, 52f),
+            //
+            // 다만 지금 값을 정하는 것은 그 요건이 아니라 <b>카메라</b>다(스테이지 1 의 같은
+            // 자리 주석 참조). 경계 폴리곤 bbox x[−30, 42] · z[−30, 44] 에 카메라 도달 범위
+            // (서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
+            // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
+            //
+            // <b>ㄱ자 안쪽 모서리 바깥(x −4~42, z −4~44)까지 지면이 깔린다</b> — 플레이
+            // 영역은 아니지만 남쪽 회랑에서 북을 볼 때 프레임에 들어오는 자리다.
+            TerrainMin = new Vector2(-71f, -47f),
+            TerrainMax = new Vector2(59f, 85f),
             BaseLayer = "Cobblestone",
 
             // ㄱ자 — 남쪽 팔(z −30~−4)과 서쪽 팔(x −30~−4)이 모서리에서 만난다.
@@ -1239,6 +1579,7 @@ public static class BattleStageLayouts
             PlayerStart = new Vector3(36f, 0f, -22f),
             PlayerStartYaw = 270f,   // 서(−X)를 본다 = 회랑 안쪽
             Portal = new Vector3(-24f, 0f, 38f),
+            PortalYaw = CameraFacingYaw,
             LootDropCount = 4,
         };
     }
@@ -1428,6 +1769,43 @@ public static class BattleStageLayouts
             problems.Add("PlayerStart 가 Terrain 범위 밖이다.");
         if (!bounds.Contains(new Vector3(layout.Portal.x, 0f, layout.Portal.z)))
             problems.Add("Portal 이 Terrain 범위 밖이다.");
+        if (layout.Hazard.HasValue &&
+            !bounds.Contains(new Vector3(layout.Hazard.Value.x, 0f, layout.Hazard.Value.z)))
+        {
+            problems.Add("Hazard 가 Terrain 범위 밖이다.");
+        }
+
+        // ⑩ 지면이 <b>카메라가 보는 범위</b>를 덮는가. ⑨-b 가 "드레싱 밑동이 지면 안인가"를
+        //    보는 것과 다른 요건이다 — 그쪽은 5~15m 면 통과하는데, 카메라는 플레이어보다
+        //    서·북으로 38m 앞의 지면까지 프레임에 담는다. 이 규칙이 없던 동안 세 맵 모두
+        //    <b>가장자리로 가면 지면이 화면 안에서 끊겨</b> 맵이 덜 만들어진 것으로 보였다
+        //    (실측 2026-08-02 — 스테이지 1 경계선 79곳 중 62곳, 최악은 화면의 23.65%).
+        //
+        //    기준점은 <b>플레이어가 갈 수 있는 자리</b>, 즉 경계 폴리곤이다. 경계를 옮기면
+        //    필요한 지면도 따라 움직이므로 여기서 매번 다시 계산한다.
+        Rect reach = CameraGroundReach();
+        Vector2 reachMin = new(float.MaxValue, float.MaxValue);
+        Vector2 reachMax = new(float.MinValue, float.MinValue);
+        foreach (Wall wall in layout.Walls)
+        {
+            foreach (Vector2 end in new[] { wall.A, wall.B })
+            {
+                reachMin = Vector2.Min(reachMin, end + reach.min);
+                reachMax = Vector2.Max(reachMax, end + reach.max);
+            }
+        }
+
+        if (reachMin.x < layout.TerrainMin.x || reachMin.y < layout.TerrainMin.y ||
+            reachMax.x > layout.TerrainMax.x || reachMax.y > layout.TerrainMax.y)
+        {
+            problems.Add(
+                $"지면이 카메라 시야를 덮지 못한다: 경계까지 간 플레이어의 화면에는 " +
+                $"({reachMin.x:0.0}~{reachMax.x:0.0}, {reachMin.y:0.0}~{reachMax.y:0.0}) 이 " +
+                $"들어오는데 Terrain 은 " +
+                $"({layout.TerrainMin.x:0.0}~{layout.TerrainMax.x:0.0}, " +
+                $"{layout.TerrainMin.y:0.0}~{layout.TerrainMax.y:0.0}) 뿐이다. " +
+                "가장자리가 화면 안에서 끊겨 맵이 잘려 보인다 — TerrainMin/Max 를 넓혀라.");
+        }
 
         // ⑦ 경사로 각도가 CharacterController·NavMesh 양쪽 아래인가.
         foreach (Ramp ramp in layout.Ramps)
@@ -1625,6 +2003,9 @@ public static class BattleStageLayouts
 
         if (!Mathf.Approximately(layout.Portal.y, 0f))
             problems.Add($"평면 전제 위반: Portal.y = {layout.Portal.y:0.##}m.");
+
+        if (layout.Hazard.HasValue && !Mathf.Approximately(layout.Hazard.Value.y, 0f))
+            problems.Add($"평면 전제 위반: Hazard.y = {layout.Hazard.Value.y:0.##}m.");
 
         return problems;
     }

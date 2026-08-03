@@ -84,6 +84,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     CharacterController characterController;
     MannyMarkerSyncedLocomotion markerSyncedLocomotion;
     SorceressChainLightningCombat sorceressChainLightning;
+    SorceressIceNovaSkill sorceressIceNova;
     GameFlowController gameFlow;
     PlayerHealth playerHealth;
     PlayerAugmentStats augmentStats;
@@ -433,6 +434,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         lastMovementDirection = transform.forward;
         aimWorldPoint = transform.position + aimDirection * 10f;
         CacheMarkerSyncedLocomotion();
+        CacheCharacterCombat();
         SnapCamera();
         lastWASDDirection = GetDefaultWASDDirection();
     }
@@ -565,8 +567,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             hasMoveInput &&
             runRequested &&
             runDirectionAllowed;
+        float locomotionDistanceScale =
+            markerSyncedLocomotion != null
+                ? markerSyncedLocomotion.WorldMovementDistanceScale
+                : 1f;
         float targetSpeed =
-            running ? EffectiveRunSpeed : EffectiveMoveSpeed;
+            (running ? EffectiveRunSpeed : EffectiveMoveSpeed) *
+            locomotionDistanceScale;
         Vector3 targetPlanarVelocity =
             desiredMoveDirection * targetSpeed;
 
@@ -596,11 +603,20 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
         if (gameplayInputAllowed)
         {
-            if (ReadRoarPressed())
+            bool skillInputLocked =
+                markerSyncedLocomotion != null &&
+                markerSyncedLocomotion.IsUpperBodySkillInputLocked;
+            if (skillInputLocked &&
+                bufferedActionType == BufferedActionType.Attack)
+            {
+                ClearBufferedAction();
+            }
+
+            if (ReadRoarPressed() && !skillInputLocked)
                 TryPerformRoar();
 
             int requestedAttackIndex = ReadAttackPressed();
-            if (requestedAttackIndex >= 0)
+            if (requestedAttackIndex >= 0 && !skillInputLocked)
                 BufferAttackInput(requestedAttackIndex);
 
             if (ReadRollPressed())
@@ -646,7 +662,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         else
         {
             float velocityChangeRate =
-                hasMoveInput ? moveAcceleration : moveDeceleration;
+                (hasMoveInput ? moveAcceleration : moveDeceleration) *
+                locomotionDistanceScale;
             planarVelocity = Vector3.MoveTowards(
                 planarVelocity,
                 targetPlanarVelocity,
@@ -948,11 +965,21 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             isAttacking ||
             isRoaring ||
             !HasGroundContact ||
-            markerSyncedLocomotion == null ||
-            !markerSyncedLocomotion.TryPlayRoar(out _))
+            markerSyncedLocomotion == null)
         {
             return false;
         }
+
+        bool animationStarted =
+            sorceressIceNova != null &&
+            sorceressIceNova.isActiveAndEnabled &&
+            sorceressIceNova.HasValidCastAnimation
+                ? sorceressIceNova.TryPlayCastAnimation(
+                    markerSyncedLocomotion,
+                    out _)
+                : markerSyncedLocomotion.TryPlayRoar(out _);
+        if (!animationStarted)
+            return false;
 
         FaceAttackDirection();
         isRoaring = true;
@@ -977,10 +1004,14 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         }
 
         float effectNormalizedTime =
-            Mathf.Clamp01(
-                Mathf.Max(0, roarEffectFrame) /
-                (float)markerSyncedLocomotion
-                    .RoarPlaybackEndFrame);
+            sorceressIceNova != null &&
+            sorceressIceNova.isActiveAndEnabled &&
+            sorceressIceNova.HasValidCastAnimation
+                ? sorceressIceNova.CastEffectNormalizedTime
+                : Mathf.Clamp01(
+                    Mathf.Max(0, roarEffectFrame) /
+                    (float)markerSyncedLocomotion
+                        .RoarPlaybackEndFrame);
         if (markerSyncedLocomotion.RoarNormalizedTime + 0.0001f <
             effectNormalizedTime)
         {
@@ -1317,9 +1348,16 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             return;
 
         float currentSpeed = worldPlanarVelocity.magnitude;
+        float locomotionDistanceScale =
+            markerSyncedLocomotion != null
+                ? markerSyncedLocomotion.WorldMovementDistanceScale
+                : 1f;
+        float animationSpeed =
+            currentSpeed /
+            Mathf.Max(locomotionDistanceScale, 0.01f);
         float blendMagnitude =
             Mathf.Clamp01(
-                currentSpeed /
+                animationSpeed /
                 Mathf.Max(EffectiveRunSpeed, 0.001f));
         Vector2 targetLocalMove = Vector2.zero;
         float targetDirection = 0f;
@@ -1343,7 +1381,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         localMoveInput = targetLocalMove;
         currentLocomotionDirectionAngle = targetDirection;
         currentGroundSpeed = Mathf.Clamp(
-            currentSpeed * 100f,
+            animationSpeed * 100f,
             0f,
             Mathf.Max(EffectiveRunSpeed * 100f, 1f));
         animator.SetFloat(
@@ -1835,6 +1873,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 ? animator.GetComponentInParent<
                     SorceressChainLightningCombat>()
                 : null;
+        sorceressIceNova =
+            animator != null
+                ? animator.GetComponentInParent<SorceressIceNovaSkill>()
+                : null;
     }
 
     void SnapCamera()
@@ -1919,12 +1961,21 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             smoothedDeltaTime > 0f
                 ? 1f / smoothedDeltaTime
                 : 0f;
+        // 렌더 해상도는 창 해상도와 다를 수 있다 — RenderPixelBudget 이 3D 패스만 줄인다.
+        // 숲 프레임이 픽셀 수에 거의 정비례하므로, 이 값이 보여야 저하를 읽을 수 있다.
+        float renderScale = RenderPixelBudget.CurrentScale;
+        string resolution =
+            renderScale < 0.999f
+                ? $"{Screen.width} x {Screen.height} -> " +
+                  $"{Mathf.RoundToInt(Screen.width * renderScale)} x " +
+                  $"{Mathf.RoundToInt(Screen.height * renderScale)}"
+                : $"{Screen.width} x {Screen.height}";
         string status =
-            $"{Screen.width} x {Screen.height}   " +
+            $"{resolution}   " +
             $"{fps:0} FPS   품질: " +
             $"{QualitySettings.names[QualitySettings.GetQualityLevel()]}";
         GUI.Label(
-            new Rect(30f, panelY + 131f, 290f, 24f),
+            new Rect(30f, panelY + 131f, 390f, 24f),
             status,
             labelStyle);
     }

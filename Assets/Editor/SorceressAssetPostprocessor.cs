@@ -87,14 +87,30 @@ public sealed class SorceressAssetPostprocessor : AssetPostprocessor
             return;
         }
 
-        clips[0].name = Path.GetFileNameWithoutExtension(assetPath);
+        string name = Path.GetFileNameWithoutExtension(assetPath);
+        clips[0].name = name;
 
-        // 공격은 한 번 나가고 끝나는 모션이다. 루프로 들어오면 Animator 가
-        // 상태를 빠져나가지 못한다.
-        clips[0].loopTime = false;
+        // 공격은 한 번 나가고 끝나는 모션이라 루프로 들어오면 Animator 가 상태를
+        // 빠져나가지 못한다. 반대로 idle 은 루프가 아니면 한 바퀴 돌고 굳는다.
+        // Mixamo 는 어느 쪽이든 loopTime 을 꺼서 내보내므로 여기서 정한다.
+        clips[0].loopTime = IsLooping(name);
 
         importer.clipAnimations = clips;
     }
+
+    /// <summary>
+    /// 클립 이름으로 루프 여부를 정한다. <c>Sorceress@Idle</c> 처럼 대기·이동
+    /// 모션은 루프고, 나머지(공격)는 아니다.
+    ///
+    /// <para><b>이름으로 정하는 이유</b> — FBX 안에는 이 구분이 없다. Mixamo 는
+    /// 루프용으로 만든 idle 도 <c>loopTime</c> 을 끈 채 내보내므로 파일만 봐서는
+    /// 알 수 없고, 사람이 에디터에서 체크하는 방식은 규칙 2-2 가 금지한다.
+    /// <see cref="MonkAssetPostprocessor"/> 가 같은 규칙을 쓴다.</para>
+    /// </summary>
+    static bool IsLooping(string clipName) =>
+        clipName.EndsWith("Idle", StringComparison.Ordinal) ||
+        clipName.EndsWith("Walk", StringComparison.Ordinal) ||
+        clipName.EndsWith("Run", StringComparison.Ordinal);
 
     bool IsOurs() =>
         assetPath.StartsWith(AnimationRoot, StringComparison.Ordinal) &&
