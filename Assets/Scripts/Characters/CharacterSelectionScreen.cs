@@ -177,7 +177,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         CreateText(
             "Subtitle",
             content.transform,
-            "어둠을 헤쳐 나갈 방랑자를 선택하세요",
+            "어둠을 헤쳐 나갈 모험가를 선택하세요",
             21,
             FontStyle.Normal,
             TextAnchor.MiddleCenter,
