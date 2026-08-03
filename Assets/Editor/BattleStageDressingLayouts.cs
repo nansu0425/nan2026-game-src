@@ -973,7 +973,9 @@ public static class BattleStageDressingLayouts
     static void AddRubble(
         DressingPlan plan, string prefix, BattleStageLayouts.Cover cover, Vector2 heart)
     {
-        AddGroundBand(plan, prefix, cover, heart, RubbleProps);
+        // scatter 0.45 — 격자에서 간격의 ±45% 까지 흔든다. 0.5 를 넘기면 이웃 칸을 넘나들어
+        // 뭉치는 자리와 비는 자리가 생기고, 그러면 <b>막히는 선</b>이 끊겨 보인다.
+        AddGroundBand(plan, prefix, cover, heart, RubbleProps, 0.45f);
     }
 
     /// <summary>
@@ -985,10 +987,32 @@ public static class BattleStageDressingLayouts
     /// <c>Lift</c> 는 그만큼 기울였을 때 <b>아래 모서리가 땅에 묻히는 것을 되돌리는</b> y 보정이다.
     /// 둘은 <b>언제나 한 쌍</b>이다 — 기울기만 주면 조각이 땅에 잠긴다.
     /// </param>
+    /// <param name="scatter">
+    /// 자리를 흔드는 정도(간격에 대한 비율). <b>0 이면 격자 그대로</b>다.
+    ///
+    /// <para><b>덤불은 0 이고 잔해는 0 이 아니다 — 그리고 그 차이가 이 인자의 전부다.</b>
+    /// 덤불 줄은 <b>산울타리</b>라 고른 반복이 맞다(사람이 심은 것이다). 잔해는 <b>부서져
+    /// 떨어진 것</b>이라 규칙적이면 안 되는데, 처음에는 같은 격자를 그대로 썼다.</para>
+    ///
+    /// <para>그 결과가 빌드에서 드러났다 — 성문 앞 좌우로 <b>돌이 1자로 늘어서</b> 있었다.
+    /// 원인은 두 겹이다: ① 자리가 격자라 열 칸이 같은 x 를 반복하고 ② 종류를 순번
+    /// (<c>index % length</c>)으로 뽑아 <b>칸마다 같은 프리팹이 같은 자리에</b> 떨어졌다.
+    /// 즉 열 칸이 같은 줄을 열 번 그린 것이다.</para>
+    ///
+    /// <para>그래서 <b>둘 다 흔든다</b>: 자리는 간격의 ±<paramref name="scatter"/> 만큼,
+    /// 종류는 <b>엄폐물 이름으로 뽑은 시작 위상</b>만큼 돌려서 — 칸이 달라지면 순환이
+    /// 다른 데서 시작하므로 같은 것이 같은 자리에 오지 않는다. 여전히 해시라 재실행이
+    /// diff 를 만들지 않는다(규칙 18 ①).</para>
+    /// </param>
     static void AddGroundBand(
         DressingPlan plan, string prefix, BattleStageLayouts.Cover cover, Vector2 heart,
-        (string Prefab, float Scale, float Tilt, float Lift)[] props)
+        (string Prefab, float Scale, float Tilt, float Lift)[] props, float scatter = 0f)
     {
+        // 종류 순환의 시작 위상 — 엄폐물마다 다르다(이름에서 뽑으므로 결정적).
+        int phase = scatter <= 0.0001f
+            ? 0
+            : Mathf.FloorToInt(Deterministic(prefix + "phase", 0, 0) * props.Length);
+
         Vector2 toHeart = heart - cover.Center;
         bool faceAlongX = Mathf.Abs(toHeart.x) >= Mathf.Abs(toHeart.y);
         float sign = faceAlongX
@@ -1006,11 +1030,14 @@ public static class BattleStageDressingLayouts
         int edgeCount = Mathf.Max(2, Mathf.RoundToInt(runLength / ThicketEdgeSpacing));
         for (int i = 0; i < edgeCount; i++)
         {
-            var kind = props[i % props.Length];
+            var kind = props[(i + phase) % props.Length];
+            float step = runLength / edgeCount;
             Vector2 spot =
                 face
-                + along * ((i + 0.5f) / edgeCount - 0.5f) * runLength
-                - normal * ThicketEdgeInset;
+                + along * (((i + 0.5f) / edgeCount - 0.5f) * runLength
+                    + (Deterministic(prefix + "edgeJ", i, 0) - 0.5f) * 2f * scatter * step)
+                - normal * (ThicketEdgeInset
+                    + Deterministic(prefix + "edgeJ", i, 1) * scatter * step);
 
             plan.Props.Add(new PropPlacement(
                 $"{prefix}_Edge_{i:00}", kind.Prefab,
@@ -1026,14 +1053,15 @@ public static class BattleStageDressingLayouts
         int fill = 0;
         fill = AddBandPatch(
             plan, prefix, cover, face, normal, along, runLength,
-            0f, Mathf.Min(ThicketBandDepth, depth), ThicketBandSpacing, fill, props);
+            0f, Mathf.Min(ThicketBandDepth, depth), ThicketBandSpacing, fill, props,
+            phase, scatter);
 
         // ③ 속 — 나머지 깊이는 성기게. 나무가 서고 클러터가 바닥을 메운다.
         if (depth > ThicketBandDepth)
         {
             AddBandPatch(
                 plan, prefix, cover, face, normal, along, runLength,
-                ThicketBandDepth, depth, ThicketDeepSpacing, fill, props);
+                ThicketBandDepth, depth, ThicketDeepSpacing, fill, props, phase, scatter);
         }
 
         plan.HiddenGreybox.Add(cover.Name);
@@ -1064,10 +1092,13 @@ public static class BattleStageDressingLayouts
         DressingPlan plan, string prefix, BattleStageLayouts.Cover cover,
         Vector2 face, Vector2 normal, Vector2 along, float runLength,
         float fromDepth, float toDepth, float spacing, int index,
-        (string Prefab, float Scale, float Tilt, float Lift)[] props)
+        (string Prefab, float Scale, float Tilt, float Lift)[] props,
+        int phase, float scatter)
     {
         int rows = Mathf.Max(1, Mathf.RoundToInt((toDepth - fromDepth) / spacing));
         int columns = Mathf.Max(1, Mathf.RoundToInt(runLength / spacing));
+        float columnStep = runLength / columns;
+        float rowStep = (toDepth - fromDepth) / rows;
 
         for (int row = 0; row < rows; row++)
         {
@@ -1076,13 +1107,21 @@ public static class BattleStageDressingLayouts
 
             for (int column = 0; column < columns; column++)
             {
-                var kind = props[index % props.Length];
+                var kind = props[(index + phase) % props.Length];
 
                 float t = (column + 0.5f + stagger) / columns - 0.5f;
                 if (t > 0.5f)
                     t -= 1f;
 
-                Vector2 spot = face + along * (t * runLength) - normal * depth;
+                // 격자에서 흔든다 — 깊이는 <b>면 밖으로 나가지 않게</b> 반만 흔든다.
+                // 앞으로 새면 잔해가 길 위에 놓여 "지나갈 수 있어 보이는데 막힌다"가 된다.
+                float slide =
+                    (Deterministic(prefix + "fillJ", index, 0) - 0.5f) * 2f * scatter * columnStep;
+                float sink =
+                    (Deterministic(prefix + "fillJ", index, 1) - 0.5f) * scatter * rowStep;
+
+                Vector2 spot =
+                    face + along * (t * runLength + slide) - normal * (depth + sink);
 
                 plan.Props.Add(new PropPlacement(
                     $"{prefix}_Fill_{index:00}", kind.Prefab,
@@ -1150,9 +1189,10 @@ public static class BattleStageDressingLayouts
     /// <b>한 사건</b>으로 읽히려면 같은 물건이 이어져야 한다.</para>
     ///
     /// <para><b>배율은 전부 1.2m 이하가 되게 미리 곱해 두었다</b>(native 높이 × 배율:
-    /// 석재 3.55×0.28 = 0.99 · 통 1.19×0.95 = 1.13 · 기둥밑동 1.48×0.7 = 1.04 ·
-    /// 자루 1.08×0.9 = 0.97 · 궤짝 0.88×0.9 = 0.79 · 각재 0.95×0.75 = 0.71 ·
-    /// 널판 0.10×1.3 = 0.13 · 격자 0.20×0.55 = 0.11 · 바닥판 0.23×0.5 = 0.12).
+    /// 통 1.19×0.95 = 1.13 · 석주 1.81×0.62 = 1.12 · 기둥밑동 1.48×0.7 = 1.04 ·
+    /// 자루 1.08×0.9 = 0.97 · 석주 1.81×0.45 = 0.81 · 각재 0.95×0.75 = 0.71 ·
+    /// 석주 1.81×0.35 = 0.63 · 나무궤 0.55×1.1 = 0.61 · 널판 0.10×1.3 = 0.13 ·
+    /// 격자 0.20×0.55 = 0.11 · 바닥판 0.23×0.5 = 0.12).
     /// <c>Cover</c> 박스 높이를 넘으면 눈에 보이는 것과 막히는 높이가 어긋난다.</para>
     ///
     /// <para><b>납작한 것만으로는 폐허가 안 된다.</b> 처음엔 널판·격자·바닥판·들보처럼
@@ -1161,9 +1201,20 @@ public static class BattleStageDressingLayouts
     /// 허전했다. 이유는 <b>부피</b>다: 0.1m 짜리 널판은 43° 위에서 보면 <b>바닥 무늬</b>이지
     /// 물건이 아니다.</para>
     ///
-    /// <para>그래서 <b>열여섯 중 열을 0.5m 이상</b>으로 채웠고, 그 부피를 <c>SM_Rock9</c>
-    /// 세 크기가 지배한다 — <b>무너진 성벽에서 나온 석재</b>라 이 자리에 있을 이유가 스스로
-    /// 설명되고, 둘레 능선과 같은 메시라 재질이 어긋나지 않는다.</para>
+    /// <para>그래서 <b>열여섯 중 열을 0.5m 이상</b>으로 채웠다.</para>
+    ///
+    /// <para><b>그 부피를 처음에는 <c>SM_Rock9</c> 세 크기가 맡았다 — 그게 틀렸다.</b>
+    /// "무너진 성벽에서 나온 석재"라는 뜻으로 골랐는데, 빌드로 서서 보니 성문 앞에
+    /// <b>바위가 좌우로 줄 맞춰 늘어서</b> 있었다(플레이 확인). 문제가 둘이었다:</para>
+    ///
+    /// <para>① <b>그 메시는 둘레 능선의 바위다.</b> 같은 것을 성벽 아래에 놓으면 무너진
+    /// 석축이 아니라 <b>들판의 바위</b>로 읽힌다 — 성문 앞에 바위가 있을 이유가 없다.
+    /// 그래서 <c>SM_FenceStoneSingleS</c> 로 바꿨다. 이것은 <c>AddLowWall</c> 이 낮은 담을
+    /// 쌓는 <b>바로 그 돌기둥</b>이라, 부러져 누워 있으면 <b>무너진 담</b>이 된다 —
+    /// 이 맵이 이미 쓰는 어휘이므로 재질도 뜻도 어긋나지 않는다. 덤으로 5,732 → 782 tris 다.</para>
+    ///
+    /// <para>② <b>줄로 선 것은 프리팹이 아니라 배치 탓이었다</b> — 그건
+    /// <see cref="AddGroundBand"/> 의 <c>scatter</c> 가 고쳤다.</para>
     ///
     /// <para><b>궤짝·통·자루를 다시 넣은 것은 되돌린 것이 아니다.</b> 예전 문제는 그것들이
     /// <c>AddCoverPile</c> 로 <b>줄 맞춰 반듯하게 쌓여</b> 있던 것이지 존재 자체가 아니었다.
@@ -1191,24 +1242,39 @@ public static class BattleStageDressingLayouts
     /// 납작한 것과 풀은 0 이다. 그리고 기울인 것에는 <c>Lift</c> 를 함께 적어 잠긴 만큼을
     /// 되돌린다 — <b>둘은 언제나 한 쌍</b>이라 하나만 고치면 다시 잠기거나 뜬다.</para>
     /// </summary>
+    /// <remarks>
+    /// <b>부러진 석주 둘은 크게 기울여 눕힌다(38° · 42°).</b> 처음에는 다른 것들처럼 14° 만
+    /// 줬는데, 그러면 <b>거의 똑바로 서서</b> 화면에 <b>흰 드럼통 무더기</b>로 보였다
+    /// (빌드 확인) — 석주는 원래 세로로 서는 물건이라 조금 기울여서는 "선 것"으로 읽힌다.
+    /// 크게 기울여야 <b>부러져 넘어진 것</b>이 된다.
+    ///
+    /// <para>셋에서 <b>둘로 줄인 것</b>도 같은 화면이 시켰다. 열여섯 중 셋이면 좁은 칸에
+    /// 두셋이 몰려 <b>기둥을 쌓아 둔 것</b>처럼 보인다. 빠진 자리는 두 번째 크기의 통이
+    /// 채운다 — 통은 굴러가는 물건이라 흩어져 있는 것이 자연스럽다.</para>
+    ///
+    /// <para>tris 도 같이 내려갔다: 열여섯 평균 3,000 → <b>1,135</b>. 비싼 넷
+    /// (<c>SM_Rock9</c> 5,732 · <c>SM_PileOfWoodS1</c> 5,312 · <c>SM_crate</c> 4,484 ·
+    /// <c>SM_BoxesWithFabricS1</c> 3,444)을 뺀 자리에 782~1,786 짜리가 들어왔기 때문이다.
+    /// 이 표는 스테이지 1 에서 400개 넘게 깔리므로 한 개당 tris 가 그대로 예산이다.</para>
+    /// </remarks>
     static readonly (string Prefab, float Scale, float Tilt, float Lift)[] RubbleProps =
     {
         ("SM_WoodFromWall", 1.3f, 0f, 0f),
-        ("SM_Rock9", 0.28f, 12f, 0.10f),
-        ("SM_crate", 0.9f, 12f, 0.10f),
+        ("SM_FenceStoneSingleS", 0.62f, 38f, 0.10f),
+        ("SM_WoodenBoxClosed", 1.1f, 14f, 0.07f),
         ("SM_WoodenBars", 0.55f, 0f, 0f),
         ("SM_Weed", 1.7f, 0f, 0f),
-        ("SM_Rock9", 0.22f, 12f, 0.08f),
+        ("SM_BarrelClosed", 0.75f, 16f, 0.07f),
         ("SM_Floor", 0.5f, 0f, 0f),
-        ("SM_BarrelClosed", 0.95f, 12f, 0.07f),
-        ("SM_PileOfWoodS1", 1.1f, 0f, 0f),
-        ("SM_Rock9", 0.16f, 12f, 0.06f),
+        ("SM_BarrelClosed", 0.95f, 14f, 0.08f),
+        ("SM_WoodenBar_1", 1.6f, 0f, 0f),
+        ("SM_FenceStoneSingleS", 0.38f, 42f, 0.07f),
         ("SM_WoodenAngle_B", 0.6f, 0f, 0f),
         ("SM_TimbersS", 0.75f, 12f, 0.18f),
         ("SM_Grass22", 1.9f, 0f, 0f),
-        ("SM_BridgeCol", 0.7f, 12f, 0.07f),
+        ("SM_BridgeCol", 0.7f, 14f, 0.08f),
         ("SM_WoodenBar", 0.35f, 0f, 0f),
-        ("SM_LinenBags", 0.9f, 12f, 0.08f),
+        ("SM_LinenBags", 0.9f, 14f, 0.09f),
     };
 
     /// <summary>
