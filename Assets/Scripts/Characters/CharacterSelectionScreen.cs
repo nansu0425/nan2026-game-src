@@ -304,18 +304,10 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
             new Vector2(20f, -60f),
             new Vector2(-20f, -10f));
 
-        string emblem = definition.Id switch
-        {
-            PlayerCharacterId.Warrior => "대검",
-            PlayerCharacterId.Sorceress => "비전",
-            PlayerCharacterId.Ranger => "활",
-            PlayerCharacterId.Monk => "폭풍",
-            _ => "직업",
-        };
         CreateText(
             "Archetype",
             informationPanel.transform,
-            emblem,
+            definition.ArchetypeLabel,
             18,
             FontStyle.Bold,
             TextAnchor.MiddleCenter,

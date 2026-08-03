@@ -12,6 +12,7 @@ public sealed class CharacterDefinition : ScriptableObject
     [Header("Identity")]
     [SerializeField] PlayerCharacterId id;
     [SerializeField] string displayName = "Character";
+    [SerializeField] string archetypeLabel = "직업";
     [SerializeField, TextArea(2, 4)] string description;
     [SerializeField] Color themeColor = Color.white;
 
@@ -44,6 +45,10 @@ public sealed class CharacterDefinition : ScriptableObject
         string.IsNullOrWhiteSpace(displayName)
             ? id.ToString()
             : displayName;
+    public string ArchetypeLabel =>
+        string.IsNullOrWhiteSpace(archetypeLabel)
+            ? "직업"
+            : archetypeLabel;
     public string Description => description;
     public Color ThemeColor => themeColor;
     public bool IsImplemented => implemented;
