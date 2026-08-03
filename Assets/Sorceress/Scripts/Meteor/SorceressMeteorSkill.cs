@@ -81,6 +81,10 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     float castStartedAt;
     float impactOccurredAt;
     float nextReadyTime;
+    float activeMeteorSpawnDelay;
+    float activeMeteorFallDuration;
+    float activeMinimumRecoveryDuration;
+    float activeMaximumActionDuration;
     bool distortionWarmupRequested;
     bool secondaryMeteorPending;
     Vector3 secondaryMeteorPoint;
@@ -225,6 +229,12 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         LastTargetPoint = targetPoint;
         castStartedAt = Time.time;
         impactOccurredAt = 0f;
+        activeMeteorSpawnDelay = ScaleActionDuration(meteorSpawnDelay);
+        activeMeteorFallDuration = ScaleActionDuration(meteorFallDuration);
+        activeMinimumRecoveryDuration =
+            ScaleActionDuration(minimumRecoveryDuration);
+        activeMaximumActionDuration =
+            ScaleActionDuration(maximumActionDuration);
         phase = CastPhase.Warning;
         if (!bypassCooldown)
             nextReadyTime = Time.time + Mathf.Max(0f, cooldown);
@@ -240,7 +250,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             telegraphObject.AddComponent<SorceressMeteorTelegraph>();
         telegraph.Initialize(
             impactRadius,
-            meteorSpawnDelay + meteorFallDuration,
+            activeMeteorSpawnDelay + activeMeteorFallDuration,
             magicCircleMaterial,
             coreMaterial);
 
@@ -259,7 +269,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
         float elapsed = Mathf.Max(0f, Time.time - castStartedAt);
         if (phase == CastPhase.Warning &&
-            elapsed + 0.0001f >= meteorSpawnDelay)
+            elapsed + 0.0001f >= activeMeteorSpawnDelay)
         {
             LaunchMeteor();
             phase = CastPhase.Falling;
@@ -271,8 +281,8 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         bool animationFinished =
             locomotion == null || !locomotion.IsRoaring;
         bool minimumRecoveryFinished =
-            Time.time - impactOccurredAt >= minimumRecoveryDuration;
-        bool timedOut = elapsed >= maximumActionDuration;
+            Time.time - impactOccurredAt >= activeMinimumRecoveryDuration;
+        bool timedOut = elapsed >= activeMaximumActionDuration;
         if (minimumRecoveryFinished && (animationFinished || timedOut))
             FinishCast();
     }
@@ -332,7 +342,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         meteor.Initialize(
             startPoint,
             impactPoint + Vector3.up * 0.08f,
-            meteorFallDuration,
+            activeMeteorFallDuration,
             meteorDiameter,
             meteorMesh,
             meteorRockMaterial,
@@ -696,5 +706,12 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
                 FindFirstObjectByType<PlayerAugmentStats>();
         if (locomotion == null)
             locomotion = GetComponent<MannyMarkerSyncedLocomotion>();
+    }
+
+    float ScaleActionDuration(float duration)
+    {
+        return playerController != null
+            ? playerController.ScaleActionDuration(duration)
+            : Mathf.Max(0f, duration);
     }
 }

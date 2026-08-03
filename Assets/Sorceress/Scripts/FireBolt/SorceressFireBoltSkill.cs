@@ -49,6 +49,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     public int FiredCount { get; private set; }
     public SorceressFireBoltProjectile LastProjectile { get; private set; }
     public float CastInterval => castInterval;
+    public float EffectiveCastInterval =>
+        ScaleActionDuration(castInterval);
     public float ProjectileSpeed => projectileSpeed;
     public float MaximumRange => maximumRange;
     public float DirectDamage => directDamage;
@@ -96,7 +98,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         if (!BeginCast(GetAimDirection()))
             return;
 
-        nextCastTime = Time.time + Mathf.Max(0.05f, castInterval);
+        nextCastTime = Time.time +
+            Mathf.Max(0.05f, EffectiveCastInterval);
     }
 
     public void Configure(
@@ -141,7 +144,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         bool animationStarted =
             locomotion != null &&
             locomotion.TryPlayUpperBodyAttackForDuration(
-                CastAnimationDuration,
+                ScaleActionDuration(CastAnimationDuration),
                 out _);
 
         if (!animationStarted)
@@ -159,7 +162,8 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         EnemyController hoveredTarget)
     {
         yield return new WaitForSeconds(
-            MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime);
+            ScaleActionDuration(
+                MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime));
 
         SpawnProjectile(castDirection, hoveredTarget);
     }
@@ -300,6 +304,13 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         if (playerController == null)
             playerController =
                 GetComponentInParent<WebGLTestPlayerController>();
+    }
+
+    float ScaleActionDuration(float duration)
+    {
+        return playerController != null
+            ? playerController.ScaleActionDuration(duration)
+            : Mathf.Max(0f, duration);
     }
 
     void ResolveCastingHand()

@@ -57,6 +57,8 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     public bool HasValidCastAnimation => castAnimationClip != null;
     public float CastAnimationDuration =>
         Mathf.Max(0.1f, castAnimationDuration);
+    public float EffectiveCastAnimationDuration =>
+        ScaleActionDuration(CastAnimationDuration);
     public float CastEffectNormalizedTime =>
         Mathf.Clamp01(castEffectNormalizedTime);
 
@@ -78,7 +80,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
             locomotion != null &&
             locomotion.TryPlayRoarClipForDuration(
                 castAnimationClip,
-                CastAnimationDuration,
+                EffectiveCastAnimationDuration,
                 out duration);
     }
 
@@ -137,6 +139,13 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
         if (augmentStats == null)
             augmentStats = GetComponentInParent<PlayerAugmentStats>() ??
                 FindFirstObjectByType<PlayerAugmentStats>();
+    }
+
+    float ScaleActionDuration(float duration)
+    {
+        return playerController != null
+            ? playerController.ScaleActionDuration(duration)
+            : Mathf.Max(0f, duration);
     }
 
     void Subscribe()
@@ -199,7 +208,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
 
         float progress = Mathf.Clamp01(
             (Time.time - freezeWaveStartedAt) /
-            Mathf.Max(0.1f, waveTravelDuration));
+            Mathf.Max(0.01f, ScaleActionDuration(waveTravelDuration)));
         float easedProgress = Mathf.SmoothStep(0f, 1f, progress);
         float currentRadius = Mathf.Max(
             previousFreezeWaveRadius,

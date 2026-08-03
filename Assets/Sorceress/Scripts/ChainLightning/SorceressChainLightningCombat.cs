@@ -252,13 +252,14 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         return
             locomotion != null &&
             locomotion.TryPlayUpperBodyAttackForDuration(
-                CastAnimationDuration,
+                ScaleActionDuration(CastAnimationDuration),
                 out _);
     }
 
     void BeginCooldown()
     {
-        nextCastAt = Time.time + Mathf.Max(0.1f, cooldownSeconds);
+        nextCastAt = Time.time +
+            Mathf.Max(0.1f, ScaleActionDuration(cooldownSeconds));
         castSequence++;
     }
 
@@ -369,7 +370,8 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                 yield break;
 
             yield return new WaitForSeconds(
-                Mathf.Clamp(chainDelaySeconds, 0.01f, 0.3f));
+                ScaleActionDuration(
+                    Mathf.Clamp(chainDelaySeconds, 0.01f, 0.3f)));
 
             yield return TravelBolt(
                 hitPoint,
@@ -383,10 +385,11 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         }
     }
 
-    static WaitForSeconds WaitForSkillReleaseFrame()
+    WaitForSeconds WaitForSkillReleaseFrame()
     {
         return new WaitForSeconds(
-            MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime);
+            ScaleActionDuration(
+                MannyMarkerSyncedLocomotion.UpperBodySkillReleaseTime));
     }
 
     IEnumerator TravelBolt(
@@ -401,6 +404,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         float duration = Mathf.Max(
             minimumTravelSeconds,
             distance / Mathf.Max(1f, speed));
+        duration = ScaleActionDuration(duration);
         BoltSlot slot = ActivateBolt(
             start,
             start,
@@ -727,6 +731,13 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             if (castHand == null)
                 castHand = FindDescendant(transform, "ik_hand_r");
         }
+    }
+
+    float ScaleActionDuration(float duration)
+    {
+        return playerController != null
+            ? playerController.ScaleActionDuration(duration)
+            : Mathf.Max(0f, duration);
     }
 
     void EnsureResources()

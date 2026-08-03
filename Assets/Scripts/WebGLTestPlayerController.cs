@@ -262,6 +262,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public float MoveSpeedMultiplier => moveSpeedMultiplier;
     public float DamageMultiplier => damageMultiplier;
     public float AttackSpeedMultiplier => attackSpeedMultiplier;
+    public float ActionDurationMultiplier =>
+        1f / Mathf.Max(0.1f, attackSpeedMultiplier);
+    public float ScaleActionDuration(float baseDuration) =>
+        Mathf.Max(0f, baseDuration) * ActionDurationMultiplier;
     public float ScaleOutgoingDamage(float baseDamage) =>
         Mathf.Max(0f, baseDamage) * damageMultiplier;
     public MannyMarkerSyncedLocomotion MarkerSyncedLocomotion =>
