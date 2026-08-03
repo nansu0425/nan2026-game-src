@@ -63,6 +63,7 @@ public sealed class AugmentCardView : MonoBehaviour,
     public void Bind(
         AugmentDefinition augment,
         int currentStack,
+        string valuePreview,
         Action<AugmentDefinition> onSelected)
     {
         definition = augment;
@@ -92,7 +93,9 @@ public sealed class AugmentCardView : MonoBehaviour,
         emblemText.gameObject.SetActive(definition.Icon == null);
         titleText.text = definition.DisplayName.ToUpperInvariant();
         descriptionText.text = definition.Description;
-        stackText.gameObject.SetActive(false);
+        stackText.text = valuePreview;
+        stackText.color = Color.Lerp(Color.white, categoryColor, 0.42f);
+        stackText.gameObject.SetActive(!string.IsNullOrWhiteSpace(valuePreview));
         stackGauge.SetValue(
             currentStack,
             definition.MaxStack,
