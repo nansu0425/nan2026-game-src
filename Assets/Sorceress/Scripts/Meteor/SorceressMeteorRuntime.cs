@@ -2456,6 +2456,7 @@ public sealed class SorceressBurningGround : MonoBehaviour
     float tickDamage;
     float startedAt;
     float nextTickAt;
+    AudioSource emberAudioSource;
 
     public int DamageTickCount { get; private set; }
     public float Radius => radius;
@@ -2467,7 +2468,8 @@ public sealed class SorceressBurningGround : MonoBehaviour
         float effectDuration,
         float damageInterval,
         float damagePerTick,
-        LayerMask damageableLayers)
+        LayerMask damageableLayers,
+        SorceressSfxSet.Entry emberAudio = null)
     {
         instigator = source;
         radius = Mathf.Max(0.1f, effectRadius);
@@ -2477,6 +2479,12 @@ public sealed class SorceressBurningGround : MonoBehaviour
         enemyLayers = damageableLayers;
         startedAt = Time.time;
         nextTickAt = startedAt + tickInterval;
+        emberAudioSource = SorceressSpatialAudio.PlayAttached(
+            gameObject,
+            emberAudio,
+            null,
+            loop: true,
+            out _);
         gameObject
             .AddComponent<SorceressVefectsFireGroundVfx>()
             .Initialize(radius, duration);
@@ -2489,6 +2497,13 @@ public sealed class SorceressBurningGround : MonoBehaviour
 
     void Update()
     {
+        if (emberAudioSource != null &&
+            Time.time + 0.0001f >= startedAt + duration)
+        {
+            emberAudioSource.Stop();
+            emberAudioSource = null;
+        }
+
         while (Time.time + 0.0001f >= nextTickAt &&
                nextTickAt <= startedAt + duration + 0.0001f)
         {
@@ -2534,7 +2549,8 @@ public sealed class SorceressBurningGround : MonoBehaviour
                     instigator,
                     transform.position,
                     hitPoint,
-                    direction));
+                    direction,
+                    DamageType.Fire));
         }
     }
 

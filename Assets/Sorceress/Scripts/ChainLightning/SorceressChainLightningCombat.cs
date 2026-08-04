@@ -56,6 +56,9 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     [Header("Cast Animation")]
     [SerializeField] AnimationClip castAnimationClip;
 
+    [Header("Audio")]
+    [SerializeField] SorceressSfxSet sfx;
+
     [Header("Visuals")]
     [SerializeField] LayerMask groundLayers = 1 << 6;
     [SerializeField, Min(0.5f)] float firstStrikeHeight = 12f;
@@ -107,6 +110,8 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     int castSequence;
     bool resourcesReady;
     bool nextCastUsesLeftHand;
+    AudioClip previousCastClip;
+    AudioClip previousBounceClip;
 
     public AnimationClip CastAnimationClip => castAnimationClip;
     public bool HasValidCastAnimation => castAnimationClip != null;
@@ -114,6 +119,11 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     public void ConfigureCastAnimation(AnimationClip animationClip)
     {
         castAnimationClip = animationClip;
+    }
+
+    public void ConfigureAudio(SorceressSfxSet sorceressSfx)
+    {
+        sfx = sorceressSfx;
     }
 
     sealed class BoltSlot
@@ -276,6 +286,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         chargeVfx?.Play(
             ScaleActionDuration(CastReleaseTime),
             castDirection);
+        PlayCastSound(CastOrigin(castDirection, castingHand));
         BeginCooldown();
         nextCastUsesLeftHand = !nextCastUsesLeftHand;
         if (firstTarget == null)
@@ -370,12 +381,12 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     {
         yield return WaitForSkillReleaseFrame();
         chargeVfx?.StopImmediately();
+        Vector3 transferStart = CastOrigin(castDirection, castingHand);
         if (!IsTargetable(firstTarget))
             yield break;
 
         HashSet<EnemyHealth> visited = new();
         EnemyHealth current = firstTarget;
-        Vector3 transferStart = CastOrigin(castDirection, castingHand);
         SpawnImpact(transferStart, chainImpactSize * 0.55f, sequence);
 
         yield return TravelBolt(
@@ -424,7 +435,8 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                     instigator,
                     strikeStart,
                     hitPoint,
-                    hitDirection));
+                    hitDirection,
+                    DamageType.Lightning));
             PlayShockFlash(current);
 
             EnemyHealth next = FindNextTarget(hitPoint, visited);
@@ -435,6 +447,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                 ScaleActionDuration(
                     Mathf.Clamp(chainDelaySeconds, 0.01f, 0.3f)));
 
+            PlayBounceSound(hitPoint);
             yield return TravelBolt(
                 hitPoint,
                 GetTargetPoint(next),
@@ -451,6 +464,36 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     {
         return new WaitForSeconds(
             ScaleActionDuration(CastReleaseTime));
+    }
+
+    void PlayCastSound(Vector3 position)
+    {
+        PlaySound(sfx?.rmbCast, ref previousCastClip, position);
+    }
+
+    void PlayBounceSound(Vector3 position)
+    {
+        PlaySound(sfx?.rmbBounce, ref previousBounceClip, position);
+    }
+
+    void PlaySound(
+        SorceressSfxSet.Entry entry,
+        ref AudioClip previous,
+        Vector3 position)
+    {
+        AudioClip clip = entry?.PickExcluding(previous);
+        if (clip == null)
+            return;
+
+        previous = clip;
+        SfxPlayer.Play(
+            clip,
+            position,
+            SfxCategory.Action,
+            entry.volume,
+            entry.pitch,
+            entry.pitchJitter,
+            gameObject.GetInstanceID());
     }
 
     IEnumerator TravelBolt(

@@ -1037,6 +1037,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         if (state == State.Idle)
             BeginAggro();
 
+        if (info.SuppressHitReaction)
+            return;
+
         if (IsCrowdControlStunned)
             return;
 
