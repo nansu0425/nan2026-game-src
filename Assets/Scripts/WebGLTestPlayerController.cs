@@ -1205,19 +1205,25 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         ClearPendingMonkElementSkill();
 
         Vector3 castDirection;
-        bool effectStarted =
-            monkIceSpike.CurrentElement == MonkElement.None
-                ? monkIceSpike.TryCastNoneElementSmoke(
+        bool effectStarted = monkIceSpike.CurrentElement switch
+        {
+            MonkElement.None => monkIceSpike.TryCastNoneElementSmoke(
                     requestedTarget,
                     requestedAimDirection,
                     requestedAimWorldPoint,
-                    out castDirection)
-                : monkIceSpike.TryCast(
+                    out castDirection),
+            MonkElement.Lightning => monkIceSpike.TryCastLightningElement(
+                    requestedTarget,
+                    requestedAimDirection,
+                    requestedAimWorldPoint,
+                    out castDirection),
+            _ => monkIceSpike.TryCast(
                     gameObject,
                     requestedTarget,
                     requestedAimDirection,
                     requestedAimWorldPoint,
-                    out castDirection);
+                    out castDirection),
+        };
         if (effectStarted)
         {
             FaceDirection(castDirection);

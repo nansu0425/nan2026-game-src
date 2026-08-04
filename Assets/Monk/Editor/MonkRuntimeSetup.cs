@@ -546,8 +546,13 @@ public static class MonkRuntimeSetup
             "plus slash-ribbon lightning for Lightning LMB or partial " +
             "body frost, foot mist, and frost motes for Ice / " +
             "E plays PrimaryMeleeCSlow frames 0-15; frame 9 emits only the " +
-            "triangular SubUV smoke for None, while Ice releases IceSpike " +
-            "as a frost chain " +
+            "triangular SubUV smoke for None, three atlas-driven cyan beams " +
+            "built from independent arc emitters with curvature-driven " +
+            "topology breaks, thick-to-thin propagation, per-arc " +
+            "growth/flicker/fade, dynamic lights, " +
+            "endpoint flares, and " +
+            "sparks for Lightning, or " +
+            "IceSpike as a frost chain " +
             "with a ten-crystal endpoint burst, 28 damage, and freeze / " +
             "Q plays HeavyWeaponSwing 43-86 and summons a temple bell " +
             "2m forward for 10s / " +

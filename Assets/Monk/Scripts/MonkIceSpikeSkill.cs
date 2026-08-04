@@ -45,6 +45,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     public int CastCount { get; private set; }
     public int EffectSpawnCount { get; private set; }
     public int NoneSmokeCastCount { get; private set; }
+    public int LightningCastCount { get; private set; }
     public int LastHitCount { get; private set; }
     public int LastFreezeAppliedCount { get; private set; }
     public int LastFreezeVisualPlayCount { get; private set; }
@@ -55,6 +56,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     public Vector3 LastCastDirection { get; private set; }
     public MonkIceSpikeVfx LastEffect { get; private set; }
     public MonkElementNoneSmokeVfx LastNoneSmokeEffect { get; private set; }
+    public MonkLightningTripleSweepVfx LastLightningEffect { get; private set; }
     public float MaximumRange => maximumRange;
     public float TravelDuration => travelDuration;
     public float Damage => damage;
@@ -84,6 +86,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     void Awake()
     {
         ResolveOwner();
+        MonkLightningTripleSweepVfx.PreloadAssets();
     }
 
     void OnEnable()
@@ -251,6 +254,50 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
 
         LastNoneSmokeEffect = effect;
         NoneSmokeCastCount++;
+        return true;
+    }
+
+    public bool TryCastLightningElement(
+        EnemyController requestedTarget,
+        Vector3 requestedAimDirection,
+        Vector3 requestedAimWorldPoint,
+        out Vector3 castDirection)
+    {
+        ResolveOwner();
+        castDirection = Vector3.zero;
+        if (!isActiveAndEnabled ||
+            !IsActiveMonk() ||
+            CurrentElement != MonkElement.Lightning)
+        {
+            return false;
+        }
+
+        ResolveCastGeometry(
+            requestedTarget,
+            requestedAimDirection,
+            requestedAimWorldPoint,
+            out castDirection,
+            out Vector3 castOrigin,
+            out float castDistance);
+
+        GameObject effectObject = new("MonkLightningTripleSweepVfx");
+        effectObject.transform.SetPositionAndRotation(
+            castOrigin,
+            Quaternion.LookRotation(castDirection, Vector3.up));
+        MonkLightningTripleSweepVfx effect =
+            effectObject.AddComponent<MonkLightningTripleSweepVfx>();
+        if (!effect.Initialize(
+                castDirection,
+                castDistance,
+                groundLayers,
+                groundOffset))
+        {
+            Destroy(effectObject);
+            return false;
+        }
+
+        LastLightningEffect = effect;
+        LightningCastCount++;
         return true;
     }
 
