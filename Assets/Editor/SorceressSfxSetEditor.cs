@@ -1,16 +1,16 @@
 using UnityEditor;
 using UnityEngine;
 
-[CustomEditor(typeof(SorceressFireBoltSfxSet))]
-public sealed class SorceressFireBoltSfxSetEditor : Editor
+[CustomEditor(typeof(SorceressSfxSet))]
+public sealed class SorceressSfxSetEditor : Editor
 {
-    const string PreviewObjectName = "~SorceressFireBoltSfxPreview";
+    const string PreviewObjectName = "~SorceressSfxPreview";
 
     static AudioSource previewSource;
 
     public override void OnInspectorGUI()
     {
-        var set = (SorceressFireBoltSfxSet)target;
+        var set = (SorceressSfxSet)target;
         serializedObject.Update();
 
         SerializedProperty property = serializedObject.GetIterator();
@@ -26,7 +26,7 @@ public sealed class SorceressFireBoltSfxSetEditor : Editor
             }
 
             EditorGUILayout.PropertyField(property, true);
-            SorceressFireBoltSfxSet.Entry entry =
+            SorceressSfxSet.Entry entry =
                 FindEntry(set, property.name);
             if (entry != null)
                 DrawPreview(entry);
@@ -35,15 +35,15 @@ public sealed class SorceressFireBoltSfxSetEditor : Editor
         serializedObject.ApplyModifiedProperties();
     }
 
-    static SorceressFireBoltSfxSet.Entry FindEntry(
-        SorceressFireBoltSfxSet set,
+    static SorceressSfxSet.Entry FindEntry(
+        SorceressSfxSet set,
         string fieldName)
     {
-        var field = typeof(SorceressFireBoltSfxSet).GetField(fieldName);
-        return field?.GetValue(set) as SorceressFireBoltSfxSet.Entry;
+        var field = typeof(SorceressSfxSet).GetField(fieldName);
+        return field?.GetValue(set) as SorceressSfxSet.Entry;
     }
 
-    static void DrawPreview(SorceressFireBoltSfxSet.Entry entry)
+    static void DrawPreview(SorceressSfxSet.Entry entry)
     {
         int clipCount = entry.clips != null ? entry.clips.Length : 0;
         using (new EditorGUILayout.HorizontalScope())
@@ -64,7 +64,7 @@ public sealed class SorceressFireBoltSfxSetEditor : Editor
         EditorGUILayout.Space(6f);
     }
 
-    static void Play(SorceressFireBoltSfxSet.Entry entry)
+    static void Play(SorceressSfxSet.Entry entry)
     {
         AudioClip clip = entry.PickExcluding(null);
         if (clip == null)

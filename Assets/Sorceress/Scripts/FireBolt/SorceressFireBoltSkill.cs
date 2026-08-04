@@ -42,7 +42,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     [SerializeField] Material smokeParticleMaterial;
 
     [Header("Audio")]
-    [SerializeField] SorceressFireBoltSfxSet sfx;
+    [SerializeField] SorceressSfxSet sfx;
 
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
@@ -132,9 +132,9 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
             EnsureHandChargeVfx();
     }
 
-    public void ConfigureAudio(SorceressFireBoltSfxSet fireBoltSfx)
+    public void ConfigureAudio(SorceressSfxSet sorceressSfx)
     {
-        sfx = fireBoltSfx;
+        sfx = sorceressSfx;
     }
 
 #if UNITY_EDITOR
@@ -255,7 +255,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
 
     void PlayCastSound(Vector3 position)
     {
-        SorceressFireBoltSfxSet.Entry entry = sfx?.cast;
+        SorceressSfxSet.Entry entry = sfx?.lmbCast;
         AudioClip clip = entry?.PickExcluding(previousCastClip);
         if (clip == null)
             return;

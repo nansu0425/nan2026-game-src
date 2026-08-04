@@ -36,7 +36,7 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
     Material glowParticleMaterial;
     Material emberParticleMaterial;
     Material smokeParticleMaterial;
-    SorceressFireBoltSfxSet sfx;
+    SorceressSfxSet sfx;
     Transform travellingParticlesRoot;
     float travelledDistance;
     bool initialized;
@@ -65,7 +65,7 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         Material fireGlowParticleMaterial,
         Material fireEmberParticleMaterial,
         Material fireSmokeParticleMaterial,
-        SorceressFireBoltSfxSet fireBoltSfx)
+        SorceressSfxSet sorceressSfx)
     {
         instigator = source;
         direction = worldDirection.normalized;
@@ -85,7 +85,7 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         glowParticleMaterial = fireGlowParticleMaterial;
         emberParticleMaterial = fireEmberParticleMaterial;
         smokeParticleMaterial = fireSmokeParticleMaterial;
-        sfx = fireBoltSfx;
+        sfx = sorceressSfx;
 
         initialized = true;
         try
@@ -314,7 +314,7 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
 
     void PlayImpactSound(Vector3 position)
     {
-        SorceressFireBoltSfxSet.Entry entry = sfx?.impact;
+        SorceressSfxSet.Entry entry = sfx?.lmbImpact;
         AudioClip clip = entry?.PickExcluding(previousImpactClip);
         if (clip == null)
             return;

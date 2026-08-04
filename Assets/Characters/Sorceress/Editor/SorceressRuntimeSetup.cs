@@ -20,8 +20,8 @@ public static class SorceressRuntimeSetup
         "SorceressPlaceholderVisual.prefab";
     const string DefinitionPath =
         "Assets/Characters/Definitions/Character_Sorceress.asset";
-    const string FireBoltSfxPath =
-        "Assets/Data/Player/SorceressFireBoltSfx_Default.asset";
+    const string SorceressSfxPath =
+        "Assets/Data/Player/SorceressSfx_Default.asset";
     const string MannyLocomotionProfilePath =
         "Assets/Characters/Manny/Animations/Default/Generated/" +
         "FMCBaseLocomotion/MannyLocomotionSyncProfile.asset";
@@ -255,11 +255,14 @@ public static class SorceressRuntimeSetup
             acceleratedEndFrame: 0,
             earlySpeedMultiplier: 1f);
         chainLightning.ConfigureCastAnimation(leftHandAttackClip);
-        SorceressFireBoltSfxSet fireBoltSfx =
-            AssetDatabase.LoadAssetAtPath<SorceressFireBoltSfxSet>(
-                FireBoltSfxPath);
-        if (fireBoltSfx != null)
-            fireBolt.ConfigureAudio(fireBoltSfx);
+        SorceressSfxSet sorceressSfx =
+            AssetDatabase.LoadAssetAtPath<SorceressSfxSet>(
+                SorceressSfxPath);
+        if (sorceressSfx != null)
+        {
+            chainLightning.ConfigureAudio(sorceressSfx);
+            fireBolt.ConfigureAudio(sorceressSfx);
+        }
         EditorUtility.SetDirty(locomotion);
         EditorUtility.SetDirty(chainLightning);
         EditorUtility.SetDirty(fireBolt);

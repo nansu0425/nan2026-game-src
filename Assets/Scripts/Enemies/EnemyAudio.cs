@@ -118,10 +118,12 @@ public sealed class EnemyAudio : MonoBehaviour
         Play(Sfx?.death, Origin, SfxCategory.Vocal, interruptOwnVoice: true);
     }
 
-    EnemySfxSet.Entry GetHitEntry(DamageInfo info) =>
-        info.Type == DamageType.Fire
-            ? Sfx?.fireHit
-            : Sfx?.hit;
+    EnemySfxSet.Entry GetHitEntry(DamageInfo info) => info.Type switch
+    {
+        DamageType.Fire => Sfx?.fireHit,
+        DamageType.Lightning => Sfx?.lightningHit,
+        _ => Sfx?.hit,
+    };
 
     /// <summary>
     /// 플레이어 발견 포효. <b><see cref="SfxCategory.Vocal"/> 이라 여럿이 동시에
