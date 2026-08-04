@@ -136,6 +136,24 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable, IDamageImmunity
         Damaged?.Invoke(this, info);
     }
 
+    /// <summary>
+    /// 살아 있는 플레이어의 체력을 회복한다. 실제로 회복된 경우에만 true를 반환하므로
+    /// 물약처럼 소모 자원을 쓰는 쪽이 풀피에서 수량을 잘못 차감하지 않을 수 있다.
+    /// </summary>
+    public bool TryHeal(float amount)
+    {
+        if (IsDead || amount <= 0f || Current >= Max)
+            return false;
+
+        float previous = Current;
+        Current = Mathf.Min(Max, Current + amount);
+        if (Mathf.Approximately(previous, Current))
+            return false;
+
+        HealthChanged?.Invoke(Current, Max);
+        return true;
+    }
+
     void ApplyAugmentStats()
     {
         float previousMaximum = Max;

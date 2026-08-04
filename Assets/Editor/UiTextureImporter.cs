@@ -14,7 +14,7 @@ public sealed class UiTextureImporter : AssetPostprocessor
         "Assets/Resources/UI/",
     };
 
-    public override uint GetVersion() => 1;
+    public override uint GetVersion() => 2;
 
     void OnPreprocessTexture()
     {
@@ -23,6 +23,7 @@ public sealed class UiTextureImporter : AssetPostprocessor
 
         TextureImporter importer = (TextureImporter)assetImporter;
         importer.textureType = TextureImporterType.Sprite;
+        importer.spriteImportMode = SpriteImportMode.Single;
         importer.mipmapEnabled = true;
         importer.mipmapFilter = TextureImporterMipFilter.KaiserFilter;
         importer.borderMipmap = true;

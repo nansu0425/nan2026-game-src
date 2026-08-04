@@ -1061,6 +1061,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             }
 
             FaceDirection(castDirection);
+            AttackStarted?.Invoke(attackIndex);
             return true;
         }
 
@@ -1072,6 +1073,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 return false;
 
             eCooldownRemaining = ECooldownDuration;
+            AttackStarted?.Invoke(attackIndex);
             return true;
         }
 
@@ -2289,7 +2291,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         const float panelWidth = 330f;
         const float panelHeight = 174f;
         float hudScale = Mathf.Max(0.5f, Screen.width / 1920f);
-        float bottomClearance = 122f * hudScale;
+        // 체력 HUD 위의 물약 슬롯까지 비운다. 디버그 패널은 IMGUI라 Canvas보다 나중에
+        // 그려지므로 겹치면 물약 UI를 완전히 가려 버린다.
+        float bottomClearance = 250f * hudScale;
         float panelY = Mathf.Max(
             16f,
             Screen.height - panelHeight - bottomClearance);

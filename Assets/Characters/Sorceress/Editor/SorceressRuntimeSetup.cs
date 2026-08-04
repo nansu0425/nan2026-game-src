@@ -20,6 +20,8 @@ public static class SorceressRuntimeSetup
         "SorceressPlaceholderVisual.prefab";
     const string DefinitionPath =
         "Assets/Characters/Definitions/Character_Sorceress.asset";
+    const string SorceressSfxPath =
+        "Assets/Data/Player/SorceressSfx_Default.asset";
     const string MannyLocomotionProfilePath =
         "Assets/Characters/Manny/Animations/Default/Generated/" +
         "FMCBaseLocomotion/MannyLocomotionSyncProfile.asset";
@@ -224,11 +226,30 @@ public static class SorceressRuntimeSetup
                 upperBodyAttackClip);
         SorceressChainLightningCombat chainLightning =
             root.GetComponent<SorceressChainLightningCombat>();
+        SorceressFireBoltSkill fireBolt =
+            root.GetComponent<SorceressFireBoltSkill>();
+        SorceressMeteorSkill meteor =
+            root.GetComponent<SorceressMeteorSkill>();
+        SorceressIceNovaSkill iceNova =
+            root.GetComponent<SorceressIceNovaSkill>();
+        PlayerFootstepAudio movementAudio =
+            root.GetComponent<PlayerFootstepAudio>();
+        if (movementAudio == null)
+            movementAudio = root.AddComponent<PlayerFootstepAudio>();
+        SorceressVoiceAudio voiceAudio =
+            root.GetComponent<SorceressVoiceAudio>();
+        if (voiceAudio == null)
+            voiceAudio = root.AddComponent<SorceressVoiceAudio>();
         if (locomotion == null ||
             roarClip == null ||
             upperBodyAttackClip == null ||
             leftHandAttackClip == null ||
-            chainLightning == null)
+            chainLightning == null ||
+            fireBolt == null ||
+            meteor == null ||
+            iceNova == null ||
+            movementAudio == null ||
+            voiceAudio == null)
         {
             throw new MissingReferenceException(
                 "Sorceress locomotion or cast animation is missing.");
@@ -250,8 +271,25 @@ public static class SorceressRuntimeSetup
             acceleratedEndFrame: 0,
             earlySpeedMultiplier: 1f);
         chainLightning.ConfigureCastAnimation(leftHandAttackClip);
+        SorceressSfxSet sorceressSfx =
+            AssetDatabase.LoadAssetAtPath<SorceressSfxSet>(
+                SorceressSfxPath);
+        if (sorceressSfx != null)
+        {
+            movementAudio.ConfigureAudio(sorceressSfx);
+            voiceAudio.ConfigureAudio(sorceressSfx);
+            chainLightning.ConfigureAudio(sorceressSfx);
+            fireBolt.ConfigureAudio(sorceressSfx);
+            meteor.ConfigureAudio(sorceressSfx);
+            iceNova.ConfigureAudio(sorceressSfx);
+        }
         EditorUtility.SetDirty(locomotion);
         EditorUtility.SetDirty(chainLightning);
+        EditorUtility.SetDirty(fireBolt);
+        EditorUtility.SetDirty(meteor);
+        EditorUtility.SetDirty(iceNova);
+        EditorUtility.SetDirty(movementAudio);
+        EditorUtility.SetDirty(voiceAudio);
     }
 
     static AnimationClip CreateOrUpdateUpperBodyAttackClip()
@@ -911,6 +949,10 @@ public static class SorceressRuntimeSetup
             visualPrefab.GetComponent<SorceressChainLightningCombat>();
         SorceressIceNovaSkill iceNova =
             visualPrefab.GetComponent<SorceressIceNovaSkill>();
+        PlayerFootstepAudio movementAudio =
+            visualPrefab.GetComponent<PlayerFootstepAudio>();
+        SorceressVoiceAudio voiceAudio =
+            visualPrefab.GetComponent<SorceressVoiceAudio>();
         if (locomotion == null ||
             !locomotion.HasValidSyncProfile ||
             !locomotion.HasValidRollClips ||
@@ -934,7 +976,9 @@ public static class SorceressRuntimeSetup
             iceNova == null ||
             !iceNova.HasValidCastAnimation ||
             AssetDatabase.GetAssetPath(iceNova.CastAnimationClip) !=
-                SorceressIceNovaCastClipPath)
+                SorceressIceNovaCastClipPath ||
+            movementAudio == null ||
+            voiceAudio == null)
         {
             throw new InvalidOperationException(
                 "SorceressVisual does not use its Mixamo locomotion setup.");

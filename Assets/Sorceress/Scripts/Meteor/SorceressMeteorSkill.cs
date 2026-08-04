@@ -42,6 +42,9 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     [SerializeField, Min(0.05f)] float burningGroundTickInterval = 0.5f;
     [SerializeField, Min(0f)] float burningGroundTickDamage = 3f;
 
+    [Header("Audio")]
+    [SerializeField] SorceressSfxSet sfx;
+
     [Header("Meteor Presentation")]
     [SerializeField, Min(1f)] float fallHeight = 8f;
     [SerializeField, Min(0f)] float cameraViewRightSpawnOffset = 2f;
@@ -89,6 +92,8 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     bool secondaryMeteorPending;
     Vector3 secondaryMeteorPoint;
     Vector3 secondaryMeteorScreenRight;
+    AudioClip previousMeteorFallClip;
+    AudioClip previousMeteorImpactClip;
 
     public int CastCount { get; private set; }
     public int ImpactCount { get; private set; }
@@ -210,6 +215,11 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     {
         impactLargeRockMesh = largeRockMesh;
         impactFragmentRockMesh = fragmentRockMesh;
+    }
+
+    public void ConfigureAudio(SorceressSfxSet sorceressSfx)
+    {
+        sfx = sorceressSfx;
     }
 
 #if UNITY_EDITOR
@@ -372,6 +382,18 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
                 point,
                 damageMultiplier,
                 createsBurningGround));
+        AudioSource fallAudioSource = SorceressSpatialAudio.PlayAttached(
+            meteorObject,
+            sfx?.eMeteorFall,
+            previousMeteorFallClip,
+            loop: false,
+            out previousMeteorFallClip);
+        if (fallAudioSource != null)
+        {
+            float fallSpeedMultiplier = meteorFallDuration /
+                Mathf.Max(0.05f, activeMeteorFallDuration);
+            fallAudioSource.pitch *= Mathf.Max(0.1f, fallSpeedMultiplier);
+        }
     }
 
     void OnMeteorImpact(
@@ -388,6 +410,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         else
             SecondaryImpactCount++;
         ApplyImpactDamage(point, damageMultiplier);
+        PlayMeteorImpactSound(point);
 
         SorceressMeteorImpactEffect impactEffect =
             AcquireImpactEffect();
@@ -427,7 +450,8 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
                 burningGroundDuration * durationMultiplier,
                 burningGroundTickInterval,
                 tickDamage,
-                enemyLayers);
+                enemyLayers,
+                sfx?.eEmberLoop);
         }
 
         if (createsBurningGround)
@@ -439,6 +463,24 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             if (secondaryMeteorPending)
                 LaunchSecondaryMeteor();
         }
+    }
+
+    void PlayMeteorImpactSound(Vector3 point)
+    {
+        SorceressSfxSet.Entry entry = sfx?.eMeteorImpact;
+        AudioClip clip = entry?.PickExcluding(previousMeteorImpactClip);
+        if (clip == null)
+            return;
+
+        previousMeteorImpactClip = clip;
+        SfxPlayer.Play(
+            clip,
+            point,
+            SfxCategory.Impact,
+            entry.volume,
+            entry.pitch,
+            entry.pitchJitter,
+            gameObject.GetInstanceID());
     }
 
     void LaunchSecondaryMeteor()
@@ -585,7 +627,8 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
                         : gameObject,
                     point,
                     hitPoint,
-                    direction));
+                    direction,
+                    DamageType.Fire));
         }
     }
 

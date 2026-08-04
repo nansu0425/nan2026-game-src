@@ -41,11 +41,15 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     [SerializeField] Material emberParticleMaterial;
     [SerializeField] Material smokeParticleMaterial;
 
+    [Header("Audio")]
+    [SerializeField] SorceressSfxSet sfx;
+
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
     Transform castingHand;
     SorceressHandChargeVfx handChargeVfx;
     float nextCastTime;
+    AudioClip previousCastClip;
 
     public int FiredCount { get; private set; }
     public SorceressFireBoltProjectile LastProjectile { get; private set; }
@@ -129,6 +133,11 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         smokeParticleMaterial = fireSmokeParticleMaterial;
         if (Application.isPlaying)
             EnsureHandChargeVfx();
+    }
+
+    public void ConfigureAudio(SorceressSfxSet sorceressSfx)
+    {
+        sfx = sorceressSfx;
     }
 
 #if UNITY_EDITOR
@@ -237,11 +246,32 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
             flameParticleMaterial,
             glowParticleMaterial,
             emberParticleMaterial,
-            smokeParticleMaterial);
+            smokeParticleMaterial,
+            sfx);
+
+        PlayCastSound(origin);
 
         FiredCount++;
         LastProjectile = projectile;
         return projectile;
+    }
+
+    void PlayCastSound(Vector3 position)
+    {
+        SorceressSfxSet.Entry entry = sfx?.lmbCast;
+        AudioClip clip = entry?.PickExcluding(previousCastClip);
+        if (clip == null)
+            return;
+
+        previousCastClip = clip;
+        SfxPlayer.Play(
+            clip,
+            position,
+            SfxCategory.Action,
+            entry.volume,
+            entry.pitch,
+            entry.pitchJitter,
+            gameObject.GetInstanceID());
     }
 
     Vector3 GetProjectileOrigin(

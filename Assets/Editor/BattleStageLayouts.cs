@@ -1291,6 +1291,18 @@ public static class BattleStageLayouts
         public int LootDropCount;
 
         /// <summary>
+        /// 전투 중 발견할 수 있는 고정 체력 물약 위치. 증강 전리품과 달리 숫자만 정하지
+        /// 않고 진행 동선의 회복 지점이라는 의미가 있으므로 좌표를 설계 데이터로 둔다.
+        /// </summary>
+        public Vector3[] HealthPotionPickups = System.Array.Empty<Vector3>();
+
+        /// <summary>
+        /// 이 스테이지에서 체력 물약을 확정 드롭할 적의 평탄화된 배치 순번.
+        /// -1이면 지정 적 드롭이 없다.
+        /// </summary>
+        public int PotionCarrierIndex = -1;
+
+        /// <summary>
         /// 이 맵에 배치되는 적의 총 수 — 구역마다 <see cref="Zone.Squad"/> 길이만큼이다.
         /// <b>구역 수의 배수가 아니다</b>(옛 계산이 그랬다) — 구역별로 편성이 다르다.
         /// </summary>
@@ -1330,8 +1342,64 @@ public static class BattleStageLayouts
         /// </summary>
         public float WallRuin;
 
+        /// <summary>
+        /// <b>지붕 아래인가.</b> 참이면 이 구역은 실내로 다뤄지고 세 가지가 달라진다 —
+        /// ① 지면을 사각 평면이 아니라 <b>경계 폴리곤 모양</b>으로만 깐다
+        /// (<c>BattleStageGreyboxSetup.BuildGround</c>), ② 벽 바깥면·윗면에 빛을 받지 않는
+        /// 껍질을 씌운다(<c>BuildWallShell</c>), ③ 규칙 ⑩(지면이 카메라 시야를 덮는가)에서
+        /// 빠진다.
+        ///
+        /// <para><b>왜 이렇게까지 하나.</b> 실내는 <b>벽 밖이 보이지 않아야</b> 실내다.
+        /// 그런데 이 씬의 등불은 전부 <c>shadows = None</c> 이라(point light 그림자는 하나당
+        /// shadow map 6장이라 켤 수가 없다 — <c>BattleStageDressing.ConfigureLights</c>)
+        /// <b>벽을 그대로 통과해</b> 바깥 지면과 벽 바깥면을 밝힌다. 실측 2026-08-04:
+        /// 태양을 layer 로 빼고 ambient 를 0 으로 만들어도 벽 밖이 환했고, 지면 렌더러를
+        /// 끄자 비로소 검어졌다. 빛을 막을 수 없으니 <b>빛이 닿을 표면을 없앤다</b>가 이
+        /// 플래그의 뜻이다.</para>
+        ///
+        /// <para>ambient 는 이 문제와 거의 무관했다(0 으로 해도 화면이 그대로였다). 대신
+        /// 환경 반사가 <c>Default-Skybox</c> 로 켜져 있어 광원이 하나도 없는 표면까지
+        /// 밝은 회색으로 들어올리고 있었다 — 그쪽은 <c>ApplyAtmosphere</c> 가 끈다.</para>
+        /// </summary>
+        public bool Indoor;
+
         public Vector2 TerrainSize => TerrainMax - TerrainMin;
     }
+
+    /// <summary>
+    /// 실내 지면을 경계 폴리곤 밖으로 얼마나 더 내미는가. <b>벽 밑동을 덮는 데 필요한
+    /// 최소치</b>다 — 실측(2026-08-04) 성벽 프롭은 폴리곤선 바깥으로 최대 0.88m 나가므로,
+    /// 1.0m 면 밑동이 덮이고 벽 밖으로 노출되는 지면 띠는 0.12m 뿐이라 사실상 없다.
+    ///
+    /// <para><b>넉넉히 잡으면 안 된다.</b> 이 값이 곧 "등불빛을 받을 수 있는 벽 밖 바닥의
+    /// 폭"이다. 넓히면 실내가 다시 새기 시작한다.</para>
+    /// </summary>
+    public const float IndoorFloorOutset = 1f;
+
+    /// <summary>
+    /// 실내 벽 껍질의 치수. 실측(2026-08-04)한 성벽 프롭 몸통 —
+    /// 폴리곤선 기준 바깥 0.88m · 안쪽 0.86m · 높이 4.05m — 을 덮는 값이다.
+    /// </summary>
+    public const float WallShellOutset = 0.95f;
+
+    /// <summary>껍질 윗판이 덮는 폭. 벽 실제 두께(약 1.74m)를 여유 있게 덮는다.</summary>
+    public const float WallShellCapWidth = 2f;
+
+    /// <summary>
+    /// 껍질 옆판이 서는 높이. 성벽 프롭 꼭대기(실측 4.05m) 바로 위에서 끝나야
+    /// <b>윗판과 맞물려 틈이 남지 않는다</b> — 틈이 있으면 비스듬한 카메라가 그 사이로
+    /// 등불 받은 벽 윗면을 본다.
+    /// </summary>
+    public const float WallShellHeight = 4.06f;
+
+    /// <summary>껍질 판의 두께. 얇을수록 좋지만 너무 얇으면 비스듬한 각도에서 새 보인다.</summary>
+    public const float WallShellThickness = 0.1f;
+
+    /// <summary>
+    /// 껍질을 변 양 끝으로 얼마나 더 늘리는가. 모서리에서 이웃 껍질과 만나 <b>틈이 남지
+    /// 않게</b> 하는 몫이고, 겹쳐도 검정끼리라 해가 없다.
+    /// </summary>
+    public const float WallShellCornerOverlap = 0.6f;
 
     // ---- 스테이지 1 — 성 바깥 진입로 ----------------------------------------
 
@@ -1892,6 +1960,9 @@ public static class BattleStageLayouts
             // <c>PruneChildren</c> 으로 씬 오브젝트를 붙였다 뗀다(스테이지 2·3 이 이미
             // null 로 돈다).
             LootDropCount = 3,
+            // 첫 야영지 전투 뒤 다리 위 — 진행하면서 반드시 보되 전투 시작점에서는
+            // 바로 집을 수 없는 거리다.
+            HealthPotionPickups = new[] { new Vector3(0f, 0f, -18f) },
         };
     }
 
@@ -2168,6 +2239,10 @@ public static class BattleStageLayouts
             Portal = new Vector3(22f, 0f, 34.61f),
             PortalYaw = 0f,
             LootDropCount = 3,
+            // 동쪽 다리의 마지막 구간에 하나를 보이고, Zone2 첫 적(평탄 순번 4)이
+            // 나머지 하나를 확정 드롭한다. 두 회복 지점이 한곳에 몰리지 않는다.
+            HealthPotionPickups = new[] { new Vector3(24f, 0f, 13f) },
+            PotionCarrierIndex = 4,
         };
     }
 
@@ -2260,9 +2335,11 @@ public static class BattleStageLayouts
             // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
             // 카메라를 세운 뒤 도달 범위가 서·북 16.5 / 동·남 12.2m 로 줄어 크게 남는다.
             //
-            // <b>ㄷ자 안쪽(x −9~23, z −8~18)까지 지면이 깔린다</b> — 플레이 영역은 아니지만
-            // 방 안에서 북을 볼 때 프레임에 들어오는 자리다. 실내라 그쪽은 조명이 닿지
-            // 않아 어둠으로 남는다.
+            // <b>이 사각 범위는 더 이상 지면이 아니다.</b> <see cref="Layout.Indoor"/> 가 켜진
+            // 뒤로 지면은 경계 폴리곤 모양으로만 깔린다 — ㄷ자 안쪽(x −9~23, z −8~18)에도
+            // 바닥이 없고, 그래서 벽 너머가 어둠이 된다. 값이 남아 있는 이유는 <b>다른 검사가
+            // 아직 이 범위를 쓰기 때문</b>이다(규칙 ⑥ 포탈·시작점, ⑨-b 프롭 밑동). 규칙 ⑩ 만
+            // 실내에서 빠진다.
             TerrainMin = new Vector2(-68f, -49f),
             TerrainMax = new Vector2(58f, 85f),
 
@@ -2270,6 +2347,10 @@ public static class BattleStageLayouts
             // 하늘 아래 안뜰이라 자갈이 맞지만, 여기는 지붕 아래라 <b>깔아 만든 바닥</b>이어야
             // 한다(<c>BattleStageGreyboxSetup.GroundSurfaceFor</c>).
             BaseLayer = "KeepFloor",
+
+            // <b>지붕 아래다.</b> 지면을 이 폴리곤 모양으로만 깔고 벽 바깥에 껍질을 씌워
+            // <b>벽 밖을 완전한 어둠으로</b> 만든다. 자세한 사정은 <see cref="Layout.Indoor"/>.
+            Indoor = true,
 
             Walls = walls,
 
@@ -2386,6 +2467,8 @@ public static class BattleStageLayouts
             Portal = new Vector3(10f, 0f, 42f),
             PortalYaw = CameraFacingYaw,
             LootDropCount = 4,
+            // 예배당에서 보스 홀로 들어가는 좁은 목. 마지막 큰 전투 직전 확정 보급이다.
+            HealthPotionPickups = new[] { new Vector3(-6f, 0f, 31f) },
         };
     }
 
@@ -2562,6 +2645,13 @@ public static class BattleStageLayouts
                 $"전리품 수({layout.LootDropCount})가 배치 수({layout.EnemyCount})보다 " +
                 "많다. 그만큼 획득 기회가 사라진다.");
         }
+        if (layout.PotionCarrierIndex < -1 ||
+            layout.PotionCarrierIndex >= layout.EnemyCount)
+        {
+            problems.Add(
+                $"물약 운반자 순번({layout.PotionCarrierIndex})이 적 배치 범위 " +
+                $"0~{layout.EnemyCount - 1} 밖이다.");
+        }
 
         // ⑥ 포탈·시작점이 경계 안에 있는가 (대충이라도 벗어나면 즉시 안다).
         Bounds bounds = new(
@@ -2579,6 +2669,14 @@ public static class BattleStageLayouts
         {
             problems.Add("Hazard 가 Terrain 범위 밖이다.");
         }
+        foreach (Vector3 potion in layout.HealthPotionPickups)
+        {
+            if (!bounds.Contains(new Vector3(potion.x, 0f, potion.z)))
+            {
+                problems.Add(
+                    $"체력 물약 ({potion.x:0.0}, {potion.z:0.0})이 Terrain 범위 밖이다.");
+            }
+        }
 
         // ⑩ 지면이 <b>카메라가 보는 범위</b>를 덮는가. ⑨-b 가 "드레싱 밑동이 지면 안인가"를
         //    보는 것과 다른 요건이다 — 그쪽은 5~15m 면 통과하는데, 카메라는 플레이어보다
@@ -2588,6 +2686,11 @@ public static class BattleStageLayouts
         //
         //    기준점은 <b>플레이어가 갈 수 있는 자리</b>, 즉 경계 폴리곤이다. 경계를 옮기면
         //    필요한 지면도 따라 움직이므로 여기서 매번 다시 계산한다.
+        //
+        //    <b>실내는 빠진다.</b> 이 규칙은 "화면 가장자리가 비면 맵이 덜 만들어진 것으로
+        //    보인다"는 <b>실외</b>의 사실에서 나왔다. 실내는 정반대로 <b>벽 밖이 비어 있어야</b>
+        //    실내로 읽히고(<see cref="Layout.Indoor"/>), 지면 자체를 경계 폴리곤 모양으로만
+        //    깔기 때문에 여기서 요구하는 사각 범위를 애초에 만족할 수가 없다.
         Rect reach = CameraGroundReach();
         Vector2 reachMin = new(float.MaxValue, float.MaxValue);
         Vector2 reachMax = new(float.MinValue, float.MinValue);
@@ -2600,8 +2703,9 @@ public static class BattleStageLayouts
             }
         }
 
-        if (reachMin.x < layout.TerrainMin.x || reachMin.y < layout.TerrainMin.y ||
-            reachMax.x > layout.TerrainMax.x || reachMax.y > layout.TerrainMax.y)
+        if (!layout.Indoor &&
+            (reachMin.x < layout.TerrainMin.x || reachMin.y < layout.TerrainMin.y ||
+             reachMax.x > layout.TerrainMax.x || reachMax.y > layout.TerrainMax.y))
         {
             problems.Add(
                 $"지면이 카메라 시야를 덮지 못한다: 경계까지 간 플레이어의 화면에는 " +

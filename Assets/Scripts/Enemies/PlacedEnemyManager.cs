@@ -51,6 +51,13 @@ public sealed class PlacedEnemyManager : MonoBehaviour
     [Tooltip("표시된 적이 죽는 자리에 놓을 전리품. 비우면 로그로 대신한다")]
     [SerializeField] TempStageTrigger lootDropPrefab;
 
+    [Header("Health Potion")]
+    [Tooltip("고정으로 물약을 들 적의 배치 순번. -1이면 이 스테이지에는 물약 운반자가 없다")]
+    [SerializeField] int potionCarrierIndex = -1;
+
+    [Tooltip("지정된 적이 죽는 자리에 놓을 체력 물약")]
+    [SerializeField] HealthPotionPickup potionDropPrefab;
+
     [Tooltip("전멸했을 때 열 출구. 비우면 전멸 즉시 ClearStage 를 부른다(테스트 씬)")]
     [SerializeField] TempStageTrigger exitGate;
 
@@ -105,6 +112,8 @@ public sealed class PlacedEnemyManager : MonoBehaviour
 
     /// <summary>이번 스테이지에 떨군 전리품들 — 복원 때 치운다.</summary>
     readonly List<TempStageTrigger> droppedLoot = new();
+    readonly List<HealthPotionPickup> droppedPotions = new();
+    EnemyController potionCarrier;
 
     void Awake()
     {
@@ -217,6 +226,14 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         }
         droppedLoot.Clear();
 
+        foreach (HealthPotionPickup potion in droppedPotions)
+        {
+            if (potion != null)
+                Destroy(potion.gameObject);
+        }
+        droppedPotions.Clear();
+        potionCarrier = null;
+
         for (int index = 0; index < placed.Count; index++)
         {
             EnemyController enemy = placed[index];
@@ -257,7 +274,22 @@ public sealed class PlacedEnemyManager : MonoBehaviour
             alive.Add(enemy);
         }
 
+        AssignPotionCarrier();
         AssignLoot();
+    }
+
+    void AssignPotionCarrier()
+    {
+        potionCarrier = potionCarrierIndex >= 0 && potionCarrierIndex < placed.Count
+            ? placed[potionCarrierIndex]
+            : null;
+
+        if (potionCarrierIndex >= placed.Count)
+        {
+            Debug.LogWarning(
+                $"[PlacedEnemyManager] 물약 운반자 순번({potionCarrierIndex})이 " +
+                $"배치 수({placed.Count})를 벗어났습니다.", this);
+        }
     }
 
     /// <summary>
@@ -282,6 +314,10 @@ public sealed class PlacedEnemyManager : MonoBehaviour
             }
 
             holder.HasLoot = false;
+            // 체력 물약과 증강 전리품이 같은 자리에서 겹쳐 떨어지면 F 프롬프트와
+            // 시각 효과가 포개진다. 지정 물약 운반자는 증강 전리품 후보에서 뺀다.
+            if (enemy == potionCarrier)
+                continue;
             holders.Add(holder);
         }
 
@@ -334,6 +370,12 @@ public sealed class PlacedEnemyManager : MonoBehaviour
             DropLoot(enemy.transform.position);
         }
 
+        if (enemy == potionCarrier)
+        {
+            potionCarrier = null;
+            DropPotion(enemy.transform.position);
+        }
+
         if (alive.Count > 0)
             return;
 
@@ -367,6 +409,20 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         droppedLoot.Add(loot);
     }
 
+    void DropPotion(Vector3 position)
+    {
+        if (potionDropPrefab == null)
+        {
+            Debug.Log($"[PlacedEnemyManager] 체력 물약 드롭 — {position}", this);
+            return;
+        }
+
+        HealthPotionPickup potion = Instantiate(
+            potionDropPrefab, position, Quaternion.identity);
+        potion.RuntimeAssign(gameFlow);
+        droppedPotions.Add(potion);
+    }
+
     /// <summary>사망 연출이 끝난 뒤 — 시체를 치운다. 풀이 없으므로 끄기만 한다.</summary>
     void OnEnemyDespawned(EnemyController enemy)
     {
@@ -392,6 +448,14 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         lootDropCount = dropCount;
         lootDropPrefab = dropPrefab;
         exitGate = gate;
+    }
+
+    public void EditorAssignPotion(
+        int carrierIndex,
+        HealthPotionPickup dropPrefab)
+    {
+        potionCarrierIndex = carrierIndex;
+        potionDropPrefab = dropPrefab;
     }
 #endif
 }
