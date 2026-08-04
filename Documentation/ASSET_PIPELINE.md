@@ -499,7 +499,7 @@ Unity 쪽에서 이 규약을 사후 검증하는 장치가 §5-2의 **bone 계�
 
 > **현재 크기가 얼마인지는 이 문서에 적지 않습니다.** 적는 순간 낡기 때문입니다. 배포본 크기·누적 사용량을 재는 절차는 [PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) §6 에 있고, 크기 한도·반복 배포 누적 등 호스팅 쪽 제약과 초과 방지 정책도 그 문서가 담당합니다. 위 예산선은 **그 문서 §4 가 소유**하며 여기서 재정의하지 않습니다 — **한쪽만 바꾸지 마세요.**
 
-> **크기는 로딩 시간의 일부만 통제합니다 (확인).** 측정 결과 다운로드 이후의 고정 처리 구간(`.wasm` 컴파일·초기화)이 시간의 대부분을 차지하며, **빌드 크기가 6배 달라져도 이 구간은 늘지 않습니다**([PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) 부록 A-2). 따라서 **에셋 예산을 아무리 조여도 그 구간 아래로는 못 내려갑니다** — 로딩 시간을 더 줄이려면 에셋이 아니라 `.wasm` 쪽을 봐야 합니다.
+> **크기가 로딩 시간을 만드는 경로는 다운로드만이 아닙니다 (확인 — 2026-08-04 정정).** 이 자리에 있던 이전 진술("고정 처리 구간은 크기와 무관하고 `.wasm` 이 지배한다")은 **틀렸습니다.** 실제로 그 구간을 지배한 것은 압축 해제였고 — 정적 호스팅이 `Content-Encoding` 을 못 붙여 Unity 가 **JS 로 gzip 을 풀고 있었습니다** — 그 시간은 압축 해제 바이트 수에 정비례합니다. `.wasm` 컴파일은 0.2초로 무시 가능했습니다. **압축을 끄자 READY 18.1~18.9초 → 3.4~4.6초**([WEB_BUILD.md](WEB_BUILD.md) "압축 설정"). 즉 에셋 예산을 조이면 다운로드와 이 구간이 **둘 다** 줄어듭니다 — 규칙 10·11 의 효과는 이전 판이 적은 것보다 큽니다.
 
 ```bash
 "C:\Program Files\Unity\Hub\Editor\6000.3.20f1\Editor\Unity.exe" -batchmode -quit -projectPath . -executeMethod WebGLBuilder.Build -logFile -
@@ -507,7 +507,7 @@ Unity 쪽에서 이 규약을 사후 검증하는 장치가 §5-2의 **bone 계�
 
 빌드 후 `Builds/WebGL/Build/` 의 파일 크기 합이 실제 다운로드 크기입니다. 상세 내역은 Unity의 Build Report(Editor Log)에서 에셋 유형별로 확인합니다.
 
-압축 설정은 이미 올바릅니다 **(확인)** — `webGLCompressionFormat: 1`(Gzip) + `webGLDecompressionFallback: 1`. GitHub Pages는 `Content-Encoding` 헤더를 붙일 수 없으므로 이 두 설정이 함께 있어야 로드됩니다. 자세한 내용은 [WEB_BUILD.md](WEB_BUILD.md)에 있습니다. **건드리지 마세요.**
+압축 설정은 **꺼져 있습니다 (2026-08-04 변경)** — `webGLCompressionFormat: 2`(Disabled) + `webGLDecompressionFallback: 0`. GitHub Pages 는 `Content-Encoding` 헤더를 붙일 수 없는데, 압축본을 올리면 그 해제를 **Unity 가 JS 로** 하게 되고 그게 첫 로딩의 대부분이었습니다. 압축이 없으면 헤더 자체가 필요 없습니다. 근거·수치·감수하는 다운로드 증가는 [WEB_BUILD.md](WEB_BUILD.md) "압축 설정"에 있습니다. **되돌리려면 그 측정을 먼저 다시 하세요.**
 
 ---
 
