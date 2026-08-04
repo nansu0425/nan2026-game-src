@@ -23,6 +23,9 @@ public sealed class PlayerHealthPotionInventory : MonoBehaviour
     [Header("Flow")]
     [SerializeField] GameFlowController flow;
 
+    [Header("Audio")]
+    [SerializeField] PlayerCommonSfxSet sfx;
+
     PlayerHealth health;
     WebGLTestPlayerController controller;
     float cooldownRemaining;
@@ -102,7 +105,28 @@ public sealed class PlayerHealthPotionInventory : MonoBehaviour
         cooldownRemaining = useCooldown;
         ChargesChanged?.Invoke(Charges, maximumCharges);
         PotionUsed?.Invoke(health.Current - previous);
+        PlayPotionUseSound();
         return true;
+    }
+
+    void PlayPotionUseSound()
+    {
+        PlayerSfxSet.Entry entry = sfx != null ? sfx.potionUse : null;
+        if (entry == null || UnityEngine.Random.value > entry.chance)
+            return;
+
+        AudioClip clip = entry.Pick();
+        if (clip == null)
+            return;
+
+        SfxPlayer.Play(
+            clip,
+            transform.position + Vector3.up,
+            SfxCategory.Action,
+            entry.volume,
+            entry.pitch,
+            entry.pitchJitter,
+            gameObject.GetInstanceID());
     }
 
     public int TryAddPotions(int amount = 1)
@@ -135,9 +159,12 @@ public sealed class PlayerHealthPotionInventory : MonoBehaviour
     }
 
 #if UNITY_EDITOR
-    public void EditorAssign(GameFlowController flowController)
+    public void EditorAssign(
+        GameFlowController flowController,
+        PlayerCommonSfxSet soundSet)
     {
         flow = flowController;
+        sfx = soundSet;
     }
 #endif
 }
