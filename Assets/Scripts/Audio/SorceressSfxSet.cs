@@ -74,6 +74,23 @@ public sealed class SorceressSfxSet : ScriptableObject
 
     [Tooltip("주 메테오가 남긴 잔불이 유지되는 동안 반복 재생합니다.")]
     public Entry eEmberLoop = new();
+
+    [Header("Q — 얼음 파동")]
+    [Tooltip("Q 스킬의 얼음 파동이 생성될 때 재생합니다.")]
+    public Entry qCast = new();
+
+    [Tooltip("얼음 파동에 맞아 실제로 빙결된 적의 위치에서 재생합니다.")]
+    public Entry qFreezeImpact = new();
+
+    [Header("이동")]
+    [Tooltip("소서리스가 회피 구르기를 시작할 때 재생합니다.")]
+    public Entry dodge = new();
+
+    [Tooltip("소서리스의 걷기 발 디딤마다 재생합니다.")]
+    public Entry walkFootstep = new();
+
+    [Tooltip("소서리스의 달리기 발 디딤마다 재생합니다.")]
+    public Entry runFootstep = new();
 }
 
 /// <summary>

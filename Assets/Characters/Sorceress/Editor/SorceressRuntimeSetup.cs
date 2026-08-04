@@ -230,13 +230,21 @@ public static class SorceressRuntimeSetup
             root.GetComponent<SorceressFireBoltSkill>();
         SorceressMeteorSkill meteor =
             root.GetComponent<SorceressMeteorSkill>();
+        SorceressIceNovaSkill iceNova =
+            root.GetComponent<SorceressIceNovaSkill>();
+        PlayerFootstepAudio movementAudio =
+            root.GetComponent<PlayerFootstepAudio>();
+        if (movementAudio == null)
+            movementAudio = root.AddComponent<PlayerFootstepAudio>();
         if (locomotion == null ||
             roarClip == null ||
             upperBodyAttackClip == null ||
             leftHandAttackClip == null ||
             chainLightning == null ||
             fireBolt == null ||
-            meteor == null)
+            meteor == null ||
+            iceNova == null ||
+            movementAudio == null)
         {
             throw new MissingReferenceException(
                 "Sorceress locomotion or cast animation is missing.");
@@ -263,14 +271,18 @@ public static class SorceressRuntimeSetup
                 SorceressSfxPath);
         if (sorceressSfx != null)
         {
+            movementAudio.ConfigureAudio(sorceressSfx);
             chainLightning.ConfigureAudio(sorceressSfx);
             fireBolt.ConfigureAudio(sorceressSfx);
             meteor.ConfigureAudio(sorceressSfx);
+            iceNova.ConfigureAudio(sorceressSfx);
         }
         EditorUtility.SetDirty(locomotion);
         EditorUtility.SetDirty(chainLightning);
         EditorUtility.SetDirty(fireBolt);
         EditorUtility.SetDirty(meteor);
+        EditorUtility.SetDirty(iceNova);
+        EditorUtility.SetDirty(movementAudio);
     }
 
     static AnimationClip CreateOrUpdateUpperBodyAttackClip()
@@ -930,6 +942,8 @@ public static class SorceressRuntimeSetup
             visualPrefab.GetComponent<SorceressChainLightningCombat>();
         SorceressIceNovaSkill iceNova =
             visualPrefab.GetComponent<SorceressIceNovaSkill>();
+        PlayerFootstepAudio movementAudio =
+            visualPrefab.GetComponent<PlayerFootstepAudio>();
         if (locomotion == null ||
             !locomotion.HasValidSyncProfile ||
             !locomotion.HasValidRollClips ||
@@ -953,7 +967,8 @@ public static class SorceressRuntimeSetup
             iceNova == null ||
             !iceNova.HasValidCastAnimation ||
             AssetDatabase.GetAssetPath(iceNova.CastAnimationClip) !=
-                SorceressIceNovaCastClipPath)
+                SorceressIceNovaCastClipPath ||
+            movementAudio == null)
         {
             throw new InvalidOperationException(
                 "SorceressVisual does not use its Mixamo locomotion setup.");

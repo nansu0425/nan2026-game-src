@@ -14,6 +14,7 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
     const float SourceHeight = 0.15f;
 
     [SerializeField] PlayerSfxSet sfx;
+    [SerializeField] SorceressSfxSet sorceressSfx;
 
     MannyMarkerSyncedLocomotion locomotion;
     WebGLTestPlayerController controller;
@@ -27,6 +28,18 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
     void Awake()
     {
         locomotion = GetComponent<MannyMarkerSyncedLocomotion>();
+    }
+
+    public void ConfigureAudio(PlayerSfxSet sfxSet)
+    {
+        sfx = sfxSet;
+        sorceressSfx = null;
+    }
+
+    public void ConfigureAudio(SorceressSfxSet sfxSet)
+    {
+        sorceressSfx = sfxSet;
+        sfx = null;
     }
 
     void OnEnable()
@@ -80,7 +93,7 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
 
     bool CanPlayFootstep()
     {
-        return sfx != null &&
+        return (sfx != null || sorceressSfx != null) &&
                controller != null &&
                controller.IsLocomotionMoving &&
                controller.CurrentPlanarSpeed > MinimumMovementSpeed &&
@@ -93,6 +106,21 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
 
     void PlayFootstep(bool running)
     {
+        if (sorceressSfx != null)
+        {
+            SorceressSfxSet.Entry sorceressFootstep = running
+                ? sorceressSfx.runFootstep
+                : sorceressSfx.walkFootstep;
+            AudioClip clip =
+                sorceressFootstep?.PickExcluding(previousFootstep);
+            if (clip == null)
+                return;
+
+            previousFootstep = clip;
+            Play(sorceressFootstep, clip);
+            return;
+        }
+
         PlayerSfxSet.Entry footstep =
             running ? sfx.runFootstep : sfx.walkFootstep;
         PlayerSfxSet.Entry armor =
@@ -151,6 +179,18 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
             gameObject.GetInstanceID());
     }
 
+    void Play(SorceressSfxSet.Entry entry, AudioClip clip)
+    {
+        SfxPlayer.Play(
+            clip,
+            transform.position + Vector3.up * SourceHeight,
+            SfxCategory.Action,
+            entry.volume,
+            entry.pitch,
+            entry.pitchJitter,
+            gameObject.GetInstanceID());
+    }
+
     void CacheController()
     {
         if (controller != null)
@@ -163,6 +203,19 @@ public sealed class PlayerFootstepAudio : MonoBehaviour
 
     void OnRollStarted()
     {
+        if (sorceressSfx != null)
+        {
+            SorceressSfxSet.Entry sorceressDodge = sorceressSfx.dodge;
+            AudioClip sorceressClip =
+                sorceressDodge?.PickExcluding(previousDodge);
+            if (sorceressClip == null)
+                return;
+
+            previousDodge = sorceressClip;
+            Play(sorceressDodge, sorceressClip);
+            return;
+        }
+
         PlayerSfxSet.Entry dodge = sfx != null ? sfx.dodge : null;
         AudioClip clip = dodge?.PickExcluding(previousDodge);
         if (clip == null)

@@ -32,6 +32,9 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     [SerializeField, Min(0.1f)] float freezeDuration = 4f;
     [SerializeField, Min(0f)] float damage = 18f;
 
+    [Header("Audio")]
+    [SerializeField] SorceressSfxSet sfx;
+
     WebGLTestPlayerController playerController;
     PlayerCharacterHost characterHost;
     PlayerAugmentStats augmentStats;
@@ -43,6 +46,8 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     float freezeWaveRadius;
     float previousFreezeWaveRadius;
     Vector3 freezeWaveOrigin;
+    AudioClip previousCastClip;
+    AudioClip previousFreezeClip;
 
     public int EffectSpawnCount { get; private set; }
     public IceMagicCircle2Vfx LastEffect { get; private set; }
@@ -67,6 +72,11 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
         castAnimationClip = clip;
         castAnimationDuration = 1f;
         castEffectNormalizedTime = 0f;
+    }
+
+    public void ConfigureAudio(SorceressSfxSet sorceressSfx)
+    {
+        sfx = sorceressSfx;
     }
 
     public bool TryPlayCastAnimation(
@@ -184,6 +194,12 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
         LastEffect = effect;
         LastSpawnPosition = spawnPosition;
         EffectSpawnCount++;
+        PlaySound(
+            sfx?.qCast,
+            ref previousCastClip,
+            spawnPosition,
+            SfxCategory.Action,
+            playerController.AttackSpeedMultiplier);
         float radiusMultiplier = augmentStats != null
             ? augmentStats.QStunRadiusMultiplier
             : 1f;
@@ -254,6 +270,15 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
                     EffectiveFreezeDuration,
                     EnemyCrowdControlMode.Freeze);
 
+            if (stunApplied)
+            {
+                PlaySound(
+                    sfx?.qFreezeImpact,
+                    ref previousFreezeClip,
+                    hitOrigin,
+                    SfxCategory.Impact);
+            }
+
             bool freezeVisualPlayed = false;
             if (stunApplied)
             {
@@ -284,12 +309,36 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
                             : gameObject,
                         freezeWaveOrigin,
                         hitOrigin,
-                        freezeDirection));
+                        freezeDirection,
+                        DamageType.Physical,
+                        suppressHitAudio: true));
             }
 
             if (freezeVisualPlayed)
                 FreezeHitCount++;
         }
+    }
+
+    void PlaySound(
+        SorceressSfxSet.Entry entry,
+        ref AudioClip previous,
+        Vector3 position,
+        SfxCategory category,
+        float pitchMultiplier = 1f)
+    {
+        AudioClip clip = entry?.PickExcluding(previous);
+        if (clip == null)
+            return;
+
+        previous = clip;
+        SfxPlayer.Play(
+            clip,
+            position,
+            category,
+            entry.volume,
+            entry.pitch * Mathf.Max(0.1f, pitchMultiplier),
+            entry.pitchJitter,
+            gameObject.GetInstanceID());
     }
 
     void CollectFreezeTargets()
