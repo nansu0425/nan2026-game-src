@@ -16,6 +16,9 @@ public static class HealthPotionSetup
     const string PrefabFolder = "Assets/Prefabs/Player";
     const string MaterialFolder = "Assets/Materials/HealthPotion";
     const string PrefabPath = PrefabFolder + "/HealthPotionPickup.prefab";
+    const string CommonSfxPath = "Assets/Data/Player/PlayerSfx_Common.asset";
+    const string PotionUseClipPath =
+        "Assets/Audio/Pixabay_PotionDrink/Potion_Drink_02.wav";
     const string LiquidMaterialPath = MaterialFolder + "/M_HealthPotionLiquid.mat";
     const string MetalMaterialPath = MaterialFolder + "/M_HealthPotionMetal.mat";
     const string CorkMaterialPath = MaterialFolder + "/M_HealthPotionCork.mat";
@@ -144,6 +147,7 @@ public static class HealthPotionSetup
         GameFlowController flow,
         GameObject player)
     {
+        PlayerCommonSfxSet commonSfx = EnsureCommonSfx();
         PlayerHealthPotionInventory inventory = null;
         if (player != null && !player.TryGetComponent(out inventory))
         {
@@ -152,7 +156,7 @@ public static class HealthPotionSetup
         }
         if (inventory != null)
         {
-            inventory.EditorAssign(flow);
+            inventory.EditorAssign(flow, commonSfx);
             EditorUtility.SetDirty(inventory);
         }
 
@@ -205,6 +209,31 @@ public static class HealthPotionSetup
         }
 
         EditorSceneManager.MarkSceneDirty(scene);
+    }
+
+    static PlayerCommonSfxSet EnsureCommonSfx()
+    {
+        PlayerCommonSfxSet set =
+            AssetDatabase.LoadAssetAtPath<PlayerCommonSfxSet>(CommonSfxPath);
+        if (set == null)
+        {
+            set = ScriptableObject.CreateInstance<PlayerCommonSfxSet>();
+            AssetDatabase.CreateAsset(set, CommonSfxPath);
+            set.potionUse.volume = 0.55f;
+            set.potionUse.pitch = 1f;
+            set.potionUse.pitchJitter = 0.015f;
+            set.potionUse.chance = 1f;
+        }
+
+        AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(PotionUseClipPath);
+        if (clip != null &&
+            (set.potionUse.clips == null || set.potionUse.clips.Length == 0))
+        {
+            set.potionUse.clips = new[] { clip };
+            EditorUtility.SetDirty(set);
+        }
+
+        return set;
     }
 
     static void EnsurePickup(
