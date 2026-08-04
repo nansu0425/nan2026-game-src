@@ -53,7 +53,11 @@ public sealed class CombatHud : MonoBehaviour
     float healthLagDelay;
     Text healthValue;
     Text potionCount;
+    Text potionHealingInfo;
+    Text potionHealingAmount;
     readonly List<Image> potionChargePips = new();
+    readonly List<Image> potionChargeCores = new();
+    readonly List<Image> potionChargeHighlights = new();
     Text stageValue;
     Text enemyValue;
     SkillView qSkill;
@@ -229,6 +233,7 @@ public sealed class CombatHud : MonoBehaviour
     void OnHealthChanged(float _, float __)
     {
         RefreshHealth();
+        RefreshPotion();
     }
 
     void OnPotionChargesChanged(int _, int __)
@@ -309,13 +314,35 @@ public sealed class CombatHud : MonoBehaviour
 
         if (potionCount != null)
             potionCount.text = $"{current} / {maximum}";
+        if (potionHealingInfo != null)
+        {
+            float healingFraction = potionInventory != null
+                ? potionInventory.HealingFraction
+                : 0.35f;
+            potionHealingInfo.text =
+                $"최대 생명력 {Mathf.RoundToInt(healingFraction * 100f)}%";
+            if (potionHealingAmount != null)
+            {
+                float maximumHealth = playerHealth != null
+                    ? playerHealth.Max
+                    : 100f;
+                potionHealingAmount.text =
+                    $"{Mathf.CeilToInt(maximumHealth * healingFraction)} 회복";
+            }
+        }
 
         for (int index = 0; index < potionChargePips.Count; index++)
         {
             bool filled = index < current;
             potionChargePips[index].color = filled
-                ? new Color(0.78f, 0.045f, 0.075f, 1f)
-                : new Color(0.055f, 0.035f, 0.04f, 0.94f);
+                ? new Color(0.44f, 0.008f, 0.02f, 0.98f)
+                : new Color(0.028f, 0.018f, 0.022f, 0.72f);
+            potionChargeCores[index].color = filled
+                ? new Color(0.94f, 0.025f, 0.055f, 0.78f)
+                : Color.clear;
+            potionChargeHighlights[index].color = filled
+                ? new Color(1f, 0.62f, 0.48f, 0.42f)
+                : Color.clear;
         }
     }
 
@@ -563,7 +590,7 @@ public sealed class CombatHud : MonoBehaviour
 
         CreateText(
             "HealthLabel", root.transform, "생명력",
-            24, FontStyle.Bold, TextAnchor.MiddleLeft,
+            24, FontStyle.Normal, TextAnchor.MiddleLeft,
             new Color(0.69f, 0.62f, 0.54f),
             new Vector2(66f, 48f), new Vector2(150f, 28f),
             Vector2.zero, Vector2.zero, Vector2.zero);
@@ -629,88 +656,97 @@ public sealed class CombatHud : MonoBehaviour
     void BuildCompactPotion()
     {
         GameObject root = CreatePanel(
-            "HealthPotionCluster", hudRoot.transform,
-            new Color(0.018f, 0.014f, 0.017f, 0.9f));
+            "HealthPotionCluster", hudRoot.transform, Color.clear);
+        ApplyHudFrame(root, "UI/CombatHud/hud-potion-frame");
         Place(root.GetComponent<RectTransform>(),
             Vector2.zero, Vector2.zero, Vector2.zero,
-            new Vector2(32f, 128f), new Vector2(260f, 72f));
-        AddOutline(root, new Color(0.42f, 0.31f, 0.24f, 0.96f), 2f);
+            new Vector2(32f, 128f), new Vector2(340f, 108f));
 
-        GameObject accent = CreatePanel(
-            "BloodAccent", root.transform,
-            new Color(0.55f, 0.025f, 0.045f, 0.95f));
-        Place(accent.GetComponent<RectTransform>(),
-            Vector2.zero, new Vector2(0f, 1f), Vector2.zero,
-            new Vector2(4f, 5f), new Vector2(4f, -10f));
+        Sprite potionIcon =
+            Resources.Load<Sprite>("UI/CombatHud/health-potion-icon");
+        CreateIcon(
+            "PotionIcon", root.transform, potionIcon,
+            new Vector2(31f, 28f), new Vector2(61f, 55f),
+            Vector2.zero, Vector2.zero, Vector2.zero);
 
-        GameObject keyPlate = CreatePanel(
-            "KeyPlate", root.transform,
-            new Color(0.04f, 0.03f, 0.032f, 0.98f));
-        Place(keyPlate.GetComponent<RectTransform>(),
-            Vector2.zero, Vector2.zero, Vector2.zero,
-            new Vector2(14f, 15f), new Vector2(38f, 42f));
-        AddOutline(keyPlate, new Color(0.55f, 0.42f, 0.28f, 0.92f), 1f);
+        Sprite keyPlateSprite =
+            Resources.Load<Sprite>("UI/CombatHud/health-potion-keyplate");
+        CreateIcon(
+            "KeyPlate", root.transform, keyPlateSprite,
+            new Vector2(7f, 5f), new Vector2(50f, 24f),
+            Vector2.zero, Vector2.zero, Vector2.zero);
+
         Text key = CreateText(
-            "Key", keyPlate.transform, "1",
-            24, FontStyle.Bold, TextAnchor.MiddleCenter,
+            "Key", root.transform, "1",
+            17, FontStyle.Bold, TextAnchor.MiddleCenter,
             new Color(0.95f, 0.87f, 0.72f),
-            Vector2.zero, Vector2.zero,
-            Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
-        Stretch(key.rectTransform);
-
-        // 별도 이미지 에셋 없이 병의 실루엣을 UI 도형으로 만든다. 병목·마개·액체를
-        // 분리해 작은 해상도에서도 단순한 빨간 사각형으로 뭉개지지 않는다.
-        GameObject bottleBody = CreatePanel(
-            "BottleBody", root.transform,
-            new Color(0.42f, 0.035f, 0.06f, 1f));
-        Place(bottleBody.GetComponent<RectTransform>(),
-            Vector2.zero, Vector2.zero, Vector2.zero,
-            new Vector2(65f, 12f), new Vector2(40f, 39f));
-        AddOutline(bottleBody, new Color(0.78f, 0.48f, 0.28f, 0.95f), 2f);
-        GameObject liquid = CreatePanel(
-            "Liquid", bottleBody.transform,
-            new Color(0.82f, 0.025f, 0.06f, 1f));
-        Stretch(liquid.GetComponent<RectTransform>());
-        liquid.GetComponent<RectTransform>().offsetMin = new Vector2(5f, 4f);
-        liquid.GetComponent<RectTransform>().offsetMax = new Vector2(-5f, -12f);
-        GameObject bottleNeck = CreatePanel(
-            "BottleNeck", root.transform,
-            new Color(0.38f, 0.03f, 0.05f, 1f));
-        Place(bottleNeck.GetComponent<RectTransform>(),
-            Vector2.zero, Vector2.zero, Vector2.zero,
-            new Vector2(77f, 49f), new Vector2(16f, 10f));
-        GameObject cork = CreatePanel(
-            "Cork", root.transform,
-            new Color(0.52f, 0.32f, 0.16f, 1f));
-        Place(cork.GetComponent<RectTransform>(),
-            Vector2.zero, Vector2.zero, Vector2.zero,
-            new Vector2(74f, 59f), new Vector2(22f, 6f));
+            new Vector2(7f, 7f), new Vector2(50f, 20f),
+            Vector2.zero, Vector2.zero, Vector2.zero);
 
         CreateText(
             "Label", root.transform, "회복 물약",
-            18, FontStyle.Bold, TextAnchor.MiddleLeft,
-            new Color(0.78f, 0.7f, 0.64f),
-            new Vector2(112f, 38f), new Vector2(82f, 24f),
+            20, FontStyle.Normal, TextAnchor.MiddleLeft,
+            new Color(0.82f, 0.75f, 0.68f),
+            new Vector2(125f, 58f), new Vector2(115f, 17f),
             Vector2.zero, Vector2.zero, Vector2.zero);
+        potionHealingInfo = CreateText(
+            "HealingInfo", root.transform, "최대 생명력 35%",
+            13, FontStyle.Normal, TextAnchor.MiddleLeft,
+            new Color(0.56f, 0.51f, 0.48f),
+            new Vector2(125f, 39f), new Vector2(150f, 18f),
+            Vector2.zero, Vector2.zero, Vector2.zero);
+        potionHealingAmount = CreateText(
+            "HealingAmount", root.transform, "35 회복",
+            13, FontStyle.Normal, TextAnchor.MiddleRight,
+            new Color(0.66f, 0.58f, 0.52f),
+            new Vector2(300f, 39f), new Vector2(50f, 18f),
+            Vector2.zero, Vector2.zero, new Vector2(1f, 0f));
         potionCount = CreateText(
             "Count", root.transform, "2 / 3",
-            18, FontStyle.Bold, TextAnchor.MiddleRight,
+            20, FontStyle.Bold, TextAnchor.MiddleRight,
             new Color(0.95f, 0.88f, 0.8f),
-            new Vector2(202f, 38f), new Vector2(42f, 24f),
-            Vector2.zero, Vector2.zero, Vector2.zero);
+            new Vector2(300f, 58f), new Vector2(40f, 17f),
+            Vector2.zero, Vector2.zero, new Vector2(1f, 0f));
 
         potionChargePips.Clear();
+        potionChargeCores.Clear();
+        potionChargeHighlights.Clear();
+        Sprite chargeFillSprite =
+            Resources.Load<Sprite>("UI/CombatHud/health-potion-charge-fill");
         for (int index = 0; index < 3; index++)
         {
             GameObject pip = CreatePanel(
                 $"Charge_{index + 1}", root.transform,
-                new Color(0.055f, 0.035f, 0.04f, 0.94f));
+                new Color(0.028f, 0.018f, 0.022f, 0.72f));
+            Image pipImage = pip.GetComponent<Image>();
+            pipImage.sprite = chargeFillSprite;
+            pipImage.type = Image.Type.Simple;
             Place(pip.GetComponent<RectTransform>(),
                 Vector2.zero, Vector2.zero, Vector2.zero,
-                new Vector2(112f + index * 32f, 14f),
-                new Vector2(26f, 12f));
-            AddOutline(pip, new Color(0.42f, 0.27f, 0.23f, 0.9f), 1f);
-            potionChargePips.Add(pip.GetComponent<Image>());
+                new Vector2(134f + index * 58f, 26f),
+                new Vector2(40f, 9f));
+
+            GameObject core = CreatePanel(
+                "Core", pip.transform, Color.clear);
+            Image coreImage = core.GetComponent<Image>();
+            coreImage.sprite = chargeFillSprite;
+            coreImage.type = Image.Type.Simple;
+            Place(core.GetComponent<RectTransform>(),
+                Vector2.zero, Vector2.zero, Vector2.zero,
+                new Vector2(2f, 1f), new Vector2(36f, 7f));
+
+            GameObject highlight = CreatePanel(
+                "Highlight", pip.transform, Color.clear);
+            Image highlightImage = highlight.GetComponent<Image>();
+            highlightImage.sprite = chargeFillSprite;
+            highlightImage.type = Image.Type.Simple;
+            Place(highlight.GetComponent<RectTransform>(),
+                Vector2.zero, Vector2.zero, Vector2.zero,
+                new Vector2(4f, 6f), new Vector2(32f, 2f));
+
+            potionChargePips.Add(pipImage);
+            potionChargeCores.Add(coreImage);
+            potionChargeHighlights.Add(highlightImage);
         }
     }
 
@@ -752,7 +788,7 @@ public sealed class CombatHud : MonoBehaviour
 
         CreateText(
             "Header", panel.transform, "증강 현황",
-            22, FontStyle.Bold, TextAnchor.MiddleLeft,
+            22, FontStyle.Normal, TextAnchor.MiddleLeft,
             new Color(0.65f, 0.61f, 0.58f),
             new Vector2(40f, -22f), new Vector2(180f, 30f),
             new Vector2(0f, 1f), new Vector2(0f, 1f),
