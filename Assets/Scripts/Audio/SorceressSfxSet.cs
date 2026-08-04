@@ -91,6 +91,25 @@ public sealed class SorceressSfxSet : ScriptableObject
 
     [Tooltip("소서리스의 달리기 발 디딤마다 재생합니다.")]
     public Entry runFootstep = new();
+
+    [Header("음성")]
+    [Tooltip("LMB 또는 RMB 공격 시작 시 확률적으로 재생합니다.")]
+    public Entry attackVocal = new();
+
+    [Tooltip("LMB 또는 RMB 공격 음성의 재생 확률입니다.")]
+    [Range(0f, 1f)] public float attackVocalChance = 0.35f;
+
+    [Tooltip("Q 스킬 시전 시작 시 항상 재생합니다.")]
+    public Entry qCastVocal = new();
+
+    [Tooltip("E 스킬 시전 시작 시 항상 재생합니다.")]
+    public Entry eCastVocal = new();
+
+    [Tooltip("피격 시 다른 소서리스 음성이 없을 때 재생합니다.")]
+    public Entry hurtVocal = new();
+
+    [Tooltip("사망 연출 구현을 위해 미리 보관하는 음성입니다.")]
+    public Entry deathVocal = new();
 }
 
 /// <summary>

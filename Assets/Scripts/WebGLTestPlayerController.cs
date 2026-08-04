@@ -983,6 +983,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             }
 
             FaceDirection(castDirection);
+            AttackStarted?.Invoke(attackIndex);
             return true;
         }
 
@@ -994,6 +995,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 return false;
 
             eCooldownRemaining = ECooldownDuration;
+            AttackStarted?.Invoke(attackIndex);
             return true;
         }
 
