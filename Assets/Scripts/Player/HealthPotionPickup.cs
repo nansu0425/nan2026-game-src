@@ -33,6 +33,7 @@ public sealed class HealthPotionPickup : MonoBehaviour
     bool CanPickUp =>
         !consumed &&
         nearbyInventory != null &&
+        !TempStageTrigger.HasLootInteractionPriority &&
         (flow == null || flow.State == GameState.Battle);
 
     void Awake()
