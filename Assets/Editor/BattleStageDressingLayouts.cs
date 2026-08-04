@@ -38,12 +38,6 @@ public static class BattleStageDressingLayouts
     const float WoodRailingLength = 2.02f;
 
     /// <summary>
-    /// <c>SM_WickerFence</c> 한 장의 길이. 돌 울타리와 달리 <b>pivot 이 가운데</b>이고 높이가
-    /// 2.21m 라, 엄폐물(1.2m 기준)을 덮을 때는 Y 를 0.62 로 눌러 쓴다.
-    /// </summary>
-    const float WickerFenceLength = 2.71f;
-
-    /// <summary>
     /// 맵 안쪽 칸막이가 지면 위로 내놓는 높이. <c>Cover</c> 박스 높이와 <b>같아야</b>
     /// 콜라이더와 보이는 것이 어긋나지 않는다.
     /// </summary>
@@ -73,7 +67,13 @@ public static class BattleStageDressingLayouts
         // 노출됐던 원인이 정확히 "변마다 손으로 적었고 두 개를 안 적었다"였다.
         AddPerimeter(plan, layout);
         AddInteriorBlockers(plan, layout);
-        AddRampartApron(plan, layout);
+
+        // 성벽 아래 띠는 <b>안팎에서 재료가 갈린다.</b> 스테이지 2 는 성벽 <b>안</b>이라
+        // 들판의 바위·잡초가 놓일 자리가 없다(<see cref="CourtyardApronProps"/>).
+        AddRampartApron(
+            plan, layout,
+            layout.Index == 2 ? CourtyardApronProps : ApronProps,
+            layout.Index == 2 ? CourtyardApronKerb : ApronKerb);
 
         // 바닥 클러터 — <b>Stage 1 흙바닥에만.</b> 반복 타일을 프롭 스캐터로 가린다(PoE 2 와
         // 원본 씬의 공통 기법). <b>둘레까지 다 채운 뒤</b> 부르는 것이 요점이다 — 그래야
@@ -169,7 +169,7 @@ public static class BattleStageDressingLayouts
                     break;
 
                 case BattleStageLayouts.WallKind.KeepWall:
-                    AddKeepWallRun(plan, $"KeepWall_{i:00}", a, b, wall, $"Wall_{i:00}");
+                    AddKeepWallRun(plan, $"KeepWall_{i:00}", a, b, $"Wall_{i:00}");
                     break;
 
                 default:
@@ -422,7 +422,15 @@ public static class BattleStageDressingLayouts
     /// <b>성벽에 붙은 것은 높고 안쪽으로 갈수록 낮아지는 쐐기</b>가 저절로 만들어지는데,
     /// 실제 성벽 아래가 정확히 그렇게 생겼다.</para>
     /// </summary>
-    static void AddRampartApron(DressingPlan plan, BattleStageLayouts.Layout layout)
+    /// <param name="props">
+    /// 띠를 채울 것들. 스테이지마다 다른 이유는 <b>같은 성벽 아래라도 안팎이 다르기</b>
+    /// 때문이다 — 성 밖(스테이지 1)에는 바위와 잡초가 있고, 안뜰(스테이지 2)에는 없다.
+    /// </param>
+    /// <param name="kerb">막히는 선에 끊기지 않게 까는 것들. 같은 이유로 갈린다.</param>
+    static void AddRampartApron(
+        DressingPlan plan, BattleStageLayouts.Layout layout,
+        (string Prefab, float Height, float Radius, float Scale)[] props,
+        (string Prefab, float Scale)[] kerb)
     {
         // <b>자기 변의 성벽만 피하는 것으로는 부족하다.</b> 아래의 반지름 상한은 이 변의
         // 벽면까지 남은 거리만 보는데, 모서리 근처의 물건은 <b>이웃 변의 성벽</b>에 박힌다
@@ -454,13 +462,6 @@ public static class BattleStageDressingLayouts
             //    때문이다(실측). 그래서 흩뿌리기와 별도로, 경계선 바로 바깥에 낮은 잔해를
             //    <b>끊기지 않게</b> 깐다. 깊이 0.25m 자리의 높이 상한이 1.67m 라
             //    (k·(1.0+0.25)) 아래 목록은 전부 여유 있게 들어간다.
-            string[] kerb =
-            {
-                "SM_Rock9", "SM_TimbersS", "SM_WoodenBoxClosed",
-                "SM_Rock9", "SM_PileOfWoodS1", "SM_crate",
-            };
-            float[] kerbScale = { 0.4f, 1f, 1f, 0.25f, 1f, 1f };
-
             int kerbCount = Mathf.Max(2, Mathf.RoundToInt(length / KerbSpacing));
             for (int k = 0; k < kerbCount; k++)
             {
@@ -478,10 +479,10 @@ public static class BattleStageDressingLayouts
 
                 plan.Props.Add(new PropPlacement(
                     $"{prefix}_Kerb_{k:00}",
-                    kerb[kind],
+                    kerb[kind].Prefab,
                     new Vector3(spot.x, 0f, spot.y),
                     turn * 360f,
-                    Vector3.one * kerbScale[kind]));
+                    Vector3.one * kerb[kind].Scale));
             }
 
             // ② 그 뒤로 성벽까지의 띠 — 깊이에 따라 상한이 커지므로 쐐기가 된다.
@@ -506,7 +507,8 @@ public static class BattleStageDressingLayouts
                     // 성벽 안쪽 면까지 남은 거리. 이보다 굵은 것을 놓으면 <b>벽에 파묻힌다</b>.
                     float radiusLimit = offset - depth;
 
-                    (string prefab, float scale) = PickApronProp(limit, radiusLimit, pick);
+                    (string prefab, float scale) =
+                        PickApronProp(props, limit, radiusLimit, pick);
                     if (prefab == null)
                         continue;
 
@@ -623,6 +625,66 @@ public static class BattleStageDressingLayouts
     };
 
     /// <summary>
+    /// 성 <b>안</b>의 성벽 아래 띠(스테이지 2). <see cref="ApronProps"/> 와 <b>같은 자리에
+    /// 다른 재료</b>다 — 규칙(높이·반지름 두 상한)은 그대로이고 목록만 갈린다.
+    ///
+    /// <para><b>바위(<c>SM_Rock9</c>)와 잡초를 뺀 것이 이 표의 전부다.</b> 성벽 <b>바깥</b>
+    /// 들판에서는 그 둘이 "여기는 자연"을 말하지만, 포장된 안뜰에서는 <b>안뜰이 아니게
+    /// 만든다</b> — 성벽 안쪽에 들판의 바위가 굴러다닐 이유가 없다. 대신 그 부피를
+    /// <b>무너진 석재</b>가 맡는다: 버팀 기둥 · 석주 · 돌기둥 · 계단 · 뜯긴 문틀.</para>
+    ///
+    /// <para><b>천막(<c>SM_Shelter</c>)·짐수레도 뺐다.</b> 그건 성을 치러 온 쪽이 밖에 친
+    /// 야영지의 어휘이고(스테이지 1 ⑥), 안뜰에서는 <see cref="BuildStage2"/> 가 <b>자리를
+    /// 골라 뒤엎어</b> 놓는다 — 흩뿌려 놓으면 성 안에 야영지가 생긴다.</para>
+    ///
+    /// <para><c>SM_Floor</c>(뜯긴 포석)를 넣지 않은 것은 뜻이 아니라 <b>pivot</b> 때문이다 —
+    /// 이 프리팹만 메시가 pivot 에서 대각으로 2.7m 떨어져 있어(실측 <c>cXZ(−1.96, 1.90)</c>)
+    /// 반지름 상한이 자리를 못 지킨다. 성벽에서 떨어진 판은 마당 안에서
+    /// <see cref="CourtyardWreckProps"/> 가 놓는다.</para>
+    /// </summary>
+    static readonly (string Prefab, float Height, float Radius, float Scale)[]
+        CourtyardApronProps =
+    {
+        ("SM_CastleWallSupport", 4.94f, 1.02f, 1f),
+        ("SM_CastleWallSupport3", 4.94f, 1.02f, 1f),
+        ("SM_StoneBridgeColumns", 3.87f, 2.30f, 1f),
+        ("SM_MedievalLanternBase", 2.72f, 0.20f, 1f),
+        ("SM_Platform1", 2.56f, 1.75f, 1f),
+        ("SM_DoorsFrame", 2.52f, 1.14f, 1f),
+        ("SM_StairsMiddle", 2.45f, 3.23f, 1f),
+        ("SM_GateFrame", 2.45f, 0.90f, 1f),
+        ("SM_DoorsA", 2.12f, 1.22f, 1f),
+        ("SM_StoneBridgeColumns", 1.94f, 1.15f, 0.5f),
+        ("SM_FenceStoneSingleS", 1.81f, 0.49f, 1f),
+        ("SM_BridgeCol", 1.48f, 0.78f, 1f),
+        ("SM_BarrelClosed", 1.19f, 0.70f, 1f),
+        ("SM_LinenBags", 1.08f, 0.43f, 1f),
+        ("SM_TimbersS", 0.95f, 1.96f, 1f),
+        ("SM_crate", 0.88f, 0.66f, 1f),
+        ("SM_BoxesWithFabricS1", 0.83f, 0.71f, 1f),
+        ("SM_WoodenBoxClosed", 0.55f, 0.53f, 1f),
+        ("SM_WoodenAngle_B", 0.24f, 1.72f, 1f),
+        ("SM_WoodenBars", 0.20f, 2.32f, 1f),
+    };
+
+    /// <summary>
+    /// 막히는 선의 잔해. 배열로 뽑아 둔 이유는 <see cref="ApronProps"/> 와 같다 —
+    /// <b>스테이지마다 재료가 갈리기 때문</b>이다.
+    /// </summary>
+    static readonly (string Prefab, float Scale)[] ApronKerb =
+    {
+        ("SM_Rock9", 0.4f), ("SM_TimbersS", 1f), ("SM_WoodenBoxClosed", 1f),
+        ("SM_Rock9", 0.25f), ("SM_PileOfWoodS1", 1f), ("SM_crate", 1f),
+    };
+
+    /// <summary>안뜰용 — 바위를 <b>무너진 담 조각·기둥 밑동</b>으로 바꾼 것이 전부다.</summary>
+    static readonly (string Prefab, float Scale)[] CourtyardApronKerb =
+    {
+        ("SM_FenceStoneSingleS", 0.62f), ("SM_TimbersS", 1f), ("SM_WoodenBoxClosed", 1f),
+        ("SM_BridgeCol", 0.7f), ("SM_FenceStoneSingleS", 0.45f), ("SM_crate", 1f),
+    };
+
+    /// <summary>
     /// 상한 아래인 것 <b>전부</b> 중에서 고른다.
     ///
     /// <para>처음에는 "상한 아래 상위 5개"에서 뽑았는데, 성벽에 붙은 행은 상한이 6.4m 라
@@ -638,17 +700,15 @@ public static class BattleStageDressingLayouts
     /// 깊은 자리에는 "높지만 가는 것"(돌기둥 · 등불)이 남는다.</para>
     /// </summary>
     static (string Prefab, float Scale) PickApronProp(
+        (string Prefab, float Height, float Radius, float Scale)[] props,
         float heightLimit, float radiusLimit, float pick)
     {
         // 두 상한을 모두 만족하는 것을 모은다. 높이 순서를 유지하므로 앞쪽이 큰 것이다.
         int count = 0;
-        for (int i = 0; i < ApronProps.Length; i++)
+        for (int i = 0; i < props.Length; i++)
         {
-            if (ApronProps[i].Height <= heightLimit &&
-                ApronProps[i].Radius <= radiusLimit)
-            {
+            if (props[i].Height <= heightLimit && props[i].Radius <= radiusLimit)
                 count++;
-            }
         }
 
         if (count == 0)
@@ -656,16 +716,13 @@ public static class BattleStageDressingLayouts
 
         int target = Mathf.Min(count - 1, Mathf.FloorToInt(pick * count));
         int seen = 0;
-        for (int i = 0; i < ApronProps.Length; i++)
+        for (int i = 0; i < props.Length; i++)
         {
-            if (ApronProps[i].Height > heightLimit ||
-                ApronProps[i].Radius > radiusLimit)
-            {
+            if (props[i].Height > heightLimit || props[i].Radius > radiusLimit)
                 continue;
-            }
 
             if (seen == target)
-                return (ApronProps[i].Prefab, ApronProps[i].Scale);
+                return (props[i].Prefab, props[i].Scale);
 
             seen++;
         }
@@ -700,14 +757,29 @@ public static class BattleStageDressingLayouts
     /// 눈과 손이 어긋나지 않아야 하기 때문. <b>실내 석벽만 이 값을 올려 쓴다</b>
     /// (<see cref="AddKeepWallRun"/> — 같은 조각을 두 단으로 쌓아 4m 벽을 만든다).
     /// </param>
+    /// <param name="ruin">
+    /// 이 담이 <b>얼마나 무너졌는가</b>(<see cref="BattleStageLayouts.Layout.WallRuin"/>).
+    /// 0 이면 예전 그대로 반듯하게 선다 — 그래서 스테이지 1·3 의 출력은 한 조각도 안 바뀐다.
+    ///
+    /// <para>0 이 아니면 조각마다 <b>넷</b>이 흔들린다: ① 일부가 <b>통째로 빠지고</b>
+    /// (무너져 내린 구간) ② 남은 것이 담 축에서 좌우로 밀리고 ③ 세로로 기울고
+    /// ④ 키가 제각각이 된다. 그리고 빠진 자리에는 <b>부러진 돌</b>을 눕혀 둔다.</para>
+    ///
+    /// <para><b>빠진 자리를 비워 두면 안 된다.</b> 막는 일은 여전히 <c>Cover</c> 박스가
+    /// 하므로, 담에 구멍이 뚫린 채로 두면 <b>지나갈 수 있어 보이는데 막힌다</b>가 된다 —
+    /// 이 프로젝트가 여러 번 밟은 함정이고(<see cref="AddGroundBand"/> 의 quincunx 주석 ·
+    /// <see cref="AddRampartApron"/> 의 kerb 주석) 답도 같다: <b>무너진 돌이 그 자리를
+    /// 메워야</b> 막힌 이유가 눈에 보인다.</para>
+    /// </param>
     static void AddLowWall(
         DressingPlan plan, string prefix, BattleStageLayouts.Cover cover,
-        float reveal = LowWallReveal)
+        float reveal = LowWallReveal, float ruin = 0f)
     {
         bool alongX = cover.Size.x >= cover.Size.y;
         float runLength = alongX ? cover.Size.x : cover.Size.y;
 
         Vector2 direction = alongX ? new Vector2(1f, 0f) : new Vector2(0f, 1f);
+        Vector2 across = new(direction.y, -direction.x);
 
         // 담류는 pivot 이 길이 방향 가운데이고 +Z 로 뻗는다(성벽과 축이 다르다).
         float yaw = Mathf.Atan2(direction.x, direction.y) * Mathf.Rad2Deg;
@@ -719,23 +791,145 @@ public static class BattleStageDressingLayouts
         float segment = runLength / count;
 
         Vector2 start = cover.Center - direction * (runLength * 0.5f);
+        bool ruined = ruin > 0.0001f;
 
         for (int i = 0; i < count; i++)
         {
             Vector2 point = start + direction * (segment * (i + 0.5f));
+
+            if (!ruined)
+            {
+                plan.Props.Add(new PropPlacement(
+                    $"{prefix}_{i:00}",
+                    "SM_FenceStoneSingleS",
+                    new Vector3(point.x, cover.Ground, point.y),
+                    yaw,
+                    new Vector3(
+                        1f,
+                        reveal / StonePostHeight,
+                        segment / (StonePostLength * StonePostOverlap))));
+                continue;
+            }
+
+            // ① 무너져 내린 구간 — <b>조각을 없애지 않고 밑동만 남긴다.</b>
+            //
+            //    처음에는 통째로 뺐는데, 그러면 담에 <b>사람 하나 지날 구멍</b>이 뚫린 것으로
+            //    보였다(렌더 확인). 막는 일은 여전히 <c>Cover</c> 박스가 하므로 그건
+            //    "지나갈 수 있어 보이는데 막힌다"가 된다 — 이 프로젝트가 여러 번 밟은 함정이다.
+            //    무릎 아래로 주저앉은 밑동에 무너진 돌이 쌓여 있으면 <b>무너졌지만 못 넘는다</b>
+            //    가 되어 눈과 손이 어긋나지 않는다.
+            //
+            //    <b>양 끝은 성하게 둔다.</b> 담이 끝에서 주저앉으면 이웃한 담·성벽과 만나는
+            //    이음매가 벌어져, 무너진 것이 아니라 <b>덜 그린 것</b>으로 보인다.
+            bool edge = i == 0 || i == count - 1;
+            bool collapsed = !edge &&
+                Deterministic(prefix + "gap", i, 0) < ruin * WallRuinGapShare;
+
+            if (collapsed)
+                AddWallCollapse(plan, $"{prefix}_{i:00}", point, across, cover.Ground, ruin, i);
+
+            // ②③④⑤ 남은 조각 — 밀리고, <b>축에서 돌아가고</b>, 기울고, 키가 다르다.
+            //     넷을 각각의 해시에서 뽑으므로 같은 조각이 언제나 같은 모습이다(규칙 18 ①).
+            //
+            //     <b>넷 중 축 회전(yaw)이 가장 크게 먹힌다.</b> 밀기·기울기·키만 흔들었을 때는
+            //     조각이 여전히 <b>한 직선 위에</b> 있어서 "높이가 들쭉날쭉한 담"으로 보였다
+            //     (렌더 확인). 조각이 서로 다른 각으로 돌아가야 이음매가 어긋나고, 그제서야
+            //     <b>밀려 무너진 담</b>이 된다 — 조각이 37.5% 겹쳐 있어(<see cref="StonePostOverlap"/>)
+            //     몇 도만 돌려도 그 겹침이 톱니로 벌어진다.
+            float slide = (Deterministic(prefix + "slide", i, 0) - 0.5f) * 2f * ruin *
+                WallRuinSlide;
+            float twist = (Deterministic(prefix + "twist", i, 0) - 0.5f) * 2f * ruin *
+                WallRuinTwist;
+            float lean = (Deterministic(prefix + "lean", i, 0) - 0.5f) * 2f * ruin *
+                WallRuinLean;
+            float shrink = collapsed
+                ? WallRuinStub + Deterministic(prefix + "stub", i, 0) * WallRuinStubSpread
+                : 1f - Deterministic(prefix + "drop", i, 0) * ruin * WallRuinDrop;
+
+            Vector2 spot = point + across * slide;
+
+            // 기울인 만큼 밑동 한쪽이 잠기므로 되돌린다 — 두께의 절반 × sin(기울기)다.
+            float lift = StonePostThickness * 0.5f * Mathf.Sin(lean * Mathf.Deg2Rad);
+
             plan.Props.Add(new PropPlacement(
                 $"{prefix}_{i:00}",
                 "SM_FenceStoneSingleS",
-                new Vector3(point.x, cover.Ground, point.y),
-                yaw,
+                new Vector3(spot.x, cover.Ground + Mathf.Abs(lift), spot.y),
+                new Vector3(0f, yaw + twist, lean),
                 new Vector3(
                     1f,
-                    reveal / StonePostHeight,
+                    reveal * shrink / StonePostHeight,
                     segment / (StonePostLength * StonePostOverlap))));
         }
 
         plan.HiddenGreybox.Add(cover.Name);
     }
+
+    /// <summary>
+    /// 담 한 조각이 빠진 자리 — <b>그 돌이 어디로 갔는지</b>를 놓는다. 같은 프리팹을
+    /// <c>roll 90°</c> 로 눕혀 담 앞뒤로 굴려 두므로, 서 있는 조각과 <b>같은 돌</b>인 것이
+    /// 한눈에 읽힌다(무너진 담을 <c>SM_Rock9</c> 가 아니라 이 돌기둥으로 표현하는 이유 —
+    /// <see cref="RubbleProps"/> 주석 ①).
+    /// </summary>
+    static void AddWallCollapse(
+        DressingPlan plan, string name, Vector2 point, Vector2 across, float ground,
+        float ruin, int seed)
+    {
+        int pieces = 2 + Mathf.FloorToInt(Deterministic(name + "heap", seed, 0) * 2.99f);
+
+        for (int p = 0; p < pieces; p++)
+        {
+            // 담 <b>양쪽</b>으로 흩는다 — 한쪽으로만 쏟아지면 누가 밀어 넘긴 것이 되고,
+            // 여기서 무너진 것은 <b>맞고 부서진 것</b>이라 양쪽에 흩어지는 편이 맞다.
+            float side = Deterministic(name + "side", p, 0) < 0.5f ? -1f : 1f;
+            float away = 0.3f + Deterministic(name + "away", p, 0) * 1.4f;
+            float slide = (Deterministic(name + "slip", p, 0) - 0.5f) * 2f;
+
+            Vector2 spot = point + across * (side * away) +
+                new Vector2(-across.y, across.x) * slide;
+
+            // 0.6~1.0 — <b>서 있는 조각과 같은 크기</b>여야 "저 담에서 나온 돌"로 읽힌다.
+            // 작게 놓으면 담과 무관한 자갈이 된다.
+            float scale = 0.6f + Deterministic(name + "size", p, 0) * 0.4f;
+
+            plan.Props.Add(new PropPlacement(
+                $"{name}_Fallen_{p}", "SM_FenceStoneSingleS",
+                // 눕히면 얇은 쪽(0.58m)이 위로 서므로 반두께 0.29 × 배율만큼 띄운다.
+                new Vector3(spot.x, ground + StonePostThickness * 0.5f * scale, spot.y),
+                new Vector3(
+                    (Deterministic(name + "pitch", p, 0) - 0.5f) * 20f * ruin,
+                    Deterministic(name + "yaw", p, 0) * 360f,
+                    90f + (Deterministic(name + "roll", p, 0) - 0.5f) * 24f * ruin),
+                Vector3.one * scale));
+        }
+    }
+
+    /// <summary>조각이 주저앉을 확률의 상한. <c>ruin</c> 1 에서 셋 중 하나다.</summary>
+    const float WallRuinGapShare = 0.34f;
+
+    /// <summary>주저앉은 조각이 남기는 밑동의 키(전체 대비). 무릎 아래다.</summary>
+    const float WallRuinStub = 0.18f;
+
+    /// <summary>밑동 키가 흔들리는 폭. 0.18~0.45 면 같은 자리에 두 번 나오지 않는다.</summary>
+    const float WallRuinStubSpread = 0.27f;
+
+    /// <summary>담 축에서 좌우로 밀리는 폭(m, <c>ruin</c> 1 기준). 담 두께(2.5m) 절반 안이다.</summary>
+    const float WallRuinSlide = 0.7f;
+
+    /// <summary>
+    /// 담 축에서 <b>돌아가는</b> 각(도, <c>ruin</c> 1 기준). <c>ruin</c> 0.55 에서 ±9.6° 다.
+    /// 이보다 크게 주면 조각이 담을 가로질러 서서 <b>담이 아니라 널브러진 판</b>이 된다.
+    /// </summary>
+    const float WallRuinTwist = 17.5f;
+
+    /// <summary>세로로 기우는 각(도, <c>ruin</c> 1 기준). 넘어간 것이 아니라 <b>기운</b> 것이다.</summary>
+    const float WallRuinLean = 16f;
+
+    /// <summary>키가 줄어드는 비율의 상한. 0.7 이면 <c>ruin</c> 0.55 에서 0.62~1.0 배로 갈린다.</summary>
+    const float WallRuinDrop = 0.7f;
+
+    /// <summary><c>SM_FenceStoneSingleS</c> 의 두께(실측 0.58m). 눕히면 이것이 높이가 된다.</summary>
+    const float StonePostThickness = 0.58f;
 
     // ---- 성 안쪽 둘레 — 실내 석벽 --------------------------------------------
 
@@ -743,15 +937,11 @@ public static class BattleStageDressingLayouts
     /// 경계 폴리곤의 한 변을 <b>성 내부의 방 벽</b>으로 덮는다
     /// (<see cref="BattleStageLayouts.WallKind.KeepWall"/>).
     ///
-    /// <para><b>한 변이 두 얼굴을 갖는 유일한 종류다.</b> 카메라 반대쪽(북·서) 변에는
-    /// 4.07m 벽 패널을 이어 붙여 <b>방의 배경</b>을 만들고, 카메라 쪽(남·동) 변에는 1.2m
-    /// 돌기둥 턱만 놓아 <b>막는 선</b>만 보이게 한다. 어느 쪽인지는 데이터가 아니라
-    /// <see cref="BattleStageLayouts.KeepWallReveal"/> 이 변의 방향에서 이미 정해 두었고,
-    /// 여기서는 그 높이를 읽어 갈라 놓기만 한다.</para>
-    ///
-    /// <para><b>두 얼굴이 같은 돌이다.</b> 높은 쪽은 <see cref="AddLowWall"/> 의 돌기둥을
-    /// <see cref="KeepWallTiers"/> 단으로 쌓아 세우고, 낮은 쪽은 그 한 단만 놓는다.
-    /// 어휘가 하나뿐이라 같은 방에서 벽·턱·석관이 <b>전부 같은 재질</b>로 읽힌다.</para>
+    /// <para><b>44 변이 전부 같은 얼굴이다.</b> <see cref="AddLowWall"/> 의 돌기둥을
+    /// <see cref="KeepWallTiers"/> 단으로 쌓아 4.07m 벽을 세운다 — 어휘가 하나뿐이라 같은
+    /// 방에서 벽·턱·석관이 <b>전부 같은 재질</b>로 읽힌다. (예전에는 카메라 쪽 변만 그
+    /// 한 단만 놓아 1.2m 턱으로 두었는데, 그 갈림은 <see cref="BattleStageLayouts.Keep"/>
+    /// 에서 없앴다.)</para>
     ///
     /// <para><b>MedCastle 의 실내 벽 패널(<c>SM_Wall1VerVBars*</c>)을 쓰지 않는다 — 세워 보고
     /// 버렸다.</b> 치수는 딱 맞았지만(4.12×4.08m) 그 벽은 석벽이 아니라 <b>하프팀버</b>다 —
@@ -769,8 +959,7 @@ public static class BattleStageDressingLayouts
     /// 들어가야 한다.
     /// </param>
     static void AddKeepWallRun(
-        DressingPlan plan, string prefix, Vector2 a, Vector2 b,
-        BattleStageLayouts.Wall wall, string greyboxName)
+        DressingPlan plan, string prefix, Vector2 a, Vector2 b, string greyboxName)
     {
         // 축 정렬 변이므로 한 축의 길이는 0 이다. 0 인 쪽을 두께로 채워야
         // <see cref="AddLowWall"/> 의 <c>alongX</c> 판정이 긴 축을 고른다.
@@ -779,12 +968,6 @@ public static class BattleStageDressingLayouts
             Mathf.Max(Mathf.Abs(span.x), 0.5f),
             Mathf.Max(Mathf.Abs(span.y), 0.5f));
         Vector2 mid = (a + b) * 0.5f;
-
-        if (wall.Height < BattleStageLayouts.KeepWallHeight - 0.01f)
-        {
-            AddLowWall(plan, prefix, new BattleStageLayouts.Cover(greyboxName, mid, size));
-            return;
-        }
 
         float tier = BattleStageLayouts.KeepWallHeight / KeepWallTiers;
         for (int i = 0; i < KeepWallTiers; i++)
@@ -862,6 +1045,16 @@ public static class BattleStageDressingLayouts
                     AddRubble(plan, "Rubble_" + suffix, cover, heart);
                     continue;
 
+                case BattleStageLayouts.CoverKind.Debris:
+                    // 잔해와 <b>같은 기계에 석재 표</b>를 끼우되, <b>흔드는 폭은 크게 키운다.</b>
+                    // 성 밖 잔해 띠는 숲 담에서 밀도를 물려받은 것이라 0.45 로 고르게 깔리는데,
+                    // 함락된 안뜰에서는 그 고름이 곧 <b>치워 놓은 것</b>으로 보였다(사용자 지적 —
+                    // 담 앞 잔해가 줄을 맞춰 늘어서 있었다). 1.0 은 이웃 칸을 넘나드는 값이고,
+                    // 넘나들어 뭉치고 비는 것이 여기서는 <b>목적</b>이다.
+                    AddRubble(plan, "Debris_" + suffix, cover, heart, CourtyardRubbleProps,
+                        DebrisScatter, DebrisEdgeDrop);
+                    continue;
+
                 case BattleStageLayouts.CoverKind.Tomb:
                     // 석관은 <b>낮은 담과 같은 돌기둥</b>을 짧게 끊은 것이다 — 어휘가 늘지
                     // 않으므로 같은 방에 담과 관이 함께 서도 재질이 어긋나지 않는다.
@@ -876,7 +1069,7 @@ public static class BattleStageDressingLayouts
             float shortSide = Mathf.Max(0.01f, Mathf.Min(cover.Size.x, cover.Size.y));
 
             if (longSide / shortSide >= WallAspect)
-                AddLowWall(plan, "LowWall_" + suffix, cover);
+                AddLowWall(plan, "LowWall_" + suffix, cover, LowWallReveal, layout.WallRuin);
             else
                 AddCoverPile(plan, "Pile_" + suffix, cover);
         }
@@ -970,12 +1163,31 @@ public static class BattleStageDressingLayouts
     /// 읽힌다. 기울기는 표가 <b>조각마다</b> 갖는다(<see cref="RubbleProps"/>) —
     /// 그 이유는 그 표의 주석에 있다.</para>
     /// </summary>
+    /// <param name="props">
+    /// 깔 것들. 비우면 <see cref="RubbleProps"/>(성 밖 어휘) — 성 <b>안</b>의 잔해는
+    /// <see cref="CourtyardRubbleProps"/> 를 넘긴다
+    /// (<see cref="BattleStageLayouts.CoverKind.Debris"/>).
+    /// </param>
+    /// <param name="scatter">
+    /// 격자에서 흔드는 폭(간격 대비). <b>0.45 가 기본인 이유</b>는 그 위로 가면 이웃 칸을
+    /// 넘나들어 뭉치는 자리와 비는 자리가 생기고, 그러면 <b>막히는 선</b>이 끊겨 보이기
+    /// 때문이다.
+    ///
+    /// <para><b>안뜰 잔해는 일부러 그 선을 넘긴다.</b> 거기서 뭉치고 비는 것은 결함이 아니라
+    /// <b>목적</b>이다 — 0.45 로 깔았더니 담 앞에 잔해가 <b>줄을 맞춰 늘어서</b> 폐허가 아니라
+    /// 치워 놓은 것으로 보였다(사용자 지적). 막는 일은 <c>Cover</c> 박스가 하므로 선이
+    /// 끊겨 보이는 대가는 여기서만 치를 수 있다.</para>
+    /// </param>
+    /// <param name="edgeDrop">
+    /// 막히는 선의 조각을 <b>이 비율만큼 빼먹는다</b>. 자리를 흔드는 것만으로는 개수가
+    /// 그대로라 <b>간격만 들쭉날쭉한 줄</b>이 되는데, 군데군데 빠져야 줄이 아니라 무더기가 된다.
+    /// </param>
     static void AddRubble(
-        DressingPlan plan, string prefix, BattleStageLayouts.Cover cover, Vector2 heart)
+        DressingPlan plan, string prefix, BattleStageLayouts.Cover cover, Vector2 heart,
+        (string Prefab, float Scale, float Tilt, float Lift)[] props = null,
+        float scatter = 0.45f, float edgeDrop = 0f)
     {
-        // scatter 0.45 — 격자에서 간격의 ±45% 까지 흔든다. 0.5 를 넘기면 이웃 칸을 넘나들어
-        // 뭉치는 자리와 비는 자리가 생기고, 그러면 <b>막히는 선</b>이 끊겨 보인다.
-        AddGroundBand(plan, prefix, cover, heart, RubbleProps, 0.45f);
+        AddGroundBand(plan, prefix, cover, heart, props ?? RubbleProps, scatter, edgeDrop);
     }
 
     /// <summary>
@@ -1006,7 +1218,8 @@ public static class BattleStageDressingLayouts
     /// </param>
     static void AddGroundBand(
         DressingPlan plan, string prefix, BattleStageLayouts.Cover cover, Vector2 heart,
-        (string Prefab, float Scale, float Tilt, float Lift)[] props, float scatter = 0f)
+        (string Prefab, float Scale, float Tilt, float Lift)[] props, float scatter = 0f,
+        float edgeDrop = 0f)
     {
         // 종류 순환의 시작 위상 — 엄폐물마다 다르다(이름에서 뽑으므로 결정적).
         int phase = scatter <= 0.0001f
@@ -1030,6 +1243,10 @@ public static class BattleStageDressingLayouts
         int edgeCount = Mathf.Max(2, Mathf.RoundToInt(runLength / ThicketEdgeSpacing));
         for (int i = 0; i < edgeCount; i++)
         {
+            // 군데군데 빼먹는다 — 자리만 흔들면 <b>간격이 다른 줄</b>이 될 뿐이다.
+            if (edgeDrop > 0.0001f && Deterministic(prefix + "edgeDrop", i, 0) < edgeDrop)
+                continue;
+
             var kind = props[(i + phase) % props.Length];
             float step = runLength / edgeCount;
             Vector2 spot =
@@ -1135,6 +1352,15 @@ public static class BattleStageDressingLayouts
 
         return index;
     }
+
+    /// <summary>
+    /// 안뜰 잔해(<see cref="BattleStageLayouts.CoverKind.Debris"/>)를 흔드는 폭.
+    /// <b>0.5 를 넘기는 유일한 자리다</b> — 이유는 <see cref="AddRubble"/> 의 인자 주석에 있다.
+    /// </summary>
+    const float DebrisScatter = 1f;
+
+    /// <summary>안뜰 잔해에서 막히는 선을 빼먹는 비율. 셋 중 하나쯤 빈다.</summary>
+    const float DebrisEdgeDrop = 0.32f;
 
     /// <summary>막히는 선의 간격. 촘촘해야 <b>줄</b>로 읽힌다(kerb 와 같은 이유).</summary>
     const float ThicketEdgeSpacing = 0.9f;
@@ -1275,6 +1501,58 @@ public static class BattleStageDressingLayouts
         ("SM_BridgeCol", 0.7f, 14f, 0.08f),
         ("SM_WoodenBar", 0.35f, 0f, 0f),
         ("SM_LinenBags", 0.9f, 14f, 0.09f),
+    };
+
+    /// <summary>
+    /// 성 <b>안</b>의 잔해 어휘(<see cref="BattleStageLayouts.CoverKind.Debris"/>).
+    /// <see cref="RubbleProps"/> 와 <b>같은 기계에 다른 재료</b>다 — 배치는
+    /// <see cref="AddGroundBand"/> 가 똑같이 하고 목록만 갈린다.
+    ///
+    /// <para><b>절반이 석재다</b>(열여덟 중 아홉). 성 밖 표가 널판·격자·삭은 들보로 부피를
+    /// 만드는 자리를, 여기서는 <b>부러진 담 조각</b>(<c>SM_FenceStoneSingleS</c>) ·
+    /// <b>기둥 밑동</b>(<c>SM_BridgeCol</c>) · <b>석주 토막</b>(<c>SM_StoneBridgeColumns</c>) ·
+    /// <b>뜯긴 포석</b>(<c>SM_Floor</c>)이 채운다. 안뜰의 담이 바로 그 돌기둥으로 서 있으므로
+    /// (<see cref="AddLowWall"/>), 그것이 부러져 누워 있으면 <b>무너진 담</b>으로 곧장 읽힌다 —
+    /// 성 밖 표가 같은 이유로 <c>SM_Rock9</c> 를 버리고 이 돌기둥을 택했던 것과 같은 판단이다.</para>
+    ///
+    /// <para><b>잡초가 없다.</b> 성 밖 폐허에서는 초록이 "버려진 지 오래"를 더하지만
+    /// (<see cref="RubbleProps"/> 주석), 포장된 안뜰에서는 <b>포장을 지운다</b> —
+    /// 시간을 말하는 몫은 쓰러진 채 남은 석재가 대신 진다.</para>
+    ///
+    /// <para><b>물자 다섯을 남긴 이유는 성 밖 표와 같다</b> — 성이 털렸으면 물자는 쏟아져
+    /// 있어야 맞다. 전부 기울여 놓이고 석재와 섞이므로 "잘 굴러가는 창고"로는 안 읽힌다.</para>
+    ///
+    /// <para>배율은 전부 <b>1.2m 이하</b>가 되게 미리 곱해 두었다(담 조각 1.81×0.62 = 1.12 ·
+    /// 기둥 밑동 1.48×0.70 = 1.04 · 석주 3.87×0.28 = 1.08 · 통 1.19×0.95 = 1.13 ·
+    /// 자루 1.08×0.9 = 0.97 · 궤짝 0.88). <c>Cover</c> 박스 높이를 넘으면 눈에 보이는 것과
+    /// 막히는 높이가 어긋난다.</para>
+    ///
+    /// <para><b><c>SM_Floor</c> 는 쓰지 않는다 — 세워 놓고 보니 석재가 아니었다.</b> 이름과
+    /// 달리 <b>붉은 나무 널마루</b>이고(렌더 확인 — 안뜰 한복판에 4×4m 짜리 <b>나무 덱</b>이
+    /// 깔렸다), 3.9m 나 되어 한 장이 화면을 먹는다. 스테이지 1 이 이 프리팹을 성문 앞에서
+    /// 쓰는 것은 거기가 <b>목조 구조물이 부서진 자리</b>여서다 — 포장된 안뜰에는 해당이 없다.</para>
+    /// </summary>
+    static readonly (string Prefab, float Scale, float Tilt, float Lift)[]
+        CourtyardRubbleProps =
+    {
+        ("SM_FenceStoneSingleS", 0.62f, 38f, 0.10f),
+        ("SM_WoodFromWall", 1.3f, 0f, 0f),
+        ("SM_BridgeCol", 0.7f, 14f, 0.08f),
+        ("SM_BarrelClosed", 0.95f, 14f, 0.08f),
+        ("SM_StoneBridgeColumns", 0.28f, 12f, 0.10f),
+        ("SM_WoodenBars", 0.55f, 0f, 0f),
+        ("SM_FenceStoneSingleS", 0.45f, 42f, 0.08f),
+        ("SM_crate", 1f, 12f, 0.10f),
+        ("SM_BridgeCol", 0.4f, 20f, 0.06f),
+        ("SM_FenceStoneSingleS", 0.62f, 30f, 0.08f),
+        ("SM_LinenBags", 0.9f, 14f, 0.09f),
+        ("SM_BridgeCol", 0.55f, 16f, 0.08f),
+        ("SM_WoodenBar", 0.35f, 0f, 0f),
+        ("SM_BoxesWithFabricS1", 1f, 12f, 0.10f),
+        ("SM_StoneBridgeColumns", 0.22f, 0f, 0f),
+        ("SM_WoodenBoxClosed", 1.1f, 14f, 0.07f),
+        ("SM_FenceStoneSingleS", 0.38f, 42f, 0.07f),
+        ("SM_TimbersS", 0.75f, 12f, 0.18f),
     };
 
     /// <summary>
@@ -2310,11 +2588,53 @@ public static class BattleStageDressingLayouts
     /// 같은 프리팹·같은 각</b>이라 "방금 저 문으로 들어왔다"가 읽히고, 북벽의 내성 문은
     /// 다음 스테이지의 입구다. 사이의 프롭은 전부 그 사이를 잇는 동선 위에 놓는다 —
     /// 마당 안(들어갈 수 없는 곳)의 프롭은 <b>넘겨다보이는 풍경</b>이지 길잡이가 아니다.</para>
+    ///
+    /// <para><b>이 안뜰은 함락됐다 — 그리고 예전에는 그게 안 보였다.</b> 적이 서 있는 이유가
+    /// "성이 넘어갔다"인데, 프롭이 41개(담·성벽 조각을 뺀 수)뿐이라 화면에는 <b>잘 관리된 빈
+    /// 안뜰</b>이 있었다(렌더 확인 — 우물 광장에 우물 하나와 통 하나가 전부였다). 스테이지 1
+    /// 이 성 <b>밖</b>에서 이미 "여기서 싸움이 있었다"를 말하고 있으므로, 한 겹 안으로 들어와
+    /// 오히려 깨끗해지면 <b>이야기가 뒤로 간다.</b></para>
+    ///
+    /// <para><b>같은 사건을 말하되 재료가 갈린다.</b> 스테이지 1 의 어휘 — 방책 · 목책 ·
+    /// 통나무 · 바위 · 잡초 — 는 전부 성 <b>밖</b>의 것이라 여기 그대로 옮기면 안뜰이
+    /// <b>바깥에서 실어 온 물건 창고</b>가 된다. 그래서 여기는 <b>무너진 석재</b>가 말한다:
+    /// 부러진 석주 · 기둥 밑동 · 뜯긴 포석 · 무너진 담 조각 · 버팀 기둥. 그 사이에 창고에서
+    /// 쏟아진 물자가 섞이고, <b>바위·나무·풀은 한 개도 없다</b>(예전 <c>Rock_StoreYard</c> ·
+    /// <c>Rock_StableYard</c> 는 그래서 걷어냈다 — 성벽 안쪽에 들판의 바위가 굴러다닐 이유가
+    /// 없다).</para>
+    ///
+    /// <para><b>채우는 일은 마당 둘이 거의 다 한다.</b> 갈 수 없는 두 마당이 맵 면적의 2/3
+    /// (2400m²)인데 프롭이 13개였다 — 여기가 가장 큰 지렛대다. 손으로 놓는 것은 <b>자리를
+    /// 정해야 뜻이 사는 것</b>(쓰러진 석상 · 무너진 아케이드 · 끊긴 계단 · 기중기)뿐이고,
+    /// 나머지는 <see cref="AddCourtyardWreck"/> 가 자리마다 높이 상한을 재며 흩는다.</para>
+    ///
+    /// <para><b>동선은 <c>Cover</c> 가 좁힌다.</b> 다리가 18m 라 마당을 아무리 채워도 걷는
+    /// 자리가 빈 광장이었는데, 드레싱에는 콜라이더가 없으므로 프롭을 흩어서는 좁힐 수 없다
+    /// (막힌 것처럼 보이는데 통과한다). 그 일은 <c>Cover_WestWallDebris</c> ·
+    /// <c>Cover_EastWallDebris</c>(<see cref="BattleStageLayouts.CoverKind.Debris"/>)가 한다.</para>
     /// </summary>
     static DressingPlan BuildStage2(
         BattleStageLayouts.Layout layout, List<Corridor> bodies)
     {
         DressingPlan plan = new();
+
+        // ⓪ <b>플레이어가 갈 수 있는 자리</b> — 마당에 놓는 것의 높이 상한을 재는 기준이다
+        //    (<see cref="MaxPropHeight"/>). 스테이지 1 의 <c>reachable</c> 과 같은 몫이고,
+        //    여기서는 다리 셋이라 목록이 짧다.
+        //
+        //    <b>일부러 넓게 잡는다 — 잔해 띠가 좁힌 몫을 빼지 않는다.</b> 이 목록이 넓을수록
+        //    상한이 <b>빡빡하게</b> 나오므로 안전한 쪽으로 틀리고, 덕분에 띠(Cover)를 옮겨도
+        //    이 숫자를 따라 고칠 필요가 없다.
+        //
+        //    가장자리는 플레이어 <b>중심</b>이 설 수 있는 자리다 — 경계벽에서
+        //    <see cref="BattleStageLayouts.PlayerMinCenterDistance"/>(1.0m), 담에서는 담 면
+        //    바깥 0.5m.
+        Rect[] reachable =
+        {
+            Rect.MinMaxRect(-31f, -37f, -14.5f, 6.5f),   // 서쪽 다리 (성문 → 우물 광장)
+            Rect.MinMaxRect(-31f, -6.5f, 31f, 6.5f),     // 가운데 띠 (서 → 동)
+            Rect.MinMaxRect(14.5f, -6.5f, 31f, 35f),     // 동쪽 다리 (→ 내성 문)
+        };
 
         // ① 성벽은 AddPerimeter 가 여덟 변 전부에 두른다 — 남쪽·동쪽처럼 카메라 쪽인 변은
         //    뒤로 물러나 서고, 물러난 만큼의 띠를 AddRampartApron 이 채운다.
@@ -2333,10 +2653,24 @@ public static class BattleStageDressingLayouts
         //      선다. 실제 성의 gatehouse 가 그 모양이고, 물러난 띠는 AddRampartApron 이 채운다.
         plan.Props.Add(new PropPlacement(
             "Gate_Main", "SM_Gate", new Vector3(-20f, 0f, -38f), 90f));
+
+        //      ---- <b>한 장은 비뚤고 한 장은 안뜰 바닥에 떨어져 있다</b> ----
+        //
+        //      스테이지 1 성문에서 한 판단을 그대로 잇는다: 이 성은 <b>이미 넘어갔는데</b>
+        //      깃발 두 장이 좌우 대칭으로 반듯하게 걸려 있으면 그 색이 <b>아직 지키고 있는
+        //      쪽</b>의 색으로 읽힌다. 문 안팎에 널린 잔해와 정면으로 어긋난다.
+        //
+        //      서쪽은 걸린 채 비뚤어지고(roll 14°), 동쪽 것은 <b>문 안쪽 바닥에</b> 떨어져
+        //      있다 — 플레이어가 이 맵에서 <b>가장 먼저 보는 바닥</b>이 거기다. pitch −90° 면
+        //      천이 지면에 깔리고 두께 0.13m 만 남으므로 y=0.07 이 밑면을 지면에 얹는다.
+        //      자리는 서쪽 다리 가장자리(x −26.5)라 걷는 선에서 비껴 있고, 잔해 띠는 z ≥ −29
+        //      부터라 여기서는 아직 시작하지 않는다.
         plan.Props.Add(new PropPlacement(
-            "Gate_BannerWest", "SM_Banner4", new Vector3(-26f, 3.8f, -39.5f), 180f));
+            "Gate_BannerWest", "SM_Banner4", new Vector3(-26f, 3.8f, -39.5f),
+            new Vector3(0f, 180f, 14f), Vector3.one));
         plan.Props.Add(new PropPlacement(
-            "Gate_BannerEast", "SM_Banner4", new Vector3(-14f, 3.8f, -39.5f), 180f));
+            "Gate_BannerFallen", "SM_Banner4", new Vector3(-26.5f, 0.07f, -34.5f),
+            new Vector3(-90f, 22f, 0f), Vector3.one));
 
         // ② 배경 — 본성. <b>성벽 뒤라 Terrain 을 벗어나도 된다.</b> 성벽(5.9m)이 밑동을
         //    가리므로 지면이 없다는 것이 드러나지 않는다.
@@ -2354,51 +2688,228 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement(
             "Tower_West", "SM_CastleSqareTower_RoundTerace", new Vector3(-44f, 0f, -6f)));
 
+        //    <b>서쪽 배경이 탑 하나로 비었다</b> — 마구간 마당(북서)을 채우고 나니 그 너머
+        //    성벽 위가 허전했다. <c>SM_MainTowerAngle</c>(15.9×14.0m)은 이 팩에서 유일한
+        //    <b>덩어리 건물</b>이라 탑과 실루엣이 갈린다. 마당 <b>안</b>에는 못 넣는다 —
+        //    폭이 15.9m 라 어디에 놓아도 마구간 칸막이(<c>Cover_StablePen*</c>)를 삼킨다.
+        //    x −46 은 서쪽 성벽 몸통(−36.18~−32) 바깥이고 밑동 x −53.9 도 Terrain(−73) 안이다.
+        plan.Props.Add(new PropPlacement(
+            "Keep_Annex", "SM_MainTowerAngle", new Vector3(-46f, 0f, 24f), 15f));
+
         // ③ <b>내성 문 — 이 스테이지의 출구.</b> 포탈(22,32)의 북쪽 4m, 북벽 면에 선다.
         //    북쪽은 카메라 반대편이므로 9.2m 짜리를 그대로 써도 플레이어를 가리지 않는다 —
         //    출구를 크게 세울 수 있는 유일한 변이고, 동선의 종점을 여기로 잡은 이유다.
         //    다음 스테이지(본성 내부)는 이 문 안쪽에서 시작한다.
         plan.Props.Add(new PropPlacement(
             "Gate_Keep", "SM_Gate", new Vector3(22f, 0f, 36f), 90f));
+        //    내성 문 배너도 한 장을 비뚤린다(성문과 같은 이유). 여기는 <b>둘 다 걸어 둔다</b> —
+        //    다음 스테이지의 입구라 "저기가 목적지"를 색으로 말하는 일이 아직 남아 있고,
+        //    한 장이 기울어 있는 것만으로 "지키던 쪽은 여기까지 밀렸다"가 읽힌다.
         plan.Props.Add(new PropPlacement(
             "Gate_KeepBannerWest", "SM_Banner4", new Vector3(16f, 3.8f, 35f)));
         plan.Props.Add(new PropPlacement(
-            "Gate_KeepBannerEast", "SM_Banner4", new Vector3(28f, 3.8f, 35f)));
+            "Gate_KeepBannerEast", "SM_Banner4", new Vector3(28f, 3.8f, 35f),
+            new Vector3(0f, 0f, -13f), Vector3.one));
 
         // ④ 우물 광장 — 가운데 띠의 이름값이다. 동선이 여기서 북에서 동으로 꺾이므로
         //    <b>꺾이는 자리에 눈에 띄는 단품</b>을 둬 "여기서 돈다"를 말한다. 우물은 2.67m
         //    라 5m 밖이면 가리지 않는다.
+        //
+        //    <b>물통을 엎었다.</b> 우물은 안뜰이 아직 안뜰이던 시절의 물건이므로 그대로
+        //    서 있는 것이 맞지만, 그 곁의 통까지 반듯하면 "여기는 아무 일 없었다"가 된다.
         plan.Props.Add(new PropPlacement(
             "Well_Center", "SM_Well1", new Vector3(-2f, 0f, 3.5f), 25f));
         plan.Props.Add(new PropPlacement(
-            "Well_Bucket", "SM_BarrelClosed", new Vector3(0.4f, 0f, 2.4f)));
+            "Well_Bucket", "SM_BarrelClosed", new Vector3(0.4f, 0.45f, 2.4f),
+            new Vector3(0f, 30f, 68f), Vector3.one));
 
         // ⑤ 마구간 마당(북서) — <b>담 안이라 들어갈 수 없다.</b> 그래서 여기 프롭은 길잡이가
         //    아니라 넘겨다보이는 풍경이고, 북·서쪽이라 카메라 반대편이므로 <b>높이 제한이
-        //    없다</b>(천막 3.5m 도 안전). 46×29m 가 빈 땅으로 보이지 않게 채우는 것이 일이다.
-        AddFenceRun(plan, "Stable_Rail", new Vector2(-28f, 14f), new Vector2(-28f, 30f),
-            0f, "SM_WickerFence", WickerFenceLength, null, true, 0.62f);
-        plan.Props.Add(new PropPlacement("Stable_Wagon", "SM_haywagon",
-            new Vector3(-24f, 0f, 18f), 200f));
-        plan.Props.Add(new PropPlacement("Stable_Hay", "SM_PileOfWoodS1",
-            new Vector3(4f, 0f, 26f), 40f));
-        plan.Props.Add(new PropPlacement("Stable_Shelter", "SM_Shelter",
-            new Vector3(-10f, 0f, 20f), -25f));
-        plan.Props.Add(new PropPlacement("Stable_Shelter2", "SM_Shelter",
-            new Vector3(-26f, 0f, 26f), 160f));
+        //    아예 없다</b>(<see cref="MaxPropHeight"/> 의 광선이 갈 수 있는 자리를 못 만난다).
+        //    이 맵에서 <b>가장 큰 것을 세울 수 있는 유일한 땅</b>이라, 여기 주인공을 몰아 둔다.
+        //
+        //    아래 다섯은 <b>자리를 정해야 뜻이 사는 것</b>들이다 — 나머지 바닥은 ⑨ 의
+        //    <see cref="AddCourtyardWreck"/> 가 채운다.
 
-        // ⑥ 창고 마당(남동) — 마구간 마당과 달리 <b>카메라 쪽</b>이다. 담 북쪽 면에서 5m
-        //    안쪽은 띠를 걷는 플레이어에게 허용 높이가 4.7m 밖에 안 되므로, 키 큰 것은
-        //    마당 깊숙이 넣고 가장자리에는 상자·자루만 둔다.
+        //    <b>쓰러진 석상</b> — 이 맵에서 "점령당했다"를 가장 크게 말하는 한 조각이다
+        //    (스테이지 1 의 <c>GateYard_StatueFallen</c> 과 같은 몫). 바닥의 잔해는
+        //    <b>싸움이 있었다</b>까지만 말하고, 성이 세워 둔 것이 쓰러져 있을 때 비로소
+        //    <b>넘어갔다</b>가 읽힌다.
+        //
+        //    <b>자리는 우물 광장에서 북으로 넘겨다보이는 첫 줄</b>이다 — 가운데 띠를 걷는
+        //    플레이어의 화면은 북으로 16.5m 까지 담으므로(<c>CameraGroundReach</c>) z 15 는
+        //    한복판에 들어온다. roll 88° 로 눕히고 yaw 90° 로 몸통을 +Z 로 보내는 것,
+        //    y=1.07 로 대좌 몫을 되돌리는 것은 전부 스테이지 1 에서 <b>세워 놓고 재서</b>
+        //    얻은 값 그대로다(대좌가 몸통보다 넓어 bounds 가운데가 회전축이 아니다).
+        plan.Props.Add(new PropPlacement("Stable_StatueFallen", "SM_Statue7",
+            new Vector3(-7f, 1.07f, 15f), new Vector3(0f, 90f, 88f), Vector3.one));
+
+        //    <b>무너진 아케이드</b> — 안뜰을 두르던 회랑이다. <c>SM_ArchedGate2/3</c> 는 이 팩
+        //    에서 <b>넓은 면을 석재로 채우는 유일한 실내 어휘</b>고(성벽은 총안이 있어 실외다),
+        //    스테이지 1·3 이 안 쓰므로 이 맵의 얼굴이 된다. 21k tris 라 맵당 둘까지만 쓴다.
+        //    pivot 이 메시 밖이라(실측 <c>cXZ(2.57, −1.62)</c>) 몸통은 여기서 북동으로
+        //    2~3m 밀린 자리에 선다 — 마구간 칸막이(x −3.25~−0.75)를 피해 잡은 값이다.
+        //
+        //    <b>기울이지 않는다.</b> pivot 이 메시 밖이면 기울기와 y 보정이 한 쌍으로 안
+        //    맞는다 — 메시가 pivot 한쪽에만 있어서, 기울이면 <b>전체가 뜨거나 전체가 잠긴다</b>
+        //    (한쪽 모서리만 묻히는 보통의 경우와 다르다). 아케이드는 <b>혼자 서 있는 것</b>
+        //    만으로 이미 폐허다 — 둘러싸던 건물이 없기 때문이다.
+        plan.Props.Add(new PropPlacement("Stable_Arcade", "SM_ArchedGate3",
+            new Vector3(2f, 0f, 20f), 15f));
+
+        //    <b>성벽으로 오르는 계단</b> — 끊겨 있다. 수비대가 성벽 위로 오르내리던 자리라
+        //    "여기가 방어선이었다"를 구조로 말하고, 6.81m 라 북쪽 성벽(5.85m)과 키가 맞는다.
+        //    z 31.5 는 북벽 몸통(36~40.18) 앞 0.75m 다.
+        plan.Props.Add(new PropPlacement("Stable_Stair", "SM_StairsForHouse_Roof",
+            new Vector3(-13f, 0f, 31.5f), 180f));
+
+        //    <b>기중기 기둥</b> — 성벽을 고치던 장비다. 스테이지 1 이 "벽을 부순 것"으로 쓴
+        //    것과 뜻이 뒤집힌다: 여기서는 <b>고치다 만 것</b>이라 함락이 갑작스러웠음을 말한다.
+        //    y 를 3.92 올리는 이유는 스테이지 1 과 같다 — 이 프리팹만 pivot 이 기둥 한가운데다
+        //    (bounds min y = −4.04).
+        plan.Props.Add(new PropPlacement("Stable_Crane", "SM_CraneColumn",
+            new Vector3(-22f, 3.92f, 17f), new Vector3(14f, 300f, 0f), Vector3.one));
+
+        //    <b>뒤엎힌 짐수레</b> — 자리는 예전 그대로 두고 기울기만 줬다. 여기는 갈 수 없는
+        //    마당이므로 <b>무너진 자리와 서 있던 자리가 같은 것이 오히려 맞다</b>(무너진 것은
+        //    그 자리에 있던 것이다 — 스테이지 1 ⑦-b 와 같은 판단). 반폭 0.97m 를 55° 눕히면
+        //    0.79m 가 땅에 묻히므로 그만큼 올린다.
+        plan.Props.Add(new PropPlacement("Stable_Wagon", "SM_haywagon",
+            new Vector3(-24f, 0.79f, 18f), new Vector3(0f, 200f, 55f), Vector3.one));
+
+        //    <b>천막 둘과 위커 울타리는 걷어냈다.</b> <c>SM_Shelter</c> 는 성을 치러 온 쪽이
+        //    성 <b>밖</b>에 친 야영지의 어휘이고(스테이지 1 ⑥), <c>SM_WickerFence</c> 는 나뭇가지를
+        //    엮은 농가 울타리다 — 둘 다 석조 안뜰에서는 <b>바깥에서 실어 온 물건</b>이 된다.
+        //    그 자리는 위 넷과 ⑨ 의 석재 잔해가 대신 채운다(위커 8장을 뺀 것만으로 12만 tris 가
+        //    빠져, 새로 까는 잔해의 예산이 여기서 나온다).
+
+        // ⑥ 창고 마당(남동) — 마구간 마당과 달리 <b>카메라 쪽</b>이다. 서쪽 담 바로 뒤는
+        //    허용 높이가 3.6m 뿐이고 북쪽 담 뒤도 5~7m 라, <b>키 큰 것은 마당 깊숙이</b>
+        //    넣어야 한다. ⑨ 의 흩뿌리기는 그 상한을 자리마다 재므로 저절로 지키지만,
+        //    아래 손으로 놓는 것들은 <b>여기 적은 수가 곧 검산</b>이다.
         AddCrateCluster(plan, "Store_Crates", new Vector3(8f, 0f, -20f), 5, 3f);
+
+        //    <b>무너진 아케이드</b>(둘째이자 마지막). 마당 한복판이라 상한이 25m 다.
+        //    기울이지 않는 이유는 <c>Stable_Arcade</c> 와 같다(pivot 이 메시 밖이다).
+        plan.Props.Add(new PropPlacement("Store_Arcade", "SM_ArchedGate2",
+            new Vector3(9f, 0f, -22f), 105f));
+
+        //    <b>기중기 기둥</b>(7.42m) — 상한은 <c>1.28 × 17.0 = 21.7m</c> 다(z −8 까지 12m).
+        plan.Props.Add(new PropPlacement("Store_Crane", "SM_CraneColumn",
+            new Vector3(24f, 3.92f, -20f), new Vector3(16f, 40f, 0f), Vector3.one));
+
+        //    <b>성벽으로 오르는 계단</b>(6.81m) — 동쪽 성벽 앞. 마당 남동 구석이라 북서로
+        //    16m 를 가도 갈 수 있는 자리가 없어 <b>상한이 없다</b>. yaw 90° 로 눕히면 폭이
+        //    x 로 7.5m 가 되어 x 24.25~31.75 를 차지하는데, 동쪽 성벽 안쪽 면이 34.13m 라
+        //    2.4m 여유가 남는다.
+        plan.Props.Add(new PropPlacement("Store_Stair", "SM_StairsForHouse_Roof",
+            new Vector3(28f, 0f, -30f), 90f));
+
+        //    <b>뜯긴 성문짝</b> — 담에 비스듬히 기대 있다. 3.22m 이고 자리의 상한이 7.2m 다.
+        //    반폭 0.99m 를 22° 기울이면 0.37m 가 묻히므로 그만큼 올린다.
+        plan.Props.Add(new PropPlacement("Store_GateLeaf", "SM_CastleGate_B",
+            new Vector3(-9f, 0.37f, -12f), new Vector3(0f, 15f, 22f), Vector3.one));
+
+        //    <b>떨어진 성의 문장</b> — 벽에 걸려 있던 것이 바닥에 있다. 배너를 눕힌 것과
+        //    같은 말을 <b>석재로</b> 한 번 더 하는 자리다.
+        //
+        //    <b>눕히는 축이 배너와 다르다.</b> 배너(<c>SM_Banner4</c>)는 얇은 쪽이 Z 라
+        //    pitch −90° 로 눕지만, 이 판은 얇은 쪽이 <b>X</b> 다(실측 0.17×4.06×2.24) —
+        //    그래서 <b>roll 90°</b> 로 눕혀야 두께 0.17m 가 위로 선다. pitch 로 눕히면 폭
+        //    2.24m 가 세로가 되어 <b>모로 선 판</b>이 된다. pivot 이 판의 세로 한가운데라
+        //    (실측 min y = −2.00) 눕힌 뒤 y=0.09 가 밑면을 지면에 얹는다.
+        plan.Props.Add(new PropPlacement("Store_EmblemFallen", "SM_Emblem",
+            new Vector3(-4f, 0.09f, -16f), new Vector3(0f, 35f, 90f), Vector3.one));
+
+        //    <b>창고 서쪽 벽이 무너지고 버팀 기둥만 남았다</b> — 시작점에서 성문을 나와
+        //    북으로 걷는 내내 <b>화면 오른쪽에 서 있는 줄</b>이다. 흩뿌리기로는 이 리듬이
+        //    안 나온다(무게대로 뽑으면 자리마다 다른 것이 선다) — 같은 것이 같은 간격으로
+        //    서야 <b>벽이 있었다</b>가 읽히기 때문이다. 스테이지 1 이 협곡·길에서
+        //    <c>Ravine_Support*</c>·<c>Breach_Support*</c> 로 같은 말을 하는 것과 같은 수법이고,
+        //    거기처럼 <b>4종을 섞어</b> 복제 티를 지운다.
+        //
+        //    x=−8 은 담 안쪽 면(−11.5)에서 3.5m 다. 북서 광선이 서쪽 다리(x ≤ −13)에 닿기까지
+        //    5m 를 가므로 상한이 <c>1.28 × 5/0.707 = 9.05m</c> — 4.94m 짜리에 여유가 두 배다.
+        plan.Props.Add(new PropPlacement("Store_Buttress_0", "SM_CastleWallSupport",
+            new Vector3(-8f, 0f, -33f), 12f));
+        plan.Props.Add(new PropPlacement("Store_Buttress_1", "SM_CastleWallSupport3",
+            new Vector3(-8f, 0f, -28f), -25f));
+        plan.Props.Add(new PropPlacement("Store_Buttress_2", "SM_CastleWallSupport2",
+            new Vector3(-8f, 0f, -23f), 40f));
+        plan.Props.Add(new PropPlacement("Store_Buttress_3", "SM_CastleWallSupport4",
+            new Vector3(-8f, 0f, -18f), -8f));
+
+        //    성문 안쪽 마당이 어두워 <b>채워도 안 보였다</b>(렌더 확인). 화로 하나가
+        //    시작 화면 오른쪽 절반을 밝힌다 — 기존 <c>Brazier_06</c>(8, −30)은 너무 동쪽이다.
+        plan.Props.Add(new PropPlacement("Brazier_10", "SM_bowlwfire",
+            new Vector3(-6f, 0f, -26f)));
+        plan.Props.Add(new PropPlacement("Brazier_11", "SM_bowlwfire",
+            new Vector3(-14f, 0f, 12f)));
+
+        //    예전 물자 셋 — 자리는 그대로 두고 <b>엎는다</b>(짐수레 반폭 0.97 × sin75 = 0.94).
+        //    각재는 긴 축이 Z(3.85m)라 pitch 9° 만으로 1.93 × sin9 = 0.30m 가 잠긴다.
         plan.Props.Add(new PropPlacement("Store_Timbers", "SM_TimbersS",
-            new Vector3(-6f, 0f, -30f), 15f));
+            new Vector3(-6f, 0.3f, -30f), new Vector3(9f, 15f, 12f), Vector3.one));
         plan.Props.Add(new PropPlacement("Store_Bags", "SM_LinenBags",
-            new Vector3(22f, 0f, -16f), -40f));
+            new Vector3(22f, 0.09f, -16f), new Vector3(0f, -40f, 16f), Vector3.one));
         plan.Props.Add(new PropPlacement("Store_Wagon", "SM_haywagon",
-            new Vector3(24f, 0f, -28f), 20f));
+            new Vector3(24f, 0.94f, -28f), new Vector3(0f, 20f, 75f), Vector3.one));
 
         // ⑦ 동선 위의 덩어리(Cover_*Block)는 AddCoverPile 이 채운다(3×3·4×4 덩어리 판정).
+        //    다리 가장자리는 <c>Cover_*WallDebris</c> 두 장이 좁히고, 그 겉모습은
+        //    <see cref="CourtyardRubbleProps"/> 가 깐다.
+
+        // ⑦-b <b>걷는 자리에 눕는 것만 흩는다.</b> 세 다리 위에도 "여기서 싸웠다"가 있어야
+        //      하는데, 드레싱에는 콜라이더가 없으므로 <b>부피 있는 것은 놓을 수 없다</b> —
+        //      플레이어가 걸어서 통과하면 그 순간 프롭이 거짓말이 된다. 그래서 스테이지 1 의
+        //      성문 차선과 같은 규칙을 쓴다: <b>납작한 것만</b>(0.13~0.23m).
+        //
+        //      자리는 적 배치 지점 · 포탈 · 시작점에서 <b>3m 이상</b> 띄웠다 — 프롭은
+        //      콜라이더가 없어 검증기가 잡지 못하므로 손으로 검산한다.
+        //      Zone1(−25~−21, −20.5~−15.5) · Zone2(−9.5~−4.5, −2~2) ·
+        //      Zone3(16~21, −1~3.5) · Zone4(22~26, 23.5~28.5) · 포탈(22, 34.61).
+        //
+        //      <b>부피 몫은 <c>SM_FenceStoneSingleS</c> 를 눕혀서 낸다.</b> roll 90° 로 뉘면
+        //      얇은 쪽(0.58m)이 위로 서서 <b>0.4~0.6m 짜리 담돌</b>이 되는데, 걸어서 지나가도
+        //      어색하지 않은 유일한 높이대이면서 <b>석재</b>다. 나머지는 부서진 문·수레의
+        //      목재 부재(0.13~0.24m)로, 스테이지 1 성문 차선이 쓰는 것과 같다.
+        (string Prefab, float X, float Z, float Yaw, float Roll, float Lift, float Scale)[]
+            laneWreck =
+        {
+            // 성문 안 — 들어서자마자 밟는 바닥. 첫 화면이라 <b>가장 촘촘하다.</b>
+            ("SM_FenceStoneSingleS", -21f, -35f, 25f, 90f, 0.29f, 1f),
+            ("SM_FenceStoneSingleS", -24.5f, -33f, 110f, 90f, 0.20f, 0.7f),
+            ("SM_WoodenBars", -16f, -27f, 40f, 0f, 0.06f, 0.6f),
+            ("SM_WoodFromWall", -20f, -24f, 110f, 0f, 0.05f, 1.3f),
+            ("SM_FenceStoneSingleS", -22.5f, -28.5f, 65f, 88f, 0.29f, 1f),
+            ("SM_WoodenAngle_B", -26f, -30.5f, 20f, 0f, 0.01f, 0.8f),
+            // 서쪽 다리 — 무리와 무리 사이
+            ("SM_WoodenAngle_B", -18f, -12f, 55f, 0f, 0.01f, 0.8f),
+            ("SM_FenceStoneSingleS", -24f, -4f, 70f, 90f, 0.29f, 1f),
+            // 우물 광장 — 여기가 이 맵의 한복판이다
+            ("SM_WoodenBars", -13f, 1f, 15f, 0f, 0.06f, 0.6f),
+            ("SM_FenceStoneSingleS", 0f, -3f, 35f, 88f, 0.29f, 1f),
+            ("SM_WoodFromWall", 1f, 4.5f, 80f, 0f, 0.05f, 1.3f),
+            // 가운데 띠 동진 구간
+            ("SM_WoodenAngle_B", 9f, -4f, 20f, 0f, 0.01f, 0.8f),
+            ("SM_FenceStoneSingleS", 12f, 2f, 60f, 90f, 0.29f, 1f),
+            ("SM_WoodenBars", 25f, -3f, 95f, 0f, 0.06f, 0.6f),
+            // 동쪽 다리 — 내성 문까지
+            ("SM_WoodFromWall", 18f, 9f, 45f, 0f, 0.05f, 1.3f),
+            ("SM_FenceStoneSingleS", 26f, 17f, 15f, 92f, 0.29f, 1f),
+            ("SM_WoodenAngle_B", 17f, 20f, 130f, 0f, 0.01f, 0.8f),
+            ("SM_WoodenBars", 27f, 31f, 30f, 0f, 0.06f, 0.6f),
+            ("SM_FenceStoneSingleS", 17f, 29f, 50f, 90f, 0.29f, 1f),
+        };
+
+        for (int i = 0; i < laneWreck.Length; i++)
+        {
+            (string prefab, float x, float z, float yaw, float roll, float lift, float scale) =
+                laneWreck[i];
+            plan.Props.Add(new PropPlacement(
+                $"LaneWreck_{i:00}", prefab, new Vector3(x, lift * scale, z),
+                new Vector3(0f, yaw, roll), Vector3.one * scale));
+        }
 
         // ⑧ 등불 — <b>동선의 마디마다 하나씩</b>이다(스테이지 1 과 같은 규칙). 성문 안쪽 ·
         //    서쪽 마당 · 우물 광장 · 띠 동단 · 동쪽 마당, 그리고 내성 문 좌우를 문설주처럼
@@ -2456,9 +2967,68 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("WallTorch_06", "SM_CastleTorch1",
             new Vector3(-29.7f, 2.6f, -22f), 90f));
 
-        // ⑨ 자연물 — 성 안이라 <b>거의 없다.</b> 담 안 마당 구석에 깨진 돌만 둔다.
-        AddRockCluster(plan, "Rock_StoreYard", new Vector3(28f, 0f, -32f), 2, bodies);
-        AddRockCluster(plan, "Rock_StableYard", new Vector3(-28f, 0f, 33f), 2, bodies);
+        // ⑨ <b>마당 바닥 — 이 맵에서 가장 큰 몫이다.</b>
+        //
+        //    갈 수 없는 마당 둘이 2400m²(맵 면적의 2/3)인데, 위 ⑤·⑥ 이 손으로 놓은 것은
+        //    열 몇 개뿐이다. 나머지는 여기서 흩는다 — 자리마다 높이 상한을 재므로
+        //    (<see cref="AddCourtyardWreck"/>) <b>동선에 가까울수록 낮아지는 쐐기</b>가
+        //    저절로 생기고, 그래서 담 너머가 가득 차 있는데도 아무도 안 가린다.
+        //
+        //    <b>맨 마지막에 부른다.</b> 위에서 놓은 것을 전부 알아야 겹치지 않는다 —
+        //    스테이지 1 이 <see cref="AddGroundLitter"/> 를 둘레까지 다 채운 뒤 부르는 것과
+        //    같은 이유다.
+        //
+        //    ---- <b>밀도를 두 단으로 나눈다</b> ----
+        //
+        //    카메라는 플레이어에게서 서·북으로 16.5m, 동·남으로 12.2m 까지의 지면만 담는다
+        //    (<c>CameraGroundReach</c>). 그래서 마당 중 <b>실제로 화면에 드는 것은 동선을
+        //    마주보는 두 변의 띠</b>뿐이다 — 창고 마당은 서쪽·북쪽, 마구간 마당은 남쪽·동쪽의
+        //    ㄱ자다. 그 띠는 2.2m 격자로 촘촘히 채우고, 그 너머는 4.0m 로 성기게 둬
+        //    <b>실루엣만</b> 남긴다. 비우지 않는 이유는 창 비율이나 카메라가 바뀌면 드러나기
+        //    때문이고, 촘촘히 채우지 않는 이유는 <b>안 보이는 곳의 tris 는 순손실</b>이라서다.
+        //    ---- <b>담 바로 뒤 한 줄이 먼저다</b> ----
+        //
+        //    첫 판에서 마당을 다 채우고도 동선에서는 여전히 빈 땅으로 보였다(렌더 확인).
+        //    원인은 <b>밀도가 아니라 높이</b>였다 — 담이 1.2m 인데 그 뒤에 깔린 것이 1m 안팎
+        //    이라, 걸으면서 보는 화면에는 <b>담 윗선 위로 아무것도 올라오지 않았다.</b>
+        //
+        //    가림 상한은 담 뒤 2m 만 들어가도 3.6m 로 열린다(<see cref="MaxPropHeight"/>).
+        //    그 여유를 실제로 쓰려면 무게대로 뽑으면 안 되므로, 담에 붙은 줄에만
+        //    <c>minHeight</c> 를 걸어 <b>서 있는 것</b>이 뽑히게 한다. 마구간 마당은 상한이
+        //    아예 없으므로 더 높게 요구한다.
+        //    <b>흔드는 폭은 칸 반쪽에 가깝게 준다</b>(2.4 칸에 ±1.15). 0.7 로 두면 격자가
+        //    그대로 비쳐 <b>줄 맞춰 세운 것</b>으로 보였다 — 겹침은 <c>TooCrowded</c> 가 막으므로
+        //    크게 흔들수록 자리가 유기적으로 흩어진다. 아래 마당 흩뿌리기도 같은 값이다.
+        AddCourtyardWreck(plan, "StoreFrontRow",
+            Rect.MinMaxRect(-11f, -15f, 31f, -10f), 2.4f, 1.15f, layout, bodies, reachable, 1.4f);
+        //    서쪽 줄만 <b>2.2m 를 요구한다</b> — 그 담 너머가 <b>시작 화면의 오른쪽 절반</b>
+        //    이라 이 맵의 첫인상을 혼자 진다. 상한이 3.6~9.0m 라 여유가 있다.
+        AddCourtyardWreck(plan, "StoreFrontRowWest",
+            Rect.MinMaxRect(-11f, -37f, -6f, -15f), 2.4f, 1.15f, layout, bodies, reachable, 2.2f);
+        AddCourtyardWreck(plan, "StableFrontRow",
+            Rect.MinMaxRect(-31f, 10f, 11f, 15f), 2.4f, 1.15f, layout, bodies, reachable, 2.4f);
+        AddCourtyardWreck(plan, "StableFrontRowEast",
+            Rect.MinMaxRect(6f, 15f, 11f, 35f), 2.4f, 1.15f, layout, bodies, reachable, 2.4f);
+
+        //    ---- 그 뒤를 메운다 ----
+        AddCourtyardWreck(plan, "StoreWreckWest",
+            Rect.MinMaxRect(-11f, -37f, -2f, -10f), 2.2f, 1.05f, layout, bodies, reachable);
+        AddCourtyardWreck(plan, "StoreWreckNorth",
+            Rect.MinMaxRect(-2f, -21f, 31f, -10f), 2.2f, 1.05f, layout, bodies, reachable);
+        AddCourtyardWreck(plan, "StoreWreckDeep",
+            Rect.MinMaxRect(-2f, -37f, 31f, -21f), 4f, 1.9f, layout, bodies, reachable);
+
+        AddCourtyardWreck(plan, "StableWreckSouth",
+            Rect.MinMaxRect(-31f, 10f, 11f, 22f), 2.2f, 1.05f, layout, bodies, reachable);
+        AddCourtyardWreck(plan, "StableWreckEast",
+            Rect.MinMaxRect(-2f, 22f, 11f, 35f), 2.2f, 1.05f, layout, bodies, reachable);
+        AddCourtyardWreck(plan, "StableWreckDeep",
+            Rect.MinMaxRect(-31f, 22f, -2f, 35f), 4f, 1.9f, layout, bodies, reachable);
+
+        // <b>바위 무리 둘(<c>Rock_StoreYard</c>·<c>Rock_StableYard</c>)은 걷어냈다.</b>
+        // <c>SM_Rock9</c> 는 스테이지 1 둘레 능선의 메시다 — 성벽 <b>안</b>에 같은 것을 두면
+        // 무너진 석축이 아니라 <b>들판의 바위</b>로 읽힌다(스테이지 1 이 잔해 표에서 이 메시를
+        // 버린 것과 같은 이유). 그 부피는 이제 부러진 석주·기둥 밑동이 맡는다.
 
         return plan;
     }
@@ -2489,8 +3059,8 @@ public static class BattleStageDressingLayouts
     {
         DressingPlan plan = new();
 
-        // ① 벽은 AddPerimeter 가 44 변 전부에 두른다 — 북·서 22 변에 4.07m 실내 석벽,
-        //    카메라 쪽 22 변에 1.2m 돌기둥 턱(AddKeepWallRun).
+        // ① 벽은 AddPerimeter 가 44 변 전부에 두른다 — 어느 변이든 같은 4.07m 실내 석벽
+        //    (AddKeepWallRun 이 돌기둥을 두 단으로 쌓는다).
 
         // ② <b>성문 — 스테이지 2 의 출구가 여기 있다.</b> 같은 프리팹·같은 yaw(90°)·같은
         //    배너 두 장이라 실루엣이 그때와 같고, 플레이어는 그 문을 등지고 북을 본다.
@@ -2619,8 +3189,9 @@ public static class BattleStageDressingLayouts
     }
 
     /// <summary>
-    /// 벽 횃불을 한 벽면에 등간격으로 붙인다. <b>북·서 벽 전용이다</b> — 남·동 벽은
-    /// <see cref="BattleStageLayouts.WallKind.KeepWall"/> 이 1.2m 로 낮추므로 붙일 벽면이 없다.
+    /// 벽 횃불을 한 벽면에 등간격으로 붙인다. <b>북·서 벽 전용이다</b> — 남·동 벽도 같은
+    /// 4.07m 로 서지만(<see cref="BattleStageLayouts.WallKind.KeepWall"/>) 그 안쪽 면은
+    /// <b>카메라를 등지고</b> 있어, 거기 붙인 횃불은 화면에 나오지 않는다.
     /// </summary>
     /// <param name="northWall">
     /// 북벽인가(아니면 서벽). 벽면의 축과 yaw 가 여기서 갈린다 — 북벽은 <c>z</c> 가 고정이고
@@ -3646,6 +4217,413 @@ public static class BattleStageDressingLayouts
     /// <summary>가중 추첨용 — 풀·잡초를 3배로 펼쳐 초록이 지배하게 한다.</summary>
     static readonly int[] UndergrowthWeightedIndex =
     { 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 5, 6 };
+
+    // ---- 함락된 안뜰 — 갈 수 없는 마당 채우기 ---------------------------------
+
+    /// <summary>
+    /// 이 자리에 놓을 수 있는 <b>가장 높은 것</b>(m). <see cref="MaxTreeScale"/> 와 <b>같은
+    /// 광선</b>을 쓰되 배율이 아니라 높이를 돌려준다 — 숲은 한 종류(참나무)라 "배율 상한"이
+    /// 성립했지만, 마당에 놓는 것은 0.2m 널판부터 5m 버팀 기둥까지 섞여 있어 <b>공통 척도가
+    /// 높이뿐</b>이다.
+    ///
+    /// <para>원리는 그대로다: 무엇이 플레이어를 덮으려면 <b>플레이어의 남동쪽</b>에 있어야
+    /// 하므로, 이 점에서 <b>북서로 걸어 나가</b> 갈 수 있는 첫 자리까지의 거리 <c>d</c> 를
+    /// 재면 절대 아무도 못 가리는 높이가 <c>1.28 · d</c> 다.</para>
+    ///
+    /// <para><b>사각형을 <see cref="WreckRayMargin"/> 만큼 부풀려 본다.</b> 광선은 점이지만
+    /// 놓는 것은 폭이 1~3m 라, 딱 붙여 재면 <b>비스듬히 스치는 시선</b>을 놓친다.
+    /// <see cref="MaxTreeScale"/> 이 캐노피 몫을 <c>TreeOcclusionMass</c> 로 더해 같은 여유를
+    /// 사는 것과 같은 보정이고, 여기서는 물건이 제각각이라 광선 쪽을 부풀리는 편이 맞다.</para>
+    ///
+    /// <para>닿는 자리가 <see cref="WreckRayReach"/> 안에 없으면 <b>상한이 없다</b> — 마구간
+    /// 마당(북서)이 통째로 그렇다. 거기는 아무리 높아도 플레이어의 북서라 못 가린다.</para>
+    /// </summary>
+    static float MaxPropHeight(Vector2 point, Rect[] reachable)
+    {
+        Vector2 step = new Vector2(-0.70711f, 0.70711f) * WreckRayStep;
+        Vector2 probe = point;
+
+        for (float travelled = 0f; travelled <= WreckRayReach; travelled += WreckRayStep)
+        {
+            foreach (Rect rect in reachable)
+            {
+                if (probe.x >= rect.xMin - WreckRayMargin &&
+                    probe.x <= rect.xMax + WreckRayMargin &&
+                    probe.y >= rect.yMin - WreckRayMargin &&
+                    probe.y <= rect.yMax + WreckRayMargin)
+                {
+                    return travelled * BattleStageLayouts.OcclusionSlope;
+                }
+            }
+
+            probe += step;
+        }
+
+        return float.MaxValue;
+    }
+
+    const float WreckRayStep = 0.5f;
+
+    /// <summary>이보다 멀리까지 갈 자리가 없으면 상한이 없는 것으로 본다(16m = 20.5m 한도).</summary>
+    const float WreckRayReach = 16f;
+
+    /// <summary>광선이 사각형을 얼마나 넉넉하게 보는가 — 놓는 물건의 반폭 몫이다.</summary>
+    const float WreckRayMargin = 1.5f;
+
+    /// <summary>
+    /// 마당 잔해 한 종류. <see cref="ApronProps"/> 가 (높이·반지름) 두 상한으로 고르는 것과
+    /// 달리 여기는 <b>가중 추첨 뒤 높이로 거른다</b> — 마당은 상한이 대부분 넉넉하고
+    /// (북서 마당은 아예 없다), 그래서 <b>무엇이 흔한가</b>가 상한보다 그림을 더 좌우한다.
+    /// </summary>
+    readonly struct WreckProp
+    {
+        public WreckProp(
+            string prefab, float height, float radius, float scale,
+            float tilt, float lift, int weight, float roll = 0f)
+        {
+            Prefab = prefab;
+            Height = height;
+            Radius = radius;
+            Scale = scale;
+            Tilt = tilt;
+            Lift = lift;
+            Weight = weight;
+            Roll = roll;
+        }
+
+        public string Prefab { get; }
+
+        /// <summary>
+        /// <see cref="Roll"/> 까지 적용한 뒤의 <b>실제 높이</b>. 가림 상한과 비교하는 값이므로
+        /// 눕혀 놓는 것은 <b>눕힌 높이</b>를 적는다(선 높이를 적으면 눕는 조각이 상한에
+        /// 걸려 낮은 자리에서 통째로 사라진다).
+        /// </summary>
+        public float Height { get; }
+
+        /// <summary>밑동이 차지하는 반지름. 이웃과의 최소 거리를 이걸로 잡는다.</summary>
+        public float Radius { get; }
+
+        public float Scale { get; }
+
+        /// <summary>흔드는 폭(±). <b>0 이 아니면 <see cref="Lift"/> 와 한 쌍</b>이다.</summary>
+        public float Tilt { get; }
+
+        /// <summary>기울인 만큼 아래 모서리가 묻히는 것을 되돌리는 y 보정.</summary>
+        public float Lift { get; }
+
+        public int Weight { get; }
+
+        /// <summary>
+        /// <b>고정</b> roll(도). <see cref="Tilt"/> 가 <b>해시로 흔드는 것</b>인 데 반해 이것은
+        /// 목록이 못 박는 자세다 — 90° 면 그 조각은 <b>언제나 누워 있다.</b>
+        ///
+        /// <para>둘을 나눈 이유: 눕히는 것을 <c>Tilt</c> 로 시키면 ±90° 사이에서 흔들려
+        /// <b>절반은 서 버린다</b>. 부러져 누운 돌기둥은 자세가 뜻의 일부라 흔들리면 안 된다.</para>
+        /// </summary>
+        public float Roll { get; }
+    }
+
+    /// <summary>
+    /// <b>함락된 안뜰의 어휘</b>(스테이지 2). 성벽 안에서 무너진 것이라 부재가 전부 돌이고,
+    /// 그 사이에 창고에서 쏟아진 물자가 섞인다.
+    ///
+    /// <para><b>스테이지 1 의 팔레트를 그대로 쓰지 않는다.</b> 저쪽은 성 <b>밖</b>이라
+    /// 방책(<c>SM_DefenseFenceTallMossS</c>) · 목책 · 통나무 · 바위 · 잡초가 어울리지만,
+    /// 여기는 포장된 안뜰이라 그것들이 전부 <b>바깥에서 실어 온 물건</b>이 된다. 대신
+    /// 이 팩에서 스테이지 1 이 <b>쓰지 않는 석재</b>를 앞세운다 — 석주(<c>SM_StoneBridgeColumns</c>) ·
+    /// 기둥 밑동(<c>SM_BridgeCol</c>) · 계단(<c>SM_StairsMiddle</c>) · 돌 대좌(<c>SM_Platform1</c>) ·
+    /// 뜯긴 문(<c>SM_MedievalDoor2</c>).</para>
+    ///
+    /// <para><b>거의 전부 기울어 있다.</b> 이 마당들은 "정리된 창고"가 아니라 <b>방어 전투가
+    /// 끝난 자리</b>이므로, 똑바로 선 물건이 많으면 아무 일도 없었던 것이 된다. 기울기는
+    /// <see cref="RubbleProps"/> 와 같은 규칙을 따른다 — <b>부피 있는 것만</b> 기울이고
+    /// (납작한 것은 이미 "떨어진 것"이다) 기울인 것에는 <see cref="WreckProp.Lift"/> 를 함께
+    /// 적어 잠긴 만큼을 되돌린다.</para>
+    ///
+    /// <para><b>무게가 그림을 정한다.</b> 담 조각·기둥 밑동·통·궤짝처럼 <b>낮고 흔한 것</b>이
+    /// 바탕을 깔고, 버팀 기둥·석주처럼 <b>높고 드문 것</b>이 그 위로 솟는다. 높은 것을 흔하게
+    /// 두면 마당이 <b>기둥 숲</b>이 되어 무너진 것으로 안 읽힌다.</para>
+    ///
+    /// <para><c>SM_Floor</c> 의 <c>Radius</c> 가 유독 큰 것은 <b>pivot 이 메시 밖에 있어서</b>다
+    /// (실측 <c>cXZ(−1.96, 1.90)</c> — pivot 에서 대각으로 2.7m 떨어져 있다). 반지름을 실제
+    /// 도달 거리로 적어야 이웃과 겹치지 않는다.</para>
+    /// </summary>
+    static readonly WreckProp[] CourtyardWreckProps =
+    {
+        // ---- 솟는 것 — 무너진 구조 부재. 드물어야 한다 ----
+        new WreckProp("SM_CastleWallSupport", 4.94f, 1.02f, 1f, 8f, 0.10f, 2),
+        new WreckProp("SM_CastleWallSupport2", 4.94f, 1.02f, 1f, 11f, 0.13f, 2),
+        new WreckProp("SM_CastleWallSupport3", 4.94f, 1.02f, 1f, 6f, 0.07f, 2),
+        new WreckProp("SM_CastleWallSupport4", 4.94f, 1.02f, 1f, 14f, 0.17f, 2),
+        new WreckProp("SM_StoneBridgeColumns", 3.87f, 2.30f, 1f, 6f, 0.24f, 3),
+        new WreckProp("SM_StoneBridgeColumns", 2.71f, 1.61f, 0.7f, 9f, 0.25f, 3),
+        new WreckProp("SM_MedievalLanternBase", 2.72f, 0.20f, 1f, 10f, 0.02f, 1),
+        new WreckProp("SM_Platform1", 2.56f, 1.75f, 1f, 0f, 0.15f, 2),
+        new WreckProp("SM_DoorsFrame", 2.52f, 1.14f, 1f, 14f, 0.34f, 2),
+        new WreckProp("SM_StairsMiddle", 2.45f, 1.80f, 1f, 0f, 0.01f, 3),
+        new WreckProp("SM_GateFrame", 2.45f, 0.90f, 1f, 16f, 0.23f, 2),
+        new WreckProp("SM_DoorsA", 2.12f, 1.22f, 1f, 18f, 0.19f, 2),
+        new WreckProp("SM_DoorsB", 2.10f, 1.24f, 1f, 21f, 0.23f, 2),
+        new WreckProp("SM_MedievalDoor2", 2.00f, 0.60f, 1f, 22f, 0.16f, 2),
+
+        // ---- 바탕 — 무너진 담과 쏟아진 물자. 흔해야 한다 ----
+        new WreckProp("SM_FenceStoneSingleS", 1.81f, 0.49f, 1f, 0f, 0.02f, 5),
+        new WreckProp("SM_FenceStoneSingleS", 1.12f, 0.31f, 0.62f, 38f, 0.10f, 6),
+        new WreckProp("SM_FenceStoneSingleS", 0.81f, 0.22f, 0.45f, 42f, 0.08f, 5),
+        new WreckProp("SM_BridgeCol", 1.48f, 0.78f, 1f, 14f, 0.12f, 5),
+        new WreckProp("SM_BridgeCol", 0.81f, 0.43f, 0.55f, 16f, 0.08f, 4),
+        new WreckProp("SM_haywagon", 1.76f, 1.68f, 1f, 55f, 0.79f, 2),
+        new WreckProp("SM_BarrelClosed", 1.19f, 0.70f, 1f, 18f, 0.15f, 5),
+        new WreckProp("SM_LinenBags", 1.08f, 0.43f, 1f, 16f, 0.08f, 4),
+        new WreckProp("SM_TimbersS", 0.95f, 1.96f, 1f, 10f, 0.20f, 3),
+        new WreckProp("SM_crate", 0.88f, 0.66f, 1f, 14f, 0.12f, 4),
+        new WreckProp("SM_BoxesWithFabricS1", 0.83f, 0.71f, 1f, 12f, 0.11f, 4),
+        new WreckProp("SM_WoodenBoxClosed", 0.55f, 0.53f, 1f, 16f, 0.12f, 4),
+        new WreckProp("SM_PileOfWoodS1", 0.35f, 0.77f, 1f, 0f, 0.01f, 2),
+
+        // ---- 눕는 것 ----
+        //
+        // <b>돌기둥 셋은 <c>Roll</c> 로 눕힌다.</b> 90° 로 뉘면 얇은 쪽(0.58m)이 위로 서고
+        // 긴 쪽(1.81m)이 바닥에 눕는다 — <b>부러져 굴러 나온 담돌</b>이다. 높이는 배율 × 0.58,
+        // y 보정은 배율 × 0.29(뉜 뒤의 반두께)다. 담이 바로 이 조각으로 서 있으므로
+        // (<see cref="AddLowWall"/>) 같은 돌이 누워 있는 것이 곧 "담이 무너졌다"가 된다.
+        new WreckProp("SM_FenceStoneSingleS", 0.58f, 0.91f, 1f, 6f, 0.29f, 4, 90f),
+        new WreckProp("SM_FenceStoneSingleS", 0.41f, 0.63f, 0.7f, 8f, 0.20f, 4, 90f),
+        new WreckProp("SM_BridgeCol", 0.56f, 0.56f, 0.5f, 10f, 0.14f, 3, 84f),
+        // 나무 부재는 <b>부서진 문·수레의 잔해</b>다. 그 자체로 이미 "떨어진 것"이라 안 기울인다.
+        new WreckProp("SM_WoodenAngle_B", 0.24f, 1.38f, 0.8f, 0f, 0.01f, 2),
+        // <b>격자는 0.6배로 줄여 쓴다.</b> 원본 3.71×2.79m 를 그대로 놓으면 살 사이가 벌어져
+        // <b>바닥에 뜬 나무 막대 서넛</b>으로 보인다(렌더 확인). 작게 놓으면 살이 촘촘해져
+        // 부서진 창살 한 조각으로 읽힌다 — 스테이지 1 잔해 표도 0.55배로 쓴다.
+        new WreckProp("SM_WoodenBars", 0.12f, 1.39f, 0.6f, 0f, 0.06f, 2),
+        new WreckProp("SM_WoodFromWall", 0.13f, 0.94f, 1.3f, 0f, 0.05f, 2),
+        // <b><c>SM_WoodenBar</c> 는 뺐다.</b> 7.25m 짜리 각목이라 0.45배로 줄여도 3.3m 이고
+        // 두께가 0.09m 뿐이라, 흩어 놓으면 <b>바닥에 뜬 막대</b> 셋넷이 나란히 눕는다
+        // (렌더 확인 — 성문 안쪽에서 갈색 작대기가 평행하게 떠 보였다). 긴 목재는 <b>줄로
+        // 놓아야</b> 뜻이 사는 물건이라 흩뿌리기에 안 맞는다.
+    };
+
+    /// <summary>
+    /// 가중 추첨용 — <see cref="CourtyardWreckProps"/> 를 무게만큼 펼친 인덱스 배열.
+    /// <b>선언 순서상 그 표 뒤에 와야 한다</b>(static 필드는 위에서 아래로 초기화된다).
+    /// </summary>
+    static readonly int[] CourtyardWreckWeighted = BuildWreckWeightedIndex();
+
+    static int[] BuildWreckWeightedIndex()
+    {
+        var list = new List<int>();
+        for (int i = 0; i < CourtyardWreckProps.Length; i++)
+            for (int w = 0; w < CourtyardWreckProps[i].Weight; w++)
+                list.Add(i);
+        return list.ToArray();
+    }
+
+    /// <summary>
+    /// <b>갈 수 없는 마당 한 구획을 잔해로 채운다.</b> 뼈대는 <see cref="AddUndergrowth"/> 와
+    /// 같다(지터드 격자 · 엄폐물/성벽 몸통/기존 프롭 회피) — 다른 것은 두 가지다.
+    ///
+    /// <para>① <b>높이 상한을 자리마다 잰다</b>(<see cref="MaxPropHeight"/>). 수풀은 전부
+    /// 1.2m 아래라 어디에 놓아도 안전했지만, 여기는 5m 짜리 버팀 기둥이 섞여 있어 <b>어디에
+    /// 놓느냐가 무엇을 놓을 수 있느냐를 정한다.</b> 그 결과 <b>동선에 가까울수록 낮아지는
+    /// 쐐기</b>가 저절로 생기는데, 성벽 아래 띠(<see cref="AddRampartApron"/>)가 같은 규칙에서
+    /// 같은 모양을 얻는 것과 같다.</para>
+    ///
+    /// <para>② <b>무더기를 짓는다.</b> 격자에 하나씩만 놓으면 고르게 흩어져 <b>깔아 놓은
+    /// 장식</b>으로 보인다 — 무너진 것은 <b>한 자리에 쏟아져</b> 있어야 한다. 그래서 셋 중
+    /// 하나꼴로 곁에 작은 조각을 하나 더 붙인다. 그 조각은 언제나 1.2m 아래라 상한과 무관하다.</para>
+    ///
+    /// <para><b>콜라이더가 없으므로 여기 놓는 것은 아무것도 막지 않는다</b>
+    /// (<c>BattleStageDressing.EnsureProp</c>). 이 함수가 <b>갈 수 없는 마당에만</b> 쓰이는
+    /// 이유가 그것이다 — 동선을 좁히는 일은 <see cref="BattleStageLayouts.CoverKind.Debris"/>
+    /// 가 <c>Cover</c> 로 한다.</para>
+    /// </summary>
+    /// <param name="minHeight">
+    /// <b>이보다 낮은 것은 되도록 고르지 않는다</b>(상한이 허락하는 한).
+    ///
+    /// <para>담 바로 뒤 한 줄에 쓴다. 무게대로 뽑으면 낮은 것이 흔해서 <b>1.2m 담 뒤에
+    /// 1m 짜리가 깔리고</b>, 그러면 동선에서 볼 때 담 위로 아무것도 안 올라와 마당이
+    /// 여전히 빈 땅으로 읽힌다(렌더 확인). 상한은 담 뒤 2m 만 들어가도 3.6m 로 열리므로
+    /// (<see cref="MaxPropHeight"/>) 그 여유를 실제로 쓰게 만드는 손잡이다.</para>
+    ///
+    /// <para>상한이 이 값보다 낮으면 <b>조용히 무시된다</b> — 그 자리는 원래 낮은 것만
+    /// 놓을 수 있는 자리이므로 비우는 것보다 낮게라도 채우는 편이 낫다.</para>
+    /// </param>
+    static void AddCourtyardWreck(
+        DressingPlan plan, string prefix, Rect area, float step, float jitter,
+        BattleStageLayouts.Layout layout, List<Corridor> bodies, Rect[] reachable,
+        float minHeight = 0f)
+    {
+        const float CoverMargin = 0.4f;
+
+        // <b>0.62 다.</b> 1.0(반지름 합) 이면 물건들이 서로 닿지 않아 <b>일정한 간격</b>으로
+        // 늘어서는데, 무너진 더미는 원래 겹쳐 쌓인다. 0.62 면 셋 중 하나쯤이 살짝 물려
+        // 한 덩어리로 읽힌다 — 능선을 겹쳐 잇는 <see cref="CragOverlap"/> 과 같은 판단이다.
+        const float Pack = 0.62f;
+
+        // 이미 놓인 것들의 밑동. 기존 프롭은 반지름을 모르므로 넉넉하게 1.2m 로 본다 —
+        // 손으로 놓은 것은 그 자리의 주인공이라 곁을 비워 두는 편이 맞다.
+        var occupied = new List<(Vector2 Point, float Radius)>(plan.Props.Count);
+        foreach (PropPlacement p in plan.Props)
+            occupied.Add((new Vector2(p.Position.x, p.Position.z), 1.2f));
+
+        int cols = Mathf.Max(1, Mathf.FloorToInt(area.width / step));
+        int rows = Mathf.Max(1, Mathf.FloorToInt(area.height / step));
+
+        int serial = 0;
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                int cell = r * cols + c;
+
+                float x = area.xMin + (c + 0.5f) * step
+                    + (Deterministic(prefix, cell, 0) - 0.5f) * 2f * jitter;
+                float z = area.yMin + (r + 0.5f) * step
+                    + (Deterministic(prefix, cell, 1) - 0.5f) * 2f * jitter;
+                var point = new Vector2(x, z);
+
+                // ① 엄폐물 안 — 거기는 AddLowWall·AddCoverPile 이 이미 채운다.
+                bool onCover = false;
+                foreach (BattleStageLayouts.Cover cover in layout.Covers)
+                {
+                    Vector2 d = point - cover.Center;
+                    if (Mathf.Abs(d.x) < cover.Size.x * 0.5f + CoverMargin &&
+                        Mathf.Abs(d.y) < cover.Size.y * 0.5f + CoverMargin)
+                    {
+                        onCover = true;
+                        break;
+                    }
+                }
+                if (onCover)
+                    continue;
+
+                // ② 성벽 몸통 안 — 밑동이 석축을 뚫는다.
+                if (InsideAnyWall(bodies, point, 0.8f))
+                    continue;
+
+                // ③ 이 자리가 허락하는 높이 안에서 고른다.
+                float limit = MaxPropHeight(point, reachable);
+                if (!TryPickWreck(prefix, cell, 2, limit, minHeight, out WreckProp kind))
+                    continue;
+
+                // ④ 이웃과 겹치는가. 반지름이 제각각이라 <b>둘의 합</b>으로 본다.
+                if (TooCrowded(occupied, point, kind.Radius, Pack))
+                    continue;
+
+                plan.Props.Add(new PropPlacement(
+                    $"{prefix}_{serial:000}", kind.Prefab,
+                    new Vector3(x, kind.Lift, z),
+                    WreckRotation(prefix + "turn", cell, kind),
+                    Vector3.one * kind.Scale));
+
+                occupied.Add((point, kind.Radius));
+                serial++;
+
+                // ⑤ 무더기 — 셋 중 하나꼴로 곁에 조각 하나를 더 쏟는다.
+                if (Deterministic(prefix + "clump", cell, 0) > 0.34f)
+                    continue;
+
+                float angle = Deterministic(prefix + "clump", cell, 1) * Mathf.PI * 2f;
+                float reach = kind.Radius + 0.7f
+                    + Deterministic(prefix + "clump", cell, 2) * 0.6f;
+                var satellite = point + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * reach;
+
+                // 곁가지는 언제나 낮은 것에서 고른다 — 상한과 무관하고, 큰 것이 둘씩 붙으면
+                // 무더기가 아니라 <b>쌓아 둔 것</b>으로 보인다.
+                if (!TryPickWreck(prefix + "clump", cell, 3, BattleStageLayouts.CoverHeight,
+                        0f, out WreckProp small))
+                {
+                    continue;
+                }
+
+                if (InsideAnyWall(bodies, satellite, 0.8f) ||
+                    TooCrowded(occupied, satellite, small.Radius, Pack))
+                {
+                    continue;
+                }
+
+                plan.Props.Add(new PropPlacement(
+                    $"{prefix}_{serial:000}", small.Prefab,
+                    new Vector3(satellite.x, small.Lift, satellite.y),
+                    WreckRotation(prefix + "clumpTurn", cell, small),
+                    Vector3.one * small.Scale));
+
+                occupied.Add((satellite, small.Radius));
+                serial++;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 가중 목록을 <b>해시가 정한 자리에서 한 바퀴 훑어</b> 높이 상한에 드는 첫 것을 고른다.
+    /// 상한이 넉넉하면 무게 그대로 뽑히고, 빡빡하면 낮은 것만 남는다 — 걸러진 자리에서
+    /// 다시 뽑지 않고 <b>목록을 돌리는</b> 것이라 재실행이 같은 값을 낸다(규칙 18 ①).
+    /// </summary>
+    static bool TryPickWreck(
+        string key, int index, int channel, float heightLimit, float minHeight,
+        out WreckProp chosen)
+    {
+        int length = CourtyardWreckWeighted.Length;
+        int start = Mathf.Min(
+            length - 1, Mathf.FloorToInt(Deterministic(key, index, channel) * length));
+
+        // <b>두 바퀴 돈다.</b> 첫 바퀴는 <paramref name="minHeight"/> 까지 요구하고, 아무것도
+        // 없으면 그 요구를 버리고 다시 돈다 — 상한이 낮은 자리에서 <b>비우는 것보다 낮게라도
+        // 채우는 편</b>이 낫기 때문이다. 자리를 옮겨 다시 뽑는 것이 아니라 <b>목록만</b>
+        // 다시 훑으므로 재실행이 같은 값을 낸다(규칙 18 ①).
+        for (int pass = 0; pass < 2; pass++)
+        {
+            float floor = pass == 0 ? minHeight : 0f;
+
+            for (int i = 0; i < length; i++)
+            {
+                WreckProp candidate =
+                    CourtyardWreckProps[CourtyardWreckWeighted[(start + i) % length]];
+
+                if (candidate.Height <= heightLimit && candidate.Height >= floor)
+                {
+                    chosen = candidate;
+                    return true;
+                }
+            }
+
+            if (minHeight <= 0.0001f)
+                break;
+        }
+
+        chosen = default;
+        return false;
+    }
+
+    /// <summary>
+    /// 잔해 한 조각의 회전. yaw 는 언제나 해시로 돌리고, <see cref="WreckProp.Roll"/> 은
+    /// 목록이 못 박은 자세에 <see cref="WreckProp.Tilt"/> 만큼의 흔들림만 얹는다 —
+    /// <see cref="BandRotation"/> 과 나뉘는 지점이 그것이다.
+    /// </summary>
+    static Vector3 WreckRotation(string key, int index, WreckProp kind)
+    {
+        float yaw = Deterministic(key, index, 0) * 360f;
+        if (kind.Tilt <= 0.0001f && kind.Roll <= 0.0001f)
+            return new Vector3(0f, yaw, 0f);
+
+        return new Vector3(
+            (Deterministic(key, index, 1) - 0.5f) * 2f * kind.Tilt,
+            yaw,
+            kind.Roll + (Deterministic(key, index, 2) - 0.5f) * 2f * kind.Tilt);
+    }
+
+    static bool TooCrowded(
+        List<(Vector2 Point, float Radius)> occupied, Vector2 point, float radius, float pack)
+    {
+        foreach ((Vector2 other, float otherRadius) in occupied)
+        {
+            float gap = (radius + otherRadius) * pack;
+            if ((other - point).sqrMagnitude < gap * gap)
+                return true;
+        }
+
+        return false;
+    }
 
     readonly struct LitterKind
     {
