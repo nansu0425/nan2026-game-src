@@ -1848,6 +1848,17 @@ public static class BattleStageGreyboxSetup
             EnsureRoot(scene, CameraName).transform;
         serialized.FindProperty("animator").objectReferenceValue =
             visual.GetComponent<Animator>();
+
+        // 카메라 값도 CopySerialized 가 원본 씬 것으로 덮어썼다. 그런데 이 씬의 지형은
+        // BattleStageLayouts 의 카메라 값을 전제로 생성돼 있으므로(가림 높이·지면 범위가
+        // 거기서 나온다) 원본 값이 들어오면 <b>맵과 카메라가 어긋난다</b>. 데이터를 진실로
+        // 삼아 다시 대입한다 — 안 그러면 Sync 한 번에 카메라가 조용히 되돌아간다.
+        serialized.FindProperty("cameraOffset").vector3Value =
+            BattleStageLayouts.CameraOffset;
+        serialized.FindProperty("cameraFieldOfView").floatValue =
+            BattleStageLayouts.CameraFieldOfView;
+        serialized.FindProperty("cameraFramingOffset").floatValue =
+            BattleStageLayouts.CameraFramingOffset;
         serialized.ApplyModifiedPropertiesWithoutUndo();
     }
 
@@ -2006,11 +2017,21 @@ public static class BattleStageGreyboxSetup
         if (offset.sqrMagnitude <= 0.0001f)
             return;
 
+        // 프레이밍(플레이어를 화면 중앙보다 위/아래로 놓는 것)까지 같이 재현해야 편집 뷰가
+        // 실제 플레이 화면과 같아진다 — 안 그러면 씬에서 맞춘 구도가 플레이에서 어긋난다.
+        Quaternion rotation = Quaternion.LookRotation(-offset, Vector3.up);
+        float framing = serialized.FindProperty("cameraFramingOffset").floatValue;
+        float fieldOfView = serialized.FindProperty("cameraFieldOfView").floatValue;
+        Vector3 framingShift = Mathf.Approximately(framing, 0f)
+            ? Vector3.zero
+            : rotation * Vector3.up *
+              (-2f * framing * offset.magnitude *
+               Mathf.Tan(fieldOfView * 0.5f * Mathf.Deg2Rad));
+
         // 카메라의 주시점은 컨트롤러가 쓰는 것과 같아야 한다 — 루트 + 0.8m
         // (WebGLTestPlayerController.SnapCamera). 마커가 아니라 루트를 기준으로 잡는다.
         cameraObject.transform.SetPositionAndRotation(
-            rootPosition + Vector3.up * 0.8f + offset,
-            Quaternion.LookRotation(-offset, Vector3.up));
+            rootPosition + Vector3.up * 0.8f + offset + framingShift, rotation);
     }
 
     /// <summary>
