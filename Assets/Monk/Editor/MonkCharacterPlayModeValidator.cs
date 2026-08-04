@@ -1006,6 +1006,7 @@ public static class MonkCharacterPlayModeValidator
             templeBellSkill.LastSpawnedBell == null ||
             templeBellSkill.LastSpawnedTarget == null ||
             templeBellSkill.LastSpawnedTarget.IsSummoning ||
+            !templeBellSkill.LastSpawnedTarget.LandingStunTriggered ||
             !templeBellSkill.LastSpawnedTarget.HasSolidBodyCollider ||
             !templeBellSkill.LastSpawnedTarget.HasAttackReceiverCollider ||
             !templeBellSkill.LastSpawnedTarget.HasVisualWobblePivot ||
@@ -1043,7 +1044,8 @@ public static class MonkCharacterPlayModeValidator
             "E raises the Ice Magic IceSpike frost chain and endpoint " +
             "cluster, then deals 28 damage and freezes on wave contact / " +
             "Q plays HeavyWeaponSwing 43-86 with a gold staff-ground burst " +
-            "and drops a temple bell from overhead 2m forward, keeping " +
+            "and drops a temple bell from overhead 2m forward with a 3m " +
+            "landing stun, keeping " +
             "it active for 10s / " +
             "staff hit triggers a visible expanding 3m / 14 damage shockwave.");
         Finish(true);

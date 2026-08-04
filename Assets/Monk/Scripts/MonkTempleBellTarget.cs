@@ -18,6 +18,7 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
     const float FlashDuration = 0.09f;
     const float RadialSmokeLifetime = 2.2f;
     const float RadialSmokeRadius = 6f;
+    const int LandingStunHitBufferSize = 64;
     const string BodyCollisionDebugName =
         "MonkTempleBellBodyCollisionDebug";
     const string AttackReceiverDebugName =
@@ -39,12 +40,16 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
     float shockwaveRadius;
     float shockwaveDamage;
     float shockwaveExpansionDuration;
+    float landingStunDuration;
     bool showShockwaveDebug;
     bool showCollisionDebug;
     bool summoning;
     Transform visualPivot;
     Quaternion visualRestLocalRotation = Quaternion.identity;
     Renderer[] bellRenderers;
+    readonly Collider[] landingStunHitBuffer =
+        new Collider[LandingStunHitBufferSize];
+    readonly HashSet<EnemyController> landingStunEnemies = new();
     MaterialPropertyBlock flashProperties;
     Vector2 wobbleAngles;
     Vector2 wobbleVelocity;
@@ -57,6 +62,9 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
     public float ShockwaveRadius => shockwaveRadius;
     public float ShockwaveDamage => shockwaveDamage;
     public float ShockwaveExpansionDuration => shockwaveExpansionDuration;
+    public float LandingStunDuration => landingStunDuration;
+    public bool LandingStunTriggered { get; private set; }
+    public int LandingStunCount { get; private set; }
     public bool HasVisualWobblePivot => visualPivot != null;
     public bool IsSummoning => summoning;
     public Transform VisualPivot => visualPivot;
@@ -79,6 +87,7 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
         float radius,
         float damage,
         float expansionDuration,
+        float stunDuration,
         LayerMask targetLayers,
         bool showDebug,
         bool showColliderDebug)
@@ -88,6 +97,7 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
         shockwaveRadius = Mathf.Max(0.01f, radius);
         shockwaveDamage = Mathf.Max(0f, damage);
         shockwaveExpansionDuration = Mathf.Max(0.01f, expansionDuration);
+        landingStunDuration = Mathf.Max(0.05f, stunDuration);
         enemyLayers = targetLayers;
         showShockwaveDebug = showDebug;
         showCollisionDebug = showColliderDebug;
@@ -142,6 +152,85 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
     public void PlayRadialSmoke()
     {
         SpawnRadialSmoke(GetShockwaveOrigin());
+    }
+
+    public void ApplyLandingStun()
+    {
+        if (LandingStunTriggered)
+            return;
+
+        LandingStunTriggered = true;
+        landingStunEnemies.Clear();
+        Vector3 origin = GetShockwaveOrigin();
+        int hitCount = Physics.OverlapSphereNonAlloc(
+            origin,
+            shockwaveRadius + 2f,
+            landingStunHitBuffer,
+            enemyLayers,
+            QueryTriggerInteraction.Ignore);
+        float effectiveDuration = ResolveLandingStunDuration();
+
+        for (int index = 0; index < hitCount; index++)
+        {
+            Collider candidate = landingStunHitBuffer[index];
+            landingStunHitBuffer[index] = null;
+            if (candidate == null ||
+                (owner != null &&
+                 candidate.transform.IsChildOf(owner.transform)))
+            {
+                continue;
+            }
+
+            EnemyController enemy =
+                candidate.GetComponentInParent<EnemyController>();
+            if (enemy == null || landingStunEnemies.Contains(enemy))
+                continue;
+
+            Vector3 sampleOrigin = origin;
+            sampleOrigin.y = candidate.bounds.center.y;
+            Vector3 contact = candidate.ClosestPoint(sampleOrigin);
+            Vector3 horizontalOffset = contact - sampleOrigin;
+            horizontalOffset.y = 0f;
+            if (horizontalOffset.sqrMagnitude >
+                shockwaveRadius * shockwaveRadius)
+            {
+                continue;
+            }
+
+            landingStunEnemies.Add(enemy);
+            if (!enemy.ApplyCrowdControlStun(effectiveDuration))
+                continue;
+
+            EnemyRoarStunVfx stunVfx =
+                enemy.GetComponent<EnemyRoarStunVfx>();
+            if (stunVfx == null)
+                stunVfx = enemy.gameObject.AddComponent<EnemyRoarStunVfx>();
+            stunVfx.Play(effectiveDuration, origin);
+            LandingStunCount++;
+        }
+
+        for (int index = hitCount;
+            index < landingStunHitBuffer.Length;
+            index++)
+        {
+            if (landingStunHitBuffer[index] == null)
+                break;
+            landingStunHitBuffer[index] = null;
+        }
+        landingStunEnemies.Clear();
+    }
+
+    float ResolveLandingStunDuration()
+    {
+        PlayerAugmentStats augmentStats = owner != null
+            ? owner.GetComponent<PlayerAugmentStats>()
+            : null;
+        if (augmentStats == null)
+            augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
+        return landingStunDuration *
+            (augmentStats != null
+                ? augmentStats.QStunDurationMultiplier
+                : 1f);
     }
 
     public void SetSummoning(bool value)

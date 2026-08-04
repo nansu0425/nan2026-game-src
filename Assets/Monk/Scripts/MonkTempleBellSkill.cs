@@ -13,6 +13,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     [SerializeField] GameObject templeBellPrefab;
     [SerializeField, Min(0f)] float forwardDistance = 2f;
     [SerializeField, Min(0.1f)] float lifetime = 10f;
+    [SerializeField, Min(0.05f)] float landingStunDuration = 1.5f;
 
     [Header("Summon animation")]
     [SerializeField] AnimationClip summonAnimation;
@@ -69,6 +70,8 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     public bool IsSummoning => summonPending;
     public float ForwardDistance => Mathf.Max(0f, forwardDistance);
     public float Lifetime => Mathf.Max(0.1f, lifetime);
+    public float LandingStunDuration =>
+        Mathf.Max(0.05f, landingStunDuration);
     public float ShockwaveRadius => Mathf.Max(0.01f, shockwaveRadius);
     public float ShockwaveDamage => Mathf.Max(0f, shockwaveDamage);
     public float ShockwaveExpansionDuration =>
@@ -194,6 +197,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             ShockwaveRadius,
             ShockwaveDamage,
             ShockwaveExpansionDuration,
+            LandingStunDuration,
             shockwaveTargetLayers,
             showShockwaveDebug,
             showCollisionDebug);
@@ -234,6 +238,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     {
         forwardDistance = Mathf.Max(0f, forwardDistance);
         lifetime = Mathf.Max(0.1f, lifetime);
+        landingStunDuration = Mathf.Max(0.05f, landingStunDuration);
         shockwaveRadius = Mathf.Max(0.01f, shockwaveRadius);
         shockwaveDamage = Mathf.Max(0f, shockwaveDamage);
         shockwaveExpansionDuration = Mathf.Max(
