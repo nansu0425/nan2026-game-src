@@ -1,0 +1,154 @@
+using System;
+using UnityEditor;
+using UnityEngine;
+
+/// <summary>
+/// <c>Assets/Characters/Sevarog/</c> 아래 에셋의 import 설정을 강제한다.
+/// ASSET_PIPELINE.md 규칙 2-2 — <i>"수작업 import 설정은 3인이 동시에 에셋을 넣는
+/// 일정에서 반드시 어긋난다. 폴더 규칙에 따라 코드가 강제해야 한다."</i>
+///
+/// <para><b>이 캐릭터는 표준 skeleton 을 쓰지 않는다.</b> 규칙 9 가 열어 둔
+/// <i>"비인간형(4족·비정형 보스·기계)도 <c>Generic</c> 이며 표준 skeleton 을 따르지
+/// 않는다"</i> 경로다 — Paragon 원본의 155본 skeleton 과 그 자체 클립을 그대로 쓰고,
+/// Manny 로의 리타게팅을 하지 않는다. 그래서 다른 캐릭터와 클립을 공유하지 않으며
+/// 공유할 필요도 없다(사용자 결정, 2026-08-05).</para>
+///
+/// <para><b><see cref="SkeletonKnightAssetPostprocessor"/> 와 정반대로
+/// <c>animationType</c> 을 여기서 강제한다.</b> 그쪽은 팩이 <c>Humanoid</c> +
+/// <c>avatarSetup: 2</c> 로 들어와 있어 덮어쓰면 리타겟이 죽지만, 이쪽은 UE 에서 갓
+/// 나온 파일이라 Unity 가 고를 기본값에 맡길 이유가 없다.</para>
+/// </summary>
+public sealed class SevarogAssetPostprocessor : AssetPostprocessor
+{
+    const string Root = "Assets/Characters/Sevarog/";
+    const string AnimationRoot = Root + "Animations/";
+    const string ImportMarker = "NAN2026_SEVAROG_IMPORT_V1";
+
+    /// <summary>
+    /// 텍스처 상한. <b>규칙 10 의 512 를 그대로 쓴다</b> — 캐릭터가 3.24m 로 크지만
+    /// 이 값을 올릴 이유가 없다.
+    ///
+    /// <para><b>이유는 맵이 전신 한 장이 아니라는 것이다.</b> 기본 스킨은 UE 의
+    /// material layer 스택이라 텍스처를 베이크해서 만들어야 하고, 6개 슬롯의 UV 가
+    /// 전부 0–1 전체를 쓰며 겹치므로(실측) <b>슬롯마다 따로</b> 굽는다. 즉 몸 하나에
+    /// 512 짜리 세트가 5벌 붙으므로, 전신 한 장으로 환산하면 이미 1024를 넘는 밀도다.
+    /// 여기서 1024 로 올리면 그 5배가 곱으로 붙는다.</para>
+    ///
+    /// <para><b>소스는 1024 로 굽는다</b>(<c>paragon_bake.py</c> 의
+    /// <c>BAKE_RES</c>) — 규칙 10-1 대로 소스와 <c>maxTextureSize</c> 를 따로 두는
+    /// 것이고, 올리고 싶으면 <b>재베이크 없이</b> 이 상수만 바꾸면 된다.</para>
+    /// </summary>
+    const int MaxTextureSize = 512;
+
+    void OnPreprocessModel()
+    {
+        if (!IsOurs())
+            return;
+
+        ModelImporter importer = (ModelImporter)assetImporter;
+        importer.importCameras = false;
+        importer.importLights = false;
+        importer.importConstraints = false;
+
+        // 원본 머티리얼은 UE 의 material layer 스택이라 FBX 로 넘어오지 않는다.
+        // Unity 쪽 머티리얼은 베이크한 텍스처로 직접 만들므로, 임포터가 빈 머티리얼을
+        // 만들어 두면 슬롯이 조용히 그쪽을 가리킨다.
+        importer.materialImportMode = ModelImporterMaterialImportMode.None;
+        importer.userData = ImportMarker;
+
+        // 규칙 9 의 비정형 보스 경로. Root node 를 비워 두면 Unity 가 RootT/RootQ
+        // 커브를 만들지 않고, 이동은 원본대로 `root` 본에 남는다 — 그 상태가
+        // in-place 가 필요할 때 커브를 걷어낼 수 있는 유일한 형태다
+        // (Pipeline/Scripts/stage5_export.py 의 ROOT_MOTION_NOTE 와 같은 이유).
+        importer.animationType = ModelImporterAnimationType.Generic;
+        importer.motionNodeName = string.Empty;
+
+        bool isAnimation = assetPath.StartsWith(
+            AnimationRoot, StringComparison.Ordinal);
+
+        importer.importAnimation = isAnimation;
+
+        if (isAnimation)
+        {
+            // 클립 FBX 는 메시가 없고 본 계층만 들어 있다. 계층이 모델 FBX 와 같은
+            // UE skeleton 이라 transform path 가 일치하므로 avatar 를 이 파일에서
+            // 만들어도 모델에 그대로 붙는다.
+            importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            importer.animationCompression =
+                ModelImporterAnimationCompression.Optimal;
+            importer.resampleCurves = true;
+            return;
+        }
+
+        importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+        importer.importBlendShapes = false;
+        importer.isReadable = false;
+        importer.optimizeMeshPolygons = true;
+        importer.optimizeMeshVertices = true;
+    }
+
+    void OnPreprocessTexture()
+    {
+        if (!IsOurs())
+            return;
+
+        TextureImporter importer = (TextureImporter)assetImporter;
+        importer.maxTextureSize = MaxTextureSize;
+        importer.mipmapEnabled = true;
+        importer.userData = ImportMarker;
+
+        // 기본값(Bilinear · aniso 1)은 쿼터뷰에 맞지 않는다 —
+        // SkeletonKnightAssetPostprocessor 와 같은 판단이다.
+        importer.filterMode = FilterMode.Trilinear;
+        importer.anisoLevel = 4;
+
+        // 접미사가 곧 설정이다(§2-1). 베이크 산출물 이름을 이 규약에 맞춰 낸다.
+        if (assetPath.EndsWith("_BN.png", StringComparison.OrdinalIgnoreCase))
+        {
+            importer.textureType = TextureImporterType.NormalMap;
+            EnableNormalMapFadeout(importer);
+        }
+        else if (assetPath.EndsWith("_MS.png", StringComparison.OrdinalIgnoreCase))
+        {
+            // Metallic=R / Smoothness=A 로 패킹된 데이터 맵이다. 색이 아니므로
+            // sRGB 로 읽으면 값이 틀어진다.
+            importer.textureType = TextureImporterType.Default;
+            importer.sRGBTexture = false;
+        }
+        else
+        {
+            importer.textureType = TextureImporterType.Default;
+            importer.sRGBTexture = true;
+        }
+
+        importer.SetPlatformTextureSettings(
+            new TextureImporterPlatformSettings
+            {
+                name = "WebGL",
+                overridden = true,
+                maxTextureSize = MaxTextureSize,
+                format = TextureImporterFormat.Automatic,
+                textureCompression = TextureImporterCompression.Compressed,
+            });
+    }
+
+    /// <summary>
+    /// <b>Fadeout Mip Maps</b> — 먼 거리에서 노멀이 픽셀마다 튀며 반짝이는 것을
+    /// 없앤다. 가까이서는 요철이 그대로 살아 있다.
+    /// <see cref="SkeletonKnightAssetPostprocessor"/> 와 같은 값을 쓴다.
+    /// </summary>
+    static void EnableNormalMapFadeout(TextureImporter importer)
+    {
+        TextureImporterSettings settings = new();
+        importer.ReadTextureSettings(settings);
+
+        settings.fadeOut = true;
+        settings.mipmapFadeDistanceStart = 1;
+        settings.mipmapFadeDistanceEnd = 4;
+
+        importer.SetTextureSettings(settings);
+    }
+
+    bool IsOurs() =>
+        assetPath.StartsWith(Root, StringComparison.Ordinal);
+}
