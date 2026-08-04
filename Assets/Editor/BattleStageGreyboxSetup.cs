@@ -484,6 +484,10 @@ public static class BattleStageGreyboxSetup
         EnsureNavMeshSurfaceObject(scene);
         WireStageAreas(scene);
         WirePlacedEnemies(scene);
+        HealthPotionSetup.SyncSceneObjects(
+            scene,
+            flow,
+            FindRoot(scene, PlayerName));
 
         // 시작점이 옮겨졌으므로 편집 뷰에서도 플레이어·카메라를 거기에 맞춘다. 런타임에는
         // BattleStageAreas 가 다시 잡지만, 씬을 열었을 때 화면이 말이 되게 하려는 것이다.
@@ -1991,6 +1995,8 @@ public static class BattleStageGreyboxSetup
         ResetLocal(interactions.transform);
 
         HashSet<string> expected = new() { StagePortalName };
+        for (int index = 0; index < layout.HealthPotionPickups.Length; index++)
+            expected.Add($"HealthPotion_{index + 1:00}");
 
         EnsurePortal(
             interactions.transform,
@@ -2802,6 +2808,9 @@ public static class BattleStageGreyboxSetup
                 layout.LootDropCount,
                 lootDrop,
                 FindStageExitGate(stageRoot));
+            manager.EditorAssignPotion(
+                layout.PotionCarrierIndex,
+                HealthPotionSetup.LoadOrCreatePrefab());
             EditorUtility.SetDirty(manager);
         }
     }

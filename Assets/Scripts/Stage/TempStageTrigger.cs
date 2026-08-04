@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -19,6 +20,9 @@ using UnityEngine.InputSystem;
 /// </summary>
 public sealed class TempStageTrigger : MonoBehaviour
 {
+    static readonly HashSet<TempStageTrigger> ActiveLootTriggers = new();
+    static int lastLootInteractionFrame = -1;
+
     public enum TriggerKind
     {
         /// <summary>
@@ -108,8 +112,38 @@ public sealed class TempStageTrigger : MonoBehaviour
     /// <summary>지금 잠겨 있는가. 자동 검증이 게이트 상태를 확인할 수 있게 열어 둔다.</summary>
     public bool Locked => locked;
 
+    public static bool HasLootInteractionPriority
+    {
+        get
+        {
+            if (lastLootInteractionFrame == Time.frameCount)
+                return true;
+
+            foreach (TempStageTrigger trigger in ActiveLootTriggers)
+            {
+                if (trigger != null &&
+                    trigger.RequiresInteractKey &&
+                    trigger.PlayerInRange &&
+                    trigger.CanFire)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetInteractionPriority()
+    {
+        ActiveLootTriggers.Clear();
+        lastLootInteractionFrame = -1;
+    }
+
     void OnEnable()
     {
+        if (kind == TriggerKind.Loot)
+            ActiveLootTriggers.Add(this);
         if (flow != null)
             flow.StageStarted += OnStageStarted;
 
@@ -118,6 +152,7 @@ public sealed class TempStageTrigger : MonoBehaviour
 
     void OnDisable()
     {
+        ActiveLootTriggers.Remove(this);
         if (flow != null)
             flow.StageStarted -= OnStageStarted;
     }
@@ -212,6 +247,7 @@ public sealed class TempStageTrigger : MonoBehaviour
         switch (kind)
         {
             case TriggerKind.Loot:
+                lastLootInteractionFrame = Time.frameCount;
                 if (visual != null)
                     visual.SetActive(false);
                 flow.PickUpLoot();
