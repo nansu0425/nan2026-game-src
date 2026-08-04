@@ -148,7 +148,10 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
         transform.position += direction * step;
         traveled += step;
 
+        // 회피 중인 대상은 거리 안에 들어와도 명중이 아니다. 이 분기 자체를
+        // 건너뛰어야 화살이 사라지거나 대상 명중음이 나지 않고 그대로 지나간다.
         if (target != null &&
+            !IsTargetInvulnerable() &&
             Vector3.Distance(transform.position, TargetCenter()) <= hitRadius)
         {
             targetDamageable?.TakeDamage(
@@ -175,6 +178,10 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
     /// 그대로 쓴다 — 피벗이 발밑인 대상이 오면 여기에 높이 보정을 더한다.
     /// </summary>
     Vector3 TargetCenter() => target.position;
+
+    bool IsTargetInvulnerable() =>
+        targetDamageable is IDamageImmunity immunity &&
+        immunity.IsInvulnerable;
 
     void Despawn()
     {

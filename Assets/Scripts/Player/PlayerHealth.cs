@@ -10,14 +10,19 @@ using UnityEngine;
 /// §12-2 의 <c>GameEvents</c> 버스가 생기면 이 직접 참조를 그쪽으로 옮긴다 —
 /// <see cref="GameFlowController"/> 의 클래스 주석이 설명하는 그 계획이다.</para>
 /// </summary>
-public sealed class PlayerHealth : MonoBehaviour, IDamageable
+public sealed class PlayerHealth : MonoBehaviour, IDamageable, IDamageImmunity
 {
     [SerializeField, Min(1f)] float maxHealth = 100f;
 
     [Tooltip("연결하면 사망 시 FailRun 을 부른다 (없어도 동작)")]
     [SerializeField] GameFlowController flow;
 
+    [Header("Damage immunity")]
+    [Tooltip("켜면 공용 회피 구르기가 재생되는 동안 모든 피해를 무시한다.")]
+    [SerializeField] bool invulnerableWhileRolling = true;
+
     PlayerAugmentStats augmentStats;
+    WebGLTestPlayerController playerController;
     float maximumHealthMultiplier = 1f;
 
     /// <summary>(현재 체력, 최대 체력). HUD(트랙 C)가 구독할 자리.</summary>
@@ -33,9 +38,14 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
     public float BaseMax => maxHealth;
     public float Max => maxHealth * maximumHealthMultiplier;
     public bool IsDead => Current <= 0f;
+    public bool IsInvulnerable =>
+        invulnerableWhileRolling &&
+        playerController != null &&
+        playerController.IsRolling;
 
     void Awake()
     {
+        playerController = GetComponent<WebGLTestPlayerController>();
         if (!TryGetComponent<PlayerOverheadHealthBar>(out _))
             gameObject.AddComponent<PlayerOverheadHealthBar>();
         ResetHealth();
@@ -51,6 +61,9 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
     /// </summary>
     void OnEnable()
     {
+        if (playerController == null)
+            playerController = GetComponent<WebGLTestPlayerController>();
+
         if (flow == null)
             flow = FindFirstObjectByType<GameFlowController>();
 
@@ -104,7 +117,7 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable
 
     public void TakeDamage(float amount, DamageInfo info)
     {
-        if (IsDead)
+        if (IsDead || IsInvulnerable)
             return;
 
         Current = Mathf.Max(0f, Current - Mathf.Max(0f, amount));
