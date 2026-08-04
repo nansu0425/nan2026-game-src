@@ -20,6 +20,8 @@ public static class SorceressRuntimeSetup
         "SorceressPlaceholderVisual.prefab";
     const string DefinitionPath =
         "Assets/Characters/Definitions/Character_Sorceress.asset";
+    const string FireBoltSfxPath =
+        "Assets/Data/Player/SorceressFireBoltSfx_Default.asset";
     const string MannyLocomotionProfilePath =
         "Assets/Characters/Manny/Animations/Default/Generated/" +
         "FMCBaseLocomotion/MannyLocomotionSyncProfile.asset";
@@ -224,11 +226,14 @@ public static class SorceressRuntimeSetup
                 upperBodyAttackClip);
         SorceressChainLightningCombat chainLightning =
             root.GetComponent<SorceressChainLightningCombat>();
+        SorceressFireBoltSkill fireBolt =
+            root.GetComponent<SorceressFireBoltSkill>();
         if (locomotion == null ||
             roarClip == null ||
             upperBodyAttackClip == null ||
             leftHandAttackClip == null ||
-            chainLightning == null)
+            chainLightning == null ||
+            fireBolt == null)
         {
             throw new MissingReferenceException(
                 "Sorceress locomotion or cast animation is missing.");
@@ -250,8 +255,14 @@ public static class SorceressRuntimeSetup
             acceleratedEndFrame: 0,
             earlySpeedMultiplier: 1f);
         chainLightning.ConfigureCastAnimation(leftHandAttackClip);
+        SorceressFireBoltSfxSet fireBoltSfx =
+            AssetDatabase.LoadAssetAtPath<SorceressFireBoltSfxSet>(
+                FireBoltSfxPath);
+        if (fireBoltSfx != null)
+            fireBolt.ConfigureAudio(fireBoltSfx);
         EditorUtility.SetDirty(locomotion);
         EditorUtility.SetDirty(chainLightning);
+        EditorUtility.SetDirty(fireBolt);
     }
 
     static AnimationClip CreateOrUpdateUpperBodyAttackClip()

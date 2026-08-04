@@ -36,9 +36,12 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
     Material glowParticleMaterial;
     Material emberParticleMaterial;
     Material smokeParticleMaterial;
+    SorceressFireBoltSfxSet sfx;
     Transform travellingParticlesRoot;
     float travelledDistance;
     bool initialized;
+
+    static AudioClip previousImpactClip;
 
     public bool HasImpacted { get; private set; }
     public Vector3 Direction => direction;
@@ -61,7 +64,8 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         Material fireFlameParticleMaterial,
         Material fireGlowParticleMaterial,
         Material fireEmberParticleMaterial,
-        Material fireSmokeParticleMaterial)
+        Material fireSmokeParticleMaterial,
+        SorceressFireBoltSfxSet fireBoltSfx)
     {
         instigator = source;
         direction = worldDirection.normalized;
@@ -81,6 +85,7 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         glowParticleMaterial = fireGlowParticleMaterial;
         emberParticleMaterial = fireEmberParticleMaterial;
         smokeParticleMaterial = fireSmokeParticleMaterial;
+        sfx = fireBoltSfx;
 
         initialized = true;
         try
@@ -167,7 +172,8 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
                     instigator,
                     transform.position,
                     point,
-                    direction));
+                    direction,
+                    DamageType.Fire));
             CreateAttachedBurningVisual(
                 directTarget,
                 directCollider.transform,
@@ -205,13 +211,17 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
                         instigator,
                         transform.position,
                         splashHitPoint,
-                        direction));
+                        direction,
+                        DamageType.Fire));
                 CreateAttachedBurningVisual(
                     enemy,
                     candidate.transform,
                     splashHitPoint);
             }
         }
+
+        if (damagedEnemies.Count > 0)
+            PlayImpactSound(point);
 
         SorceressFireBoltSubUvImpact.Spawn(point, direction);
         ReleaseTravellingParticles();
@@ -300,6 +310,29 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
             BurnDuration,
             BurnDamagePerTick,
             BurnTickInterval);
+    }
+
+    void PlayImpactSound(Vector3 position)
+    {
+        SorceressFireBoltSfxSet.Entry entry = sfx?.impact;
+        AudioClip clip = entry?.PickExcluding(previousImpactClip);
+        if (clip == null)
+            return;
+
+        previousImpactClip = clip;
+        SfxPlayer.Play(
+            clip,
+            position,
+            SfxCategory.Impact,
+            entry.volume,
+            entry.pitch,
+            entry.pitchJitter);
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetAudioHistory()
+    {
+        previousImpactClip = null;
     }
 
     static Transform FindClosestBurnAnchor(
@@ -769,7 +802,11 @@ sealed class SorceressAttachedBurningVfx : MonoBehaviour
                     instigator,
                     point,
                     point,
-                    hitDirection));
+                    hitDirection,
+                    DamageType.Fire,
+                    suppressHitAudio: false,
+                    suppressHitVocal: false,
+                    suppressHitReaction: true));
             remainingTicks--;
             nextTickAt += tickInterval;
 

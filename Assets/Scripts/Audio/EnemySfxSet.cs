@@ -84,6 +84,9 @@ public sealed class EnemySfxSet : ScriptableObject
              "빠지면 '안 맞았나?'가 된다. 치명타에서는 나가지 않는다")]
     public Entry hit = new();
 
+    [Tooltip("화염 속성 공격에 맞았을 때 물리 타격음 대신 재생합니다.")]
+    public Entry fireHit = new();
+
     /// <summary>
     /// 피격 신음. <b><see cref="hit"/> 을 대신하는 것이 아니라 그 위에 얹힌다.</b>
     ///

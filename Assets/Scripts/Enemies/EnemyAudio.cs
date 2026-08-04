@@ -83,12 +83,16 @@ public sealed class EnemyAudio : MonoBehaviour
     /// </summary>
     void OnDamaged(EnemyHealth _, DamageInfo info)
     {
+        if (info.SuppressHitAudio)
+            return;
+
         Vector3 at = info.HasContact ? info.HitPoint : Origin;
 
         // 물리음이 먼저, 항상. 그 위에 신음이 확률로 얹힌다 — 둘은 대체 관계가
         // 아니다(EnemySfxSet.hitVocal 주석 참조).
-        Play(Sfx?.hit, at, SfxCategory.Impact);
-        Play(Sfx?.hitVocal, Origin, SfxCategory.Vocal);
+        Play(GetHitEntry(info), at, SfxCategory.Impact);
+        if (!info.SuppressHitVocal)
+            Play(Sfx?.hitVocal, Origin, SfxCategory.Vocal);
     }
 
     /// <summary>
@@ -104,9 +108,20 @@ public sealed class EnemyAudio : MonoBehaviour
 
         // 죽는 타격에도 물리음은 나간다 — 가장 통쾌해야 할 한 대다. 발성은 사망음이
         // 맡으므로 hitVocal 은 부르지 않는다(둘 다 Vocal 예산이라 서로 밀어낸다).
-        Play(Sfx?.hit, info.HasContact ? info.HitPoint : Origin, SfxCategory.Impact);
+        if (!info.SuppressHitAudio)
+        {
+            Play(
+                GetHitEntry(info),
+                info.HasContact ? info.HitPoint : Origin,
+                SfxCategory.Impact);
+        }
         Play(Sfx?.death, Origin, SfxCategory.Vocal, interruptOwnVoice: true);
     }
+
+    EnemySfxSet.Entry GetHitEntry(DamageInfo info) =>
+        info.Type == DamageType.Fire
+            ? Sfx?.fireHit
+            : Sfx?.hit;
 
     /// <summary>
     /// 플레이어 발견 포효. <b><see cref="SfxCategory.Vocal"/> 이라 여럿이 동시에

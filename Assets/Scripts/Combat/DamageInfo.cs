@@ -1,5 +1,11 @@
 using UnityEngine;
 
+public enum DamageType
+{
+    Physical,
+    Fire,
+}
+
 /// <summary>
 /// 피해 한 건의 부가 정보. 피해량 자체는 <see cref="IDamageable.TakeDamage"/> 의 첫
 /// 인자로 따로 받는다 — GAME_DESIGN.md §12-2 가 D1 에 확정한 시그니처
@@ -43,6 +49,18 @@ public readonly struct DamageInfo
     /// </summary>
     public readonly Vector3 HitDirection;
 
+    /// <summary>적 피격음처럼 피해 속성에 따라 달라지는 피드백의 기준.</summary>
+    public readonly DamageType Type;
+
+    /// <summary>지속 피해 틱처럼 별도의 피격음을 내지 않아야 하는 피해인지.</summary>
+    public readonly bool SuppressHitAudio;
+
+    /// <summary>피격 효과음은 내되 적의 피격 음성은 생략해야 하는지.</summary>
+    public readonly bool SuppressHitVocal;
+
+    /// <summary>지속 피해처럼 적의 피격 경직을 발생시키지 않아야 하는지.</summary>
+    public readonly bool SuppressHitReaction;
+
     /// <summary>때린 쪽이 접촉 정보를 실제로 채웠는가.</summary>
     public bool HasContact => HitDirection.sqrMagnitude > 0.0001f;
 
@@ -57,6 +75,25 @@ public readonly struct DamageInfo
         Vector3 sourcePosition,
         Vector3 hitPoint,
         Vector3 hitDirection)
+        : this(
+            instigator,
+            sourcePosition,
+            hitPoint,
+            hitDirection,
+            DamageType.Physical,
+            false)
+    {
+    }
+
+    public DamageInfo(
+        GameObject instigator,
+        Vector3 sourcePosition,
+        Vector3 hitPoint,
+        Vector3 hitDirection,
+        DamageType type,
+        bool suppressHitAudio = false,
+        bool suppressHitVocal = false,
+        bool suppressHitReaction = false)
     {
         Instigator = instigator;
         SourcePosition = sourcePosition;
@@ -64,5 +101,9 @@ public readonly struct DamageInfo
         HitDirection = hitDirection.sqrMagnitude > 0.0001f
             ? hitDirection.normalized
             : Vector3.zero;
+        Type = type;
+        SuppressHitAudio = suppressHitAudio;
+        SuppressHitVocal = suppressHitVocal;
+        SuppressHitReaction = suppressHitReaction;
     }
 }
