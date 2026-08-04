@@ -6,9 +6,19 @@ using UnityEngine;
 
 /// <summary>
 /// WebGL 빌드 진입점. 로컬(Editor 메뉴 / CLI batchmode)에서 재현 가능한 WebGL 빌드를 만든다.
-/// 정적 호스팅(GitHub Pages / itch.io)은 응답에 Content-Encoding 헤더를 붙일 수 없으므로,
-/// Gzip 압축으로 용량을 줄이되 Decompression Fallback(브라우저가 못 풀면 JS로 복원)을 켜서
-/// 헤더 없이도 로드되게 강제한다.
+///
+/// <para><b>압축을 끈다.</b> 정적 호스팅(GitHub Pages / itch.io)은 응답에 Content-Encoding
+/// 헤더를 붙일 수 없다. 예전에는 Gzip + Decompression Fallback(브라우저가 못 풀면 JS 로 복원)
+/// 으로 대응했는데, <b>그 JS 복원이 로딩 시간의 대부분이었다</b> — 배포본 실측에서 첫 로딩
+/// 18.1초 중 15.1초가 첫 씬 로드 이전 구간이었고, 압축을 미리 푼 페이로드로 같은 빌드를 띄우면
+/// 3.4초였다(`.data` 만 풀어도 6.4초). 241 MB(`.data` 190 + `.wasm` 50)를 단일 스레드 JS
+/// inflate 로 푸는 값이다.
+///
+/// 압축이 없으면 Content-Encoding 헤더가 애초에 필요 없으므로, 헤더를 못 붙이는 제약은
+/// 그대로 두고 병목만 사라진다. <b>대가는 다운로드가 179.0 MB → 241.3 MB (+34.9%) 로 느는
+/// 것이다</b> — Disabled 는 `.data` 뿐 아니라 `.wasm` 에도 걸려 12.6 MB 가 50.5 MB 가 된다.
+/// 회선이 약 33 Mbps 보다 빠르면 이득이고, 그보다 느리면 손해다(다운로드 증가분 62.4 MB 가
+/// 절감한 CPU 14.9초를 잡아먹는 지점). 국내 median 은 225 Mbps 다.
 ///
 /// CI(GitHub Actions)는 game-ci/unity-builder 의 기본 빌드를 쓰며, 압축 설정은
 /// ProjectSettings 에 커밋된 값을 사용한다. 이 스크립트는 로컬 빌드·검증 및 개발 편의용이다.
@@ -30,9 +40,11 @@ public static class WebGLBuilder
     {
         string outputPath = GetArg("-buildOutput") ?? DefaultOutputPath;
 
-        // 정적 호스팅 대응(핵심). 이 두 설정이 없으면 Pages/itch 에서 로드 실패한다.
-        PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
-        PlayerSettings.WebGL.decompressionFallback = true;
+        // 정적 호스팅 대응(핵심). 압축을 끄면 Content-Encoding 헤더가 필요 없어져 Pages/itch
+        // 에서 그대로 로드된다. 이유는 클래스 주석 참조 — 되돌리면 로딩이 3배 이상 길어진다.
+        // ProjectSettings 에 커밋된 값과 같아야 CI(기본 빌드) 와 로컬 빌드가 갈리지 않는다.
+        PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
+        PlayerSettings.WebGL.decompressionFallback = false;
         PlayerSettings.WebGL.template = "APPLICATION:Default";
 
         // WebGL 이 활성 빌드 타깃이 아니면 전환한다(로컬 편의; CI 는 unity-builder 가 처리).

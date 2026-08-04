@@ -28,7 +28,7 @@ CI 없이 로컬에서 바로 빌드해 확인할 수 있습니다. 목적에 �
 CI/Pages 가 배포하는 것과 동일한 산출물을 만들어, `Content-Encoding` 헤더를 주지 않는 정적 서버(= GitHub Pages 와 같은 조건)에서 로드되는지 확인합니다.
 
 1. **빌드** — 둘 중 하나:
-   - Unity Editor 메뉴: `Build > WebGL Build` → `Builds/WebGL/` 에 생성(Gzip + Decompression Fallback 강제).
+   - Unity Editor 메뉴: `Build > WebGL Build` → `Builds/WebGL/` 에 생성(압축 Disabled 강제 — 아래 "압축 설정" 참조).
    - 또는 CLI(batchmode, Editor 를 닫은 상태에서):
      ```bash
      "C:\Program Files\Unity\Hub\Editor\6000.3.20f1\Editor\Unity.exe" \
@@ -40,13 +40,13 @@ CI/Pages 가 배포하는 것과 동일한 산출물을 만들어, `Content-Enco
    python -m http.server 8080
    # 브라우저에서 http://localhost:8080/ 접속
    ```
-   `python -m http.server` 는 `Content-Encoding` 헤더를 붙이지 않으므로 Pages 와 동일하게 **Decompression Fallback** 경로로 로드됩니다. 이게 Unity WebGL 을 Pages 에 올릴 때 가장 흔히 깨지는 지점이라, 여기서 정상 동작하면 Pages 에서도 로드됩니다.
+   `python -m http.server` 는 `Content-Encoding` 헤더를 붙이지 않으므로 **Pages 와 같은 조건**입니다. 여기서 정상 동작하면 Pages 에서도 로드됩니다. 로딩 시간을 잴 때도 이 서버를 쓰세요 — 헤더가 붙는 서버로 재면 Pages 에서 실제로 도는 경로를 재현하지 못합니다.
 
 ### B. 빠르게 실행만 확인 (Unity Build And Run)
 
 `File > Build Profiles`(Unity 6) → **WebGL** 선택 → **Build And Run**. Unity 가 빌드 후 로컬 서버를 띄우고 브라우저를 자동으로 엽니다. "게임이 도는지" 빠르게 볼 때 편리합니다.
 
-> **주의**: Build And Run 의 자체 서버는 헤더 처리·서빙 경로가 Pages 와 다를 수 있어 **Pages 조건을 충실히 재현하지 않습니다**(Decompression Fallback 이 깨져 있어도 로드될 수 있음). Pages 대응 검증은 위 **A** 로 하세요.
+> **주의**: Build And Run 의 자체 서버는 헤더 처리·서빙 경로가 Pages 와 다를 수 있어 **Pages 조건을 충실히 재현하지 않습니다**. Pages 대응 검증과 로딩 시간 측정은 위 **A** 로 하세요.
 
 `Builds/` 는 `.gitignore` 에 포함되어 커밋되지 않습니다(빌드 산출물은 CI 가 배포하므로 git 에 담지 않습니다).
 
@@ -54,10 +54,22 @@ CI/Pages 가 배포하는 것과 동일한 산출물을 만들어, `Content-Enco
 
 ## 압축 설정 (중요)
 
-WebGL 압축은 **Gzip + Decompression Fallback** 으로 설정합니다.
+WebGL 압축은 **끕니다** (`Disabled` + Decompression Fallback off).
 
-- GitHub Pages·itch.io 같은 정적 호스팅은 응답에 `Content-Encoding` 헤더를 붙일 수 없습니다. 그래서 브라우저가 압축을 네이티브로 못 풀 때 **Unity 가 JS 로 복원(Decompression Fallback)** 하도록 켜야 합니다. 이 설정이 없으면 압축 빌드가 **로드에 실패**합니다.
-- 로컬 빌드는 `WebGLBuilder.cs` 가 이 값을 강제하고, CI 빌드는 커밋된 `ProjectSettings/ProjectSettings.asset` 값을 사용합니다.
+- GitHub Pages·itch.io 같은 정적 호스팅은 응답에 `Content-Encoding` 헤더를 붙일 수 없습니다. **압축본을 올리면** 브라우저가 네이티브로 못 풀어 Unity 가 JS 로 복원(Decompression Fallback)해야 하고, **그 JS 복원이 첫 로딩 시간의 대부분입니다.**
+- **실측 (2026-08-04, 같은 머신·같은 로컬 정적 서버).** 로더보다 먼저 훅을 걸어 구간을 갈랐습니다.
+
+  | 페이로드 | 그래픽 디바이스 생성 | READY |
+  | --- | --- | --- |
+  | 전부 gzip (종전 설정) | 15.1~15.5s | **18.1~18.9s** |
+  | `.data` 만 미리 해제 | 3.2s | 6.4s |
+  | **전부 비압축 (현 설정, 실제 빌드)** | **0.9~1.3s** | **3.4~4.6s** |
+
+  세 경우 모두 텍스처 업로드 콜 수가 4,614 로 같아 **같은 콘텐츠**입니다.
+- **압축이 없으면 `Content-Encoding` 헤더가 애초에 필요 없습니다.** 헤더를 못 붙이는 제약을 우회하는 것이 아니라 전제를 없애는 쪽이라, Pages·itch 모두에서 그대로 로드됩니다.
+- **대가는 다운로드 크기입니다**: 179.0 MB → **241.3 MB (+62.4 MB)**. `Disabled` 는 `.data` 뿐 아니라 `.wasm` 에도 걸려 12.6 MB 가 50.5 MB 가 됩니다. 절감한 CPU 14.9초를 늘어난 다운로드가 잡아먹는 지점이 **약 33 Mbps** 이므로, 그보다 빠른 회선에서는 이득이고 느린 회선에서는 손해입니다(국내 median 225 Mbps — [PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) §4-2).
+- **미확인**: GitHub Pages 가 비압축 `.data`·`.wasm` 에 on-the-fly gzip 을 붙이는지. `loader.js`·`.css`·`.ico` 에는 붙는 것을 확인했고 `.unityweb`(`application/vnd.unity`)에는 안 붙습니다. 붙는다면 위 다운로드 증가분이 사라집니다. 배포 후 응답 헤더로 확인하세요.
+- 로컬 빌드는 `WebGLBuilder.cs` 가 이 값을 강제하고, CI 빌드는 커밋된 `ProjectSettings/ProjectSettings.asset` 값을 사용합니다. **두 곳이 같아야 합니다.**
 
 ---
 
