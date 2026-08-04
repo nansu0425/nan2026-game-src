@@ -228,12 +228,15 @@ public static class SorceressRuntimeSetup
             root.GetComponent<SorceressChainLightningCombat>();
         SorceressFireBoltSkill fireBolt =
             root.GetComponent<SorceressFireBoltSkill>();
+        SorceressMeteorSkill meteor =
+            root.GetComponent<SorceressMeteorSkill>();
         if (locomotion == null ||
             roarClip == null ||
             upperBodyAttackClip == null ||
             leftHandAttackClip == null ||
             chainLightning == null ||
-            fireBolt == null)
+            fireBolt == null ||
+            meteor == null)
         {
             throw new MissingReferenceException(
                 "Sorceress locomotion or cast animation is missing.");
@@ -262,10 +265,12 @@ public static class SorceressRuntimeSetup
         {
             chainLightning.ConfigureAudio(sorceressSfx);
             fireBolt.ConfigureAudio(sorceressSfx);
+            meteor.ConfigureAudio(sorceressSfx);
         }
         EditorUtility.SetDirty(locomotion);
         EditorUtility.SetDirty(chainLightning);
         EditorUtility.SetDirty(fireBolt);
+        EditorUtility.SetDirty(meteor);
     }
 
     static AnimationClip CreateOrUpdateUpperBodyAttackClip()

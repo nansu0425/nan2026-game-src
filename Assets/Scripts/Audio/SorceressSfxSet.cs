@@ -64,4 +64,52 @@ public sealed class SorceressSfxSet : ScriptableObject
 
     [Tooltip("다음 적에게 번개가 전이되기 시작할 때 재생합니다.")]
     public Entry rmbBounce = new();
+
+    [Header("E — 메테오")]
+    [Tooltip("메테오가 생성되어 낙하하기 시작할 때 재생합니다.")]
+    public Entry eMeteorFall = new();
+
+    [Tooltip("메테오가 지면에 충돌할 때 재생합니다.")]
+    public Entry eMeteorImpact = new();
+
+    [Tooltip("주 메테오가 남긴 잔불이 유지되는 동안 반복 재생합니다.")]
+    public Entry eEmberLoop = new();
+}
+
+/// <summary>
+/// 메테오처럼 이동하거나 정해진 수명 동안 유지되는 효과에 붙이는 3D 음원.
+/// 일반 단발음은 SfxPlayer를 사용하고, 오브젝트를 따라가거나 정확한 시점에
+/// 중단해야 하는 음원만 이 경로를 사용한다.
+/// </summary>
+public static class SorceressSpatialAudio
+{
+    public static AudioSource PlayAttached(
+        GameObject host,
+        SorceressSfxSet.Entry entry,
+        AudioClip previous,
+        bool loop,
+        out AudioClip selectedClip)
+    {
+        selectedClip = entry?.PickExcluding(previous);
+        if (host == null || selectedClip == null || entry.volume <= 0f)
+            return null;
+
+        AudioSource source = host.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        source.clip = selectedClip;
+        source.volume = entry.volume;
+        float jitter = Mathf.Clamp(entry.pitchJitter, 0f, 0.3f);
+        source.pitch = Mathf.Clamp(
+            entry.pitch * Random.Range(1f - jitter, 1f + jitter),
+            0.5f,
+            1.5f);
+        source.loop = loop;
+        source.spatialBlend = 1f;
+        source.rolloffMode = AudioRolloffMode.Linear;
+        source.minDistance = 3f;
+        source.maxDistance = 35f;
+        source.dopplerLevel = 0f;
+        source.Play();
+        return source;
+    }
 }
