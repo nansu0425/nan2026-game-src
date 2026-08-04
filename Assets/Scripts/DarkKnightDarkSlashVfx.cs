@@ -1,14 +1,24 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
+public interface IWeaponSweepSegmentSource
+{
+    bool TryGetWeaponSweepSegment(
+        out Vector3 segmentBase,
+        out Vector3 segmentTip);
+}
+
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(500)]
 public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 {
     const string ShaderResourcePath =
         "VFX/SlashTrail/Dark/DarkSlashTrail";
-    const string TextureResourceRoot =
+    const string DefaultTextureResourceRoot =
         "VFX/SlashTrail/Dark/Textures/";
+    const string DefaultRuntimeEffectName = "DarkSwordVFX";
+    const string DefaultRuntimeMaterialName =
+        "MI_SlashTrail_Dark_Runtime";
     const float DependencyRetryInterval = 1f;
     const float DefaultAttackAnimationFrameRate = 30f;
     const int RibbonTessellation = 16;
@@ -30,6 +40,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     [SerializeField, Min(1)] int secondSlashEndFrame = 34;
 
     [Header("AS_HK_Combo5 right-click normalized slash window")]
+    [SerializeField] bool enableSecondaryAttackRibbon = true;
     [SerializeField, Min(0)] int qAttackIndex = 1;
     [SerializeField, Range(0f, 0.99f)]
     float qSlashStartNormalized = 28f / 70f;
@@ -44,6 +55,19 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         new(0f, 0f, 1.2f);
     [SerializeField, Min(1f)] float primaryRibbonTipScale = 2f;
     [SerializeField, Min(1f)] float qRibbonTipScale = 3f;
+    [SerializeField] bool matchCombatSweepSegment;
+    [SerializeField] bool reverseSecondPrimarySlashDirection;
+
+    [Header("Runtime resources")]
+    [SerializeField] string textureResourceRoot =
+        DefaultTextureResourceRoot;
+    [SerializeField] bool useRibbonTextureColor;
+    [SerializeField, ColorUsage(true, true)] Color ribbonTint = Color.white;
+    [SerializeField, Range(0f, 8f)] float ribbonEmissionIntensity = 1f;
+    [SerializeField] string runtimeEffectName =
+        DefaultRuntimeEffectName;
+    [SerializeField] string runtimeMaterialName =
+        DefaultRuntimeMaterialName;
 
     [Header("WebGL trail budget")]
     [SerializeField, Min(0.005f)] float ribbonSampleInterval =
@@ -60,6 +84,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     float ribbonWidthShrinkStartNormalizedAge = 0.1f;
 
     MannyMarkerSyncedLocomotion attackSource;
+    IWeaponSweepSegmentSource combatSweepSource;
     Transform sword;
     Transform runtimeRoot;
     Mesh ribbonMesh;
@@ -82,6 +107,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     float previousAttackNormalizedTime;
     float previousAttackElapsedTime;
     float lastSlashEmissionAttackTime;
+    bool reversedSecondPrimarySlashEndpoints;
     float activeRibbonSampleInterval = 1f / 50f;
     float activeRibbonTrailLifetime = 0.33f;
     float maximumAcceptedRibbonSampleStep;
@@ -131,7 +157,8 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         attackSource != null &&
         attackSource.IsAttacking &&
         (attackSource.CurrentAttackIndex == primaryAttackIndex ||
-         attackSource.CurrentAttackIndex == qAttackIndex);
+         (enableSecondaryAttackRibbon &&
+          attackSource.CurrentAttackIndex == qAttackIndex));
     public bool IsSlashTrailEmitting => slashTrailEmitting;
     public int CurrentAttackIndex =>
         attackSource != null
@@ -163,6 +190,8 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     public float SecondSlashEndTime =>
         FrameToAttackTime(secondSlashEndFrame);
     public int PrimaryAttackIndex => primaryAttackIndex;
+    public bool SecondaryAttackRibbonEnabled =>
+        enableSecondaryAttackRibbon;
     public int QAttackIndex => qAttackIndex;
     public float QSlashStartNormalized =>
         qSlashStartNormalized;
@@ -197,6 +226,88 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     public Mesh RibbonMesh => ribbonMesh;
     public MeshRenderer RibbonMeshRenderer => ribbonMeshRenderer;
     public Transform SwordTransform => sword;
+    public string WeaponObjectName => swordObjectName;
+    public string TextureResourceRoot => textureResourceRoot;
+    public bool UsesRibbonTextureColor => useRibbonTextureColor;
+    public Color RibbonTint => ribbonTint;
+    public float RibbonEmissionIntensity => ribbonEmissionIntensity;
+    public Vector3 RibbonBaseLocalPosition => ribbonBaseLocalPosition;
+    public Vector3 RibbonTipLocalPosition => ribbonTipLocalPosition;
+    public float PrimaryRibbonTipScale => primaryRibbonTipScale;
+    public bool MatchesCombatSweepSegment => matchCombatSweepSegment;
+    public bool ReversesSecondPrimarySlashDirection =>
+        reverseSecondPrimarySlashDirection;
+    public float CurrentRibbonSpan => Vector3.Distance(
+        ribbonBaseWorldPosition,
+        ribbonTipWorldPosition);
+    public bool ReversedSecondPrimarySlashEndpoints =>
+        reversedSecondPrimarySlashEndpoints;
+
+    public void SetRibbonTint(Color tint)
+    {
+        ribbonTint = tint;
+        if (ribbonMaterial != null)
+            ribbonMaterial.SetColor("_Color", ribbonTint);
+    }
+
+    public void ConfigurePrimaryAttackRibbon(
+        string weaponName,
+        string textureRoot,
+        string effectName,
+        string materialName,
+        float frameRate,
+        Vector2Int firstSlashFrames,
+        Vector2Int secondSlashFrames,
+        Vector3 ribbonBase,
+        Vector3 ribbonTip,
+        float ribbonTipScale,
+        bool useTextureColor,
+        float emissionIntensity,
+        bool matchCombatSweep,
+        bool reverseSecondSlashDirection)
+    {
+        swordObjectName = string.IsNullOrWhiteSpace(weaponName)
+            ? "DarkKnightSword"
+            : weaponName;
+        textureResourceRoot =
+            NormalizeTextureResourceRoot(textureRoot);
+        runtimeEffectName = NormalizeRuntimeName(
+            effectName,
+            DefaultRuntimeEffectName);
+        runtimeMaterialName = NormalizeRuntimeName(
+            materialName,
+            DefaultRuntimeMaterialName);
+        primaryAttackIndex = 0;
+        enableSecondaryAttackRibbon = false;
+        primaryAttackFrameRate = Mathf.Max(1f, frameRate);
+        firstSlashStartFrame = Mathf.Max(0, firstSlashFrames.x);
+        firstSlashEndFrame = Mathf.Max(
+            firstSlashStartFrame + 1,
+            firstSlashFrames.y);
+        secondSlashStartFrame = Mathf.Max(
+            firstSlashEndFrame + 1,
+            secondSlashFrames.x);
+        secondSlashEndFrame = Mathf.Max(
+            secondSlashStartFrame + 1,
+            secondSlashFrames.y);
+        ribbonBaseLocalPosition = ribbonBase;
+        ribbonTipLocalPosition = ribbonTip;
+        primaryRibbonTipScale = Mathf.Max(1f, ribbonTipScale);
+        useRibbonTextureColor = useTextureColor;
+        ribbonEmissionIntensity = Mathf.Clamp(emissionIntensity, 0f, 8f);
+        matchCombatSweepSegment = matchCombatSweep;
+        reverseSecondPrimarySlashDirection =
+            reverseSecondSlashDirection;
+        sword = null;
+        combatSweepSource = null;
+
+        if (!Application.isPlaying)
+            return;
+
+        DestroyRuntimeObjects();
+        ResolveDependencies();
+        EnsureRuntimeObjects();
+    }
 
     void Awake()
     {
@@ -253,7 +364,9 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         bool primaryAttack =
             attacking && attackIndex == primaryAttackIndex;
         bool qAttack =
-            attacking && attackIndex == qAttackIndex;
+            attacking &&
+            enableSecondaryAttackRibbon &&
+            attackIndex == qAttackIndex;
         bool supportedAttack =
             primaryAttack || qAttack;
         float normalizedTime =
@@ -386,6 +499,18 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 1f);
         primaryRibbonTipScale = Mathf.Max(1f, primaryRibbonTipScale);
         qRibbonTipScale = Mathf.Max(1f, qRibbonTipScale);
+        ribbonEmissionIntensity = Mathf.Clamp(
+            ribbonEmissionIntensity,
+            0f,
+            8f);
+        textureResourceRoot =
+            NormalizeTextureResourceRoot(textureResourceRoot);
+        runtimeEffectName = NormalizeRuntimeName(
+            runtimeEffectName,
+            DefaultRuntimeEffectName);
+        runtimeMaterialName = NormalizeRuntimeName(
+            runtimeMaterialName,
+            DefaultRuntimeMaterialName);
         ribbonSampleInterval =
             Mathf.Max(0.005f, ribbonSampleInterval);
         ribbonTrailLifetime =
@@ -403,6 +528,19 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     {
         if (attackSource == null)
             attackSource = GetComponent<MannyMarkerSyncedLocomotion>();
+
+        if (matchCombatSweepSegment && combatSweepSource == null)
+        {
+            MonoBehaviour[] components = GetComponents<MonoBehaviour>();
+            foreach (MonoBehaviour component in components)
+            {
+                if (component is IWeaponSweepSegmentSource source)
+                {
+                    combatSweepSource = source;
+                    break;
+                }
+            }
+        }
 
         if (sword != null)
             return;
@@ -443,6 +581,15 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             return;
         }
 
+        textureResourceRoot =
+            NormalizeTextureResourceRoot(textureResourceRoot);
+        runtimeEffectName = NormalizeRuntimeName(
+            runtimeEffectName,
+            DefaultRuntimeEffectName);
+        runtimeMaterialName = NormalizeRuntimeName(
+            runtimeMaterialName,
+            DefaultRuntimeMaterialName);
+
         Shader shader =
             Resources.Load<Shader>(ShaderResourcePath);
         if (shader == null)
@@ -466,9 +613,9 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 
         ribbonMaterial = CreateMaterial(
             shader,
-            "MI_SlashTrail_Dark_Runtime",
-            Color.white,
-            1f,
+            runtimeMaterialName,
+            ribbonTint,
+            ribbonEmissionIntensity,
             BlendMode.SrcAlpha,
             BlendMode.OneMinusSrcAlpha,
             ribbonTexture,
@@ -484,6 +631,9 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 TextureFormat.RGBAHalf)
                 ? 1f
                 : 0f);
+        ribbonMaterial.SetFloat(
+            "_UseRibbonTextureColor",
+            useRibbonTextureColor ? 1f : 0f);
         ribbonMaterial.renderQueue = 2950;
         ribbonMaterial.SetFloat("_SecondaryStrength", 0.62f);
         ribbonMaterial.SetFloat("_NoiseStrength", 0.18f);
@@ -494,7 +644,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         ribbonMaterial.SetFloat("_EdgePower", 0.75f);
 
         GameObject rootObject =
-            new("DarkSwordVFX");
+            new(runtimeEffectName);
         rootObject.hideFlags = HideFlags.DontSave;
         runtimeRoot = rootObject.transform;
         runtimeRoot.SetParent(transform, false);
@@ -532,6 +682,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         }
         ribbonSampleAccumulator = 0f;
         lastSlashEmissionAttackTime = 0f;
+        reversedSecondPrimarySlashEndpoints = false;
         maximumAcceptedRibbonSampleStep = 0f;
         maximumAcceptedRibbonAngularStep = 0f;
         maximumAdaptiveArcChordDeviation = 0f;
@@ -624,6 +775,15 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 previousFrameRibbonPose,
                 currentRibbonPose,
                 endInterpolation);
+        bool reverseRibbonAcrossBlade =
+            reverseSecondPrimarySlashDirection &&
+            windowIndex == 1;
+        if (reverseRibbonAcrossBlade)
+        {
+            ReverseRibbonPoseEndpoints(ref overlapStartPose);
+            ReverseRibbonPoseEndpoints(ref overlapEndPose);
+            reversedSecondPrimarySlashEndpoints = true;
+        }
 
         if (activeSlashWindowIndex != windowIndex ||
             activeRibbonSegmentId < 0)
@@ -665,7 +825,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 Time.time -
                 Mathf.Max(
                     frameEndTime - windowEndTime,
-                    0f),
+                0f),
                 activeRibbonSegmentId,
                 1f,
                 true);
@@ -674,6 +834,11 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         activeSlashWindowIndex = -1;
         activeRibbonSegmentId = -1;
         SetSlashTrailEmitting(false);
+    }
+
+    static void ReverseRibbonPoseEndpoints(ref RibbonPose pose)
+    {
+        (pose.Base, pose.Tip) = (pose.Tip, pose.Base);
     }
 
     static float GetFrameInterpolation(
@@ -709,12 +874,22 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
 
     void UpdateBladePose()
     {
-        Vector3 currentTipLocalPosition =
-            GetCurrentRibbonTipLocalPosition();
-        ribbonBaseWorldPosition =
-            sword.TransformPoint(ribbonBaseLocalPosition);
-        ribbonTipWorldPosition =
-            sword.TransformPoint(currentTipLocalPosition);
+        bool matchedCombatSweep =
+            matchCombatSweepSegment &&
+            combatSweepSource != null &&
+            combatSweepSource.TryGetWeaponSweepSegment(
+                out ribbonBaseWorldPosition,
+                out ribbonTipWorldPosition);
+        if (!matchedCombatSweep)
+        {
+            Vector3 currentTipLocalPosition =
+                GetCurrentRibbonTipLocalPosition();
+            ribbonBaseWorldPosition =
+                sword.TransformPoint(ribbonBaseLocalPosition);
+            ribbonTipWorldPosition =
+                sword.TransformPoint(currentTipLocalPosition);
+        }
+
         currentRibbonPose =
             new RibbonPose
             {
@@ -756,14 +931,28 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                         to.Scale,
                         interpolation)
             };
-        pose.Base =
-            TransformRibbonPoint(
-                pose,
-                ribbonBaseLocalPosition);
-        pose.Tip =
-            TransformRibbonPoint(
-                pose,
-                GetCurrentRibbonTipLocalPosition());
+        if (matchCombatSweepSegment)
+        {
+            pose.Base = Vector3.Lerp(
+                from.Base,
+                to.Base,
+                interpolation);
+            pose.Tip = Vector3.Lerp(
+                from.Tip,
+                to.Tip,
+                interpolation);
+        }
+        else
+        {
+            pose.Base =
+                TransformRibbonPoint(
+                    pose,
+                    ribbonBaseLocalPosition);
+            pose.Tip =
+                TransformRibbonPoint(
+                    pose,
+                    GetCurrentRibbonTipLocalPosition());
+        }
         return pose;
     }
 
@@ -772,6 +961,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         bool qAttackActive =
             attackSource != null &&
             attackSource.IsAttacking &&
+            enableSecondaryAttackRibbon &&
             attackSource.CurrentAttackIndex == qAttackIndex;
         if (qAttackActive)
             return ribbonTipLocalPosition * Mathf.Max(1f, qRibbonTipScale);
@@ -933,7 +1123,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             meshObject.AddComponent<MeshRenderer>();
         ribbonMesh = new Mesh
         {
-            name = "NS_SlashTrail_Dark_RuntimeMesh",
+            name = runtimeEffectName + "_RuntimeMesh",
             hideFlags = HideFlags.DontSave,
             indexFormat = IndexFormat.UInt16
         };
@@ -1458,8 +1648,15 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
             shrinkInterpolation *
             shrinkInterpolation *
             (3f - 2f * shrinkInterpolation);
+        float sourceHalfWidth = matchCombatSweepSegment
+            ? Mathf.Max(
+                Vector3.Distance(curvedBase, curvedTip) *
+                0.5f *
+                Mathf.Max(1f, primaryRibbonTipScale),
+                0.0005f)
+            : 0.5f;
         float halfWidth =
-            0.5f *
+            sourceHalfWidth *
             Mathf.Max(
                 1f - smoothShrink,
                 MinimumVisibleRibbonWidthScale);
@@ -1664,10 +1861,32 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         return material;
     }
 
-    static Texture2D LoadTexture(string textureName)
+    Texture2D LoadTexture(string textureName)
     {
         return Resources.Load<Texture2D>(
-            TextureResourceRoot + textureName);
+            NormalizeTextureResourceRoot(textureResourceRoot) +
+            textureName);
+    }
+
+    static string NormalizeTextureResourceRoot(string resourceRoot)
+    {
+        if (string.IsNullOrWhiteSpace(resourceRoot))
+            return DefaultTextureResourceRoot;
+
+        string normalized =
+            resourceRoot.Replace('\\', '/').Trim('/');
+        return normalized.Length > 0
+            ? normalized + "/"
+            : DefaultTextureResourceRoot;
+    }
+
+    static string NormalizeRuntimeName(
+        string value,
+        string fallback)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? fallback
+            : value.Trim();
     }
 
     void DestroyRuntimeObjects()

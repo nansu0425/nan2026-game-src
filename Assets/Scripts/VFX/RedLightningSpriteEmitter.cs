@@ -89,6 +89,17 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
         Vector3 localPosition,
         float sizeMultiplier = 1f)
     {
+        EmitAtLocalPositionAndRotation(
+            localPosition,
+            Random.Range(0f, Mathf.PI * 2f),
+            sizeMultiplier);
+    }
+
+    public void EmitAtLocalPositionAndRotation(
+        Vector3 localPosition,
+        float rotationDegrees,
+        float sizeMultiplier = 1f)
+    {
         ResolveComponents();
         if (particles == null || !gameObject.activeInHierarchy)
             return;
@@ -103,7 +114,7 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
                 startSize =
                     Random.Range(minimumSize, maximumSize) *
                     Mathf.Max(0.01f, sizeMultiplier),
-                rotation = Random.Range(0f, Mathf.PI * 2f)
+                rotation = rotationDegrees
             };
         particles.Emit(emitParams, 1);
     }

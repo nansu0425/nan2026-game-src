@@ -2,9 +2,9 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// Bell-only white variant of the Sorceress meteor's radial SubUV smoke.
-/// It owns separate runtime materials so tuning the bell never changes the
-/// meteor effect.
+/// White variant of the Sorceress meteor's SubUV smoke. The bell uses its
+/// radial burst while Monk IceSpike reuses the same authored smoke as a
+/// directional trail. Separate runtime materials keep the meteor unchanged.
 /// </summary>
 public static class MonkTempleBellRadialSmoke
 {
@@ -37,6 +37,114 @@ public static class MonkTempleBellRadialSmoke
     public static void PreloadAssets()
     {
         EnsureAssets();
+    }
+
+    public static ParticleSystem CreateDirectionalEmitter(Transform root)
+    {
+        if (root == null || !EnsureAssets())
+            return null;
+
+        GameObject particleObject = new("BellSmoke_IceSpikeDirectional");
+        particleObject.transform.SetParent(root, false);
+        ParticleSystem particles =
+            particleObject.AddComponent<ParticleSystem>();
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = false;
+        main.playOnAwake = false;
+        main.duration = 0.05f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+        main.stopAction = ParticleSystemStopAction.None;
+        main.maxParticles = 1024;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.42f, 0.9f);
+        main.startSpeed = 0f;
+        main.startSize = new ParticleSystem.MinMaxCurve(0.32f, 0.9f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            -Mathf.PI,
+            Mathf.PI);
+        main.startColor = Color.white;
+        main.gravityModifier = 0f;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.enabled = false;
+        emission.rateOverTime = 0f;
+        emission.rateOverDistance = 0f;
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = false;
+
+        ConfigureLifetimeModules(particles);
+        ConfigureTextureSheet(particles, true);
+        ConfigureRenderer(
+            particles,
+            wispSmokeMaterial,
+            false,
+            0.2f);
+        ParticleSystemRenderer renderer =
+            particles.GetComponent<ParticleSystemRenderer>();
+        renderer.sortingOrder = 5;
+        particles.Play(true);
+        return particles;
+    }
+
+    public static void EmitDirectionalPuff(
+        ParticleSystem particles,
+        Vector3 position,
+        Vector3 direction,
+        float growth,
+        bool endpoint,
+        float coneHalfAngle)
+    {
+        if (particles == null)
+            return;
+
+        Vector3 forward = Vector3.ProjectOnPlane(direction, Vector3.up);
+        if (forward.sqrMagnitude <= 0.0001f)
+            forward = Vector3.forward;
+        forward.Normalize();
+        Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+        float visualScale = Mathf.Lerp(0.8f, 1.45f, Mathf.Clamp01(growth));
+        int particleCount = endpoint ? 14 : 5;
+        float safeConeHalfAngle = Mathf.Clamp(coneHalfAngle, 0f, 85f);
+        int seed = unchecked(
+            particles.GetInstanceID() * 397 ^
+            Mathf.RoundToInt(position.sqrMagnitude * 131f) ^
+            particles.particleCount * 17);
+        DeterministicRandom random = new(seed);
+
+        for (int index = 0; index < particleCount; index++)
+        {
+            float coneProgress = particleCount <= 1
+                ? 0.5f
+                : index / (particleCount - 1f);
+            float coneAngle = Mathf.Lerp(
+                -safeConeHalfAngle,
+                safeConeHalfAngle,
+                coneProgress) +
+                NextRange(ref random, -4f, 4f);
+            Vector3 coneDirection = Quaternion.AngleAxis(
+                coneAngle,
+                Vector3.up) * forward;
+            float forwardSpeed = NextRange(ref random, 2.2f, 4.4f);
+            float upwardSpeed = NextRange(ref random, 0.38f, 1.1f);
+            ParticleSystem.EmitParams emit = new()
+            {
+                position = position +
+                    right * NextRange(ref random, -0.14f, 0.14f) +
+                    forward * NextRange(ref random, -0.06f, 0.14f) +
+                    Vector3.up * NextRange(ref random, 0.05f, 0.25f),
+                velocity = coneDirection * forwardSpeed +
+                    Vector3.up * upwardSpeed,
+                startLifetime = NextRange(ref random, 0.42f, 0.9f),
+                startSize = NextRange(ref random, 0.32f, 0.9f) *
+                    visualScale,
+                startColor = Color.white
+            };
+            particles.Emit(emit, 1);
+        }
     }
 
     public static void Spawn(

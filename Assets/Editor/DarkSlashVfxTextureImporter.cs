@@ -3,22 +3,21 @@ using UnityEditor;
 
 public sealed class DarkSlashVfxTextureImporter : AssetPostprocessor
 {
-    const string TextureFolder =
-        "Assets/Resources/VFX/SlashTrail/Dark/Textures/";
+    static readonly string[] TextureFolders =
+    {
+        "Assets/Resources/VFX/SlashTrail/Dark/Textures/",
+        "Assets/Resources/VFX/SlashTrail/Monk/Textures/"
+    };
 
     public override uint GetVersion()
     {
-        return 4;
+        return 5;
     }
 
     void OnPreprocessTexture()
     {
-        if (!assetPath.StartsWith(
-                TextureFolder,
-                StringComparison.Ordinal))
-        {
+        if (!IsSlashTexture(assetPath))
             return;
-        }
 
         TextureImporter importer =
             (TextureImporter)assetImporter;
@@ -69,26 +68,46 @@ public sealed class DarkSlashVfxTextureImporter : AssetPostprocessor
         importer.SetPlatformTextureSettings(webSettings);
     }
 
-    [MenuItem("Tools/NAN2026/Reimport Dark Slash VFX Textures")]
+    [MenuItem("Tools/NAN2026/Reimport Slash VFX Textures")]
     public static void ReimportAll()
     {
-        string[] guids =
-            AssetDatabase.FindAssets(
-                "t:Texture2D",
-                new[] { TextureFolder.TrimEnd('/') });
-        foreach (string guid in guids)
+        int textureCount = 0;
+        foreach (string textureFolder in TextureFolders)
         {
-            string path =
-                AssetDatabase.GUIDToAssetPath(guid);
-            AssetDatabase.ImportAsset(
-                path,
-                ImportAssetOptions.ForceUpdate);
+            string[] guids =
+                AssetDatabase.FindAssets(
+                    "t:Texture2D",
+                    new[] { textureFolder.TrimEnd('/') });
+            textureCount += guids.Length;
+            foreach (string guid in guids)
+            {
+                string path =
+                    AssetDatabase.GUIDToAssetPath(guid);
+                AssetDatabase.ImportAsset(
+                    path,
+                    ImportAssetOptions.ForceUpdate);
+            }
         }
 
         AssetDatabase.SaveAssets();
         UnityEngine.Debug.Log(
-            "NAN2026_DARK_SLASH_TEXTURES: PASS - " +
-            guids.Length +
+            "NAN2026_SLASH_TEXTURES: PASS - " +
+            textureCount +
             " source-color-space WebGL textures imported.");
+    }
+
+    static bool IsSlashTexture(string path)
+    {
+        foreach (string textureFolder in TextureFolders)
+        {
+            if (path.StartsWith(
+                    textureFolder,
+                    StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -1,0 +1,417 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// Monk E. A fast ground wave reconstructs NS_Ice_Magic_IceSpike: crystal
+/// clusters rise along the cast line and a larger cluster erupts at its end.
+/// Damage and freeze are applied when the visible wave reaches each enemy.
+/// </summary>
+[DisallowMultipleComponent]
+public sealed class MonkIceSpikeSkill : MonoBehaviour
+{
+    [Header("Cast")]
+    [SerializeField, Min(1f)] float maximumRange = 5f;
+    [SerializeField, Min(0.5f)] float minimumRange = 4.5f;
+    [SerializeField, Min(0.1f)] float travelDuration = 0.3f;
+    [SerializeField, Min(0.04f)] float primarySpikeSpacing = 0.05f;
+    [SerializeField, Range(2, 10)] int endpointSpikeCount = 10;
+
+    [Header("Impact")]
+    [SerializeField, Min(0.1f)] float lineHitRadius = 0.9f;
+    [SerializeField, Min(0.1f)] float endpointHitRadius = 1.65f;
+    [SerializeField, Min(0f)] float damage = 28f;
+    [SerializeField, Min(0f)] float freezeDuration = 2.25f;
+
+    [Header("Ground placement")]
+    [SerializeField] LayerMask groundLayers =
+        ~((1 << 7) | (1 << 8));
+    [SerializeField, Min(0f)] float groundOffset = 0.025f;
+
+    [Header("Extracted Ice Magic assets")]
+    [SerializeField] GameObject crystalModel;
+    [SerializeField] Texture2D noiseTexture;
+    [SerializeField] Texture2D normalTexture;
+    [SerializeField] Shader crystalShader;
+    [SerializeField] Shader groundShader;
+    [SerializeField] Shader sparkShader;
+
+    readonly List<ActiveWave> activeWaves = new();
+    PlayerCharacterHost characterHost;
+    WebGLTestPlayerController playerController;
+
+    public int CastCount { get; private set; }
+    public int EffectSpawnCount { get; private set; }
+    public int LastHitCount { get; private set; }
+    public int LastFreezeAppliedCount { get; private set; }
+    public int LastFreezeVisualPlayCount { get; private set; }
+    public int LastPrimarySpikeCount { get; private set; }
+    public int LastEndpointSpikeCount { get; private set; }
+    public float LastCastDistance { get; private set; }
+    public Vector3 LastCastOrigin { get; private set; }
+    public Vector3 LastCastDirection { get; private set; }
+    public MonkIceSpikeVfx LastEffect { get; private set; }
+    public float MaximumRange => maximumRange;
+    public float TravelDuration => travelDuration;
+    public float Damage => damage;
+    public float FreezeDuration => freezeDuration;
+    public bool HasValidAssets =>
+        crystalModel != null &&
+        noiseTexture != null &&
+        normalTexture != null &&
+        crystalShader != null &&
+        groundShader != null &&
+        sparkShader != null;
+
+    void Awake()
+    {
+        ResolveOwner();
+    }
+
+    void OnEnable()
+    {
+        ResolveOwner();
+    }
+
+    void Update()
+    {
+        ResolveOwner();
+        UpdateDamageWaves();
+    }
+
+    void OnDisable()
+    {
+        activeWaves.Clear();
+    }
+
+    public void Configure(
+        GameObject extractedCrystalModel,
+        Texture2D extractedNoiseTexture,
+        Texture2D extractedNormalTexture,
+        Shader iceCrystalShader,
+        Shader iceGroundShader,
+        Shader iceSparkShader,
+        float castMaximumRange,
+        float castMinimumRange,
+        float waveTravelDuration,
+        float spikeSpacing,
+        int finalClusterCount,
+        float lineRadius,
+        float finalRadius,
+        float impactDamage,
+        float impactFreezeDuration)
+    {
+        crystalModel = extractedCrystalModel;
+        noiseTexture = extractedNoiseTexture;
+        normalTexture = extractedNormalTexture;
+        crystalShader = iceCrystalShader;
+        groundShader = iceGroundShader;
+        sparkShader = iceSparkShader;
+        maximumRange = Mathf.Max(1f, castMaximumRange);
+        minimumRange = Mathf.Clamp(
+            castMinimumRange,
+            0.5f,
+            maximumRange);
+        travelDuration = Mathf.Max(0.1f, waveTravelDuration);
+        primarySpikeSpacing = Mathf.Max(0.04f, spikeSpacing);
+        endpointSpikeCount = Mathf.Clamp(finalClusterCount, 2, 10);
+        lineHitRadius = Mathf.Max(0.1f, lineRadius);
+        endpointHitRadius = Mathf.Max(0.1f, finalRadius);
+        damage = Mathf.Max(0f, impactDamage);
+        freezeDuration = Mathf.Max(0f, impactFreezeDuration);
+    }
+
+    public bool TryCast(
+        GameObject instigator,
+        EnemyController requestedTarget,
+        Vector3 requestedAimDirection,
+        Vector3 requestedAimWorldPoint,
+        out Vector3 castDirection)
+    {
+        ResolveOwner();
+        castDirection = Vector3.zero;
+        if (!isActiveAndEnabled || !HasValidAssets || !IsActiveMonk())
+            return false;
+
+        Vector3 ownerPosition = playerController != null
+            ? playerController.transform.position
+            : transform.position;
+        Vector3 desiredPoint = requestedAimWorldPoint;
+        if (EnemyHoverTargetRuntime.IsTargetable(requestedTarget))
+            desiredPoint = ResolveEnemyCenter(requestedTarget);
+
+        Vector3 offset = desiredPoint - ownerPosition;
+        offset.y = 0f;
+        requestedAimDirection.y = 0f;
+        if (offset.sqrMagnitude > 0.01f)
+            castDirection = offset.normalized;
+        else if (requestedAimDirection.sqrMagnitude > 0.0001f)
+            castDirection = requestedAimDirection.normalized;
+        else
+            castDirection = transform.forward;
+
+        castDirection.y = 0f;
+        if (castDirection.sqrMagnitude <= 0.0001f)
+            castDirection = Vector3.forward;
+        castDirection.Normalize();
+
+        // Niagara's disabled REF sprite still drives the effect at a fixed
+        // 1000 cm/s for one second. Cursor/target input chooses direction;
+        // the frost chain itself always travels the authored ten metres.
+        float castDistance = Mathf.Max(minimumRange, maximumRange);
+        Vector3 castOrigin = ResolveGroundPoint(
+            ownerPosition + castDirection * 0.62f);
+
+        GameObject effectObject = new("MonkIceSpikeVfx");
+        effectObject.transform.SetPositionAndRotation(
+            castOrigin,
+            Quaternion.LookRotation(castDirection, Vector3.up));
+        MonkIceSpikeVfx effect =
+            effectObject.AddComponent<MonkIceSpikeVfx>();
+        effect.Initialize(
+            crystalModel,
+            noiseTexture,
+            normalTexture,
+            crystalShader,
+            groundShader,
+            sparkShader,
+            castDirection,
+            castDistance,
+            travelDuration,
+            primarySpikeSpacing,
+            endpointSpikeCount,
+            groundLayers,
+            groundOffset);
+
+        LastEffect = effect;
+        LastCastOrigin = castOrigin;
+        LastCastDirection = castDirection;
+        LastCastDistance = castDistance;
+        LastPrimarySpikeCount = effect.PrimarySpikeCount;
+        LastEndpointSpikeCount = effect.EndpointSpikeCount;
+        LastHitCount = 0;
+        LastFreezeAppliedCount = 0;
+        LastFreezeVisualPlayCount = 0;
+        CastCount++;
+        EffectSpawnCount++;
+
+        activeWaves.Add(new ActiveWave(
+            instigator != null ? instigator : gameObject,
+            castOrigin,
+            castDirection,
+            castDistance,
+            Time.time,
+            effect));
+        return true;
+    }
+
+    void UpdateDamageWaves()
+    {
+        for (int index = activeWaves.Count - 1; index >= 0; index--)
+        {
+            ActiveWave wave = activeWaves[index];
+            float progress = Mathf.Clamp01(
+                (Time.time - wave.StartedAt) /
+                Mathf.Max(0.01f, travelDuration));
+            float frontDistance = wave.Distance * progress;
+            ApplyWaveHits(wave, frontDistance, progress >= 1f);
+            if (progress >= 1f)
+                activeWaves.RemoveAt(index);
+        }
+    }
+
+    void ApplyWaveHits(
+        ActiveWave wave,
+        float frontDistance,
+        bool includeEndpoint)
+    {
+        EnemyController[] enemies =
+            FindObjectsByType<EnemyController>(
+                FindObjectsInactive.Exclude,
+                FindObjectsSortMode.None);
+        foreach (EnemyController enemy in enemies)
+        {
+            if (enemy == null ||
+                wave.HitEnemies.Contains(enemy) ||
+                enemy.Health == null ||
+                enemy.Health.IsDead)
+            {
+                continue;
+            }
+
+            Vector3 targetCenter = ResolveEnemyCenter(enemy);
+            Vector3 targetOffset = targetCenter - wave.Origin;
+            targetOffset.y = 0f;
+            float along = Vector3.Dot(targetOffset, wave.Direction);
+            float clampedAlong = Mathf.Clamp(along, 0f, wave.Distance);
+            Vector3 closest =
+                wave.Origin + wave.Direction * clampedAlong;
+            Vector3 lateralOffset = targetCenter - closest;
+            lateralOffset.y = 0f;
+            bool lineHit =
+                along >= -lineHitRadius &&
+                along <= frontDistance + lineHitRadius &&
+                lateralOffset.magnitude <= lineHitRadius;
+
+            Vector3 endpoint =
+                wave.Origin + wave.Direction * wave.Distance;
+            Vector3 endpointOffset = targetCenter - endpoint;
+            endpointOffset.y = 0f;
+            bool endpointHit =
+                includeEndpoint &&
+                endpointOffset.magnitude <= endpointHitRadius;
+            if (!lineHit && !endpointHit)
+                continue;
+
+            wave.HitEnemies.Add(enemy);
+            ApplyHit(wave.Instigator, enemy, closest, wave.Direction);
+        }
+    }
+
+    void ApplyHit(
+        GameObject instigator,
+        EnemyController enemy,
+        Vector3 sourcePoint,
+        Vector3 direction)
+    {
+        Collider body = FindBodyCollider(enemy);
+        Vector3 targetCenter = ResolveEnemyCenter(enemy);
+        Vector3 sample = sourcePoint;
+        sample.y = targetCenter.y;
+        Vector3 hitPoint = body != null
+            ? body.ClosestPoint(sample)
+            : targetCenter;
+
+        EnemyDirectionalFreezeVfx freezeVfx =
+            enemy.GetComponent<EnemyDirectionalFreezeVfx>();
+        if (freezeVfx == null)
+        {
+            freezeVfx = enemy.gameObject.AddComponent<
+                EnemyDirectionalFreezeVfx>();
+        }
+
+        bool freezeApplied = enemy.ApplyCrowdControlStun(
+            freezeDuration,
+            EnemyCrowdControlMode.Freeze);
+        if (freezeApplied)
+        {
+            LastFreezeAppliedCount++;
+            if (freezeVfx.Play(freezeDuration, hitPoint, direction))
+                LastFreezeVisualPlayCount++;
+        }
+
+        if (damage > 0f && enemy.Health != null && !enemy.Health.IsDead)
+        {
+            float outgoingDamage = playerController != null
+                ? playerController.ScaleOutgoingDamage(damage)
+                : damage;
+            enemy.Health.TakeDamage(
+                outgoingDamage,
+                new DamageInfo(
+                    instigator,
+                    sourcePoint,
+                    hitPoint,
+                    direction));
+        }
+        LastHitCount++;
+    }
+
+    Vector3 ResolveGroundPoint(Vector3 point)
+    {
+        Ray ray = new(point + Vector3.up * 8f, Vector3.down);
+        if (Physics.Raycast(
+                ray,
+                out RaycastHit hit,
+                16f,
+                groundLayers,
+                QueryTriggerInteraction.Ignore))
+        {
+            return hit.point + hit.normal * groundOffset;
+        }
+
+        point.y = playerController != null
+            ? playerController.transform.position.y
+            : transform.position.y;
+        return point + Vector3.up * groundOffset;
+    }
+
+    static Vector3 ResolveEnemyCenter(EnemyController enemy)
+    {
+        Collider collider = FindBodyCollider(enemy);
+        if (collider != null)
+            return collider.bounds.center;
+
+        Renderer renderer = enemy != null
+            ? enemy.GetComponentInChildren<Renderer>()
+            : null;
+        return renderer != null
+            ? renderer.bounds.center
+            : enemy.transform.position + Vector3.up * 0.9f;
+    }
+
+    static Collider FindBodyCollider(EnemyController enemy)
+    {
+        if (enemy == null)
+            return null;
+        Collider[] colliders =
+            enemy.GetComponentsInChildren<Collider>(false);
+        foreach (Collider candidate in colliders)
+        {
+            if (candidate != null &&
+                candidate.enabled &&
+                !candidate.isTrigger &&
+                candidate.gameObject.activeInHierarchy)
+            {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    void ResolveOwner()
+    {
+        if (characterHost == null)
+            characterHost = GetComponentInParent<PlayerCharacterHost>();
+        if (playerController == null)
+        {
+            playerController =
+                GetComponentInParent<WebGLTestPlayerController>();
+        }
+    }
+
+    bool IsActiveMonk()
+    {
+        if (characterHost == null)
+            return true;
+        return
+            characterHost.ActiveCharacter != null &&
+            characterHost.ActiveCharacter.Id == PlayerCharacterId.Monk &&
+            characterHost.ActiveVisual == gameObject;
+    }
+
+    sealed class ActiveWave
+    {
+        public ActiveWave(
+            GameObject instigator,
+            Vector3 origin,
+            Vector3 direction,
+            float distance,
+            float startedAt,
+            MonkIceSpikeVfx effect)
+        {
+            Instigator = instigator;
+            Origin = origin;
+            Direction = direction;
+            Distance = distance;
+            StartedAt = startedAt;
+            Effect = effect;
+        }
+
+        public GameObject Instigator { get; }
+        public Vector3 Origin { get; }
+        public Vector3 Direction { get; }
+        public float Distance { get; }
+        public float StartedAt { get; }
+        public MonkIceSpikeVfx Effect { get; }
+        public HashSet<EnemyController> HitEnemies { get; } = new();
+    }
+}

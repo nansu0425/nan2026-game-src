@@ -9,7 +9,9 @@ using UnityEngine;
 /// </summary>
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(610)]
-public sealed class MonkStaffCombat : MonoBehaviour
+public sealed class MonkStaffCombat :
+    MonoBehaviour,
+    IWeaponSweepSegmentSource
 {
     const int PrimaryAttackIndex = 0;
     const int HitBufferSize = 32;
@@ -96,6 +98,19 @@ public sealed class MonkStaffCombat : MonoBehaviour
         new(secondHitStartFrame, secondHitEndFrame);
     public float FirstHitDamage => Mathf.Max(0f, firstHitDamage);
     public float SecondHitDamage => Mathf.Max(0f, secondHitDamage);
+    public float PrimaryAttackStaffLength =>
+        Mathf.Max(0.1f, virtualStaffLength);
+    public float HitRadius => Mathf.Max(0.01f, hitRadius);
+
+    public bool TryGetWeaponSweepSegment(
+        out Vector3 staffBase,
+        out Vector3 staffTip)
+    {
+        return TryGetHandDrivenStaffSegment(
+            alignVisualStaff: false,
+            out staffBase,
+            out staffTip);
+    }
 
     public void ConfigurePrimaryAttackHitFrames(
         float frameRate,

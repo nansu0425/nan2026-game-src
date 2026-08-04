@@ -108,6 +108,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     SorceressChainLightningCombat sorceressChainLightning;
     SorceressIceNovaSkill sorceressIceNova;
     MonkStaffCombat monkStaffCombat;
+    MonkTargetRushSkill monkTargetRush;
+    MonkIceSpikeSkill monkIceSpike;
     MonkTempleBellSkill monkTempleBell;
     SorceressMeteorSkill sorceressMeteor;
     GameFlowController gameFlow;
@@ -180,6 +182,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     bool editorRollRequested;
     bool editorRoarRequested;
     int editorAttackRequested = -1;
+    EnemyController editorAttackTargetOverride;
 #endif
 
     /// <summary>따라오는 카메라. 전환 검사가 카메라가 제자리에 있는지 보는 데 쓴다.</summary>
@@ -227,6 +230,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         (activeAttackIndex == BasicAttackIndex ||
          activeAttackIndex ==
             MannyMarkerSyncedLocomotion.BasicAttackFollowUpIndex);
+    public bool IsCurrentAttackMovementControllable =>
+        IsActiveControllableMonkRush();
     public bool IsRoaring => isRoaring;
     public bool IsPerformingScriptedAction =>
         scriptedActionOwner != null;
@@ -443,9 +448,12 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         editorRoarRequested = true;
     }
 
-    public void RequestEditorAttack(int attackIndex)
+    public void RequestEditorAttack(
+        int attackIndex,
+        EnemyController target = null)
     {
         editorAttackRequested = attackIndex;
+        editorAttackTargetOverride = target;
     }
 #endif
 
@@ -513,6 +521,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             augmentStats.Changed -= ApplyAugmentStats;
 
         markerSyncedLocomotion?.CancelFullBodyAction();
+        monkTargetRush?.EndRush();
         markerSyncedLocomotion?.ClearProceduralBodyInput();
         isRolling = false;
         isAttacking = false;
@@ -601,6 +610,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         running =
             !isRolling &&
             !DoesCurrentAttackLockMovement() &&
+            !IsActiveControllableMonkRush() &&
             !isRoaring &&
             hasMoveInput &&
             runRequested &&
@@ -734,6 +744,21 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         verticalVelocity += gravity * Time.deltaTime;
 
         Vector3 previousPosition = transform.position;
+        bool hasActiveMonkRush =
+            isAttacking &&
+            activeAttackIndex == MonkTargetRushSkill.RushAttackIndex &&
+            monkTargetRush != null &&
+            monkTargetRush.IsRushing;
+        Vector3 monkRushDisplacement = hasActiveMonkRush
+            ? monkTargetRush.GetPlanarDisplacement(
+                transform.position,
+                AttackNormalizedTime)
+            : Vector3.zero;
+        if (hasActiveMonkRush)
+        {
+            attackRootMotionDelta = Vector3.zero;
+            bufferedAttackRootMotionDelta = Vector3.zero;
+        }
         Vector3 planarDisplacement =
             isRolling
                 ? rollDirection * rollDistanceThisFrame
@@ -741,6 +766,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                     ? Vector3.zero
                     : planarVelocity * Time.deltaTime;
         planarDisplacement += attackRootMotionDelta;
+        planarDisplacement += monkRushDisplacement;
         CollisionFlags collisionFlags = characterController.Move(
             planarDisplacement +
             Vector3.up * verticalVelocity * Time.deltaTime);
@@ -748,6 +774,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         float inverseDeltaTime =
             Time.deltaTime > 0.00001f ? 1f / Time.deltaTime : 0f;
         Vector3 displacement = transform.position - previousPosition;
+        if (monkRushDisplacement.sqrMagnitude > 0f)
+        {
+            monkTargetRush.ReportMovement(
+                monkRushDisplacement,
+                new Vector3(displacement.x, 0f, displacement.z),
+                collisionFlags);
+        }
         if (attackRootMotionDelta.sqrMagnitude > 0f)
         {
             Vector3 appliedPlanarDelta =
@@ -768,7 +801,11 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         // turn a small wall overlap into a strong outward launch. The actual
         // velocity still drives locomotion and animation, while the controller
         // remains responsible for its built-in wall sliding.
-        if ((collisionFlags & CollisionFlags.Sides) == 0)
+        // The rush displacement is separate from the player's steering
+        // velocity. Feeding the combined result back into planarVelocity
+        // would make the automatic rush accelerate itself every frame.
+        if ((collisionFlags & CollisionFlags.Sides) == 0 &&
+            !hasActiveMonkRush)
             planarVelocity = actualPlanarVelocity;
         if (isRolling)
         {
@@ -968,6 +1005,19 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             return false;
         }
 
+        bool isMonkTargetRush =
+            attackIndex == MonkTargetRushSkill.RushAttackIndex &&
+            monkTargetRush != null &&
+            monkTargetRush.isActiveAndEnabled;
+        if (isMonkTargetRush &&
+            !monkTargetRush.CanBeginRush(
+                requestedTarget,
+                transform.position,
+                requestedAimDirection))
+        {
+            return false;
+        }
+
         if (attackIndex == 1 &&
             sorceressChainLightning != null &&
             sorceressChainLightning.isActiveAndEnabled)
@@ -997,6 +1047,25 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             return true;
         }
 
+        if (attackIndex == 2 &&
+            monkIceSpike != null &&
+            monkIceSpike.isActiveAndEnabled)
+        {
+            if (!monkIceSpike.TryCast(
+                    gameObject,
+                    requestedTarget,
+                    requestedAimDirection,
+                    requestedAimWorldPoint,
+                    out Vector3 castDirection))
+            {
+                return false;
+            }
+
+            FaceDirection(castDirection);
+            eCooldownRemaining = ECooldownDuration;
+            return true;
+        }
+
         bool isMonkBasicFollowUp =
             attackIndex ==
                 MannyMarkerSyncedLocomotion.BasicAttackFollowUpIndex &&
@@ -1011,6 +1080,16 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                     attackIndex,
                     out _)))
         {
+            return false;
+        }
+
+        if (isMonkTargetRush &&
+            !monkTargetRush.TryBeginRush(
+                requestedTarget,
+                transform.position,
+                requestedAimDirection))
+        {
+            markerSyncedLocomotion.CancelFullBodyAction();
             return false;
         }
 
@@ -1152,6 +1231,15 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void BufferAttackInput(int attackIndex)
     {
+        EnemyController requestedTarget = hoveredEnemy;
+#if UNITY_EDITOR
+        if (editorAttackTargetOverride != null)
+        {
+            requestedTarget = editorAttackTargetOverride;
+            editorAttackTargetOverride = null;
+        }
+#endif
+
         if (attackIndex == BasicAttackIndex &&
             monkStaffCombat != null &&
             monkStaffCombat.isActiveAndEnabled &&
@@ -1178,7 +1266,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                     MannyMarkerSyncedLocomotion
                         .BasicAttackFollowUpIndex,
                     Vector3.zero,
-                    hoveredEnemy,
+                    requestedTarget,
                     aimDirection,
                     aimWorldPoint,
                     Mathf.Max(
@@ -1192,7 +1280,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             BufferedActionType.Attack,
             attackIndex,
             Vector3.zero,
-            hoveredEnemy,
+            requestedTarget,
             aimDirection,
             aimWorldPoint,
             attackInputBufferDuration);
@@ -1347,7 +1435,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void FinishAttack()
     {
-        bool keptLowerBodyLocomotion = IsUpperBodyBasicAttackActive;
+        bool keptLowerBodyLocomotion =
+            IsUpperBodyBasicAttackActive ||
+            IsActiveControllableMonkRush();
+        monkTargetRush?.EndRush();
         markerSyncedLocomotion?.CancelFullBodyAction();
         isAttacking = false;
         activeAttackIndex = -1;
@@ -1365,7 +1456,19 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     bool DoesCurrentAttackLockMovement()
     {
-        return isAttacking && !IsUpperBodyBasicAttackActive;
+        return
+            isAttacking &&
+            !IsUpperBodyBasicAttackActive &&
+            !IsActiveControllableMonkRush();
+    }
+
+    bool IsActiveControllableMonkRush()
+    {
+        return
+            isAttacking &&
+            activeAttackIndex == MonkTargetRushSkill.RushAttackIndex &&
+            monkTargetRush != null &&
+            monkTargetRush.IsRushing;
     }
 
     void FinishRoar()
@@ -2072,6 +2175,14 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         monkStaffCombat =
             animator != null
                 ? animator.GetComponentInParent<MonkStaffCombat>()
+                : null;
+        monkTargetRush =
+            animator != null
+                ? animator.GetComponentInParent<MonkTargetRushSkill>()
+                : null;
+        monkIceSpike =
+            animator != null
+                ? animator.GetComponentInParent<MonkIceSpikeSkill>()
                 : null;
         monkTempleBell =
             animator != null

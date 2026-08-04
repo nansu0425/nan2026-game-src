@@ -345,6 +345,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         rollPlaying ? activeRollDuration : 0f;
     public float CurrentAttackDuration =>
         attackPlaying ? activeAttackDuration : 0f;
+    public float SecondaryAttackPlaybackDuration =>
+        Mathf.Max(0.1f, combo5PlaybackDuration);
     public float CurrentAttackSourceDuration =>
         attackPlaying && activeAttackIndex >= 0
             ? GetAttackSourceDuration(activeAttackIndex)
@@ -563,6 +565,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     {
         primaryAttackPlaybackSpeedMultiplier =
             Mathf.Max(0.1f, multiplier);
+    }
+
+    public void ConfigureSecondaryAttackPlaybackDuration(float duration)
+    {
+        combo5PlaybackDuration = Mathf.Max(0.1f, duration);
     }
 
     public void ConfigureAttackInPlaceRoot(bool enabled)

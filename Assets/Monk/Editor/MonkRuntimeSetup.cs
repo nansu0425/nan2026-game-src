@@ -27,6 +27,47 @@ public static class MonkRuntimeSetup
     public const float PrimaryAttackHitFrameRate = 60f;
     public const float PrimaryFirstHitDamage = 14f;
     public const float PrimarySecondHitDamage = 14f;
+    public const string PrimarySlashTextureResourceRoot =
+        "VFX/SlashTrail/Monk/Textures/";
+    public const string PrimarySlashRibbonTexturePath =
+        "Assets/Resources/VFX/SlashTrail/Monk/Textures/" +
+        "T_slash_Ribbon.png";
+    public const string PrimarySlashEffectName = "MonkStaffVFX";
+    public const string PrimarySlashMaterialName =
+        "MI_SlashTrail_Monk_Runtime";
+    public const float PrimarySlashRibbonTipScale = 1.25f;
+    public const float PrimarySlashEmissionIntensity = 4f;
+    public const float RightClickPlaybackDuration = 0.78f;
+    public const float RightClickMaximumTargetRange = 7f;
+    public const float RightClickUntargetedTravelDistance = 2.6f;
+    public const float RightClickStoppingDistance = 0.7f;
+    public const float RightClickTravelStartNormalized = 0.06f;
+    public const float RightClickTravelEndNormalized = 0.55f;
+    public const float RightClickHologramInterval = 0.055f;
+    public const float RightClickHologramLifetime = 0.32f;
+    public const float RightClickHologramDistanceInterval = 0.46f;
+    public const int RightClickMaximumHologramCount = 4;
+    public const float RightClickHologramBackwardDriftSpeed = 0.12f;
+    public const float LightningAuraIntensity = 5.8f;
+    public const float LightningSlashParticleIntensity = 6.2f;
+    public const int LightningSlashParticlesPerSample = 3;
+    public const int LightningSlashMaximumParticles = 48;
+    public const float LightningSlashMinimumLifetime = 0.08f;
+    public const float LightningSlashMaximumLifetime = 0.16f;
+    public const float LightningSlashMinimumSize = 0.2f;
+    public const float LightningSlashMaximumSize = 0.34f;
+    public const float LightningSlashPositionJitter = 0.045f;
+    public const float LightningSlashTopBandStart = 0.82f;
+    public const float LightningSlashTopBandEnd = 1f;
+    public const float IceSpikeMaximumRange = 5f;
+    public const float IceSpikeMinimumRange = 4.5f;
+    public const float IceSpikeTravelDuration = 0.3f;
+    public const float IceSpikePrimarySpacing = 0.05f;
+    public const int IceSpikeEndpointCount = 10;
+    public const float IceSpikeLineHitRadius = 0.9f;
+    public const float IceSpikeEndpointHitRadius = 1.65f;
+    public const float IceSpikeDamage = 28f;
+    public const float IceSpikeFreezeDuration = 2.25f;
     public const float TempleBellForwardDistance = 2f;
     public const float TempleBellLifetime = 10f;
     public const float TempleBellSummonPlaybackSpeed = 3f;
@@ -38,6 +79,14 @@ public static class MonkRuntimeSetup
         new(11, 26);
     public static readonly Vector2Int PrimarySecondHitFrames =
         new(31, 46);
+    public static readonly Vector3 PrimarySlashRibbonBase =
+        new(0f, -0.68f, 0f);
+    public static readonly Vector3 PrimarySlashRibbonTip =
+        new(0f, 1.05f, 0f);
+    public static readonly Color RightClickHologramColor =
+        new(0.12f, 0.72f, 1f, 0.6f);
+    public static readonly Color LightningAuraColor = Color.cyan;
+    public static readonly Color LightningSlashColor = Color.cyan;
     public static readonly Vector2Int BasicAttackSourceFrames =
         new(-1, -1);
     public static readonly Vector2Int BasicAttackFollowUpSourceFrames =
@@ -73,11 +122,43 @@ public static class MonkRuntimeSetup
     public const string UpperBodyIdlePath =
         RootFolder + "/Animations/Default/Generated/" +
         "Monk@Smash_0_10_UpperBodyIdle.anim";
+    public const string RightClickAnimationPath =
+        RootFolder + "/Animations/Default/Monk@SlashAdvance.fbx";
+    public const string RedLightningAtlasSourcePath =
+        "Assets/Resources/VFX/RedLightning/Textures/" +
+        "RedLightningAtlas.png";
+    public const string CyanLightningAtlasPath =
+        RootFolder + "/Resources/VFX/Elements/Lightning/Textures/" +
+        "CyanLightningAtlas.png";
     public const string BellSummonAnimationPath =
         RootFolder + "/Animations/Default/Generated/" +
         "Monk@HeavyWeaponSwing_43_86_BellSummon.anim";
     public const string TempleBellModelPath =
         RootFolder + "/Models/Default/SM_TempleBell.fbx";
+    public const string IceSpikeCrystalModelPath =
+        RootFolder + "/Resources/VFX/IceMagic/IceSpike/Mesh/" +
+        "SM_Ice_Magic_Crystal3.fbx";
+    public const string IceSpikeNoiseTexturePath =
+        RootFolder + "/Resources/VFX/IceMagic/IceSpike/Textures/" +
+        "T_Ice_Magic_Noise2.png";
+    public const string IceSpikeNormalTexturePath =
+        RootFolder + "/Resources/VFX/IceMagic/IceSpike/Textures/" +
+        "T_Ice_Magic_Noise2_Normal.png";
+    public const string IceSpikeCrystalShaderPath =
+        RootFolder + "/Resources/VFX/IceMagic/IceSpike/Shaders/" +
+        "MonkIceSpikeCrystal.shader";
+    public const string IceSpikeGroundShaderPath =
+        RootFolder + "/Resources/VFX/IceMagic/IceSpike/Shaders/" +
+        "MonkIceSpikeGround.shader";
+    public const string IceSpikeSparkShaderPath =
+        RootFolder + "/Resources/VFX/IceMagic/IceSpike/Shaders/" +
+        "MonkIceSpikeSpark.shader";
+    public const string IceElementMistShaderPath =
+        RootFolder + "/Resources/VFX/IceMagic/IceSpike/Shaders/" +
+        "MonkIceElementMist.shader";
+    public const string IceElementPartialFrostShaderPath =
+        RootFolder + "/Resources/VFX/IceMagic/IceSpike/Shaders/" +
+        "MonkIceElementPartialFrost.shader";
     static readonly string RequestPath = Path.Combine(
         Directory.GetParent(Application.dataPath)!.FullName,
         "Library",
@@ -118,23 +199,65 @@ public static class MonkRuntimeSetup
         AnimationClip smashClip = LoadAnimationClip(SmashPath);
         AnimationClip upperBodyIdleClip =
             LoadAnimationClip(UpperBodyIdlePath);
+        AnimationClip rightClickClip =
+            LoadAnimationClip(RightClickAnimationPath);
         AnimationClip bellSummonClip =
             LoadAnimationClip(BellSummonAnimationPath);
         if (smashClip == null ||
             upperBodyIdleClip == null ||
+            rightClickClip == null ||
             bellSummonClip == null)
         {
             throw new MissingReferenceException(
-                "A generated Monk attack, idle, or bell animation " +
+                "A Monk attack, idle, rush, or bell animation " +
                 "is missing.");
         }
-        AnimationClip[] attackClips = { smashClip, null, null };
+        AnimationClip[] attackClips =
+            { smashClip, rightClickClip, null };
+        EnsureCyanLightningAtlas();
+        Texture2D cyanLightningAtlas =
+            AssetDatabase.LoadAssetAtPath<Texture2D>(
+                CyanLightningAtlasPath);
         GameObject templeBellModel =
             AssetDatabase.LoadAssetAtPath<GameObject>(TempleBellModelPath);
-        if (templeBellModel == null)
+        GameObject iceSpikeCrystalModel =
+            AssetDatabase.LoadAssetAtPath<GameObject>(
+                IceSpikeCrystalModelPath);
+        Texture2D iceSpikeNoise =
+            AssetDatabase.LoadAssetAtPath<Texture2D>(
+                IceSpikeNoiseTexturePath);
+        Texture2D iceSpikeNormal =
+            AssetDatabase.LoadAssetAtPath<Texture2D>(
+                IceSpikeNormalTexturePath);
+        Shader iceSpikeCrystalShader =
+            AssetDatabase.LoadAssetAtPath<Shader>(
+                IceSpikeCrystalShaderPath);
+        Shader iceSpikeGroundShader =
+            AssetDatabase.LoadAssetAtPath<Shader>(
+                IceSpikeGroundShaderPath);
+        Shader iceSpikeSparkShader =
+            AssetDatabase.LoadAssetAtPath<Shader>(
+                IceSpikeSparkShaderPath);
+        Shader iceElementMistShader =
+            AssetDatabase.LoadAssetAtPath<Shader>(
+                IceElementMistShaderPath);
+        Shader iceElementPartialFrostShader =
+            AssetDatabase.LoadAssetAtPath<Shader>(
+                IceElementPartialFrostShaderPath);
+        if (cyanLightningAtlas == null ||
+            templeBellModel == null ||
+            iceSpikeCrystalModel == null ||
+            iceSpikeNoise == null ||
+            iceSpikeNormal == null ||
+            iceSpikeCrystalShader == null ||
+            iceSpikeGroundShader == null ||
+            iceSpikeSparkShader == null ||
+            iceElementMistShader == null ||
+            iceElementPartialFrostShader == null)
         {
             throw new MissingReferenceException(
-                "The Monk temple bell model is missing.");
+                "A Monk lightning, temple bell, or extracted IceSpike " +
+                "asset is missing.");
         }
 
         GameObject root = PrefabUtility.LoadPrefabContents(VisualPrefabPath);
@@ -178,6 +301,8 @@ public static class MonkRuntimeSetup
                 BasicAttackFollowUpSourceFrames);
             locomotion.ConfigurePrimaryAttackPlaybackSpeed(
                 SmashPlaybackSpeed);
+            locomotion.ConfigureSecondaryAttackPlaybackDuration(
+                RightClickPlaybackDuration);
             locomotion.ConfigureAttackInPlaceRoot(false);
             locomotion.ConfigureBasicAttacksAsUpperBody(false);
             locomotion.ConfigureUpperBodyBasicAttackPelvisWeight(
@@ -189,8 +314,6 @@ public static class MonkRuntimeSetup
             SerializedObject serializedLocomotion = new(locomotion);
             serializedLocomotion.FindProperty(
                 "combo3PlaybackEndNormalized").floatValue = 1f;
-            serializedLocomotion.FindProperty(
-                "combo5PlaybackDuration").floatValue = 1.45f;
             serializedLocomotion.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(locomotion);
 
@@ -207,6 +330,120 @@ public static class MonkRuntimeSetup
                 new Vector2(0.33f, 0.78f),
                 16f);
             EditorUtility.SetDirty(combat);
+
+            MonkElementSelection elementSelection =
+                root.GetComponent<MonkElementSelection>();
+            if (elementSelection == null)
+                elementSelection = root.AddComponent<MonkElementSelection>();
+            EditorUtility.SetDirty(elementSelection);
+
+            MonkElementLightningAuraVfx lightningAura =
+                root.GetComponent<MonkElementLightningAuraVfx>();
+            if (lightningAura == null)
+            {
+                lightningAura =
+                    root.AddComponent<MonkElementLightningAuraVfx>();
+            }
+            lightningAura.Configure(
+                cyanLightningAtlas,
+                LightningAuraColor,
+                LightningAuraIntensity,
+                LightningSlashColor);
+            lightningAura.ConfigureSlashLightning(
+                LightningSlashParticleIntensity,
+                LightningSlashParticlesPerSample,
+                LightningSlashMaximumParticles,
+                LightningSlashMinimumLifetime,
+                LightningSlashMaximumLifetime,
+                LightningSlashMinimumSize,
+                LightningSlashMaximumSize,
+                LightningSlashPositionJitter,
+                LightningSlashTopBandStart,
+                LightningSlashTopBandEnd);
+            EditorUtility.SetDirty(lightningAura);
+
+            MonkElementIceAuraVfx iceAura =
+                root.GetComponent<MonkElementIceAuraVfx>();
+            if (iceAura == null)
+                iceAura = root.AddComponent<MonkElementIceAuraVfx>();
+            iceAura.Configure(
+                iceSpikeNoise,
+                iceElementPartialFrostShader,
+                iceElementMistShader,
+                iceSpikeSparkShader);
+            EditorUtility.SetDirty(iceAura);
+
+            MonkTargetRushSkill targetRush =
+                root.GetComponent<MonkTargetRushSkill>();
+            if (targetRush == null)
+                targetRush = root.AddComponent<MonkTargetRushSkill>();
+            targetRush.Configure(
+                rightClickClip,
+                RightClickMaximumTargetRange,
+                RightClickUntargetedTravelDistance,
+                RightClickStoppingDistance,
+                RightClickTravelStartNormalized,
+                RightClickTravelEndNormalized);
+            EditorUtility.SetDirty(targetRush);
+
+            MonkRushAfterimageVfx rushAfterimageVfx =
+                root.GetComponent<MonkRushAfterimageVfx>();
+            if (rushAfterimageVfx == null)
+            {
+                rushAfterimageVfx =
+                    root.AddComponent<MonkRushAfterimageVfx>();
+            }
+            rushAfterimageVfx.Configure(
+                RightClickHologramColor,
+                RightClickHologramInterval,
+                RightClickHologramLifetime,
+                RightClickHologramDistanceInterval,
+                RightClickMaximumHologramCount,
+                RightClickHologramBackwardDriftSpeed);
+            EditorUtility.SetDirty(rushAfterimageVfx);
+
+            DarkKnightDarkSlashVfx slashVfx =
+                root.GetComponent<DarkKnightDarkSlashVfx>();
+            if (slashVfx == null)
+                slashVfx = root.AddComponent<DarkKnightDarkSlashVfx>();
+            slashVfx.ConfigurePrimaryAttackRibbon(
+                "MonkStaff",
+                PrimarySlashTextureResourceRoot,
+                PrimarySlashEffectName,
+                PrimarySlashMaterialName,
+                PrimaryAttackHitFrameRate,
+                PrimaryFirstHitFrames,
+                PrimarySecondHitFrames,
+                PrimarySlashRibbonBase,
+                PrimarySlashRibbonTip,
+                PrimarySlashRibbonTipScale,
+                true,
+                PrimarySlashEmissionIntensity,
+                true,
+                true);
+            EditorUtility.SetDirty(slashVfx);
+
+            MonkIceSpikeSkill iceSpikeSkill =
+                root.GetComponent<MonkIceSpikeSkill>();
+            if (iceSpikeSkill == null)
+                iceSpikeSkill = root.AddComponent<MonkIceSpikeSkill>();
+            iceSpikeSkill.Configure(
+                iceSpikeCrystalModel,
+                iceSpikeNoise,
+                iceSpikeNormal,
+                iceSpikeCrystalShader,
+                iceSpikeGroundShader,
+                iceSpikeSparkShader,
+                IceSpikeMaximumRange,
+                IceSpikeMinimumRange,
+                IceSpikeTravelDuration,
+                IceSpikePrimarySpacing,
+                IceSpikeEndpointCount,
+                IceSpikeLineHitRadius,
+                IceSpikeEndpointHitRadius,
+                IceSpikeDamage,
+                IceSpikeFreezeDuration);
+            EditorUtility.SetDirty(iceSpikeSkill);
 
             MonkTempleBellSkill templeBellSkill =
                 root.GetComponent<MonkTempleBellSkill>();
@@ -281,12 +518,19 @@ public static class MonkRuntimeSetup
             "50% stride calibration / 8-way roll / " +
             "upper-body idle Smash frames 0-10 / " +
             "LMB trimmed 0-11 / Smash 12-40 3x -> blend 3 -> " +
-            "Swing 4-11 / hit frames 11-26 + 31-46 / " +
+            "Swing 4-11 / hit and slash frames 11-26 + 31-46 / " +
+            "Dark Knight ribbon with Monk-owned textures / " +
             "duration x1.5 / " +
+            "RMB rushes toward the cursor without a target or tracks an " +
+            "enemy within 7m with pose-baked body/staff hologram echoes, " +
+            "alternates Lightning/Ice, and uses a cyan body-lightning aura " +
+            "plus slash-ribbon lightning for Lightning LMB or partial " +
+            "body frost, foot mist, and frost motes for Ice / " +
+            "E reconstructs Ice Magic IceSpike as a forward frost chain " +
+            "with a ten-crystal endpoint burst, 28 damage, and freeze / " +
             "Q plays HeavyWeaponSwing 43-86 and summons a temple bell " +
             "2m forward for 10s / " +
-            "staff hit triggers a visible expanding 3m / 14 damage shockwave / " +
-            "RMB and E combat motions unassigned.");
+            "staff hit triggers a visible expanding 3m / 14 damage shockwave.");
     }
 
     public static void ApplyBatch() => Apply();
@@ -297,6 +541,20 @@ public static class MonkRuntimeSetup
         MannyMarkerSyncedLocomotion locomotion =
             visualPrefab.GetComponent<MannyMarkerSyncedLocomotion>();
         MonkStaffCombat combat = visualPrefab.GetComponent<MonkStaffCombat>();
+        MonkElementSelection elementSelection =
+            visualPrefab.GetComponent<MonkElementSelection>();
+        MonkElementLightningAuraVfx lightningAura =
+            visualPrefab.GetComponent<MonkElementLightningAuraVfx>();
+        MonkElementIceAuraVfx iceAura =
+            visualPrefab.GetComponent<MonkElementIceAuraVfx>();
+        MonkTargetRushSkill targetRush =
+            visualPrefab.GetComponent<MonkTargetRushSkill>();
+        MonkRushAfterimageVfx rushAfterimageVfx =
+            visualPrefab.GetComponent<MonkRushAfterimageVfx>();
+        DarkKnightDarkSlashVfx slashVfx =
+            visualPrefab.GetComponent<DarkKnightDarkSlashVfx>();
+        MonkIceSpikeSkill iceSpikeSkill =
+            visualPrefab.GetComponent<MonkIceSpikeSkill>();
         MonkTempleBellSkill templeBellSkill =
             visualPrefab.GetComponent<MonkTempleBellSkill>();
         TwoHandWeaponGrip grip = visualPrefab.GetComponent<TwoHandWeaponGrip>();
@@ -327,11 +585,12 @@ public static class MonkRuntimeSetup
             locomotion.AttackClips.Length != 3 ||
             AssetDatabase.GetAssetPath(locomotion.AttackClips[0]) !=
                 SmashPath ||
+            AssetDatabase.GetAssetPath(locomotion.AttackClips[1]) !=
+                RightClickAnimationPath ||
             AssetDatabase.GetAssetPath(locomotion.UpperBodyIdleClip) !=
                 UpperBodyIdlePath ||
             AssetDatabase.GetAssetPath(locomotion.RoarClip) !=
                 BellSummonAnimationPath ||
-            locomotion.AttackClips[1] != null ||
             locomotion.AttackClips[2] != null ||
             locomotion.BasicAttackSourceFrameRange !=
                 BasicAttackSourceFrames ||
@@ -340,6 +599,9 @@ public static class MonkRuntimeSetup
             !Mathf.Approximately(
                 locomotion.PrimaryAttackPlaybackSpeedMultiplier,
                 SmashPlaybackSpeed) ||
+            !Mathf.Approximately(
+                locomotion.SecondaryAttackPlaybackDuration,
+                RightClickPlaybackDuration) ||
             locomotion.UsesInPlaceAttackRoot ||
             combat == null ||
             !combat.HasStaff ||
@@ -355,6 +617,115 @@ public static class MonkRuntimeSetup
             !Mathf.Approximately(
                 combat.SecondHitDamage,
                 PrimarySecondHitDamage) ||
+            elementSelection == null ||
+            lightningAura == null ||
+            lightningAura.LightningAtlas == null ||
+            AssetDatabase.GetAssetPath(lightningAura.LightningAtlas) !=
+                CyanLightningAtlasPath ||
+            lightningAura.Tint != LightningAuraColor ||
+            lightningAura.LightningSlashTint != LightningSlashColor ||
+            !Mathf.Approximately(
+                lightningAura.SlashLightningIntensity,
+                LightningSlashParticleIntensity) ||
+            lightningAura.SlashParticlesPerSample !=
+                LightningSlashParticlesPerSample ||
+            lightningAura.MaximumSlashParticles !=
+                LightningSlashMaximumParticles ||
+            !Mathf.Approximately(
+                lightningAura.SlashTopBandStart,
+                LightningSlashTopBandStart) ||
+            !Mathf.Approximately(
+                lightningAura.SlashTopBandEnd,
+                LightningSlashTopBandEnd) ||
+            !Mathf.Approximately(
+                lightningAura.AuraIntensity,
+                LightningAuraIntensity) ||
+            iceAura == null ||
+            !iceAura.HasValidAssets ||
+            AssetDatabase.GetAssetPath(iceAura.NoiseTexture) !=
+                IceSpikeNoiseTexturePath ||
+            AssetDatabase.GetAssetPath(iceAura.FrostShader) !=
+                IceElementPartialFrostShaderPath ||
+            AssetDatabase.GetAssetPath(iceAura.MistShader) !=
+                IceElementMistShaderPath ||
+            AssetDatabase.GetAssetPath(iceAura.SparkShader) !=
+                IceSpikeSparkShaderPath ||
+            targetRush == null ||
+            !targetRush.HasValidRushAnimation ||
+            AssetDatabase.GetAssetPath(targetRush.RushAnimation) !=
+                RightClickAnimationPath ||
+            !Mathf.Approximately(
+                targetRush.MaximumTargetRange,
+                RightClickMaximumTargetRange) ||
+            !Mathf.Approximately(
+                targetRush.UntargetedTravelDistance,
+                RightClickUntargetedTravelDistance) ||
+            !Mathf.Approximately(
+                targetRush.StoppingDistance,
+                RightClickStoppingDistance) ||
+            !Mathf.Approximately(
+                targetRush.TravelStartNormalized,
+                RightClickTravelStartNormalized) ||
+            !Mathf.Approximately(
+                targetRush.TravelEndNormalized,
+                RightClickTravelEndNormalized) ||
+            rushAfterimageVfx == null ||
+            rushAfterimageVfx.HologramColor != RightClickHologramColor ||
+            !Mathf.Approximately(
+                rushAfterimageVfx.EchoInterval,
+                RightClickHologramInterval) ||
+            !Mathf.Approximately(
+                rushAfterimageVfx.EchoLifetime,
+                RightClickHologramLifetime) ||
+            !Mathf.Approximately(
+                rushAfterimageVfx.EchoDistanceInterval,
+                RightClickHologramDistanceInterval) ||
+            rushAfterimageVfx.MaximumEchoCount !=
+                RightClickMaximumHologramCount ||
+            slashVfx == null ||
+            slashVfx.WeaponObjectName != "MonkStaff" ||
+            slashVfx.TextureResourceRoot !=
+                PrimarySlashTextureResourceRoot ||
+            !slashVfx.UsesRibbonTextureColor ||
+            !Mathf.Approximately(
+                slashVfx.RibbonEmissionIntensity,
+                PrimarySlashEmissionIntensity) ||
+            !slashVfx.MatchesCombatSweepSegment ||
+            !slashVfx.ReversesSecondPrimarySlashDirection ||
+            slashVfx.PrimaryAttackIndex != 0 ||
+            slashVfx.SecondaryAttackRibbonEnabled ||
+            !Mathf.Approximately(
+                slashVfx.PrimaryAttackFrameRate,
+                PrimaryAttackHitFrameRate) ||
+            slashVfx.FirstSlashStartFrame !=
+                PrimaryFirstHitFrames.x ||
+            slashVfx.FirstSlashEndFrame !=
+                PrimaryFirstHitFrames.y ||
+            slashVfx.SecondSlashStartFrame !=
+                PrimarySecondHitFrames.x ||
+            slashVfx.SecondSlashEndFrame !=
+                PrimarySecondHitFrames.y ||
+            slashVfx.RibbonBaseLocalPosition !=
+                PrimarySlashRibbonBase ||
+            slashVfx.RibbonTipLocalPosition !=
+                PrimarySlashRibbonTip ||
+            !Mathf.Approximately(
+                slashVfx.PrimaryRibbonTipScale,
+                PrimarySlashRibbonTipScale) ||
+            iceSpikeSkill == null ||
+            !iceSpikeSkill.HasValidAssets ||
+            !Mathf.Approximately(
+                iceSpikeSkill.MaximumRange,
+                IceSpikeMaximumRange) ||
+            !Mathf.Approximately(
+                iceSpikeSkill.TravelDuration,
+                IceSpikeTravelDuration) ||
+            !Mathf.Approximately(
+                iceSpikeSkill.Damage,
+                IceSpikeDamage) ||
+            !Mathf.Approximately(
+                iceSpikeSkill.FreezeDuration,
+                IceSpikeFreezeDuration) ||
             templeBellSkill == null ||
             !templeBellSkill.HasValidBellPrefab ||
             !templeBellSkill.HasValidSummonAnimation ||
@@ -438,6 +809,10 @@ public static class MonkRuntimeSetup
             "LMB Smash");
         ValidateClipBindings(
             visualPrefab,
+            locomotion.AttackClips[1],
+            "RMB target rush");
+        ValidateClipBindings(
+            visualPrefab,
             locomotion.RoarClip,
             "Q bell summon");
     }
@@ -494,6 +869,86 @@ public static class MonkRuntimeSetup
             .OfType<AnimationClip>()
             .FirstOrDefault(clip =>
                 !clip.name.StartsWith("__preview__", StringComparison.Ordinal));
+    }
+
+    static void EnsureCyanLightningAtlas()
+    {
+        if (!File.Exists(RedLightningAtlasSourcePath))
+        {
+            throw new FileNotFoundException(
+                "Dark Knight red-lightning atlas is missing.",
+                RedLightningAtlasSourcePath);
+        }
+
+        string targetFolder = Path.GetDirectoryName(
+            CyanLightningAtlasPath)!.Replace('\\', '/');
+        EnsureAssetFolder(targetFolder);
+        if (!File.Exists(CyanLightningAtlasPath) &&
+            !AssetDatabase.CopyAsset(
+                RedLightningAtlasSourcePath,
+                CyanLightningAtlasPath))
+        {
+            throw new IOException(
+                "Could not copy the Dark Knight lightning atlas for Monk.");
+        }
+
+        Texture2D recolored = new(2, 2, TextureFormat.RGBA32, false);
+        try
+        {
+            byte[] sourceBytes = File.ReadAllBytes(
+                RedLightningAtlasSourcePath);
+            if (!ImageConversion.LoadImage(recolored, sourceBytes, false))
+            {
+                throw new InvalidOperationException(
+                    "Could not decode the Dark Knight lightning atlas.");
+            }
+
+            Color32[] pixels = recolored.GetPixels32();
+            for (int index = 0; index < pixels.Length; index++)
+            {
+                Color32 source = pixels[index];
+                byte brightness = Math.Max(
+                    source.r,
+                    Math.Max(source.g, source.b));
+                pixels[index] = new Color32(
+                    0,
+                    brightness,
+                    brightness,
+                    source.a);
+            }
+
+            recolored.SetPixels32(pixels);
+            recolored.Apply(false, false);
+            string projectRoot =
+                Directory.GetParent(Application.dataPath)!.FullName;
+            string targetAbsolutePath = Path.Combine(
+                projectRoot,
+                CyanLightningAtlasPath);
+            File.WriteAllBytes(
+                targetAbsolutePath,
+                recolored.EncodeToPNG());
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(recolored);
+        }
+
+        AssetDatabase.ImportAsset(
+            CyanLightningAtlasPath,
+            ImportAssetOptions.ForceUpdate);
+    }
+
+    static void EnsureAssetFolder(string assetFolderPath)
+    {
+        string[] parts = assetFolderPath.Split('/');
+        string current = parts[0];
+        for (int index = 1; index < parts.Length; index++)
+        {
+            string next = current + "/" + parts[index];
+            if (!AssetDatabase.IsValidFolder(next))
+                AssetDatabase.CreateFolder(current, parts[index]);
+            current = next;
+        }
     }
 
     static void CopyComponent(

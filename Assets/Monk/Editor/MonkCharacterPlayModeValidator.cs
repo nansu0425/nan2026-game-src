@@ -5,8 +5,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// One-shot smoke test for Monk selection, locomotion, LMB Smash, and the
-/// intentionally unassigned RMB, E, and Q combat-motion slots.
+/// One-shot smoke test for Monk selection, locomotion, LMB Smash and slash
+/// ribbon, directional and targeted RMB rushes, the forward IceSpike E, and
+/// Q temple-bell summon.
 /// </summary>
 [InitializeOnLoad]
 public static class MonkCharacterPlayModeValidator
@@ -18,7 +19,8 @@ public static class MonkCharacterPlayModeValidator
     const string ScenePath = "Assets/Scenes/SampleSceneChanpago.unity";
     const string StageKey = "NAN2026.MonkValidation.Stage";
     const string OriginalSceneKey = "NAN2026.MonkValidation.OriginalScene";
-    const int ClearedCombatMotionSlotCount = 3;
+    const string RushTargetPrefabPath = "Assets/Prefabs/Enemy_Chaser.prefab";
+    const string RushTargetName = "MonkRushValidationTarget";
     const float PlaybackDurationTolerance = 0.001f;
 
     enum Stage
@@ -30,6 +32,11 @@ public static class MonkCharacterPlayModeValidator
         WaitingForLeftClickStart,
         WaitingForLeftClickFinish,
         WaitingForRightClick,
+        WaitingForRightClickFinish,
+        WaitingForLightningLeftClickStart,
+        WaitingForLightningLeftClickFinish,
+        WaitingForTargetedRightClick,
+        WaitingForTargetedRightClickFinish,
         WaitingForE,
         WaitingForQ,
     }
@@ -38,6 +45,16 @@ public static class MonkCharacterPlayModeValidator
     static double stageStartedAt;
     static Vector3 movementStart;
     static float leftClickDuration;
+    static float lightningLeftClickDuration;
+    static float rightClickDuration;
+    static Vector3 directionalRushStart;
+    static Vector3 directionalRushDirection;
+    static float initialRushTargetDistance;
+    static int rushStartedCountBeforeRightClick;
+    static int hologramSpawnCountBeforeRightClick;
+    static int slashParticlesBeforeLightningLeftClick;
+    static float iceTargetInitialHealth;
+    static EnemyController rushTarget;
     static bool subscribed;
 
     static MonkCharacterPlayModeValidator()
@@ -78,11 +95,19 @@ public static class MonkCharacterPlayModeValidator
             Stage.WaitingForSelection => 0.6d,
             Stage.WaitingForRuntime => 0.5d,
             Stage.WaitingForMovement => 0.8d,
-            Stage.WaitingForLeftClickStart => 0.20d,
+            Stage.WaitingForLeftClickStart => 0.35d,
             Stage.WaitingForLeftClickFinish => leftClickDuration + 0.15d,
-            Stage.WaitingForRightClick => 0.45d,
-            Stage.WaitingForE => 0.45d,
-            Stage.WaitingForQ => 0.45d,
+            Stage.WaitingForRightClick => 0.20d,
+            Stage.WaitingForRightClickFinish =>
+                rightClickDuration + 0.15d,
+            Stage.WaitingForLightningLeftClickStart => 0.35d,
+            Stage.WaitingForLightningLeftClickFinish =>
+                lightningLeftClickDuration + 0.15d,
+            Stage.WaitingForTargetedRightClick => 0.20d,
+            Stage.WaitingForTargetedRightClickFinish =>
+                rightClickDuration + 0.15d,
+            Stage.WaitingForE => 1.35d,
+            Stage.WaitingForQ => 0.6d,
             _ => 0d,
         };
         if (EditorApplication.timeSinceStartup - stageStartedAt < requiredDelay)
@@ -108,7 +133,22 @@ public static class MonkCharacterPlayModeValidator
                     ValidateLeftClickFinishedAndRequestRightClick();
                     break;
                 case Stage.WaitingForRightClick:
-                    ValidateNoMotionAndRequestAttack(2, "RMB", Stage.WaitingForE);
+                    ValidateRightClickStarted();
+                    break;
+                case Stage.WaitingForRightClickFinish:
+                    ValidateDirectionalRightClickFinishedAndRequestLightningLeftClick();
+                    break;
+                case Stage.WaitingForLightningLeftClickStart:
+                    ValidateLightningLeftClickStarted();
+                    break;
+                case Stage.WaitingForLightningLeftClickFinish:
+                    ValidateLightningLeftClickFinishedAndRequestTargeted();
+                    break;
+                case Stage.WaitingForTargetedRightClick:
+                    ValidateTargetedRightClickStarted();
+                    break;
+                case Stage.WaitingForTargetedRightClickFinish:
+                    ValidateTargetedRightClickFinishedAndRequestE();
                     break;
                 case Stage.WaitingForE:
                     ValidateNoMotionAndRequestQ();
@@ -163,6 +203,20 @@ public static class MonkCharacterPlayModeValidator
             controller.MarkerSyncedLocomotion;
         MonkStaffCombat combat =
             host.ActiveVisual.GetComponent<MonkStaffCombat>();
+        MonkTargetRushSkill targetRush =
+            host.ActiveVisual.GetComponent<MonkTargetRushSkill>();
+        MonkElementSelection elementSelection =
+            host.ActiveVisual.GetComponent<MonkElementSelection>();
+        MonkElementLightningAuraVfx lightningAura =
+            host.ActiveVisual.GetComponent<MonkElementLightningAuraVfx>();
+        MonkElementIceAuraVfx iceAura =
+            host.ActiveVisual.GetComponent<MonkElementIceAuraVfx>();
+        MonkRushAfterimageVfx rushAfterimageVfx =
+            host.ActiveVisual.GetComponent<MonkRushAfterimageVfx>();
+        DarkKnightDarkSlashVfx slashVfx =
+            host.ActiveVisual.GetComponent<DarkKnightDarkSlashVfx>();
+        MonkIceSpikeSkill iceSpikeSkill =
+            host.ActiveVisual.GetComponent<MonkIceSpikeSkill>();
         MonkTempleBellSkill templeBellSkill =
             host.ActiveVisual.GetComponent<MonkTempleBellSkill>();
         TwoHandWeaponGrip grip =
@@ -186,7 +240,8 @@ public static class MonkCharacterPlayModeValidator
             locomotion.AttackClips.Length != 3 ||
             AssetDatabase.GetAssetPath(locomotion.AttackClips[0]) !=
                 MonkRuntimeSetup.SmashPath ||
-            locomotion.AttackClips[1] != null ||
+            AssetDatabase.GetAssetPath(locomotion.AttackClips[1]) !=
+                MonkRuntimeSetup.RightClickAnimationPath ||
             locomotion.AttackClips[2] != null ||
             locomotion.BasicAttackFollowUpClip != null ||
             AssetDatabase.GetAssetPath(locomotion.RoarClip) !=
@@ -202,10 +257,109 @@ public static class MonkCharacterPlayModeValidator
             !Mathf.Approximately(
                 locomotion.PrimaryAttackPlaybackSpeedMultiplier,
                 MonkRuntimeSetup.SmashPlaybackSpeed) ||
+            !Mathf.Approximately(
+                locomotion.SecondaryAttackPlaybackDuration,
+                MonkRuntimeSetup.RightClickPlaybackDuration) ||
             !locomotion.UsesAnimationJobsForBodySeparation ||
             locomotion.ProceduralSpineBoneCount != 3 ||
             combat == null ||
             !combat.HasStaff ||
+            elementSelection == null ||
+            elementSelection.CurrentElement != MonkElement.None ||
+            elementSelection.SelectionCount != 0 ||
+            lightningAura == null ||
+            !lightningAura.IsRuntimeReady ||
+            lightningAura.IsAuraActive ||
+            lightningAura.LightningAtlas == null ||
+            AssetDatabase.GetAssetPath(lightningAura.LightningAtlas) !=
+                MonkRuntimeSetup.CyanLightningAtlasPath ||
+            lightningAura.Tint != MonkRuntimeSetup.LightningAuraColor ||
+            lightningAura.LightningSlashTint !=
+                MonkRuntimeSetup.LightningSlashColor ||
+            !Mathf.Approximately(
+                lightningAura.SlashLightningIntensity,
+                MonkRuntimeSetup.LightningSlashParticleIntensity) ||
+            lightningAura.SlashParticlesPerSample !=
+                MonkRuntimeSetup.LightningSlashParticlesPerSample ||
+            lightningAura.MaximumSlashParticles !=
+                MonkRuntimeSetup.LightningSlashMaximumParticles ||
+            !Mathf.Approximately(
+                lightningAura.SlashTopBandStart,
+                MonkRuntimeSetup.LightningSlashTopBandStart) ||
+            !Mathf.Approximately(
+                lightningAura.SlashTopBandEnd,
+                MonkRuntimeSetup.LightningSlashTopBandEnd) ||
+            !lightningAura.HasSlashLightningEmitter ||
+            lightningAura.LiveSlashParticleCount != 0 ||
+            lightningAura.SlashParticleEmissionCount != 0 ||
+            lightningAura.SlashTrajectoryAlignedEmissionCount != 0 ||
+            iceAura == null ||
+            !iceAura.IsRuntimeReady ||
+            iceAura.IsAuraActive ||
+            iceAura.VisibleFrostShellCount != 0 ||
+            iceAura.FrostShader == null ||
+            AssetDatabase.GetAssetPath(iceAura.FrostShader) !=
+                MonkRuntimeSetup.IceElementPartialFrostShaderPath ||
+            iceAura.MistShader == null ||
+            AssetDatabase.GetAssetPath(iceAura.MistShader) !=
+                MonkRuntimeSetup.IceElementMistShaderPath ||
+            slashVfx == null ||
+            slashVfx.RibbonTint != Color.white ||
+            targetRush == null ||
+            !targetRush.HasValidRushAnimation ||
+            AssetDatabase.GetAssetPath(targetRush.RushAnimation) !=
+                MonkRuntimeSetup.RightClickAnimationPath ||
+            !Mathf.Approximately(
+                targetRush.UntargetedTravelDistance,
+                MonkRuntimeSetup.RightClickUntargetedTravelDistance) ||
+            rushAfterimageVfx == null ||
+            !rushAfterimageVfx.IsRuntimeReady ||
+            !rushAfterimageVfx.UsesPoseBakedHolograms ||
+            rushAfterimageVfx.HologramMaterial == null ||
+            rushAfterimageVfx.HologramMaterial.shader == null ||
+            rushAfterimageVfx.HologramMaterial.shader.name !=
+                MonkRushAfterimageVfx.HologramShaderName ||
+            !rushAfterimageVfx.HologramMaterial.HasProperty("_Age") ||
+            !rushAfterimageVfx.HologramMaterial.HasProperty("_ScanFrequency") ||
+            !rushAfterimageVfx.HologramMaterial.HasProperty("_GlitchStrength") ||
+            !rushAfterimageVfx.HologramMaterial.HasProperty(
+                "_RushDirectionWS") ||
+            !slashVfx.IsRuntimeReady ||
+            slashVfx.SwordTransform == null ||
+            slashVfx.WeaponObjectName != "MonkStaff" ||
+            slashVfx.TextureResourceRoot !=
+                MonkRuntimeSetup.PrimarySlashTextureResourceRoot ||
+            !slashVfx.UsesRibbonTextureColor ||
+            !Mathf.Approximately(
+                slashVfx.RibbonEmissionIntensity,
+                MonkRuntimeSetup.PrimarySlashEmissionIntensity) ||
+            !slashVfx.MatchesCombatSweepSegment ||
+            !slashVfx.ReversesSecondPrimarySlashDirection ||
+            slashVfx.SecondaryAttackRibbonEnabled ||
+            slashVfx.RibbonMeshRenderer == null ||
+            slashVfx.RibbonMeshRenderer.sharedMaterial == null ||
+            !slashVfx.RibbonMeshRenderer.sharedMaterial.HasProperty(
+                "_UseRibbonTextureColor") ||
+            slashVfx.RibbonMeshRenderer.sharedMaterial.GetFloat(
+                "_UseRibbonTextureColor") < 0.5f ||
+            !slashVfx.RibbonMeshRenderer.sharedMaterial.HasProperty(
+                "_Intensity") ||
+            !Mathf.Approximately(
+                slashVfx.RibbonMeshRenderer.sharedMaterial.GetFloat(
+                    "_Intensity"),
+                MonkRuntimeSetup.PrimarySlashEmissionIntensity) ||
+            AssetDatabase.GetAssetPath(
+                slashVfx.RibbonMeshRenderer.sharedMaterial.GetTexture(
+                    "_MainTex")) !=
+                MonkRuntimeSetup.PrimarySlashRibbonTexturePath ||
+            iceSpikeSkill == null ||
+            !iceSpikeSkill.HasValidAssets ||
+            !Mathf.Approximately(
+                iceSpikeSkill.MaximumRange,
+                MonkRuntimeSetup.IceSpikeMaximumRange) ||
+            !Mathf.Approximately(
+                iceSpikeSkill.TravelDuration,
+                MonkRuntimeSetup.IceSpikeTravelDuration) ||
             templeBellSkill == null ||
             !templeBellSkill.HasValidBellPrefab ||
             !templeBellSkill.HasValidSummonAnimation ||
@@ -223,7 +377,17 @@ public static class MonkCharacterPlayModeValidator
             host.ActiveVisual.GetComponent<SorceressMeteorSkill>() != null)
         {
             throw new System.InvalidOperationException(
-                "Monk runtime does not have the expected attack and bell setup.");
+                "Monk runtime does not have the expected attack and bell " +
+                "setup. " +
+                $"lightningReady={lightningAura?.IsRuntimeReady}, " +
+                $"slashEmitter={lightningAura?.HasSlashLightningEmitter}, " +
+                $"slashParticles=" +
+                $"{lightningAura?.LiveSlashParticleCount}/" +
+                $"{lightningAura?.SlashParticleEmissionCount}, " +
+                $"slashConfig={lightningAura?.SlashLightningIntensity:F2}/" +
+                $"{lightningAura?.SlashParticlesPerSample}/" +
+                $"{lightningAura?.MaximumSlashParticles}, " +
+                $"slashTint={slashVfx?.RibbonTint}.");
         }
 
         movementStart = host.transform.position;
@@ -259,6 +423,13 @@ public static class MonkCharacterPlayModeValidator
         WebGLTestPlayerController controller = RequireController();
         MannyMarkerSyncedLocomotion locomotion =
             controller.MarkerSyncedLocomotion;
+        DarkKnightDarkSlashVfx slashVfx =
+            locomotion != null
+                ? locomotion.GetComponent<DarkKnightDarkSlashVfx>()
+                : null;
+        MonkStaffCombat combat = locomotion != null
+            ? locomotion.GetComponent<MonkStaffCombat>()
+            : null;
         if (locomotion == null ||
             !controller.IsAttacking ||
             controller.CurrentAttackIndex != 0 ||
@@ -273,10 +444,19 @@ public static class MonkCharacterPlayModeValidator
                 locomotion.CurrentAttackSourceDuration /
                 (locomotion.ActionSpeedMultiplier *
                  MonkRuntimeSetup.SmashPlaybackSpeed)) >
-            PlaybackDurationTolerance)
+            PlaybackDurationTolerance ||
+            slashVfx == null ||
+            !slashVfx.IsSlashTrailEmitting ||
+            slashVfx.RibbonSampleSerial <= 0 ||
+            combat == null ||
+            Mathf.Abs(
+                slashVfx.CurrentRibbonSpan -
+                combat.PrimaryAttackStaffLength) > 0.02f ||
+            slashVfx.RibbonMeshRenderer == null ||
+            !slashVfx.RibbonMeshRenderer.enabled)
         {
             throw new System.InvalidOperationException(
-                "Monk LMB did not start Monk@Smash as a full-body attack.");
+                "Monk LMB did not start Smash with its staff slash ribbon.");
         }
 
         leftClickDuration = locomotion.CurrentAttackDuration;
@@ -287,8 +467,427 @@ public static class MonkCharacterPlayModeValidator
     {
         WebGLTestPlayerController controller = RequireController();
         ValidateNoCombatMotion(controller, "LMB completion");
+        MannyMarkerSyncedLocomotion locomotion =
+            controller.MarkerSyncedLocomotion;
+        DarkKnightDarkSlashVfx slashVfx = locomotion != null
+            ? locomotion.GetComponent<DarkKnightDarkSlashVfx>()
+            : null;
+        if (slashVfx == null ||
+            !slashVfx.ReversedSecondPrimarySlashEndpoints)
+        {
+            throw new System.InvalidOperationException(
+                "Monk second LMB slash did not reverse its ribbon endpoints.");
+        }
+
+        MonkTargetRushSkill targetRush = locomotion != null
+            ? locomotion.GetComponent<MonkTargetRushSkill>()
+            : null;
+        MonkRushAfterimageVfx rushAfterimageVfx = locomotion != null
+            ? locomotion.GetComponent<MonkRushAfterimageVfx>()
+            : null;
+        if (targetRush == null || rushAfterimageVfx == null)
+        {
+            throw new MissingComponentException(
+                "Monk RMB rush or hologram VFX component is missing.");
+        }
+
+        directionalRushDirection = Vector3.right;
+        directionalRushStart = controller.transform.position;
+        controller.SetEditorAimDirectionOverride(directionalRushDirection);
+        controller.SetEditorMovementOverride(
+            GetMovementInputForWorldDirection(
+                controller,
+                Vector3.forward));
+        rushStartedCountBeforeRightClick =
+            targetRush.RushStartedCount;
+        hologramSpawnCountBeforeRightClick =
+            rushAfterimageVfx.HologramSpawnCount;
         controller.RequestEditorAttack(1);
         SetStage(Stage.WaitingForRightClick);
+    }
+
+    static void ValidateRightClickStarted()
+    {
+        WebGLTestPlayerController controller = RequireController();
+        MannyMarkerSyncedLocomotion locomotion =
+            controller.MarkerSyncedLocomotion;
+        MonkTargetRushSkill targetRush = locomotion != null
+            ? locomotion.GetComponent<MonkTargetRushSkill>()
+            : null;
+        MonkElementSelection elementSelection = locomotion != null
+            ? locomotion.GetComponent<MonkElementSelection>()
+            : null;
+        MonkElementLightningAuraVfx lightningAura = locomotion != null
+            ? locomotion.GetComponent<MonkElementLightningAuraVfx>()
+            : null;
+        MonkElementIceAuraVfx iceAura = locomotion != null
+            ? locomotion.GetComponent<MonkElementIceAuraVfx>()
+            : null;
+        MonkRushAfterimageVfx rushAfterimageVfx = locomotion != null
+            ? locomotion.GetComponent<MonkRushAfterimageVfx>()
+            : null;
+        DarkKnightDarkSlashVfx slashVfx = locomotion != null
+            ? locomotion.GetComponent<DarkKnightDarkSlashVfx>()
+            : null;
+        if (locomotion == null ||
+            targetRush == null ||
+            !controller.IsAttacking ||
+            controller.CurrentAttackIndex !=
+                MonkTargetRushSkill.RushAttackIndex ||
+            !locomotion.IsAttacking ||
+            locomotion.CurrentAttackIndex !=
+                MonkTargetRushSkill.RushAttackIndex ||
+            !controller.IsCurrentAttackMovementControllable ||
+            !targetRush.IsRushing ||
+            targetRush.SelectedElement != MonkElement.Lightning ||
+            elementSelection == null ||
+            elementSelection.CurrentElement != MonkElement.Lightning ||
+            elementSelection.NextElement != MonkElement.Ice ||
+            elementSelection.SelectionCount != 1 ||
+            lightningAura == null ||
+            !lightningAura.IsAuraActive ||
+            lightningAura.ActivationCount != 1 ||
+            lightningAura.CurrentVisibility < 0.5f ||
+            lightningAura.BodyEmitterCount < 12 ||
+            lightningAura.MinimumBodyEmitterWorldScale < 0.25f ||
+            lightningAura.MaximumBodyEmitterWorldScale > 3f ||
+            lightningAura.LiveParticleCount <= 0 ||
+            iceAura == null ||
+            iceAura.IsAuraActive ||
+            iceAura.VisibleFrostShellCount != 0 ||
+            lightningAura.CurrentSlashTint !=
+                MonkRuntimeSetup.LightningSlashColor ||
+            lightningAura.CurrentSlashTint != slashVfx.RibbonTint ||
+            slashVfx.RibbonMeshRenderer == null ||
+            slashVfx.RibbonMeshRenderer.sharedMaterial == null ||
+            !slashVfx.RibbonMeshRenderer.sharedMaterial.HasProperty("_Color") ||
+            slashVfx.RibbonMeshRenderer.sharedMaterial.GetColor("_Color") !=
+                MonkRuntimeSetup.LightningSlashColor ||
+            !targetRush.IsDirectionalRush ||
+            targetRush.ActiveTarget != null ||
+            Vector3.Dot(
+                targetRush.RushDirection,
+                directionalRushDirection) < 0.98f ||
+            !Mathf.Approximately(
+                targetRush.PlannedTravelDistance,
+                MonkRuntimeSetup.RightClickUntargetedTravelDistance) ||
+            rushAfterimageVfx == null ||
+            !rushAfterimageVfx.IsRushEffectActive ||
+            !rushAfterimageVfx.UsesPoseBakedHolograms ||
+            rushAfterimageVfx.HologramSpawnCount <=
+                hologramSpawnCountBeforeRightClick ||
+            rushAfterimageVfx.LastCapturedSkinnedMeshCount <= 0 ||
+            rushAfterimageVfx.LastCapturedStaffMeshCount <= 0 ||
+            rushAfterimageVfx.LastCapturedRendererCount < 2 ||
+            rushAfterimageVfx.LastCapturedVertexCount < 1000 ||
+            targetRush.RushStartedCount !=
+                rushStartedCountBeforeRightClick + 1 ||
+            targetRush.LastRushTravelDistance <= 0.05f ||
+            Mathf.Abs(
+                locomotion.CurrentAttackDuration -
+                MonkRuntimeSetup.RightClickPlaybackDuration /
+                locomotion.ActionSpeedMultiplier) >
+            PlaybackDurationTolerance)
+        {
+            throw new System.InvalidOperationException(
+                "Monk untargeted RMB did not rush toward the cursor with a " +
+                "pose-baked body/staff hologram. " +
+                $"controllerAttack={controller.IsAttacking}/" +
+                $"{controller.CurrentAttackIndex}, " +
+                $"locomotionAttack={locomotion?.IsAttacking}/" +
+                $"{locomotion?.CurrentAttackIndex}, " +
+                $"rush={targetRush?.IsRushing}, " +
+                $"element={elementSelection?.CurrentElement}, " +
+                $"aura={lightningAura?.IsAuraActive}/" +
+                $"{lightningAura?.LiveParticleCount}, " +
+                $"auraScale=" +
+                $"{lightningAura?.MinimumBodyEmitterWorldScale:F2}-" +
+                $"{lightningAura?.MaximumBodyEmitterWorldScale:F2}, " +
+                $"directional={targetRush?.IsDirectionalRush}, " +
+                $"holograms={rushAfterimageVfx?.HologramSpawnCount}, " +
+                $"body/staff={rushAfterimageVfx?.LastCapturedSkinnedMeshCount}/" +
+                $"{rushAfterimageVfx?.LastCapturedStaffMeshCount}, " +
+                $"starts={rushStartedCountBeforeRightClick}->" +
+                $"{targetRush?.RushStartedCount}, " +
+                $"travel={targetRush?.LastRushTravelDistance:F3}.");
+        }
+
+        rightClickDuration = locomotion.CurrentAttackDuration;
+        SetStage(Stage.WaitingForRightClickFinish);
+    }
+
+    static void ValidateDirectionalRightClickFinishedAndRequestLightningLeftClick()
+    {
+        WebGLTestPlayerController controller = RequireController();
+        controller.SetEditorMovementOverride(null);
+        ValidateNoCombatMotion(controller, "untargeted RMB completion");
+        PlayerCharacterHost host =
+            Object.FindFirstObjectByType<PlayerCharacterHost>();
+        MonkTargetRushSkill targetRush = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkTargetRushSkill>()
+                : null;
+        MonkRushAfterimageVfx rushAfterimageVfx = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkRushAfterimageVfx>()
+                : null;
+        Vector3 directionalTravel =
+            controller.transform.position - directionalRushStart;
+        directionalTravel.y = 0f;
+        float forwardTravel = Vector3.Dot(
+            directionalTravel,
+            directionalRushDirection);
+        float lateralTravel =
+            (directionalTravel -
+             directionalRushDirection * forwardTravel).magnitude;
+        if (targetRush == null ||
+            targetRush.IsRushing ||
+            rushAfterimageVfx == null ||
+            rushAfterimageVfx.IsRushEffectActive ||
+            rushAfterimageVfx.HologramSpawnCount <
+                hologramSpawnCountBeforeRightClick + 3 ||
+            targetRush.LastRushTravelDistance <
+                MonkRuntimeSetup.RightClickUntargetedTravelDistance - 0.2f ||
+            forwardTravel <
+                MonkRuntimeSetup.RightClickUntargetedTravelDistance - 0.2f ||
+            lateralTravel < 0.35f)
+        {
+            throw new System.InvalidOperationException(
+                "Monk untargeted RMB did not combine its directional rush " +
+                "with WASD steering. " +
+                $"travel={targetRush?.LastRushTravelDistance:F3}, " +
+                $"forward/lateral={forwardTravel:F3}/{lateralTravel:F3}, " +
+                $"holograms={rushAfterimageVfx?.HologramSpawnCount}.");
+        }
+
+        MonkElementSelection elementSelection = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkElementSelection>()
+                : null;
+        MonkElementLightningAuraVfx lightningAura = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkElementLightningAuraVfx>()
+                : null;
+        if (elementSelection == null ||
+            elementSelection.CurrentElement != MonkElement.Lightning ||
+            lightningAura == null ||
+            !lightningAura.IsAuraActive)
+        {
+            throw new System.InvalidOperationException(
+                "Monk lost Lightning before its empowered LMB validation.");
+        }
+
+        slashParticlesBeforeLightningLeftClick =
+            lightningAura.SlashParticleEmissionCount;
+        controller.SetEditorAimDirectionOverride(Vector3.forward);
+        controller.RequestEditorAttack(0);
+        SetStage(Stage.WaitingForLightningLeftClickStart);
+    }
+
+    static void ValidateLightningLeftClickStarted()
+    {
+        WebGLTestPlayerController controller = RequireController();
+        MannyMarkerSyncedLocomotion locomotion =
+            controller.MarkerSyncedLocomotion;
+        MonkElementSelection elementSelection = locomotion != null
+            ? locomotion.GetComponent<MonkElementSelection>()
+            : null;
+        MonkElementLightningAuraVfx lightningAura = locomotion != null
+            ? locomotion.GetComponent<MonkElementLightningAuraVfx>()
+            : null;
+        DarkKnightDarkSlashVfx slashVfx = locomotion != null
+            ? locomotion.GetComponent<DarkKnightDarkSlashVfx>()
+            : null;
+        if (locomotion == null ||
+            !controller.IsAttacking ||
+            controller.CurrentAttackIndex != 0 ||
+            !locomotion.IsAttacking ||
+            locomotion.CurrentAttackIndex != 0 ||
+            elementSelection == null ||
+            elementSelection.CurrentElement != MonkElement.Lightning ||
+            lightningAura == null ||
+            !lightningAura.IsAuraActive ||
+            !lightningAura.HasSlashLightningEmitter ||
+            lightningAura.SlashParticleEmissionCount <=
+                slashParticlesBeforeLightningLeftClick ||
+            lightningAura.SlashTrajectoryAlignedEmissionCount <=
+                slashParticlesBeforeLightningLeftClick ||
+            lightningAura.LastSlashTrajectoryDirection.sqrMagnitude < 0.99f ||
+            lightningAura.LiveSlashParticleCount <= 0 ||
+            slashVfx == null ||
+            !slashVfx.IsSlashTrailEmitting ||
+            slashVfx.RibbonTint != MonkRuntimeSetup.LightningSlashColor)
+        {
+            throw new System.InvalidOperationException(
+                "Monk Lightning LMB did not emit trajectory-aligned cyan " +
+                "lightning from its slash ribbon. " +
+                $"element={elementSelection?.CurrentElement}, " +
+                $"slash={slashVfx?.IsSlashTrailEmitting}, " +
+                $"emitted/live={lightningAura?.SlashParticleEmissionCount}/" +
+                $"{lightningAura?.LiveSlashParticleCount}.");
+        }
+
+        lightningLeftClickDuration = locomotion.CurrentAttackDuration;
+        SetStage(Stage.WaitingForLightningLeftClickFinish);
+    }
+
+    static void ValidateLightningLeftClickFinishedAndRequestTargeted()
+    {
+        WebGLTestPlayerController controller = RequireController();
+        ValidateNoCombatMotion(controller, "Lightning LMB completion");
+        PlayerCharacterHost host =
+            Object.FindFirstObjectByType<PlayerCharacterHost>();
+        MonkTargetRushSkill targetRush = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkTargetRushSkill>()
+                : null;
+        MonkRushAfterimageVfx rushAfterimageVfx = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkRushAfterimageVfx>()
+                : null;
+        MonkElementLightningAuraVfx lightningAura = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkElementLightningAuraVfx>()
+                : null;
+        if (targetRush == null ||
+            rushAfterimageVfx == null ||
+            lightningAura == null ||
+            lightningAura.SlashParticleEmissionCount <=
+                slashParticlesBeforeLightningLeftClick)
+        {
+            throw new System.InvalidOperationException(
+                "Monk Lightning LMB did not complete with slash lightning.");
+        }
+
+        controller.SetEditorAimDirectionOverride(Vector3.forward);
+        rushTarget = SpawnRushTarget(controller);
+        initialRushTargetDistance = PlanarDistance(
+            controller.transform.position,
+            rushTarget.transform.position);
+        rushStartedCountBeforeRightClick = targetRush.RushStartedCount;
+        hologramSpawnCountBeforeRightClick =
+            rushAfterimageVfx.HologramSpawnCount;
+        controller.RequestEditorAttack(1, rushTarget);
+        SetStage(Stage.WaitingForTargetedRightClick);
+    }
+
+    static void ValidateTargetedRightClickStarted()
+    {
+        WebGLTestPlayerController controller = RequireController();
+        MannyMarkerSyncedLocomotion locomotion =
+            controller.MarkerSyncedLocomotion;
+        MonkTargetRushSkill targetRush = locomotion != null
+            ? locomotion.GetComponent<MonkTargetRushSkill>()
+            : null;
+        MonkElementSelection elementSelection = locomotion != null
+            ? locomotion.GetComponent<MonkElementSelection>()
+            : null;
+        MonkElementLightningAuraVfx lightningAura = locomotion != null
+            ? locomotion.GetComponent<MonkElementLightningAuraVfx>()
+            : null;
+        MonkElementIceAuraVfx iceAura = locomotion != null
+            ? locomotion.GetComponent<MonkElementIceAuraVfx>()
+            : null;
+        MonkRushAfterimageVfx rushAfterimageVfx = locomotion != null
+            ? locomotion.GetComponent<MonkRushAfterimageVfx>()
+            : null;
+        float currentTargetDistance = rushTarget != null
+            ? PlanarDistance(
+                controller.transform.position,
+                rushTarget.transform.position)
+            : float.PositiveInfinity;
+        if (locomotion == null ||
+            targetRush == null ||
+            rushTarget == null ||
+            !controller.IsAttacking ||
+            controller.CurrentAttackIndex !=
+                MonkTargetRushSkill.RushAttackIndex ||
+            !locomotion.IsAttacking ||
+            locomotion.CurrentAttackIndex !=
+                MonkTargetRushSkill.RushAttackIndex ||
+            !targetRush.IsRushing ||
+            targetRush.SelectedElement != MonkElement.Ice ||
+            elementSelection == null ||
+            elementSelection.CurrentElement != MonkElement.Ice ||
+            elementSelection.NextElement != MonkElement.Lightning ||
+            elementSelection.SelectionCount != 2 ||
+            lightningAura == null ||
+            lightningAura.IsAuraActive ||
+            lightningAura.LiveParticleCount != 0 ||
+            lightningAura.CurrentSlashTint != Color.white ||
+            iceAura == null ||
+            !iceAura.IsAuraActive ||
+            iceAura.ActivationCount != 1 ||
+            iceAura.FrostShellRendererCount <= 0 ||
+            iceAura.VisibleFrostShellCount <= 0 ||
+            iceAura.MistParticleCount <= 0 ||
+            iceAura.MoteParticleCount <= 0 ||
+            targetRush.IsDirectionalRush ||
+            targetRush.ActiveTarget != rushTarget ||
+            rushAfterimageVfx == null ||
+            !rushAfterimageVfx.IsRushEffectActive ||
+            rushAfterimageVfx.HologramSpawnCount <=
+                hologramSpawnCountBeforeRightClick ||
+            targetRush.RushStartedCount !=
+                rushStartedCountBeforeRightClick + 1 ||
+            targetRush.LastRushTravelDistance <= 0.05f ||
+            currentTargetDistance + 0.05f >=
+                initialRushTargetDistance)
+        {
+            throw new System.InvalidOperationException(
+                "Monk targeted RMB did not approach its selected target " +
+                "with pose holograms or alternate Lightning to Ice. " +
+                $"element={elementSelection?.CurrentElement}, " +
+                $"selections={elementSelection?.SelectionCount}, " +
+                $"lightningAura={lightningAura?.IsAuraActive}, " +
+                $"iceAura={iceAura?.IsAuraActive}, " +
+                $"iceVisuals={iceAura?.VisibleFrostShellCount}/" +
+                $"{iceAura?.MistParticleCount}/" +
+                $"{iceAura?.MoteParticleCount}.");
+        }
+
+        rightClickDuration = locomotion.CurrentAttackDuration;
+        SetStage(Stage.WaitingForTargetedRightClickFinish);
+    }
+
+    static void ValidateTargetedRightClickFinishedAndRequestE()
+    {
+        WebGLTestPlayerController controller = RequireController();
+        ValidateNoCombatMotion(controller, "targeted RMB completion");
+        PlayerCharacterHost host =
+            Object.FindFirstObjectByType<PlayerCharacterHost>();
+        MonkTargetRushSkill targetRush = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkTargetRushSkill>()
+                : null;
+        MonkRushAfterimageVfx rushAfterimageVfx = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkRushAfterimageVfx>()
+                : null;
+        float finalTargetDistance = rushTarget != null
+            ? PlanarDistance(
+                controller.transform.position,
+                rushTarget.transform.position)
+            : float.PositiveInfinity;
+        if (targetRush == null ||
+            targetRush.IsRushing ||
+            rushAfterimageVfx == null ||
+            rushAfterimageVfx.IsRushEffectActive ||
+            rushAfterimageVfx.HologramSpawnCount <
+                hologramSpawnCountBeforeRightClick + 2 ||
+            targetRush.LastRushTravelDistance < 0.5f ||
+            finalTargetDistance + 0.5f >= initialRushTargetDistance)
+        {
+            throw new System.InvalidOperationException(
+                "Monk targeted RMB did not finish closer to its target.");
+        }
+
+        DestroyRushTarget();
+        controller.SetEditorAimDirectionOverride(Vector3.forward);
+        rushTarget = SpawnRushTarget(controller);
+        iceTargetInitialHealth = rushTarget.Health.Current;
+        controller.RequestEditorAttack(2, rushTarget);
+        SetStage(Stage.WaitingForE);
     }
 
     static void ValidateNoMotionAndRequestAttack(
@@ -306,6 +905,62 @@ public static class MonkCharacterPlayModeValidator
     {
         WebGLTestPlayerController controller = RequireController();
         ValidateNoCombatMotion(controller, "E");
+        PlayerCharacterHost host =
+            Object.FindFirstObjectByType<PlayerCharacterHost>();
+        MonkIceSpikeSkill iceSpikeSkill = host != null &&
+            host.ActiveVisual != null
+                ? host.ActiveVisual.GetComponent<MonkIceSpikeSkill>()
+                : null;
+        MonkIceSpikeVfx effect = iceSpikeSkill != null
+            ? iceSpikeSkill.LastEffect
+            : null;
+        float targetHealth = rushTarget != null && rushTarget.Health != null
+            ? rushTarget.Health.Current
+            : float.PositiveInfinity;
+        if (iceSpikeSkill == null ||
+            iceSpikeSkill.CastCount != 1 ||
+            iceSpikeSkill.EffectSpawnCount != 1 ||
+            iceSpikeSkill.LastHitCount < 1 ||
+            iceSpikeSkill.LastFreezeAppliedCount < 1 ||
+            iceSpikeSkill.LastPrimarySpikeCount < 4 ||
+            iceSpikeSkill.LastEndpointSpikeCount !=
+                MonkRuntimeSetup.IceSpikeEndpointCount ||
+            effect == null ||
+            !effect.HasValidAssets ||
+            !effect.IsPlaying ||
+            effect.CrystalRendererCount <
+                effect.PrimarySpikeCount + effect.EndpointSpikeCount ||
+            effect.GroundPatchCount !=
+                effect.PrimarySpikeCount + effect.EndpointSpikeCount ||
+            effect.BurstSheetCount < effect.EndpointSpikeCount ||
+            effect.ActivatedSpikeCount !=
+                effect.PrimarySpikeCount + effect.EndpointSpikeCount ||
+            rushTarget == null ||
+            targetHealth >= iceTargetInitialHealth - 0.01f ||
+            rushTarget.GetComponent<EnemyDirectionalFreezeVfx>() == null ||
+            controller.ECooldownRemaining <= 0f)
+        {
+            throw new System.InvalidOperationException(
+                "Monk E did not create the IceSpike chain, endpoint burst, " +
+                "damage, and directional freeze. " +
+                $"casts/effects={iceSpikeSkill?.CastCount}/" +
+                $"{iceSpikeSkill?.EffectSpawnCount}, " +
+                $"hits/freezes/visuals={iceSpikeSkill?.LastHitCount}/" +
+                $"{iceSpikeSkill?.LastFreezeAppliedCount}/" +
+                $"{iceSpikeSkill?.LastFreezeVisualPlayCount}, " +
+                $"spikes={effect?.ActivatedSpikeCount}/" +
+                $"{effect?.PrimarySpikeCount}+" +
+                $"{effect?.EndpointSpikeCount}, " +
+                $"renderers/ground={effect?.CrystalRendererCount}/" +
+                $"{effect?.GroundPatchCount}, " +
+                $"sheets={effect?.BurstSheetCount}, " +
+                $"freezeVfx=" +
+                $"{(rushTarget != null && rushTarget.GetComponent<EnemyDirectionalFreezeVfx>() != null)}, " +
+                $"eCooldown={controller.ECooldownRemaining:F2}, " +
+                $"health={iceTargetInitialHealth:F1}->{targetHealth:F1}.");
+        }
+
+        DestroyRushTarget();
         controller.RequestEditorRoar();
         SetStage(Stage.WaitingForQ);
     }
@@ -346,12 +1001,20 @@ public static class MonkCharacterPlayModeValidator
         Debug.Log(
             "[MonkCharacterValidation] PASS: selectable Monk / " +
             "LMB plays Smash 0-40 3x -> blend 3 -> Swing 4-11 " +
-            "at duration x1.5 / " +
+            "at duration x1.5 with a Monk-owned Dark Knight ribbon / " +
+            "RMB plays SlashAdvance and rushes toward the cursor without a " +
+            "target or tracks a selected enemy, leaving pose-baked body/staff " +
+            "scan-line hologram echoes, alternating Lightning and Ice, and " +
+            "showing cyan body lightning and emitting trajectory-aligned " +
+            "cyan lightning along the slash ribbon's upper edge during " +
+            "Lightning LMB or " +
+            "partial body frost, foot mist, and frost motes while Ice is " +
+            "selected / " +
+            "E raises the Ice Magic IceSpike frost chain and endpoint " +
+            "cluster, then deals 28 damage and freezes on wave contact / " +
             "Q plays HeavyWeaponSwing 43-86 and summons a temple bell " +
             "2m forward for 10s / " +
-            "staff hit triggers a visible expanding 3m / 14 damage shockwave / " +
-            $"RMB and E ({ClearedCombatMotionSlotCount} combat-motion " +
-            "slots) remain unassigned.");
+            "staff hit triggers a visible expanding 3m / 14 damage shockwave.");
         Finish(true);
     }
 
@@ -362,6 +1025,31 @@ public static class MonkCharacterPlayModeValidator
         if (controller == null)
             throw new MissingReferenceException("Monk controller disappeared.");
         return controller;
+    }
+
+    static Vector2 GetMovementInputForWorldDirection(
+        WebGLTestPlayerController controller,
+        Vector3 worldDirection)
+    {
+        Transform cameraTransform = controller.FollowCamera;
+        Vector3 forward = cameraTransform != null
+            ? cameraTransform.forward
+            : Vector3.forward;
+        Vector3 right = cameraTransform != null
+            ? cameraTransform.right
+            : Vector3.right;
+        forward.y = 0f;
+        right.y = 0f;
+        forward.Normalize();
+        right.Normalize();
+
+        worldDirection.y = 0f;
+        worldDirection.Normalize();
+        return Vector2.ClampMagnitude(
+            new Vector2(
+                Vector3.Dot(worldDirection, right),
+                Vector3.Dot(worldDirection, forward)),
+            1f);
     }
 
     static void ValidateNoCombatMotion(
@@ -386,6 +1074,7 @@ public static class MonkCharacterPlayModeValidator
 
     static void Finish(bool passed)
     {
+        DestroyRushTarget();
         WebGLTestPlayerController controller =
             Object.FindFirstObjectByType<WebGLTestPlayerController>();
         if (controller != null)
@@ -408,6 +1097,99 @@ public static class MonkCharacterPlayModeValidator
         {
             RestoreOriginalScene();
         }
+    }
+
+    static EnemyController SpawnRushTarget(
+        WebGLTestPlayerController controller)
+    {
+        GameObject prefab =
+            AssetDatabase.LoadAssetAtPath<GameObject>(
+                RushTargetPrefabPath);
+        if (prefab == null)
+        {
+            throw new MissingReferenceException(
+                "Monk rush validation target prefab is missing.");
+        }
+
+        Vector3 forward = controller.transform.forward;
+        forward.y = 0f;
+        if (forward.sqrMagnitude <= 0.0001f)
+            forward = Vector3.forward;
+
+        GameObject spawnRoot = new GameObject(
+            "MonkRushValidationSpawnRoot");
+        spawnRoot.SetActive(false);
+        GameObject instance = Object.Instantiate(
+            prefab,
+            spawnRoot.transform);
+        instance.transform.SetPositionAndRotation(
+            controller.transform.position + forward.normalized * 4f,
+            Quaternion.LookRotation(-forward.normalized, Vector3.up));
+        instance.name = RushTargetName;
+
+        UnityEngine.AI.NavMeshAgent navMeshAgent =
+            instance.GetComponent<UnityEngine.AI.NavMeshAgent>();
+        if (navMeshAgent != null)
+            navMeshAgent.enabled = false;
+
+        EnemyController target = instance.GetComponent<EnemyController>();
+        if (target == null)
+        {
+            Object.Destroy(spawnRoot);
+            throw new MissingComponentException(
+                "Monk rush validation prefab has no EnemyController.");
+        }
+
+        EnemyHealth health = instance.GetComponent<EnemyHealth>();
+        if (health == null)
+        {
+            Object.Destroy(spawnRoot);
+            throw new MissingComponentException(
+                "Monk rush validation prefab has no EnemyHealth.");
+        }
+
+        instance.transform.SetParent(null, true);
+        Object.Destroy(spawnRoot);
+        health.ResetHealth(100f);
+        SetEnemyIdleForValidation(target);
+        target.ApplyCrowdControlStun(10f);
+        return target;
+    }
+
+    static void SetEnemyIdleForValidation(EnemyController target)
+    {
+        System.Reflection.FieldInfo stateField =
+            typeof(EnemyController).GetField(
+                "state",
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic);
+        if (stateField == null)
+        {
+            throw new System.MissingFieldException(
+                "EnemyController validation state field is missing.");
+        }
+
+        object idleState = System.Enum.Parse(
+            stateField.FieldType,
+            "Idle");
+        stateField.SetValue(target, idleState);
+    }
+
+    static void DestroyRushTarget()
+    {
+        GameObject targetObject = rushTarget != null
+            ? rushTarget.gameObject
+            : GameObject.Find(RushTargetName);
+        rushTarget = null;
+        if (targetObject != null)
+            Object.Destroy(targetObject);
+    }
+
+    static float PlanarDistance(Vector3 from, Vector3 to)
+    {
+        Vector3 offset = to - from;
+        offset.y = 0f;
+        return offset.magnitude;
     }
 
     static void RestoreSceneAfterPlayMode(PlayModeStateChange state)
