@@ -18,6 +18,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
 
     [SerializeField] PlayerCharacterHost characterHost;
     [SerializeField] bool showOnStart = true;
+    [SerializeField] bool showTitleScreen = true;
     [SerializeField] bool pauseWhileOpen = true;
 
     readonly List<Button> characterButtons = new();
@@ -56,7 +57,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
 
         EnsureEventSystem();
         BuildUi();
-        if (!TryGetComponent<TitleScreen>(out _))
+        if (showTitleScreen && !TryGetComponent<TitleScreen>(out _))
             gameObject.AddComponent<TitleScreen>();
     }
 

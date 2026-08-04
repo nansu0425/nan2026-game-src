@@ -355,6 +355,85 @@ public static class BattleStageLayouts
     /// <summary>pivot 에서 바깥 면까지. 버팀목이 바깥으로 나가므로 안쪽보다 조금 두껍다.</summary>
     public const float PalisadeOuterHalf = 2.68f;
 
+    // ---- 성 밖 둘레 — 숲 -------------------------------------------------------
+
+    /// <summary><c>SM_TreeOak</c> 실측 — 높이 8.24m, 캐노피가 줄기에서 −X 로 4.19m 나간다.</summary>
+    public const float TreeHeight = 8.24f;
+
+    public const float TreeCanopyReach = 4.19f;
+
+    /// <summary>
+    /// 배율 1 인 나무가 <b>시선에 대해 갖는 유효 두께</b>. 높이만으로 재면 안 된다 —
+    /// 카메라 쪽 나무는 <b>캐노피가 줄기보다 먼저</b> 시선에 걸리기 때문이다. 캐노피의 가장
+    /// 바깥은 꼭대기보다 낮으므로 그 몫을 2/3 로 깎아 더한다(8.24 + 4.19×0.66 = 11.00).
+    ///
+    /// <para><b>드레싱이 아니라 여기 있는 이유</b>: 이 값은 프리팹 실측이고, 이 파일이
+    /// 실측을 모으는 곳이다(<see cref="CastleWallCrestHeight"/> · <see cref="RockHeight"/> ·
+    /// <see cref="PalisadeHeight"/> 와 같은 자리). <see cref="WoodsScaleAt"/> 와
+    /// <c>MaxTreeScale</c> 이 둘 다 이 하나를 읽는다.</para>
+    /// </summary>
+    public static readonly float TreeOcclusionMass = TreeHeight + TreeCanopyReach * 0.66f;
+
+    /// <summary>
+    /// 숲 둘레의 <b>줄 깊이</b> — 이격선에서 바깥으로 얼마나 더 미는가.
+    ///
+    /// <para><b>여러 줄인 것이 이 종류의 핵심이다.</b> 성벽·능선·목책은 한 줄이면 끝난다 —
+    /// 그것들은 <b>면</b>이라 한 겹으로 막힌다. 숲은 <b>점의 모임</b>이라 한 줄로는 사이가
+    /// 비어 보이고, 무엇보다 <b>카메라 쪽 변에서 키가 주저앉는다</b>: 첫 줄은 플레이어에게
+    /// 가까워 시선 한계가 5m 안팎이므로 그 줄만 심으면 <b>키 작은 관목 울타리</b>가 된다.</para>
+    ///
+    /// <para>뒤로 갈수록 한계가 풀리므로(<see cref="WoodsScaleAt"/>) 세 줄이면
+    /// <b>앞이 낮고 뒤가 높은 숲 가장자리</b>가 저절로 생긴다 — 성벽 아래 띠가 깊이로
+    /// 쐐기를 만드는 것(<c>AddRampartApron</c>)과 같은 원리다.</para>
+    ///
+    /// <para>첫 줄이 0 이 아니라 0.8 인 것은 <b>이격이 0 인 변</b>(카메라 반대쪽) 때문이다.
+    /// 거기서 0 이면 줄기가 경계 greybox 박스(두께 1m) 한복판에 선다.</para>
+    ///
+    /// <para><b>셋에서 넷으로 늘렸다.</b> 세 줄로 세워 보니 둘레가 숲이 된 것은 맞았지만
+    /// <b>깊이가 얕아 나무 뒤로 하늘과 빈 지면이 비쳤다</b> — 숲은 뒤가 보이지 않아야 숲이다.
+    /// 넷째 줄(9.2m)의 바깥 면이 남쪽에서 z=−49.5 라 지면(−53) 안에 그대로 들어간다.</para>
+    /// </summary>
+    public static readonly float[] WoodsRowPush = { 0.8f, 3.6f, 6.4f, 9.2f };
+
+    /// <summary>
+    /// 가장 바깥 줄기에서 더 두는 여유. 규칙 ⑨-b 가 "밑동이 지면 안인가"를 이 값으로 본다.
+    /// <b>캐노피는 세지 않는다</b> — 지면을 넘어가도 되는 것은 밑동이 아니라 가지다
+    /// (드레싱 ② 주석의 감시탑 사례와 같은 기준).
+    /// </summary>
+    public const float WoodsTrunkMargin = 1f;
+
+    /// <summary>
+    /// 한 줄 안에서 나무 사이의 간격.
+    ///
+    /// <para><b>캐노피 지름의 절반보다 좁아야 한다.</b> 참나무 캐노피가 8.0m 폭이므로 4m 면
+    /// 이웃과 절반씩 겹쳐 <b>끊기지 않는 지붕</b>이 된다. 여기가 성기면 나무 사이로 맵
+    /// 바깥이 보이고, 그 순간 둘레가 "숲"이 아니라 "나무 몇 그루"가 된다.</para>
+    ///
+    /// <para>줄이 넷이고 서로 반 칸씩 어긋나므로(<c>AddWoodsRun</c>) 실효 간격은 1.7m 다.</para>
+    /// </summary>
+    public const float WoodsSpacing = 3.4f;
+
+    /// <summary>
+    /// 이 변의 이격선에서 <paramref name="push"/> 만큼 더 민 자리에 설 수 있는
+    /// <b>가장 큰 나무의 배율.</b>
+    ///
+    /// <para>계산은 <c>AddGrove</c> 의 <c>MaxTreeScale</c> 과 같은 것을 <b>거꾸로</b> 한 것이다.
+    /// 거기서는 자리를 주고 북서로 광선을 쏴 갈 수 있는 곳까지의 거리를 재지만, 둘레는
+    /// <b>플레이어가 어디까지 오는지가 이미 정해져 있다</b> — 경계선에서
+    /// <see cref="PlayerMinCenterDistance"/> 안이다. 그래서 거리를 바로 쓴다.</para>
+    ///
+    /// <para>카메라 반대쪽 변이면 1 이다 — 그쪽은 아무리 커도 가릴 수 없다.</para>
+    /// </summary>
+    public static float WoodsScaleAt(Wall wall, float push)
+    {
+        float slope = SightSlopeTowardFace(-wall.Outward);
+        if (slope <= 0.0001f)
+            return 1f;
+
+        float distance = PlayerMinCenterDistance + RampartOffset(wall) + push;
+        return Mathf.Clamp01(slope * distance / TreeOcclusionMass);
+    }
+
     /// <summary>
     /// 능선의 <b>기준선</b>을 경계선에서 바깥으로 얼마나 미는가. <b>성벽과 정확히 같다</b> —
     /// 그리고 같아야 한다.
@@ -477,6 +556,11 @@ public static class BattleStageLayouts
             case WallKind.Crag: return CragOffset(wall);
             case WallKind.Palisade: return PalisadeOffset(wall);
 
+            // 숲도 <b>성벽과 같은 이격</b>이다. 종류가 이격을 바꾸지 않아야 어느 변의 종류를
+            // 바꿔도 폴리곤이 그대로 남는다(<see cref="CragOffset"/> 주석) — 야영지 세 변을
+            // 능선에서 숲으로 바꿀 때 그 성질이 실제로 값을 했다.
+            case WallKind.Woods: return RampartOffset(wall);
+
             // KeepWall — <b>밀지 않는다.</b> 가림은 미는 대신 카메라 쪽 변을 1.2m 로
             // 낮춰서 푼다(KeepWallReveal). 방을 통로로 이은 폴리곤은 6m 짜리 변이 많아
             // 미는 순간 이웃 변의 교점이 뒤집힌다.
@@ -500,6 +584,13 @@ public static class BattleStageLayouts
                 return CragOffset(wall) + CragPush(wall) + CragHalfWidth;
             case WallKind.Palisade:
                 return PalisadeOffset(wall) + PalisadeOuterHalf;
+
+            // 숲은 <b>가장 바깥 줄기</b>까지다. 캐노피는 세지 않는다 — 지면 밖으로 나가도
+            // 되는 것은 가지이고, 허공에 뜨면 안 되는 것은 밑동이다.
+            case WallKind.Woods:
+                return RampartOffset(wall)
+                    + WoodsRowPush[WoodsRowPush.Length - 1] + WoodsTrunkMargin;
+
             case WallKind.KeepWall:
                 return KeepWallOuterHalf;
             default:
@@ -515,6 +606,12 @@ public static class BattleStageLayouts
             case WallKind.Rampart: return MinRampartRun;
             case WallKind.Crag: return MinCragRun;
             case WallKind.Palisade: return MinCragRun;
+
+            // 숲은 나무 한 그루가 <b>점</b>이라 짧은 변에도 설 수 있다 — 무늬가 찌그러질
+            // 한 장이 없기 때문이다. 그래도 두 그루는 들어가야 "줄"로 읽히므로 간격의
+            // 두 배를 하한으로 둔다.
+            case WallKind.Woods: return WoodsSpacing * 2f;
+
             case WallKind.KeepWall: return MinKeepWallRun;
             default: return 0f;   // Railing — 짧아도 타일이 자연스럽게 줄어든다.
         }
@@ -583,6 +680,33 @@ public static class BattleStageLayouts
         /// "우리가 세운 것"으로 안 읽힌다.</para>
         /// </summary>
         Palisade,
+
+        /// <summary>
+        /// 숲(<c>SM_TreeOak</c> 여러 줄 + 밑동 수풀). <b>이 변 바깥이 숲</b>일 때 쓴다.
+        ///
+        /// <para><b>능선을 대신하려고 만들었다.</b> 야영지 둘레 세 변이 <see cref="Crag"/>
+        /// 였는데, 그것이 5.50m 짜리 바위를 시작 지점 사방에 둘러 세운다 — 빌드 화면에서
+        /// <b>"숲에 있다"가 아니라 "엄청 큰 바위로 둘러싸였다"</b>로 읽혔다(플레이 확인).
+        /// 바닥에 풀을 아무리 심어도 <b>둘레가 바위면 그곳은 채석장</b>이다. 이 열거형이
+        /// 존재하는 이유(§이 변 바깥이 무엇인가)에 정확히 해당하는 문제였고, 그 규칙대로면
+        /// 성 밖 숲을 두른 변에는 숲이 서야 한다.</para>
+        ///
+        /// <para><b>다른 종류와 결정적으로 다른 점: 한 줄이 아니라 여러 줄이다.</b>
+        /// 나머지는 전부 <b>면</b>이라 한 겹으로 막히지만 숲은 <b>점의 모임</b>이고, 특히
+        /// 카메라 쪽 변에서는 첫 줄의 키가 시선 한계에 눌린다. 그래서
+        /// <see cref="WoodsRowPush"/> 가 세 줄을 두고 <see cref="WoodsScaleAt"/> 가
+        /// 줄마다 배율을 따로 준다 — 앞이 낮고 뒤가 높은 <b>숲 가장자리</b>가 데이터가 아니라
+        /// 기하에서 나온다.</para>
+        ///
+        /// <para><b>이격은 성벽과 같다</b>(<see cref="PerimeterOffset"/>). 그래야 경계 폴리곤이
+        /// 한 점도 안 움직인다 — <see cref="CragOffset"/> 주석의 이유가 여기에도 그대로
+        /// 적용된다: 종류가 이격을 바꾸면 이웃 변의 길이가 흔들린다.</para>
+        ///
+        /// <para><b>높이를 사람이 적지 않는다.</b> <see cref="Keep"/> 가 실내 석벽의 높이를
+        /// 변의 방향에서 유도하는 것과 같은 이유다 — 변마다 손으로 적게 두면 하나를 틀려도
+        /// 눈에 안 띈다.</para>
+        /// </summary>
+        Woods,
 
         /// <summary>
         /// 성 <b>안쪽</b>의 석벽(<c>SM_Wall1VerVBarsBricks</c>). 지붕 아래의 방을 두르는 벽이라
@@ -810,6 +934,29 @@ public static class BattleStageLayouts
         /// 재질이 어긋나지 않는다.</para>
         /// </summary>
         Tomb,
+
+        /// <summary>
+        /// 잔해 — <b>싸움이 끝난 자리</b>다. 벽에서 떨어진 널판 · 부서진 격자 · 깨진 바닥판 ·
+        /// 부러진 들보 · 무너진 석재가 바닥에 눕고, 그 사이로 잡초가 자란다.
+        ///
+        /// <para><b>짐더미와 모양이 같아서 종류를 적는다</b> — 이 열거형이 존재하는 이유
+        /// (§모양만 봐서는 알 수 없는 것)에 <see cref="Tomb"/> 과 똑같이 해당한다. 성문 앞
+        /// 물자 띠는 2.4×1.33m 라 뭉툭하고, 숲길 담은 14×3m 라 길쭉하다. 모양으로 가르면
+        /// 하나는 궤짝 더미가 되고 하나는 돌기둥 담이 되는데, <b>둘 다 멀쩡한 물건</b>이라
+        /// 점령당한 성이 <b>잘 굴러가는 창고</b>로 읽힌다(실측 — 성문 앞 렌더에서 통·궤짝이
+        /// 줄 맞춰 쌓여 있었다).</para>
+        ///
+        /// <para><b>새 어휘를 들이지 않는다.</b> 쓰는 프리팹은 협곡의 "뚫린 방어선"이 이미
+        /// 쓰던 것 그대로다(<c>SM_WoodFromWall</c> · <c>SM_WoodenBars</c> ·
+        /// <c>SM_WoodenAngle_B</c> · <c>SM_Floor</c>). 같은 물건이 협곡에서 성문까지 이어져야
+        /// 맵 전체가 <b>한 사건</b>으로 읽힌다 — 어휘가 갈리면 구간마다 다른 일이 있었던 것이
+        /// 된다.</para>
+        ///
+        /// <para><b>잡초를 소수 섞는 것이 핵심이다.</b> 잔해만 깔면 방금 부서진 공사장이 되고,
+        /// 잡초가 사이로 자라면 <b>버려진 지 오래된 전장</b>이 된다. 초록이 남는 것이 폐허를
+        /// 지우는 것이 아니라 오히려 강화한다.</para>
+        /// </summary>
+        Rubble,
     }
 
     public readonly struct Cover
@@ -1177,7 +1324,22 @@ public static class BattleStageLayouts
         float thresholdEastX = Mathf.Lerp(16f, 13f, narrowT);
         float thresholdWestX = Mathf.Lerp(-18f, -15f, narrowT);
 
-        // ---- 숲길 — 마당에서 성문까지 -------------------------------------------
+        // ---- 무너진 방어선 — 마당에서 성문까지 -----------------------------------
+        //
+        // <b>여기는 숲길이었다.</b> 같은 자리를 덤불이 죄고 그 위에 참나무가 서 있었고,
+        // 실제로 이 맵에서 가장 잘 나온 화면이었다(실측 — 개편 전 숲길 렌더). 그런데
+        // <b>이야기가 맞지 않았다</b>: 성이 점령당해 폐허가 된 맵인데 성문 바로 앞 24m 가
+        // 손 타지 않은 숲이면, 싸움은 성벽 안에서만 있었던 것이 된다.
+        //
+        // 그래서 <b>숲을 남으로 내리고 이 구간을 전장으로 바꿨다.</b> 숲이 하던 일
+        // (시작 화면의 성 바깥 연출)은 야영지가 맡고(<c>Cover_CampStore*</c> 의 Thicket 과
+        // <c>CampBackdrop*</c>), 여기서는 <b>같은 박스를 잔해가 덮는다</b>.
+        //
+        // <b>좌표는 한 글자도 바뀌지 않았다.</b> 죄는 리듬(22 → 18 → 13 → 7m)도, 매복 넷이
+        // 숨는 트인 자리 두 칸도, 문턱으로 빨려 드는 압축도 그대로다 — 바뀐 것은
+        // <see cref="CoverKind"/> 하나뿐이라 <see cref="Stage1YardSpawns"/> 와 검증 규칙
+        // ③·⑧ 이 손댈 것 없이 통과한다. 매복은 이제 숲이 아니라 <b>무너진 방어선의 틈</b>에
+        // 숨는다.
         //
         // <b>축은 x = −1 이다.</b> 이 맵의 대칭축이 거기다 — 경계 폴리곤(−18~16 · −15~13),
         // 북벽(−15~13), 성문 문턱이 열어 둔 7m(−4.5~2.5) 가 전부 그 선을 가운데 둔다.
@@ -1189,17 +1351,17 @@ public static class BattleStageLayouts
         // 길이 문으로 그대로 이어지고, 문턱이 새 병목을 만들지 않는다.
         const float pathHalfWidth = 3.5f;
 
-        // 트인 자리(매복)의 반폭. 좁은 길보다 2m 넓어 "숲이 열렸다"가 읽히되,
-        // <b>더 넓히면 동쪽 나무가 통째로 작아진다.</b> 트인 자리는 플레이어가 설 수 있는
-        // 곳이고, 카메라 쪽(동) 나무의 키 상한은 <b>설 수 있는 자리에서 재기</b> 때문이다
-        // (<c>AddGrove</c> 의 시선 규칙). 7.0 으로 뒀을 때 동쪽 숲이 x=11 까지 덤불이었고,
-        // 5.5 로 줄이자 같은 자리에 나무가 섰다 — 트인 자리 1.5m 가 나무 한 줄 값이다.
+        // 트인 자리(매복)의 반폭. 좁은 길보다 2m 넓어 "무너진 선이 벌어졌다"가 읽히는 폭이다.
+        //
+        // <b>이 값은 숲이었을 때 나무 키가 정했다.</b> 7.0 이면 동쪽 숲이 x=11 까지 덤불로
+        // 주저앉았고 5.5 로 줄이자 같은 자리에 나무가 섰다 — 트인 자리 1.5m 가 나무 한 줄
+        // 값이었다. 지금은 그 자리에 나무가 없으므로 <b>넓힐 수는 있게 됐지만 넓히지 않는다</b>:
+        // 매복 넷의 자리(<see cref="Stage1YardSpawns"/>)가 축에서 정확히 4m 인 것이 이 반폭에서
+        // 나온 값이라(5.5 − 규칙 ③ 여유 1.2), 넓히면 그 근거가 흔들린다.
         const float gladeHalfWidth = 5.5f;
 
-        // 숲 담이 바깥으로 닿는 곳. 경계 폴리곤(±16~18)을 <b>넘겨서</b> 닫는다 — 넘긴 부분은
-        // 경계벽·능선 몸통 안이라 보이지 않고, 대신 숲 옆으로 새어 나갈 틈이 남지 않는다.
-        // 틈이 하나라도 있으면 플레이어가 숲 안으로 들어가고, 그 순간 <b>동쪽 나무 키의
-        // 상한이 통째로 내려간다</b>(AddGrove 의 시선 규칙이 갈 수 있는 자리에서 잰다).
+        // 잔해 띠가 바깥으로 닿는 곳. 경계 폴리곤(±16~18)을 <b>넘겨서</b> 닫는다 — 넘긴 부분은
+        // 경계벽·능선 몸통 안이라 보이지 않고, 대신 띠 옆으로 새어 나갈 틈이 남지 않는다.
         const float forestOuterHalf = 17.5f;
 
         // z 리듬 — <b>같은 길이로 다섯 칸.</b> 좁음·트임·좁음·트임·좁음이라 양 끝이 좁고
@@ -1208,15 +1370,117 @@ public static class BattleStageLayouts
         const float forestFromZ = 0.75f;
         const float forestBay = 3f;
 
-        // 숲 담 한 칸. 안쪽 반폭과 부호만 주면 좌우 대칭인 짝이 나온다.
-        Cover ForestBay(string side, int bay, float innerHalf, float sign) => new Cover(
-            $"Cover_Forest{side}_{bay}",
+        // 잔해 띠 한 자락. 안쪽 반폭과 부호만 주면 좌우 대칭인 짝이 나온다.
+        //
+        // <b>z 구간을 밖에서 받는다</b> — 띠가 두 리듬으로 쓰이기 때문이다. 길은 같은 길이
+        // 다섯 칸이고(<see cref="BreachBay"/>), 마당 어귀는 <b>폭이 줄어드는</b> 세 칸이다
+        // (<c>YardMouth</c>). 한 함수가 둘을 다 만들어야 좌우 대칭이 한 곳에서만 보장된다.
+        Cover BreachSpan(string name, float innerHalf, float sign, float fromZ, float toZ) =>
+            new Cover(
+                name,
+                new Vector2(
+                    pathAxisX + sign * (innerHalf + forestOuterHalf) * 0.5f,
+                    (fromZ + toZ) * 0.5f),
+                new Vector2(forestOuterHalf - innerHalf, toZ - fromZ),
+                0f,
+                CoverKind.Rubble);
+
+        // <b>이름을 Forest 에서 Breach 로 바꿨다.</b> 씬 오브젝트 이름이 바뀌어 diff 가 크게
+        // 나지만, 이 컨테이너는 생성이 소유하므로(CLAUDE.md §생성이 소유하는 것) 안전하고,
+        // <b>이름이 거짓말을 하는 쪽이 훨씬 비싸다</b> — 다음에 이 파일을 여는 사람이
+        // <c>Cover_ForestWest_2</c> 를 보고 숲을 찾으러 간다.
+        Cover BreachBay(string side, int bay, float innerHalf, float sign) => BreachSpan(
+            $"Cover_Breach{side}_{bay}", innerHalf, sign,
+            forestFromZ + bay * forestBay, forestFromZ + (bay + 1) * forestBay);
+
+        // ---- 마당 어귀 — 무너진 선이 마당을 감싸며 죈다 --------------------------
+        //
+        // <b>다리에서 나온 마당의 좌우가 비어 있었다.</b> 폭이 34m 인데 무리는 한가운데
+        // (z −5.3~−2.4)에 서고 플레이어는 그대로 북쪽 길로 들어가므로, 옆구리 194m² 는
+        // 감시탑 두 기 말고 아무것도 없는 맨바닥이었다 — 갈 이유도 싸울 이유도 없다.
+        //
+        // 그래서 <b>띠를 남쪽으로 세 칸 연장한다.</b> 반폭이 11 → 9 → 6.5 로 줄고 그
+        // 다음이 첫 칸(3.5)이라 폭이 <b>22 → 18 → 13 → 7m</b> 로 네 번 죄어든다.
+        // 여기가 <b>협곡의 뚫린 방어선과 성문 앞 폐허를 잇는 이음매</b>다 — 다리를 건너자마자
+        // 같은 잔해가 좌우에서 다시 시작되므로, 협곡에서 본 것이 여기서 끝난 것이 아니라
+        // <b>성문까지 이어진다</b>가 읽힌다.
+        //
+        // <b>칸 경계를 손으로 적지 않는다.</b> 남쪽 끝은 협곡 북쪽 가장자리이고 북쪽 끝은
+        // 길이 시작하는 z 라, 둘 중 하나를 옮기면 어귀가 따라온다.
+        //
+        // 감시탑 두 기(<c>Yard_WatchTower*</c>, z≈−3.4)는 이제 <b>잔해 선 안쪽 2m</b> 에
+        // 선다. 옮기지 않은 이유는 그게 오히려 맞아서다 — 숲 어귀의 문설주였던 것이 이제
+        // <b>무너진 방어선 뒤에 남은 망루</b>가 되고, 10.95m 라 1.2m 짜리 잔해에 가려지지 않는다.
+        float[] yardMouthEdges = { ravineTo, -4.5f, -2f, forestFromZ };
+
+        Cover YardMouth(string side, int step, float innerHalf, float sign) => BreachSpan(
+            $"Cover_YardMouth{side}_{step}", innerHalf, sign,
+            yardMouthEdges[step], yardMouthEdges[step + 1]);
+
+        // ---- 성문 앞 — 무너진 것이 쌓여서 막는다 --------------------------------
+        //
+        // 성문 앞마당은 372m² 인데 상자 더미 하나뿐이었다. <b>담을 세우지 않는다</b> —
+        // 성문 앞에 담이 하나 서 있을 이유가 없고, 이 맵에서 막는 것은 언제나 <b>그 자리에
+        // 있을 물건</b>이 해 왔다(야영지의 수레·장작, 길의 잔해). 저벽을 한 줄 그으면
+        // 막히기는 하지만 <b>왜 거기 있는지를 설명할 수 없는 물건</b>이 하나 생긴다.
+        //
+        // 대신 좌우에 <b>뭉툭한 <c>Cover</c> 를 열 칸씩</b> 이어 놓고
+        // <see cref="CoverKind.Rubble"/> 로 덮는다.
+        //
+        // ---- <b>물자 띠였다가 잔해 띠가 됐다</b> ----
+        //
+        // 예전에는 종류를 적지 않아 <see cref="CoverKind.Auto"/> 가 뭉툭함을 보고
+        // <c>AddCoverPile</c> 로 보냈고, 스무 칸이 전부 궤짝·통·자루로 채워졌다. 그런데
+        // 이 맵은 <b>성이 점령당한 뒤</b>이고 여기 서 있는 것은 수비대가 아니라 적이다 —
+        // 그런 자리에 <b>줄 맞춰 쌓인 멀쩡한 보급품</b>이 있으면 성문 앞이
+        // <b>잘 굴러가는 창고</b>로 읽힌다(실측 — 개편 전 성문 앞 렌더).
+        //
+        // <b>좌표와 칸 수는 한 글자도 안 바뀌었다.</b> 아래 두께·칸 수의 근거는 물자 시절에
+        // 렌더를 보고 잡은 것인데, 잔해도 <b>같은 일</b>(막는 선을 눈에 보이게)을 하므로
+        // 그대로 유효하다. 다만 채우는 함수가 <c>AddCoverPile</c>(넓이 비례·상한 8)에서
+        // <c>AddRubble</c>(막는 선 + 앞 띠)로 바뀌어 한 칸이 3개에서 5개가 된다 —
+        // 띠가 그만큼 촘촘해진다.
+        //
+        // ---- 두께·칸 수의 근거(물자 시절에 잡은 값, 그대로 유효) ----
+        //
+        // 처음에는 두께 3m · 네 칸이었는데, 세워 놓고 보니 <b>막히는 선이 아니라 바닥에
+        // 흩어진 잡동사니</b>였다(렌더 확인). 이유가 둘이다: ① <c>AddCoverPile</c> 은 넓이에
+        // 비례해 개수를 잡되 상한이 8 이라 한 칸(3×3.3m)에 셋뿐이었고 — 1m 당 0.9개 —
+        // ② 그 셋을 <c>Size − 1</c> 만큼 흩으므로 두꺼운 띠일수록 <b>깊이 방향으로도 벌어져</b>
+        // 줄로 안 보인다.
+        //
+        // 그래서 <b>얇게 만들고 잘게 썬다.</b> 두께 2.4m · 열 칸이면 한 칸이 2.4×1.33m 라
+        // 조각이 <b>폭 방향 한 줄</b>로 서고, 그 줄이 1.33m 마다 반복된다.
+        // 막는 일은 어차피 박스가 하므로 두께를 줄여도 잃는 것이 없고, 얇아진 만큼 띠 뒤의
+        // 마당이 넓어져 큰 소품(천막·수레)을 놓을 자리가 생긴다.
+        //
+        // 두께의 하한은 <b>길쭉함</b>이 정한다 — 2.5배를 넘으면 종류를 안 적었을 때
+        // <c>AddInteriorBlockers</c> 가 <c>AddLowWall</c> 로 보내 돌기둥 담이 된다.
+        // 지금은 종류를 명시하므로 그 갈림 자체가 없지만, 값(1.80 배)은 어느 쪽이든 여유가 있다.
+        //
+        // <b>동쪽 띠의 안쪽 면이 x=3 인 것은 문턱에서 온다</b> — 문턱 목책이 열어 둔 7m 의
+        // 동쪽 끝이 x=2.5 이므로, 그 선을 그대로 북쪽으로 이으면 <b>문에서 나온 폭이 그대로
+        // 차선</b>이 된다. 서쪽 띠의 안쪽 면(−10.7)은 성문(<c>SM_Gate</c>, x −10.6~−1.4)의
+        // 서쪽 끝에 닿아 문설주에서 끊긴다 — 띠와 문 사이에 틈이 남으면 그리로 새어 들어간다.
+        //
+        // 남쪽 끝이 문턱 담의 <b>북쪽 면</b>이고 북쪽 끝이 북벽이라 띠 뒤가 통째로 닫힌다.
+        const float gateStoreFromZ = gateThresholdZ + gateThresholdDepth * 0.5f;
+        const float gateStoreToZ = 33f;
+        const int gateStoreBays = 10;
+        const float gateStoreDepth = 2.4f;
+        const float gateStoreBay = (gateStoreToZ - gateStoreFromZ) / gateStoreBays;
+
+        // 이름을 <c>GateStore</c> 에서 <c>GateWreck</c> 으로 바꿨다 — <c>Cover_Breach*</c> 와
+        // 같은 이유로, 이름이 "물자 창고"라고 말하면 다음에 이 파일을 여는 사람이 틀린 그림을
+        // 갖는다.
+        Cover GateWreck(string side, int bay, float innerX, float outward) => new Cover(
+            $"Cover_GateWreck{side}_{bay}",
             new Vector2(
-                pathAxisX + sign * (innerHalf + forestOuterHalf) * 0.5f,
-                forestFromZ + (bay + 0.5f) * forestBay),
-            new Vector2(forestOuterHalf - innerHalf, forestBay),
+                innerX + outward * gateStoreDepth * 0.5f,
+                gateStoreFromZ + (bay + 0.5f) * gateStoreBay),
+            new Vector2(gateStoreDepth, gateStoreBay),
             0f,
-            CoverKind.Thicket);
+            CoverKind.Rubble);
 
         return new Layout
         {
@@ -1297,10 +1561,15 @@ public static class BattleStageLayouts
             // 지금은 <b>z 의 띠</b>가 종류를 정한다. 띠 안에서는 좌우가 반드시 같고,
             // 종류가 바뀌는 z 는 좌우가 하나뿐이며 그 자리에 뜻이 있다:
             //
-            //   z −41 ~ −21  성 밖 들판 · 야영지 → 능선   (Wall_00 남 · 01 동 · 15 서)
+            //   z −41 ~ −21  성 밖 숲 · 야영지     → 숲     (Wall_00 남 · 01 동 · 15 서)
             //   z −21 ~  −7  협곡                 → 난간   (Wall_02~04 동 · 12~14 서)
             //   z  −7 ~  10  성 밖 마당           → 능선   (Wall_05 동 · 11 서)
             //   z  10 ~  33  성 — 깔때기·성문      → 성벽   (Wall_06·07 동 · 08 북 · 09·10 서)
+            //
+            // <b>야영지 띠가 능선에서 숲으로 바뀐 이유</b>는 그 변들의 주석에 있다 —
+            // 요약하면 시작 화면이 "숲"이 아니라 "바위"로 읽혔다. 협곡·마당이 능선인 것은
+            // 그대로다: 거기는 낭떠러지와 그 어깨라 <b>실제로 암반</b>이고, 숲은 그 너머
+            // 배경 줄(<c>Backdrop</c>)이 맡는다.
             //
             // <b>성 밖에서 성으로 넘어가는 곳은 z=10 한 군데뿐</b>이고, 그 자리가 마당에서
             // 성문 앞으로 좁아지기 시작하는 목이다. "좁아지는 데서 성이 시작된다"가 곧
@@ -1316,13 +1585,29 @@ public static class BattleStageLayouts
             // 오프셋 폴리곤이 그대로 남는다. 그 이유는 그 함수의 주석에 있다.
             Walls = new[]
             {
-                // 남쪽 — 야영지 아래. 카메라가 이 변을 <b>플레이어 앞</b>에 놓으므로
-                // 30m 짜리 성벽이 서 있던 자리가 곧 "성 안" 느낌의 최대 원인이었다.
+                // ---- 야영지 세 변 — <b>숲이다.</b> 여기가 플레이어의 첫 화면이다 ----
+                //
+                // 예전에는 능선(<see cref="WallKind.Crag"/>)이었다. 성벽을 걷어내면서
+                // "성 밖 들판"을 말할 어휘로 고른 것인데, 빌드로 서서 보니
+                // <b>5.50m 짜리 바위가 시작 지점 사방을 두르고</b> 있었다 — 화면이
+                // "숲에 있다"가 아니라 <b>"엄청 큰 바위로 둘러싸였다"</b>였다(플레이 확인).
+                // 바닥에 수풀을 89개 깔아도 <b>둘레가 바위면 그곳은 채석장</b>이다.
+                //
+                // 이 열거형의 규칙(§이 변 바깥이 무엇인가)이 답을 이미 갖고 있었다 —
+                // 야영지 바깥은 성 외곽 <b>숲</b>이므로 둘레도 숲이어야 한다.
+                //
+                // <b>남쪽 변이 특히 그렇다.</b> 카메라가 남동 위 고정이라 시작 지점에서
+                // 화면 왼쪽 3분의 1을 이 변이 채우는데(카메라에서 10.9m — 실측), 그 뒤에는
+                // 아무것도 놓을 수 없다. 카메라가 이 변보다 남쪽이라 <b>뒤가 곧 카메라 뒤</b>다.
+                // 그러니 이 변 <b>자체</b>가 숲이 되는 것 말고는 방법이 없었다.
+                //
+                // 이격은 성벽과 같으므로(<see cref="PerimeterOffset"/>) 경계 폴리곤은
+                // 한 점도 안 움직인다.
                 new Wall(new Vector2(-15f, -36f), new Vector2(15f, -36f),
-                    WallHeight, WallKind.Crag),
+                    WallHeight, WallKind.Woods),
                 // 동쪽 야영지 구간 — 서쪽(Wall_15)과 <b>같은 종류여야 한다</b>.
                 new Wall(new Vector2(15f, -36f), new Vector2(15f, ravineFrom),
-                    WallHeight, WallKind.Crag),
+                    WallHeight, WallKind.Woods),
 
                 // ---- 협곡 구간 — 여기는 성벽이 아니라 난간이다 ----
                 // 다리 목으로 좁아지는 어깨. 아래가 낭떠러지라는 설정이라 벽이 아니라
@@ -1365,7 +1650,7 @@ public static class BattleStageLayouts
                 new Wall(new Vector2(-bridgeHalfWidth, ravineFrom), new Vector2(-15f, ravineFrom),
                     WallHeight, WallKind.Railing),
 
-                // 서쪽 야영지 구간 — 동쪽(Wall_01)과 같은 z 띠라 <b>같은 능선</b>이다.
+                // 서쪽 야영지 구간 — 동쪽(Wall_01)과 같은 z 띠라 <b>같은 숲</b>이다.
                 //
                 // 여기에 목책(<see cref="WallKind.Palisade"/>)을 세워 봤다 — 야영지가 우리
                 // 진영이므로 둘레도 우리가 세운 것이라는 뜻은 맞았고 목책 자체도 잘 보였지만,
@@ -1374,8 +1659,12 @@ public static class BattleStageLayouts
                 // 목책은 2.65m 인 채라 <b>좌우가 서로 다른 거리에</b> 서면서 동쪽에는 5m 짜리
                 // 빈 띠가 생긴다. 어휘를 하나 더 얹는 값보다 좌우가 갈리는 손해가 크다 —
                 // 진영이라는 말은 목책 대신 감시탑과 천막·짐수레가 한다.
+                //
+                // <b>지금 숲인 것이 그 문제까지 함께 푼다.</b> 숲은 카메라 쪽·반대쪽 어느
+                // 변에나 설 수 있고(<see cref="WoodsScaleAt"/> 가 줄마다 키를 유도한다)
+                // 이격이 성벽과 같아 좌우가 같은 거리에 선다.
                 new Wall(new Vector2(-15f, ravineFrom), new Vector2(-15f, -36f),
-                    WallHeight, WallKind.Crag),
+                    WallHeight, WallKind.Woods),
             },
 
             // 편성을 적지 않으므로 세 구역 모두 <see cref="ChaserTrio"/> 다 —
@@ -1402,9 +1691,15 @@ public static class BattleStageLayouts
 
             Platforms = System.Array.Empty<Platform>(),
 
-            // 야영지의 짐더미와 <b>마당 북쪽을 죄는 숲.</b> 튜토리얼 구역이라 마당 자체는
-            // <b>일부러 성기게</b> 둔다 — 첫 30초에 조작을 익혀야 하는데 장애물이 많으면
-            // 이동이 답답해진다. 막는 것은 마당이 끝나는 z 0.75 부터다.
+            // 야영지의 짐더미와 <b>마당을 감싸며 죄는 숲.</b> 튜토리얼 구역이라 <b>동선 위는
+            // 일부러 성기게</b> 둔다 — 첫 30초에 조작을 익혀야 하는데 장애물이 많으면 이동이
+            // 답답해진다.
+            //
+            // <b>그 "성기게"가 동선 <i>밖</i>까지 성기라는 뜻은 아니었다.</b> 예전에는 마당
+            // 좌우 194m² · 성문 앞 좌우 185m² · 야영지 구석 111m² 가 갈 이유도 싸울 이유도
+            // 없는 맨바닥으로 남아 있었다(적 13기가 전부 동선 위에 서므로 그 땅에는 아무도
+            // 없다). 지금은 세 곳 다 <b>막고 채운다</b> — 좁아지는 것은 동선 밖뿐이라
+            // 무리 셋이 붙을 자리는 그대로다(야영지 339 · 마당 135 · 성문 앞 187m²).
             //
             // <b>마당의 낮은 돌담 셋(YardWest·YardEast·YardNorth)은 걷어냈다.</b> 이 맵은
             // 제목부터 성 <b>바깥</b> 진입로인데, 그 담들은 성벽과 같은 석재라 마당을
@@ -1416,18 +1711,62 @@ public static class BattleStageLayouts
                 new Cover("Cover_CampWagon", new Vector2(-12f, -31f), new Vector2(4f, 2.5f)),
                 new Cover("Cover_CampWood", new Vector2(8f, -24f), new Vector2(2.5f, 5f)),
 
-                // ---- 숲길 — 좁음 · 트임 · 좁음 · 트임 · 좁음 ----
+                // ---- 야영지의 남는 구석 — <b>숲이 야영지를 감싼다</b> ----
+                //
+                // 세 자리 다 <b>동선이 닿지 않는 구석</b>이다. 시작점(6, −32)에서 다리 목
+                // (x −4.5~4.5, z −21)으로 가는 길은 가운데를 지나므로 좌우 끝에 갈 일이 없다.
+                //
+                // <b>동쪽 남단(<c>_1</c>)은 위험 지대를 지우면서 새로 죽은 땅이다.</b>
+                // 거기는 빨간 발판(11, −32)으로 걸어가려고 열어 둔 자리였다(아래 Hazard 주석).
+                // x=10 에서 시작하는 것은 시작점에서 4m 를 띄우기 위해서다 — 출발하자마자
+                // 옆구리가 막혀 있으면 첫 30초의 조작 연습이 답답해진다.
+                //
+                // ---- 짐더미였다가 덤불이 됐다 ----
+                //
+                // 예전에는 종류를 적지 않아 <see cref="CoverKind.Auto"/> 가 뭉툭함을 보고
+                // <c>AddCoverPile</c> 로 보냈고, 그래서 세 구석이 궤짝·통·자루로 채워졌다.
+                // 뜻은 맞았다 — 진영에 물자가 쌓여 있는 것은 설명이 필요 없다. 그런데
+                // <b>시작 화면에 초록이 한 점도 없었다</b>(실측 — 시작점 렌더에 나무 0그루,
+                // 바닥은 BrownMud, 좌우가 궤짝·각재·통이라 진영이 아니라 <b>채석장</b>으로 읽혔다).
+                //
+                // 이 맵은 제목부터 <b>성 바깥</b>이고, 플레이어가 처음 보는 화면이 여기다.
+                // 그러니 이 세 구석이 말해야 하는 것은 "물자가 쌓여 있다"가 아니라
+                // <b>"여기는 숲이다"</b>다. 종류만 <see cref="CoverKind.Thicket"/> 로 바꾸면
+                // 같은 박스를 <c>AddThicket</c> 이 덤불·삭정이·풀로 덮는다 —
+                // <b>좌표·크기는 한 글자도 안 바뀌므로</b> 이미 서 있는 죄는 리듬
+                // (25m → 14.75m → 다리 목 9m)이 그대로 <b>숲이 죄는 길</b>이 된다.
+                //
+                // 진영이라는 말은 <c>Cover_CampWagon</c>·<c>Cover_CampWood</c> 두 자리가
+                // 계속 맡는다 — 그 위에 수레·장작·천막이 서 있고, 숲에 둘러싸인 짐수레가
+                // 곧 <b>숲 속 야영지</b>다.
+                new Cover("Cover_CampStoreWest", new Vector2(-11.5f, -24f), new Vector2(7f, 5f),
+                    0f, CoverKind.Thicket),
+                new Cover("Cover_CampStoreEast_0", new Vector2(12.125f, -24f), new Vector2(5.75f, 5f),
+                    0f, CoverKind.Thicket),
+                new Cover("Cover_CampStoreEast_1", new Vector2(12.5f, -31.25f), new Vector2(5f, 9.5f),
+                    0f, CoverKind.Thicket),
+
+                // ---- 마당 어귀 — 22 → 18 → 13m 로 죄어드는 숲 ----
+                // 좌우가 부호 하나로 갈리므로 대칭이 데이터에서 보장된다(숲길과 같은 식).
+                YardMouth("West", 0, 11f, -1f),
+                YardMouth("East", 0, 11f, 1f),
+                YardMouth("West", 1, 9f, -1f),
+                YardMouth("East", 1, 9f, 1f),
+                YardMouth("West", 2, 6.5f, -1f),
+                YardMouth("East", 2, 6.5f, 1f),
+
+                // ---- 무너진 방어선 — 좁음 · 트임 · 좁음 · 트임 · 좁음 ----
                 // 좌우가 부호 하나로 갈리므로 대칭이 데이터에서 보장된다.
-                ForestBay("West", 0, pathHalfWidth, -1f),
-                ForestBay("East", 0, pathHalfWidth, 1f),
-                ForestBay("West", 1, gladeHalfWidth, -1f),
-                ForestBay("East", 1, gladeHalfWidth, 1f),
-                ForestBay("West", 2, pathHalfWidth, -1f),
-                ForestBay("East", 2, pathHalfWidth, 1f),
-                ForestBay("West", 3, gladeHalfWidth, -1f),
-                ForestBay("East", 3, gladeHalfWidth, 1f),
-                ForestBay("West", 4, pathHalfWidth, -1f),
-                ForestBay("East", 4, pathHalfWidth, 1f),
+                BreachBay("West", 0, pathHalfWidth, -1f),
+                BreachBay("East", 0, pathHalfWidth, 1f),
+                BreachBay("West", 1, gladeHalfWidth, -1f),
+                BreachBay("East", 1, gladeHalfWidth, 1f),
+                BreachBay("West", 2, pathHalfWidth, -1f),
+                BreachBay("East", 2, pathHalfWidth, 1f),
+                BreachBay("West", 3, gladeHalfWidth, -1f),
+                BreachBay("East", 3, gladeHalfWidth, 1f),
+                BreachBay("West", 4, pathHalfWidth, -1f),
+                BreachBay("East", 4, pathHalfWidth, 1f),
 
                 // 성문 문턱 — 옛 단(2.5m)과 경사로를 대신한다. 그 z 에서의 경계
                 // (좁아지는 대각선 위라 −15.9 ~ 13.9)를 좌우에서 막고 <b>x −4.5~2.5 의
@@ -1459,7 +1798,20 @@ public static class BattleStageLayouts
                     new Vector2(thresholdEastX - 2.5f, gateThresholdDepth),
                     0f, CoverKind.Palisade),
 
-                new Cover("Cover_GateCrates", new Vector2(6f, 30f), new Vector2(3f, 3f)),
+                // ---- 성문 앞 좌우 — 잔해 띠가 막는다 ----
+                // 안쪽 면 x=3 · −10.7 의 근거는 위 GateWreck 주석에 있다.
+                // 옛 <c>Cover_GateCrates</c>(6, 30)는 이 띠에 흡수됐다 — 같은 자리를
+                // <c>_2</c>·<c>_3</c> 칸이 지나므로 두면 더미가 두 벌 겹친다.
+                GateWreck("East", 0, 3f, 1f), GateWreck("West", 0, -10.7f, -1f),
+                GateWreck("East", 1, 3f, 1f), GateWreck("West", 1, -10.7f, -1f),
+                GateWreck("East", 2, 3f, 1f), GateWreck("West", 2, -10.7f, -1f),
+                GateWreck("East", 3, 3f, 1f), GateWreck("West", 3, -10.7f, -1f),
+                GateWreck("East", 4, 3f, 1f), GateWreck("West", 4, -10.7f, -1f),
+                GateWreck("East", 5, 3f, 1f), GateWreck("West", 5, -10.7f, -1f),
+                GateWreck("East", 6, 3f, 1f), GateWreck("West", 6, -10.7f, -1f),
+                GateWreck("East", 7, 3f, 1f), GateWreck("West", 7, -10.7f, -1f),
+                GateWreck("East", 8, 3f, 1f), GateWreck("West", 8, -10.7f, -1f),
+                GateWreck("East", 9, 3f, 1f), GateWreck("West", 9, -10.7f, -1f),
             },
 
             Ramps = System.Array.Empty<Ramp>(),
@@ -1475,8 +1827,16 @@ public static class BattleStageLayouts
             // 담긴다. 되돌리지 말 것.
             Portal = new Vector3(-5.943f, 0f, 28.632f),
             PortalYaw = 0.15f,
-            // 게임 오버 화면을 걸어서 확인할 자리. 첫 구역에만 둔다.
-            Hazard = new Vector3(11f, 0f, -32f),
+            // <b>위험 지대를 두지 않는다</b>(<c>Hazard</c> 는 null 이 기본이다). 예전에는
+            // 게임 오버 화면을 걸어서 확인하려고 (11, −32) 에 빨간 발판을 뒀는데, 그건
+            // 개발용 임시였고 두 값을 치렀다 — 성 밖 진입로 한복판에 <b>설명할 수 없는
+            // 빨간 사각형</b>이 있었고, 거기로 걸어가려고 <b>야영지 동쪽 구석을 열어 둬야</b>
+            // 했다. 지금 그 자리는 짐더미다(<c>Cover_CampStoreEast_1</c>).
+            //
+            // 대가는 <b>게임 오버를 걸어서 확인할 수 없다</b>는 것 — 실제로 죽어야 본다.
+            // 되살리려면 여기 좌표 한 줄을 다시 적으면 되고, <c>BuildInteractions</c> 가
+            // <c>PruneChildren</c> 으로 씬 오브젝트를 붙였다 뗀다(스테이지 2·3 이 이미
+            // null 로 돈다).
             LootDropCount = 3,
         };
     }

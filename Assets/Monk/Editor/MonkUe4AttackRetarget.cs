@@ -23,23 +23,23 @@ using UnityEngine;
 public static class MonkUe4AttackRetarget
 {
     const string SourcePath =
-        "Assets/Characters/Monk/Animations/Default/Source/UE4/" +
+        "Assets/Monk/Animations/Default/Source/UE4/" +
         "A_2H_01_Swing_HorizontalHigh.FBX";
     const string TargetModelPath =
-        "Assets/Characters/Monk/Models/Default/SKM_Monk.fbx";
+        "Assets/Monk/Models/Default/SKM_Monk.fbx";
     const string SourceReferencePath =
         "Assets/Characters/Manny/Models/Default/SKM_Manny_Simple.fbx";
     const string TargetVisualPath =
-        "Assets/Characters/Monk/Prefabs/Default/MonkVisual.prefab";
+        "Assets/Monk/Prefabs/Default/MonkVisual.prefab";
     const string OutputFolder =
-        "Assets/Characters/Monk/Animations/Default/Generated";
+        "Assets/Monk/Animations/Default/Generated";
     const string OutputPath =
         OutputFolder + "/Monk@SwingHorizontalHigh.anim";
     const string PreviewControllerPath =
-        "Assets/Characters/Monk/Animations/Default/" +
+        "Assets/Monk/Animations/Default/" +
         "Monk_StaffGripPreview.controller";
     const string PreviewScenePath =
-        "Assets/Scenes/MonkStaffGripPreview.unity";
+        "Assets/Monk/Scenes/MonkStaffGripPreview.unity";
     const string ReportPath = "Temp/monk-swing-retarget-report.txt";
     const string LookPath = "Temp/monk-swing-retarget.png";
 
@@ -560,7 +560,9 @@ public static class MonkUe4AttackRetarget
         return result;
     }
 
-    static bool RenderComparison(AnimationClip clip)
+    internal static bool RenderComparison(
+        AnimationClip clip,
+        string lookPath = LookPath)
     {
         const int width = 280;
         const int height = 400;
@@ -624,9 +626,9 @@ public static class MonkUe4AttackRetarget
             }
 
             sheet.Apply();
-            Directory.CreateDirectory(Path.GetDirectoryName(LookPath));
-            File.WriteAllBytes(LookPath, sheet.EncodeToPNG());
-            return File.Exists(LookPath) && new FileInfo(LookPath).Length > 0;
+            Directory.CreateDirectory(Path.GetDirectoryName(lookPath));
+            File.WriteAllBytes(lookPath, sheet.EncodeToPNG());
+            return File.Exists(lookPath) && new FileInfo(lookPath).Length > 0;
         }
         catch (Exception exception)
         {

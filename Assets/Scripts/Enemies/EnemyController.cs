@@ -753,6 +753,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         float radius = definition.chargeWidth * 0.5f;
         if (PlanarDistanceToSegment(target.position, from, to) > radius)
             return;
+        // 회피 중에는 접촉 자체가 빗나간 것이다. 아래 플래그와 이벤트를 건드리면
+        // 피해는 없어도 돌진 충돌음이 나고, 이후 경로에서 다시 판정할 수도 없다.
+        if (IsTargetInvulnerable())
+            return;
 
         chargeHitApplied = true;
         targetDamageable?.TakeDamage(
@@ -853,7 +857,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     /// </summary>
     void ApplyDamage()
     {
-        if (!IsTargetInsideAttackArc())
+        // 근접 스윙 소리는 공격 동작이므로 그대로 두되, 회피 중에는 명중과
+        // PlayerHealth.Damaged(피격 음성)의 발생을 모두 막는다.
+        if (!IsTargetInsideAttackArc() || IsTargetInvulnerable())
         {
             return;
         }
@@ -862,6 +868,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             definition.attackDamage,
             new DamageInfo(gameObject, transform.position));
     }
+
+    bool IsTargetInvulnerable() =>
+        targetDamageable is IDamageImmunity immunity &&
+        immunity.IsInvulnerable;
 
     /// <summary>
     /// 살아남은 피격의 반응. <b>휘두르는 동안에는 재생하지 않는다</b>(2026-07-29 결정).

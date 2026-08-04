@@ -66,7 +66,7 @@ using UnityEngine;
 public static class MixamoClipRetarget
 {
     const string SourceModel = "Assets/Characters/Manny/Models/Default/SKM_Manny_Simple.fbx";
-    const string TargetModel = "Assets/Characters/Monk/Models/Default/SKM_Monk.fbx";
+    const string TargetModel = "Assets/Monk/Models/Default/SKM_Monk.fbx";
     const string SourceRoot = "Assets/Animations";
     const string OutputRoot = "Assets/Animations/Mixamo";
     const string ReportPath = "Temp/mixamo-retarget-report.txt";

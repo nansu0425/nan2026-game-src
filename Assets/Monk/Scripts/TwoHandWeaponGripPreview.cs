@@ -1,5 +1,7 @@
 using UnityEngine;
+using UnityEngine.Animations;
 using UnityEngine.InputSystem;
+using UnityEngine.Playables;
 
 /// <summary>
 /// Drives the staff grip preview scene: pick a clip, toggle the solver, and
@@ -29,10 +31,17 @@ public sealed class TwoHandWeaponGripPreview : MonoBehaviour
     float speed = 1f;
     float scrub;
     GUIStyle style;
+    PlayableGraph previewGraph;
+    AnimationClipPlayable previewPlayable;
 
     void Start()
     {
         Play(0);
+    }
+
+    void OnDestroy()
+    {
+        DestroyPreviewGraph();
     }
 
     void Update()
@@ -60,6 +69,8 @@ public sealed class TwoHandWeaponGripPreview : MonoBehaviour
 
         if (keyboard.tabKey.wasPressedThisFrame)
         {
+            if (!paused)
+                CaptureCurrentTime();
             paused = !paused;
             ApplySpeed();
         }
@@ -128,15 +139,32 @@ public sealed class TwoHandWeaponGripPreview : MonoBehaviour
             return;
 
         clipIndex = Mathf.Clamp(index, 0, clips.Length - 1);
+        AnimationClip clip = Current();
+        if (clip == null)
+            return;
+
         scrub = 0f;
-        animator.Play(clips[clipIndex].name, 0, scrub);
+        DestroyPreviewGraph();
+        previewGraph = PlayableGraph.Create("MonkStaffGripPreview");
+        previewGraph.SetTimeUpdateMode(DirectorUpdateMode.GameTime);
+        previewPlayable = AnimationClipPlayable.Create(previewGraph, clip);
+        previewPlayable.SetApplyFootIK(false);
+        previewPlayable.SetApplyPlayableIK(false);
+        previewPlayable.SetTime(0d);
+        AnimationPlayableOutput output = AnimationPlayableOutput.Create(
+            previewGraph,
+            "MonkStaffGripPreviewOutput",
+            animator);
+        output.SetSourcePlayable(previewPlayable);
         ApplySpeed();
+        previewGraph.Play();
+        previewGraph.Evaluate(0f);
     }
 
     void ApplySpeed()
     {
-        if (animator != null)
-            animator.speed = paused ? 0f : speed;
+        if (previewPlayable.IsValid())
+            previewPlayable.SetSpeed(paused ? 0d : speed);
     }
 
     void Step(int frames)
@@ -146,9 +174,36 @@ public sealed class TwoHandWeaponGripPreview : MonoBehaviour
             return;
 
         float frameRate = clip.frameRate > 0f ? clip.frameRate : 30f;
-        scrub = Mathf.Repeat(
-            scrub + frames / (frameRate * clip.length), 1f);
-        animator.Play(clip.name, 0, scrub);
+        float currentTime = previewPlayable.IsValid()
+            ? (float)previewPlayable.GetTime()
+            : scrub * clip.length;
+        float nextTime = Mathf.Repeat(
+            currentTime + frames / frameRate,
+            clip.length);
+        scrub = nextTime / clip.length;
+        if (previewPlayable.IsValid())
+        {
+            previewPlayable.SetTime(nextTime);
+            previewPlayable.SetDone(false);
+            previewGraph.Evaluate(0f);
+        }
+    }
+
+    void CaptureCurrentTime()
+    {
+        AnimationClip clip = Current();
+        if (clip == null || clip.length <= 0f || !previewPlayable.IsValid())
+            return;
+
+        scrub = Mathf.Clamp01(
+            (float)(previewPlayable.GetTime() / clip.length));
+    }
+
+    void DestroyPreviewGraph()
+    {
+        if (previewGraph.IsValid())
+            previewGraph.Destroy();
+        previewPlayable = default;
     }
 
     AnimationClip Current()

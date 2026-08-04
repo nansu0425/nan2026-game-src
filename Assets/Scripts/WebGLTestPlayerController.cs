@@ -8,6 +8,7 @@ using UnityEngine.Serialization;
 public sealed class WebGLTestPlayerController : MonoBehaviour
 {
     const int HoverRaycastBufferSize = 32;
+    const int BasicAttackIndex = 0;
 
     [Header("Movement")]
     [SerializeField] float moveSpeed = 3f;
@@ -87,6 +88,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     MannyMarkerSyncedLocomotion markerSyncedLocomotion;
     SorceressChainLightningCombat sorceressChainLightning;
     SorceressIceNovaSkill sorceressIceNova;
+    MonkStaffCombat monkStaffCombat;
+    MonkTempleBellSkill monkTempleBell;
     SorceressMeteorSkill sorceressMeteor;
     GameFlowController gameFlow;
     PlayerHealth playerHealth;
@@ -198,6 +201,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
           CollisionFlags.Below) != 0);
     public bool IsRolling => isRolling;
     public bool IsAttacking => isAttacking;
+    public bool IsUpperBodyBasicAttackActive =>
+        isAttacking &&
+        markerSyncedLocomotion != null &&
+        markerSyncedLocomotion.UsesUpperBodyBasicAttacks &&
+        (activeAttackIndex == BasicAttackIndex ||
+         activeAttackIndex ==
+            MannyMarkerSyncedLocomotion.BasicAttackFollowUpIndex);
     public bool IsRoaring => isRoaring;
     public bool IsPerformingScriptedAction =>
         scriptedActionOwner != null;
@@ -558,7 +568,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         bool hasMoveInput =
             desiredMoveDirection.sqrMagnitude > 0.001f;
         if (!isRolling &&
-            !isAttacking &&
+            !DoesCurrentAttackLockMovement() &&
             !isRoaring &&
             hasMoveInput)
         {
@@ -571,7 +581,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             IsRunDirectionAllowed(desiredMoveDirection);
         running =
             !isRolling &&
-            !isAttacking &&
+            !DoesCurrentAttackLockMovement() &&
             !isRoaring &&
             hasMoveInput &&
             runRequested &&
@@ -654,7 +664,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             ClearBufferedActionInput();
         }
 
-        if (isRolling || isAttacking || isRoaring)
+        if (isRolling || DoesCurrentAttackLockMovement() || isRoaring)
             running = false;
 
         float rollDistanceThisFrame = 0f;
@@ -680,7 +690,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 rollInverseDeltaTime;
             locomotionMoving = false;
         }
-        else if (isAttacking || isRoaring)
+        else if (DoesCurrentAttackLockMovement() || isRoaring)
         {
             planarVelocity = Vector3.zero;
             locomotionMoving = false;
@@ -708,7 +718,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         Vector3 planarDisplacement =
             isRolling
                 ? rollDirection * rollDistanceThisFrame
-                : isAttacking || isRoaring
+                : DoesCurrentAttackLockMovement() || isRoaring
                     ? Vector3.zero
                     : planarVelocity * Time.deltaTime;
         planarDisplacement += attackRootMotionDelta;
@@ -745,7 +755,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         {
             lastMovementDirection = rollDirection;
         }
-        else if (!isAttacking && !isRoaring)
+        else if (!DoesCurrentAttackLockMovement() && !isRoaring)
         {
             UpdateLocomotionStateAndFacing(
                 actualPlanarVelocity,
@@ -756,12 +766,12 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         UpdateAnimation(
             isRolling
                 ? targetPlanarVelocity
-                : isAttacking || isRoaring
+                : DoesCurrentAttackLockMovement() || isRoaring
                     ? Vector3.zero
                     : actualPlanarVelocity,
             isRolling
                 ? hasMoveInput
-                : !isAttacking &&
+                : !DoesCurrentAttackLockMovement() &&
                   !isRoaring &&
                   locomotionMoving,
             locomotionDistanceScale);
@@ -968,10 +978,19 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             return true;
         }
 
+        bool isMonkBasicFollowUp =
+            attackIndex ==
+                MannyMarkerSyncedLocomotion.BasicAttackFollowUpIndex &&
+            monkStaffCombat != null &&
+            monkStaffCombat.isActiveAndEnabled;
+
         if (markerSyncedLocomotion == null ||
-            !markerSyncedLocomotion.TryPlayAttack(
-                attackIndex,
-                out _))
+            (isMonkBasicFollowUp
+                ? !markerSyncedLocomotion
+                    .TryPlayBasicAttackFollowUp(out _)
+                : !markerSyncedLocomotion.TryPlayAttack(
+                    attackIndex,
+                    out _)))
         {
             return false;
         }
@@ -1005,10 +1024,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         bufferedAttackRootMotionDelta = Vector3.zero;
         attackRootMotionHitSide = false;
         isAttacking = true;
-        locomotionMoving = false;
-        running = false;
-        planarVelocity = Vector3.zero;
-        actualPlanarVelocity = Vector3.zero;
+        if (!IsUpperBodyBasicAttackActive)
+        {
+            locomotionMoving = false;
+            running = false;
+            planarVelocity = Vector3.zero;
+            actualPlanarVelocity = Vector3.zero;
+        }
         AttackStarted?.Invoke(attackIndex);
         if (attackIndex == 2)
             eCooldownRemaining = ECooldownDuration;
@@ -1021,11 +1043,40 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             isRolling ||
             isAttacking ||
             isRoaring ||
-            !HasGroundContact ||
-            markerSyncedLocomotion == null)
+            !HasGroundContact)
         {
             return false;
         }
+
+        if (monkTempleBell != null &&
+            monkTempleBell.isActiveAndEnabled)
+        {
+            if (markerSyncedLocomotion == null)
+                return false;
+
+            FaceAttackDirection();
+            if (!monkTempleBell.TryBeginCast(
+                    markerSyncedLocomotion,
+                    transform.forward,
+                    out _))
+            {
+                return false;
+            }
+
+            isRoaring = true;
+            locomotionMoving = false;
+            running = false;
+            planarVelocity = Vector3.zero;
+            actualPlanarVelocity = Vector3.zero;
+            bufferedAttackRootMotionDelta = Vector3.zero;
+            roarEffectPending = false;
+            RoarStarted?.Invoke();
+            qCooldownRemaining = QCooldownDuration;
+            return true;
+        }
+
+        if (markerSyncedLocomotion == null)
+            return false;
 
         bool animationStarted =
             sorceressIceNova != null &&
@@ -1082,6 +1133,42 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void BufferAttackInput(int attackIndex)
     {
+        if (attackIndex == BasicAttackIndex &&
+            monkStaffCombat != null &&
+            monkStaffCombat.isActiveAndEnabled &&
+            markerSyncedLocomotion != null &&
+            markerSyncedLocomotion.HasValidBasicAttackFollowUpClip &&
+            isAttacking)
+        {
+            if (activeAttackIndex ==
+                MannyMarkerSyncedLocomotion.BasicAttackFollowUpIndex)
+            {
+                // The Monk combo deliberately ends after two hits. A fresh
+                // click after the follow-up finishes starts hit one again.
+                return;
+            }
+
+            if (activeAttackIndex == BasicAttackIndex)
+            {
+                float remainingDuration = Mathf.Max(
+                    0f,
+                    markerSyncedLocomotion.CurrentAttackDuration *
+                    (1f - markerSyncedLocomotion.AttackNormalizedTime));
+                TryBufferAction(
+                    BufferedActionType.Attack,
+                    MannyMarkerSyncedLocomotion
+                        .BasicAttackFollowUpIndex,
+                    Vector3.zero,
+                    hoveredEnemy,
+                    aimDirection,
+                    aimWorldPoint,
+                    Mathf.Max(
+                        attackInputBufferDuration,
+                        remainingDuration + 0.15f));
+                return;
+            }
+        }
+
         TryBufferAction(
             BufferedActionType.Attack,
             attackIndex,
@@ -1241,16 +1328,25 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void FinishAttack()
     {
+        bool keptLowerBodyLocomotion = IsUpperBodyBasicAttackActive;
         markerSyncedLocomotion?.CancelFullBodyAction();
         isAttacking = false;
         activeAttackIndex = -1;
         activeAttackTarget = null;
         attackFacingCommitted = false;
-        locomotionMoving = false;
-        running = false;
-        planarVelocity = Vector3.zero;
-        actualPlanarVelocity = Vector3.zero;
+        if (!keptLowerBodyLocomotion)
+        {
+            locomotionMoving = false;
+            running = false;
+            planarVelocity = Vector3.zero;
+            actualPlanarVelocity = Vector3.zero;
+        }
         bufferedAttackRootMotionDelta = Vector3.zero;
+    }
+
+    bool DoesCurrentAttackLockMovement()
+    {
+        return isAttacking && !IsUpperBodyBasicAttackActive;
     }
 
     void FinishRoar()
@@ -1939,6 +2035,14 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         sorceressIceNova =
             animator != null
                 ? animator.GetComponentInParent<SorceressIceNovaSkill>()
+                : null;
+        monkStaffCombat =
+            animator != null
+                ? animator.GetComponentInParent<MonkStaffCombat>()
+                : null;
+        monkTempleBell =
+            animator != null
+                ? animator.GetComponentInParent<MonkTempleBellSkill>()
                 : null;
         sorceressMeteor =
             animator != null
