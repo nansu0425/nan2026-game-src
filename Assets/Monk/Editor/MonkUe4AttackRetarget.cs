@@ -10,8 +10,8 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 
 /// <summary>
-/// Retargets the UE4-mannequin two-handed horizontal swing supplied for the
-/// monk onto the project's 65-bone Mixamo rig.
+/// Retargets the UE4-skeleton attack clips supplied for the monk onto the
+/// project's 65-bone Mixamo rig.
 ///
 /// The monk intentionally uses a Generic rig, so Unity's Humanoid avatar
 /// retargeter is not involved. Each mapped joint instead carries its world-space
@@ -19,12 +19,17 @@ using UnityEngine;
 /// pose. UE4's root and pelvis motion are combined into Mixamo's top-level Hips
 /// transform, which preserves authored attack travel without adding a fake root
 /// transform to the monk hierarchy.
+///
+/// <para>Every source shares that one bake, so a new clip is a <see cref="Job"/>
+/// entry rather than a copy of this file. What a source must supply is the UE4
+/// mannequin bone <i>names</i> in <see cref="BoneMap"/> — proportions may differ,
+/// because only rotations cross over and the hip displacement is scaled by the
+/// source's own pelvis height.</para>
 /// </summary>
 public static class MonkUe4AttackRetarget
 {
-    const string SourcePath =
-        "Assets/Monk/Animations/Default/Source/UE4/" +
-        "A_2H_01_Swing_HorizontalHigh.FBX";
+    const string SourceFolder =
+        "Assets/Monk/Animations/Default/Source/UE4";
     const string TargetModelPath =
         "Assets/Monk/Models/Default/SKM_Monk.fbx";
     const string SourceReferencePath =
@@ -33,17 +38,39 @@ public static class MonkUe4AttackRetarget
         "Assets/Monk/Prefabs/Default/MonkVisual.prefab";
     const string OutputFolder =
         "Assets/Monk/Animations/Default/Generated";
-    const string OutputPath =
-        OutputFolder + "/Monk@SwingHorizontalHigh.anim";
     const string PreviewControllerPath =
         "Assets/Monk/Animations/Default/" +
         "Monk_StaffGripPreview.controller";
     const string PreviewScenePath =
         "Assets/Monk/Scenes/MonkStaffGripPreview.unity";
-    const string ReportPath = "Temp/monk-swing-retarget-report.txt";
-    const string LookPath = "Temp/monk-swing-retarget.png";
 
-    const string OutputName = "Monk@SwingHorizontalHigh";
+    /// <summary>One UE4-skeleton FBX and the Mixamo-rig clip it bakes into.</summary>
+    sealed class Job
+    {
+        public readonly string SourcePath;
+        public readonly string OutputName;
+        public readonly string OutputPath;
+        public readonly string ReportPath;
+        public readonly string LookPath;
+
+        public Job(string fileName, string outputName, string slug)
+        {
+            SourcePath = SourceFolder + "/" + fileName;
+            OutputName = outputName;
+            OutputPath = OutputFolder + "/" + outputName + ".anim";
+            ReportPath = "Temp/" + slug + "-retarget-report.txt";
+            LookPath = "Temp/" + slug + "-retarget.png";
+        }
+    }
+
+    static readonly Job Swing = new Job(
+        "A_2H_01_Swing_HorizontalHigh.FBX",
+        "Monk@SwingHorizontalHigh",
+        "monk-swing");
+    static readonly Job PrimaryMelee = new Job(
+        "Primary_Melee_C_Slow.FBX",
+        "Monk@PrimaryMeleeCSlow",
+        "monk-primary-melee-c-slow");
 
     // UE4 mannequin -> Mixamo, in target hierarchy order. Twist and IK bones do
     // not have Mixamo equivalents and are intentionally omitted.
@@ -107,51 +134,58 @@ public static class MonkUe4AttackRetarget
     };
 
     [MenuItem("NAN2026/Characters/Retarget Monk UE4 Swing")]
-    public static void Build() => BuildInternal(true);
+    public static void Build() => BuildInternal(Swing, true);
 
-    static void BuildInternal(bool configurePreview)
+    [MenuItem("NAN2026/Characters/Retarget Monk Paragon Primary Melee")]
+    public static void BuildPrimaryMelee() => BuildInternal(PrimaryMelee, true);
+
+    static void BuildInternal(Job job, bool configurePreview)
     {
-        EnsureSourceImporter();
+        EnsureSourceImporter(job);
         EnsureFolder(OutputFolder);
 
-        AnimationClip source = LoadOnlyClip(SourcePath);
+        AnimationClip source = LoadOnlyClip(job.SourcePath);
         AnimationClip written;
         string bakeSummary;
-        using (RigPair rigs = RigPair.Create())
-            written = Bake(rigs, source, out bakeSummary);
+        using (RigPair rigs = RigPair.Create(job.SourcePath))
+            written = Bake(rigs, source, job, out bakeSummary);
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
-        written = AssetDatabase.LoadAssetAtPath<AnimationClip>(OutputPath);
+        written = AssetDatabase.LoadAssetAtPath<AnimationClip>(job.OutputPath);
         if (written == null)
-            throw new InvalidOperationException("Retarget output was not saved: " + OutputPath);
+            throw new InvalidOperationException(
+                "Retarget output was not saved: " + job.OutputPath);
 
         if (configurePreview)
-            ConfigurePreview(written);
+            ConfigurePreview(written, job);
 
         Verification verification;
-        using (RigPair rigs = RigPair.Create())
-            verification = VerifyRetarget(rigs, source, written);
+        using (RigPair rigs = RigPair.Create(job.SourcePath))
+            verification = VerifyRetarget(rigs, source, written, job);
 
-        GripVerification grip = VerifyGripAndRender(written);
-        string report = BuildReport(source, written, bakeSummary, verification, grip);
-        Directory.CreateDirectory(Path.GetDirectoryName(ReportPath));
-        File.WriteAllText(ReportPath, report, Encoding.UTF8);
+        GripVerification grip = VerifyGripAndRender(written, job);
+        string report = BuildReport(source, written, bakeSummary, verification, grip, job);
+        Directory.CreateDirectory(Path.GetDirectoryName(job.ReportPath));
+        File.WriteAllText(job.ReportPath, report, Encoding.UTF8);
         Debug.Log(report);
 
         if (!verification.Passed)
             throw new InvalidOperationException(
-                "Monk UE4 swing retarget verification failed. See " + ReportPath);
+                "Monk UE4 retarget verification failed. See " + job.ReportPath);
     }
 
-    // Entry point used by Unity -executeMethod.
+    // Entry points used by Unity -executeMethod.
     public static void BuildBatch() => Build();
 
-    static void EnsureSourceImporter()
+    public static void BuildPrimaryMeleeBatch() => BuildPrimaryMelee();
+
+    static void EnsureSourceImporter(Job job)
     {
-        ModelImporter importer = AssetImporter.GetAtPath(SourcePath) as ModelImporter;
+        ModelImporter importer =
+            AssetImporter.GetAtPath(job.SourcePath) as ModelImporter;
         if (importer == null)
-            throw new FileNotFoundException("UE4 swing source is missing", SourcePath);
+            throw new FileNotFoundException("UE4 source is missing", job.SourcePath);
 
         bool changed = importer.animationType != ModelImporterAnimationType.Generic ||
                        !importer.importAnimation ||
@@ -183,6 +217,7 @@ public static class MonkUe4AttackRetarget
     static AnimationClip Bake(
         RigPair rigs,
         AnimationClip source,
+        Job job,
         out string summary)
     {
         int frames = Mathf.Max(1, Mathf.RoundToInt(source.length * source.frameRate));
@@ -216,7 +251,7 @@ public static class MonkUe4AttackRetarget
         AnimationClip output = new AnimationClip
         {
             frameRate = source.frameRate,
-            name = OutputName,
+            name = job.OutputName,
             wrapMode = WrapMode.Once,
         };
 
@@ -247,11 +282,12 @@ public static class MonkUe4AttackRetarget
         settings.loopTime = false;
         AnimationUtility.SetAnimationClipSettings(output, settings);
 
-        AnimationClip existing = AssetDatabase.LoadAssetAtPath<AnimationClip>(OutputPath);
+        AnimationClip existing =
+            AssetDatabase.LoadAssetAtPath<AnimationClip>(job.OutputPath);
         AnimationClip result;
         if (existing == null)
         {
-            AssetDatabase.CreateAsset(output, OutputPath);
+            AssetDatabase.CreateAsset(output, job.OutputPath);
             result = output;
         }
         else
@@ -305,7 +341,7 @@ public static class MonkUe4AttackRetarget
             curve);
     }
 
-    static void ConfigurePreview(AnimationClip clip)
+    static void ConfigurePreview(AnimationClip clip, Job job)
     {
         AnimatorController controller =
             AssetDatabase.LoadAssetAtPath<AnimatorController>(PreviewControllerPath);
@@ -316,9 +352,9 @@ public static class MonkUe4AttackRetarget
         AnimatorStateMachine machine = controller.layers[0].stateMachine;
         AnimatorState state = machine.states
             .Select(item => item.state)
-            .FirstOrDefault(item => item.name == OutputName);
+            .FirstOrDefault(item => item.name == job.OutputName);
         if (state == null)
-            state = machine.AddState(OutputName);
+            state = machine.AddState(job.OutputName);
         state.motion = clip;
         state.speed = 1f;
         EditorUtility.SetDirty(controller);
@@ -373,13 +409,15 @@ public static class MonkUe4AttackRetarget
     static Verification VerifyRetarget(
         RigPair rigs,
         AnimationClip source,
-        AnimationClip written)
+        AnimationClip written,
+        Job job)
     {
         Verification result = new Verification();
         EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(written);
         result.Bindings = bindings.Length;
 
-        GameObject sourceAsset = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePath);
+        GameObject sourceAsset =
+            AssetDatabase.LoadAssetAtPath<GameObject>(job.SourcePath);
         GameObject targetAsset = AssetDatabase.LoadAssetAtPath<GameObject>(TargetModelPath);
         List<string> paths = bindings.Select(binding => binding.path).Distinct().ToList();
         result.TargetPaths = paths.Count(path => targetAsset.transform.Find(path) != null);
@@ -480,7 +518,7 @@ public static class MonkUe4AttackRetarget
         public bool LookWritten;
     }
 
-    static GripVerification VerifyGripAndRender(AnimationClip clip)
+    static GripVerification VerifyGripAndRender(AnimationClip clip, Job job)
     {
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(TargetVisualPath);
         if (prefab == null)
@@ -543,7 +581,8 @@ public static class MonkUe4AttackRetarget
             // separate, optional LateUpdate correction and must not be allowed to
             // masquerade as part of the animation being reviewed.
             grip.enabled = false;
-            result.LookWritten = RenderComparison(clip);
+            result.LookWritten =
+                RenderComparison(clip, job.SourcePath, job.LookPath);
         }
         finally
         {
@@ -560,21 +599,30 @@ public static class MonkUe4AttackRetarget
         return result;
     }
 
-    internal static bool RenderComparison(
+    /// <summary>
+    /// Sheets a clip that was baked from the horizontal swing — the combo
+    /// generator's output included, which is why this stays reachable with the
+    /// swing source implied.
+    /// </summary>
+    internal static bool RenderComparison(AnimationClip clip, string lookPath) =>
+        RenderComparison(clip, Swing.SourcePath, lookPath);
+
+    static bool RenderComparison(
         AnimationClip clip,
-        string lookPath = LookPath)
+        string sourcePath,
+        string lookPath)
     {
         const int width = 280;
         const int height = 400;
-        const int count = 6;
+        const int count = 8;
         PreviewRenderUtility preview = null;
         Texture2D sheet = null;
         RigPair rigs = null;
         SourceSkeletonDebug skeleton = null;
         try
         {
-            AnimationClip source = LoadOnlyClip(SourcePath);
-            rigs = RigPair.Create();
+            AnimationClip source = LoadOnlyClip(sourcePath);
+            rigs = RigPair.Create(sourcePath);
             skeleton = new SourceSkeletonDebug(rigs.SourceBones);
 
             foreach (SkinnedMeshRenderer renderer in
@@ -605,15 +653,20 @@ public static class MonkUe4AttackRetarget
 
             for (int index = 0; index < count; index++)
             {
-                float time = clip.length * index / count;
+                // The last cell must be the last frame — an attack's recovery
+                // pose is exactly where a bad reference pose shows itself.
+                float time = clip.length * index / (count - 1);
                 rigs.Pose(source, time);
 
                 rigs.Source.transform.position = Vector3.zero;
                 rigs.Target.SetActive(false);
                 skeleton.Root.SetActive(true);
                 skeleton.UpdateSegments();
+                // Framing follows the subject. A fixed centre loses any clip
+                // whose pelvis travels — a lunging attack leaves the cell empty
+                // and the comparison silently shows nothing to compare.
                 if (!RenderCell(preview, sheet, index * width, height,
-                        width, height, cameraRotation, new Vector3(0f, 0.95f, 0f)))
+                        width, height, cameraRotation, rigs.SourcePelvis.position))
                     return false;
 
                 rigs.Target.transform.position = Vector3.zero;
@@ -621,7 +674,7 @@ public static class MonkUe4AttackRetarget
                 skeleton.Root.SetActive(false);
                 rigs.Target.SetActive(true);
                 if (!RenderCell(preview, sheet, index * width, 0,
-                        width, height, cameraRotation, new Vector3(0f, 0.95f, 0f)))
+                        width, height, cameraRotation, rigs.TargetHips.position))
                     return false;
             }
 
@@ -632,7 +685,8 @@ public static class MonkUe4AttackRetarget
         }
         catch (Exception exception)
         {
-            Debug.LogWarning("Monk swing look render failed: " + exception);
+            Debug.LogWarning(
+                "Monk retarget look render failed (" + lookPath + "): " + exception);
             return false;
         }
         finally
@@ -759,13 +813,14 @@ public static class MonkUe4AttackRetarget
         AnimationClip output,
         string bakeSummary,
         Verification verification,
-        GripVerification grip)
+        GripVerification grip,
+        Job job)
     {
         StringBuilder text = new StringBuilder();
-        text.AppendLine("Monk UE4 horizontal-high swing retarget");
-        text.AppendLine("source: " + SourcePath + " / " + source.name);
+        text.AppendLine("Monk UE4 attack retarget");
+        text.AppendLine("source: " + job.SourcePath + " / " + source.name);
         text.AppendLine("target: " + TargetModelPath);
-        text.AppendLine("output: " + OutputPath + " / " + output.name);
+        text.AppendLine("output: " + job.OutputPath + " / " + output.name);
         text.AppendLine("bake: " + bakeSummary);
         text.AppendLine();
         text.AppendFormat(
@@ -807,7 +862,7 @@ public static class MonkUe4AttackRetarget
             CultureInfo.InvariantCulture,
             "visual paths: {0}; look: {1}\n",
             grip.VisualBoundPaths,
-            grip.LookWritten ? LookPath : "FAILED");
+            grip.LookWritten ? job.LookPath : "FAILED");
         text.AppendLine("grip verdict: " + (grip.Passed ? "PASS" : "FAIL"));
         return text.ToString();
     }
@@ -835,14 +890,14 @@ public static class MonkUe4AttackRetarget
         RestPose sourceRest;
         RestPose targetRest;
 
-        public static RigPair Create()
+        public static RigPair Create(string sourcePath)
         {
-            GameObject sourceAsset = AssetDatabase.LoadAssetAtPath<GameObject>(SourcePath);
+            GameObject sourceAsset = AssetDatabase.LoadAssetAtPath<GameObject>(sourcePath);
             GameObject sourceReferenceAsset =
                 AssetDatabase.LoadAssetAtPath<GameObject>(SourceReferencePath);
             GameObject targetAsset = AssetDatabase.LoadAssetAtPath<GameObject>(TargetModelPath);
             if (sourceAsset == null)
-                throw new InvalidOperationException("Source rig is missing: " + SourcePath);
+                throw new InvalidOperationException("Source rig is missing: " + sourcePath);
             if (sourceReferenceAsset == null)
                 throw new InvalidOperationException(
                     "Source reference rig is missing: " + SourceReferencePath);
