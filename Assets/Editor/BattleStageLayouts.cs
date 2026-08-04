@@ -539,35 +539,21 @@ public static class BattleStageLayouts
     public const float MinKeepWallRun = 4f;
 
     /// <summary>
-    /// 이 변의 실내 석벽이 <b>지면 위로 얼마나 서는가.</b>
+    /// 실내 석벽 한 변을 만든다. <b>높이를 사람이 적지 않는다</b> — 둘레 44 변이 전부
+    /// <see cref="KeepWallHeight"/> 한 값이라 적을 것이 없다.
     ///
-    /// <para><b>카메라 쪽 변에서는 1.2m 로 주저앉는다 — 그리고 그것이 이 종류의 핵심이다.</b>
-    /// 성벽은 높이를 지키고 뒤로 <b>밀어서</b> 가림을 피하지만(<see cref="RampartOffset"/>),
-    /// 방을 통로로 이은 폴리곤에서는 그 수를 쓸 수 없다 — 6m 짜리 변을 4m 씩 밀면 이웃한
-    /// 변의 밀린 직선끼리 교점이 뒤집혀 폴리곤이 자기를 가로지른다.</para>
+    /// <para><b>예전에는 카메라 쪽(남·동) 변을 1.2m 로 주저앉혔다</b>(<c>KeepWallReveal</c>).
+    /// 성벽은 높이를 지키고 뒤로 <b>밀어서</b> 가림을 피하는데(<see cref="RampartOffset"/>)
+    /// 방을 통로로 이은 폴리곤에서는 그 수를 쓸 수 없어서(6m 짜리 변을 4m 씩 밀면 이웃한
+    /// 변의 밀린 직선끼리 교점이 뒤집혀 폴리곤이 자기를 가로지른다) 높이 쪽을 깎은 것이다.</para>
     ///
-    /// <para>대신 <b>보이는 벽을 카메라 반대쪽(북·서)에만 둔다.</b> 그쪽은
-    /// <see cref="SightSlopeTowardFace"/> 가 0 을 주므로 아무리 높아도 가릴 수 없고, 방마다
-    /// 북·서 벽이 배경이 되어 "방 안에 있다"를 만든다. 카메라 쪽(남·동)은 어디에 놓아도
-    /// 안전한 유일한 높이대인 1.2m 로 낮춰 <b>막는 선만</b> 보이게 한다 — 참고한 화면
-    /// (Path of Exile 2 의 실내)도 정확히 이 구성이라 방의 남동쪽은 어둠으로 잘려 있다.</para>
-    /// </summary>
-    public static float KeepWallReveal(Wall wall)
-    {
-        return SightSlopeTowardFace(-wall.Outward) > 0.0001f
-            ? CoverHeight
-            : KeepWallHeight;
-    }
-
-    /// <summary>
-    /// 실내 석벽 한 변을 만든다. <b>높이를 사람이 적지 않는다</b> — 카메라 쪽인지가 높이를
-    /// 정하는데(<see cref="KeepWallReveal"/>) 그 판단은 변의 방향에서 기계적으로 나오므로,
-    /// 손으로 적게 두면 44 변 중 하나를 틀려도 눈에 띄지 않는다.
+    /// <para><b>그 대가가 한 맵 안에서 벽이 두 키로 갈리는 것이었다.</b> 스테이지 1·2 는
+    /// 둘레 높이가 한 값이라 여기만 이질적으로 보였다. 카메라 쪽 벽이 그 앞의 플레이어를
+    /// 얼마나 덮는지는 <b>따로 다룰 문제</b>이고, 벽 어휘를 쪼개서 풀지 않는다.</para>
     /// </summary>
     public static Wall Keep(Vector2 a, Vector2 b)
     {
-        Wall probe = new(a, b, WallHeight, WallKind.KeepWall);
-        return new Wall(a, b, KeepWallReveal(probe), WallKind.KeepWall);
+        return new Wall(a, b, KeepWallHeight, WallKind.KeepWall);
     }
 
     /// <summary>
@@ -588,9 +574,10 @@ public static class BattleStageLayouts
             // 능선에서 숲으로 바꿀 때 그 성질이 실제로 값을 했다.
             case WallKind.Woods: return RampartOffset(wall);
 
-            // KeepWall — <b>밀지 않는다.</b> 가림은 미는 대신 카메라 쪽 변을 1.2m 로
-            // 낮춰서 푼다(KeepWallReveal). 방을 통로로 이은 폴리곤은 6m 짜리 변이 많아
-            // 미는 순간 이웃 변의 교점이 뒤집힌다.
+            // KeepWall — <b>밀지 않는다.</b> 방을 통로로 이은 폴리곤은 6m 짜리 변이 많아
+            // 미는 순간 이웃 변의 교점이 뒤집힌다. 그래서 카메라 쪽 변의 가림은 이격으로
+            // 풀 수 없다 — 예전에는 높이를 1.2m 로 깎아서 풀었지만 그건 벽을 두 키로
+            // 갈랐고, 지금은 44 변이 한 키다(<see cref="Keep"/>).
             case WallKind.KeepWall: return 0f;
 
             default: return 0f;   // Railing — 낭떠러지 가장자리라 밀면 뜻이 흐려진다.
@@ -741,15 +728,15 @@ public static class BattleStageLayouts
         /// <b>"여기가 방이다"를 안에다 말한다.</b> 그래서 총안도 순찰로도 없고, 높이도 성벽
         /// (5.85m)의 3분의 2 다.
         ///
-        /// <para><b>다른 종류와 결정적으로 다른 점: 카메라 쪽 변에서 스스로 주저앉는다.</b>
-        /// 나머지 종류는 높이를 지키고 뒤로 밀어 가림을 피하는데, 실내는 방을 통로로 잇느라
+        /// <para><b>다른 종류와 결정적으로 다른 점: 가림을 이격으로 못 푼다.</b> 나머지
+        /// 종류는 높이를 지키고 뒤로 밀어 가림을 피하는데, 실내는 방을 통로로 잇느라
         /// 폴리곤에 6m 짜리 변이 잔뜩 생겨 미는 수를 쓸 수가 없다(밀린 직선끼리의 교점이
-        /// 뒤집힌다). 대신 <see cref="KeepWallReveal"/> 이 변의 방향만 보고 4.07m 와 1.2m 를
-        /// 가른다 — <b>보이는 벽은 북·서에만, 남·동은 막는 선만.</b></para>
+        /// 뒤집힌다).</para>
         ///
-        /// <para>그 결과가 참고 화면(Path of Exile 2 의 실내)과 같은 구성이다: 방의 북서쪽
-        /// 벽이 배경으로 서고 남동쪽은 어둠으로 잘려 나간다. 쿼터뷰에서 실내를 만드는
-        /// 방법이 사실상 이것뿐이다 — 사면을 다 세우면 플레이어가 자기 방 벽 뒤로 사라진다.</para>
+        /// <para><b>그래도 높이는 44 변이 한 값이다</b>(<see cref="Keep"/>). 한때 카메라 쪽
+        /// 변만 1.2m 로 낮춰 가림을 피했는데, 그러면 같은 맵 안에서 벽이 두 키로 갈려
+        /// 둘레 높이가 한 값인 스테이지 1·2 와 어긋난다. 카메라 쪽 벽이 그 앞의 플레이어를
+        /// 얼마나 덮는지는 따로 다룰 문제다.</para>
         /// </summary>
         KeepWall,
     }
@@ -2196,11 +2183,11 @@ public static class BattleStageLayouts
     /// 두 종류(경계벽 + 칸막이)가 되고 콜라이더·NavMesh·드레싱이 각각 다른 경로를 타는데,
     /// 폴리곤으로 그리면 <b>방 벽이 곧 경계벽</b>이라 이미 검증을 통과한 한 경로만 남는다.</para>
     ///
-    /// <para><b>보이는 벽은 북·서에만 선다</b>(<see cref="WallKind.KeepWall"/>). 카메라가 남동
-    /// 고정이라 남·동 벽을 세우면 그 앞 4.3m 의 플레이어가 자기 방 벽 뒤로 사라진다. 그래서
-    /// 남·동은 1.2m 로 낮춰 막는 선만 남기고, 방의 배경은 북·서 벽이 맡는다 — 참고 화면
-    /// (Path of Exile 2 의 실내)도 방의 남동쪽이 어둠으로 잘려 있고, 쿼터뷰에서 실내를
-    /// 만드는 방법이 사실상 이것뿐이다.</para>
+    /// <para><b>둘레 44 변이 전부 같은 키의 벽이다</b>(<see cref="WallKind.KeepWall"/> ·
+    /// 4.07m). 한때 카메라 쪽(남·동) 22 변만 1.2m 로 낮춰 두었다 — 카메라가 남동 고정이라
+    /// 그 벽이 앞 4.3m 의 플레이어를 덮기 때문인데, 그 대가로 한 맵 안에서 벽이 두 키로
+    /// 갈렸고 둘레 높이가 한 값인 스테이지 1·2 와도 어긋났다. 가림은 높이를 쪼개는 대신
+    /// 따로 다룬다.</para>
     ///
     /// <para><b>동선이 ㄷ자인 것은 보스 홀 때문이다.</b> ⑥ 을 ⑤ 북쪽에 일렬로 붙이면 구역
     /// 이격 24m(규칙 ①) 때문에 맵이 북으로 24m 더 길어지는데, 동쪽으로 꺾으면 지면을

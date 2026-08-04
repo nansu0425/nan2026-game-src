@@ -169,7 +169,7 @@ public static class BattleStageDressingLayouts
                     break;
 
                 case BattleStageLayouts.WallKind.KeepWall:
-                    AddKeepWallRun(plan, $"KeepWall_{i:00}", a, b, wall, $"Wall_{i:00}");
+                    AddKeepWallRun(plan, $"KeepWall_{i:00}", a, b, $"Wall_{i:00}");
                     break;
 
                 default:
@@ -937,15 +937,11 @@ public static class BattleStageDressingLayouts
     /// 경계 폴리곤의 한 변을 <b>성 내부의 방 벽</b>으로 덮는다
     /// (<see cref="BattleStageLayouts.WallKind.KeepWall"/>).
     ///
-    /// <para><b>한 변이 두 얼굴을 갖는 유일한 종류다.</b> 카메라 반대쪽(북·서) 변에는
-    /// 4.07m 벽 패널을 이어 붙여 <b>방의 배경</b>을 만들고, 카메라 쪽(남·동) 변에는 1.2m
-    /// 돌기둥 턱만 놓아 <b>막는 선</b>만 보이게 한다. 어느 쪽인지는 데이터가 아니라
-    /// <see cref="BattleStageLayouts.KeepWallReveal"/> 이 변의 방향에서 이미 정해 두었고,
-    /// 여기서는 그 높이를 읽어 갈라 놓기만 한다.</para>
-    ///
-    /// <para><b>두 얼굴이 같은 돌이다.</b> 높은 쪽은 <see cref="AddLowWall"/> 의 돌기둥을
-    /// <see cref="KeepWallTiers"/> 단으로 쌓아 세우고, 낮은 쪽은 그 한 단만 놓는다.
-    /// 어휘가 하나뿐이라 같은 방에서 벽·턱·석관이 <b>전부 같은 재질</b>로 읽힌다.</para>
+    /// <para><b>44 변이 전부 같은 얼굴이다.</b> <see cref="AddLowWall"/> 의 돌기둥을
+    /// <see cref="KeepWallTiers"/> 단으로 쌓아 4.07m 벽을 세운다 — 어휘가 하나뿐이라 같은
+    /// 방에서 벽·턱·석관이 <b>전부 같은 재질</b>로 읽힌다. (예전에는 카메라 쪽 변만 그
+    /// 한 단만 놓아 1.2m 턱으로 두었는데, 그 갈림은 <see cref="BattleStageLayouts.Keep"/>
+    /// 에서 없앴다.)</para>
     ///
     /// <para><b>MedCastle 의 실내 벽 패널(<c>SM_Wall1VerVBars*</c>)을 쓰지 않는다 — 세워 보고
     /// 버렸다.</b> 치수는 딱 맞았지만(4.12×4.08m) 그 벽은 석벽이 아니라 <b>하프팀버</b>다 —
@@ -963,8 +959,7 @@ public static class BattleStageDressingLayouts
     /// 들어가야 한다.
     /// </param>
     static void AddKeepWallRun(
-        DressingPlan plan, string prefix, Vector2 a, Vector2 b,
-        BattleStageLayouts.Wall wall, string greyboxName)
+        DressingPlan plan, string prefix, Vector2 a, Vector2 b, string greyboxName)
     {
         // 축 정렬 변이므로 한 축의 길이는 0 이다. 0 인 쪽을 두께로 채워야
         // <see cref="AddLowWall"/> 의 <c>alongX</c> 판정이 긴 축을 고른다.
@@ -973,12 +968,6 @@ public static class BattleStageDressingLayouts
             Mathf.Max(Mathf.Abs(span.x), 0.5f),
             Mathf.Max(Mathf.Abs(span.y), 0.5f));
         Vector2 mid = (a + b) * 0.5f;
-
-        if (wall.Height < BattleStageLayouts.KeepWallHeight - 0.01f)
-        {
-            AddLowWall(plan, prefix, new BattleStageLayouts.Cover(greyboxName, mid, size));
-            return;
-        }
 
         float tier = BattleStageLayouts.KeepWallHeight / KeepWallTiers;
         for (int i = 0; i < KeepWallTiers; i++)
@@ -3070,8 +3059,8 @@ public static class BattleStageDressingLayouts
     {
         DressingPlan plan = new();
 
-        // ① 벽은 AddPerimeter 가 44 변 전부에 두른다 — 북·서 22 변에 4.07m 실내 석벽,
-        //    카메라 쪽 22 변에 1.2m 돌기둥 턱(AddKeepWallRun).
+        // ① 벽은 AddPerimeter 가 44 변 전부에 두른다 — 어느 변이든 같은 4.07m 실내 석벽
+        //    (AddKeepWallRun 이 돌기둥을 두 단으로 쌓는다).
 
         // ② <b>성문 — 스테이지 2 의 출구가 여기 있다.</b> 같은 프리팹·같은 yaw(90°)·같은
         //    배너 두 장이라 실루엣이 그때와 같고, 플레이어는 그 문을 등지고 북을 본다.
@@ -3200,8 +3189,9 @@ public static class BattleStageDressingLayouts
     }
 
     /// <summary>
-    /// 벽 횃불을 한 벽면에 등간격으로 붙인다. <b>북·서 벽 전용이다</b> — 남·동 벽은
-    /// <see cref="BattleStageLayouts.WallKind.KeepWall"/> 이 1.2m 로 낮추므로 붙일 벽면이 없다.
+    /// 벽 횃불을 한 벽면에 등간격으로 붙인다. <b>북·서 벽 전용이다</b> — 남·동 벽도 같은
+    /// 4.07m 로 서지만(<see cref="BattleStageLayouts.WallKind.KeepWall"/>) 그 안쪽 면은
+    /// <b>카메라를 등지고</b> 있어, 거기 붙인 횃불은 화면에 나오지 않는다.
     /// </summary>
     /// <param name="northWall">
     /// 북벽인가(아니면 서벽). 벽면의 축과 yaw 가 여기서 갈린다 — 북벽은 <c>z</c> 가 고정이고
