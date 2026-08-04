@@ -99,7 +99,10 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     public SorceressBurningGround LastBurningGround { get; private set; }
     public bool IsCasting => phase != CastPhase.Ready;
     public float CooldownRemaining =>
-        Mathf.Max(0f, nextReadyTime - Time.time);
+        playerController != null &&
+        playerController.SkillCooldownsDisabled
+            ? 0f
+            : Mathf.Max(0f, nextReadyTime - Time.time);
     public float MaximumCastRange => maximumCastRange;
     public float ImpactRadius => impactRadius;
     public float ImpactDamage => impactDamage;
@@ -237,7 +240,13 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             ScaleActionDuration(maximumActionDuration);
         phase = CastPhase.Warning;
         if (!bypassCooldown)
-            nextReadyTime = Time.time + Mathf.Max(0f, cooldown);
+        {
+            nextReadyTime = Time.time +
+                (playerController != null &&
+                 playerController.SkillCooldownsDisabled
+                    ? 0f
+                    : Mathf.Max(0f, cooldown));
+        }
 
         FaceTarget(targetPoint);
         if (locomotion != null && locomotion.CanPlayRoar)
@@ -595,7 +604,10 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             (locomotion != null &&
              locomotion.IsUpperBodySkillInputLocked) ||
             Time.timeScale <= 0f ||
-            (!bypassCooldown && Time.time + 0.0001f < nextReadyTime))
+            (!bypassCooldown &&
+             (playerController == null ||
+              !playerController.SkillCooldownsDisabled) &&
+             Time.time + 0.0001f < nextReadyTime))
         {
             return false;
         }

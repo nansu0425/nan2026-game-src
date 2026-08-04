@@ -222,13 +222,18 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     {
         castDirection = Vector3.zero;
         if (!isActiveAndEnabled ||
-            !resourcesReady ||
-            Time.time + 0.0001f < nextCastAt)
+            !resourcesReady)
         {
             return false;
         }
 
         ResolveDependencies();
+        if ((playerController == null ||
+             !playerController.SkillCooldownsDisabled) &&
+            Time.time + 0.0001f < nextCastAt)
+        {
+            return false;
+        }
         Transform owner = playerController != null
             ? playerController.transform
             : transform.root;
@@ -315,7 +320,12 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     void BeginCooldown()
     {
         nextCastAt = Time.time +
-            Mathf.Max(0.1f, ScaleActionDuration(cooldownSeconds));
+            (playerController != null &&
+             playerController.SkillCooldownsDisabled
+                ? 0f
+                : Mathf.Max(
+                    0.1f,
+                    ScaleActionDuration(cooldownSeconds)));
         castSequence++;
     }
 

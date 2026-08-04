@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.Serialization;
 
 [RequireComponent(typeof(CharacterController))]
@@ -9,6 +10,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 {
     const int HoverRaycastBufferSize = 32;
     const int BasicAttackIndex = 0;
+    const string CooldownFreeSceneName = "SampleSceneChanpago";
 
     [Header("Movement")]
     [SerializeField] float moveSpeed = 3f;
@@ -39,6 +41,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     [Header("Skill cooldowns")]
     [SerializeField, Min(0f)] float qCooldown = 8f;
     [SerializeField, Min(0f)] float eCooldown = 10f;
+    [SerializeField] bool disableSkillCooldowns;
 
     [Header("Debug")]
     [SerializeField] bool hideDebugHud;
@@ -277,21 +280,35 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                 Mathf.Max(activeRollDuration, 0.01f))
             : 0f;
     public float RollDistance => Mathf.Max(0f, rollDistance);
-    public float RollCooldownRemaining => rollCooldownRemaining;
-    public float BaseQCooldown => Mathf.Max(0f, qCooldown);
-    public float BaseECooldown => Mathf.Max(0f, eCooldown);
+    public bool SkillCooldownsDisabled => disableSkillCooldowns ||
+        SceneManager.GetActiveScene().name == CooldownFreeSceneName;
+    public float RollCooldownRemaining => SkillCooldownsDisabled
+        ? 0f
+        : rollCooldownRemaining;
+    public float BaseQCooldown => SkillCooldownsDisabled
+        ? 0f
+        : Mathf.Max(0f, qCooldown);
+    public float BaseECooldown => SkillCooldownsDisabled
+        ? 0f
+        : Mathf.Max(0f, eCooldown);
     public float QCooldownDuration => BaseQCooldown * skillCooldownMultiplier;
     public float ECooldownDuration => BaseECooldown * skillCooldownMultiplier;
-    public float QCooldownRemaining => qCooldownRemaining;
-    public float ECooldownRemaining => eCooldownRemaining;
+    public float QCooldownRemaining => SkillCooldownsDisabled
+        ? 0f
+        : qCooldownRemaining;
+    public float ECooldownRemaining => SkillCooldownsDisabled
+        ? 0f
+        : eCooldownRemaining;
     public float QCooldownNormalized => QCooldownDuration > 0f
         ? Mathf.Clamp01(qCooldownRemaining / QCooldownDuration)
         : 0f;
     public float ECooldownNormalized => ECooldownDuration > 0f
         ? Mathf.Clamp01(eCooldownRemaining / ECooldownDuration)
         : 0f;
-    public bool IsQReady => qCooldownRemaining <= 0f;
-    public bool IsEReady => eCooldownRemaining <= 0f;
+    public bool IsQReady => SkillCooldownsDisabled ||
+        qCooldownRemaining <= 0f;
+    public bool IsEReady => SkillCooldownsDisabled ||
+        eCooldownRemaining <= 0f;
     public float BaseMoveSpeed => Mathf.Max(0f, moveSpeed);
     public float BaseRunSpeed => Mathf.Max(0f, runSpeed);
     public float EffectiveMoveSpeed => BaseMoveSpeed * moveSpeedMultiplier;
@@ -544,12 +561,21 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void Update()
     {
-        qCooldownRemaining = Mathf.Max(
-            0f,
-            qCooldownRemaining - Time.deltaTime);
-        eCooldownRemaining = Mathf.Max(
-            0f,
-            eCooldownRemaining - Time.deltaTime);
+        if (SkillCooldownsDisabled)
+        {
+            rollCooldownRemaining = 0f;
+            qCooldownRemaining = 0f;
+            eCooldownRemaining = 0f;
+        }
+        else
+        {
+            qCooldownRemaining = Mathf.Max(
+                0f,
+                qCooldownRemaining - Time.deltaTime);
+            eCooldownRemaining = Mathf.Max(
+                0f,
+                eCooldownRemaining - Time.deltaTime);
+        }
 
         bool gameplayInputAllowed = IsGameplayInputAllowed();
         smoothedDeltaTime = Mathf.Lerp(
@@ -982,7 +1008,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         rollElapsed = 0f;
         activeRollDuration = 0f;
         activeRollDistanceScale = 1f;
-        rollCooldownRemaining = Mathf.Max(0f, rollCooldown);
+        rollCooldownRemaining = SkillCooldownsDisabled
+            ? 0f
+            : Mathf.Max(0f, rollCooldown);
         exitPlanarVelocity.y = 0f;
         planarVelocity = exitPlanarVelocity;
         actualPlanarVelocity = Vector3.zero;

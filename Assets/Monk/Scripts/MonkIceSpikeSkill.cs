@@ -10,8 +10,8 @@ using UnityEngine;
 public sealed class MonkIceSpikeSkill : MonoBehaviour
 {
     [Header("Cast")]
-    [SerializeField, Min(1f)] float maximumRange = 5f;
-    [SerializeField, Min(0.5f)] float minimumRange = 4.5f;
+    [SerializeField, Min(1f)] float maximumRange = 7f;
+    [SerializeField, Min(0.5f)] float minimumRange = 7f;
     [SerializeField, Min(0.1f)] float travelDuration = 0.3f;
     [SerializeField, Min(0.04f)] float primarySpikeSpacing = 0.05f;
     [SerializeField, Range(2, 10)] int endpointSpikeCount = 10;
@@ -156,7 +156,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
 
         // Niagara's disabled REF sprite still drives the effect at a fixed
         // 1000 cm/s for one second. Cursor/target input chooses direction;
-        // the frost chain itself always travels the authored ten metres.
+        // the frost chain itself always travels the configured fixed range.
         float castDistance = Mathf.Max(minimumRange, maximumRange);
         Vector3 castOrigin = ResolveGroundPoint(
             ownerPosition + castDirection * 0.62f);

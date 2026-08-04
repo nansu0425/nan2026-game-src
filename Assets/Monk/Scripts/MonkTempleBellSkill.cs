@@ -46,6 +46,8 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     public GameObject LastSpawnedBell { get; private set; }
     public MonkTempleBellTarget LastSpawnedTarget { get; private set; }
     public Vector3 LastSpawnPosition { get; private set; }
+    public Vector3 LastStaffGroundBurstPosition { get; private set; }
+    public int StaffGroundBurstCount { get; private set; }
     public bool HasValidBellPrefab => templeBellPrefab != null;
     public bool HasValidSummonAnimation => summonAnimation != null;
     public AnimationClip SummonAnimation => summonAnimation;
@@ -161,6 +163,13 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             transform.position + facingDirection * ForwardDistance;
         spawnPosition = ResolveGroundPosition(spawnPosition);
         float groundHeight = spawnPosition.y;
+        if (MonkTempleBellStaffGroundBurstVfx.Play(
+                spawnPosition,
+                facingDirection) != null)
+        {
+            LastStaffGroundBurstPosition = spawnPosition;
+            StaffGroundBurstCount++;
+        }
         Quaternion spawnRotation = Quaternion.LookRotation(
             facingDirection,
             Vector3.up);
@@ -188,7 +197,14 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             shockwaveTargetLayers,
             showShockwaveDebug,
             showCollisionDebug);
-        Destroy(bell, Lifetime);
+        MonkTempleBellSummonVfx summonVfx =
+            bell.AddComponent<MonkTempleBellSummonVfx>();
+        summonVfx.Initialize(
+            bellTarget,
+            spawnPosition);
+        Destroy(
+            bell,
+            Lifetime + MonkTempleBellSummonVfx.DropDuration);
 
         activeBells.RemoveAll(candidate => candidate == null);
         activeBells.Add(bell);

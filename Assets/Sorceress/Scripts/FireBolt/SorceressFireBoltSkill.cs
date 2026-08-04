@@ -103,7 +103,10 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
             return;
 
         nextCastTime = Time.time +
-            Mathf.Max(0.05f, EffectiveCastInterval);
+            (playerController != null &&
+             playerController.SkillCooldownsDisabled
+                ? 0f
+                : Mathf.Max(0.05f, EffectiveCastInterval));
     }
 
     public void Configure(

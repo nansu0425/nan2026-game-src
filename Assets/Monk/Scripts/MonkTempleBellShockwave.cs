@@ -23,8 +23,6 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
     float previousRadius;
     bool showDebug;
     CombatArcDebugRenderer debugRenderer;
-    Camera distortionCamera;
-    float distortionSeed;
 
     public void Configure(
         WebGLTestPlayerController skillOwner,
@@ -42,11 +40,6 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
         showDebug = showShockwaveDebug;
         age = 0f;
         previousRadius = 0f;
-        distortionCamera = Camera.main;
-        distortionSeed = Mathf.Repeat(
-            Mathf.Abs(GetInstanceID()) * 0.6180339f,
-            1f);
-        DarkKnightImpactDistortionRuntime.RequestWarmup(distortionCamera);
         ShowDebugRange(0.01f);
     }
 
@@ -56,30 +49,11 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
         float progress = Mathf.Clamp01(age / expansionDuration);
         float currentRadius = maximumRadius * progress;
         ApplyExpandingRingDamage(previousRadius, currentRadius);
-        SubmitDistortion(progress);
         ShowDebugRange(currentRadius);
         previousRadius = currentRadius;
 
         if (progress >= 1f)
             Destroy(gameObject);
-    }
-
-    void SubmitDistortion(float progress)
-    {
-        if (distortionCamera == null)
-            distortionCamera = Camera.main;
-        MonkTempleBellDistortion.Submit(
-            this,
-            distortionCamera,
-            transform.position,
-            maximumRadius,
-            progress,
-            distortionSeed);
-    }
-
-    void OnDestroy()
-    {
-        MonkTempleBellDistortion.Clear(this);
     }
 
     void ApplyExpandingRingDamage(float innerRadius, float outerRadius)

@@ -41,6 +41,7 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
     float shockwaveExpansionDuration;
     bool showShockwaveDebug;
     bool showCollisionDebug;
+    bool summoning;
     Transform visualPivot;
     Quaternion visualRestLocalRotation = Quaternion.identity;
     Renderer[] bellRenderers;
@@ -57,6 +58,8 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
     public float ShockwaveDamage => shockwaveDamage;
     public float ShockwaveExpansionDuration => shockwaveExpansionDuration;
     public bool HasVisualWobblePivot => visualPivot != null;
+    public bool IsSummoning => summoning;
+    public Transform VisualPivot => visualPivot;
     public bool HasSolidBodyCollider =>
         TryGetComponent(out CapsuleCollider body) && !body.isTrigger;
     public bool HasAttackReceiverCollider
@@ -88,6 +91,8 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
         enemyLayers = targetLayers;
         showShockwaveDebug = showDebug;
         showCollisionDebug = showColliderDebug;
+        MonkTempleBellElementImpactVfx.PreloadAssets();
+        MonkTempleBellLightningBurstVfx.PreloadAssets();
         MonkTempleBellRadialSmoke.PreloadAssets();
         EnsureColliders();
         UpdateCollisionDebug();
@@ -95,14 +100,29 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
 
     public void Strike(Vector3 hitPoint, Vector3 hitDirection)
     {
+        if (summoning)
+            return;
+
         StrikeCount++;
         ApplyWobbleImpulse(hitDirection);
         flashRemaining = FlashDuration;
         UpdateBellFlash(0f);
-        MonkTempleBellImpactVfx.Play(hitPoint, hitDirection);
+        MonkElement strikeElement = ResolveStrikeElement();
+        if (strikeElement == MonkElement.None)
+        {
+            MonkTempleBellImpactVfx.Play(hitPoint, hitDirection);
+        }
+        else
+        {
+            MonkTempleBellElementImpactVfx.Play(
+                hitPoint,
+                hitDirection,
+                strikeElement);
+        }
+        PlayLightningElementBurst(strikeElement);
 
         Vector3 shockwaveOrigin = GetShockwaveOrigin();
-        SpawnRadialSmoke(shockwaveOrigin);
+        PlayRadialSmoke();
 
         GameObject waveObject = new("MonkTempleBellShockwave");
         waveObject.transform.SetParent(transform, false);
@@ -117,6 +137,69 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
             enemyLayers,
             showShockwaveDebug);
         ShockwaveCount++;
+    }
+
+    public void PlayRadialSmoke()
+    {
+        SpawnRadialSmoke(GetShockwaveOrigin());
+    }
+
+    public void SetSummoning(bool value)
+    {
+        summoning = value;
+        CapsuleCollider bodyCollider = GetComponent<CapsuleCollider>();
+        if (bodyCollider != null)
+            bodyCollider.enabled = !summoning;
+
+        Transform receiverTransform = transform.Find(ReceiverName);
+        CapsuleCollider attackReceiver = receiverTransform != null
+            ? receiverTransform.GetComponent<CapsuleCollider>()
+            : null;
+        if (attackReceiver != null)
+            attackReceiver.enabled = !summoning;
+        UpdateCollisionDebug();
+    }
+
+    MonkElement ResolveStrikeElement()
+    {
+        if (owner == null)
+            return MonkElement.None;
+
+        MonkElementSelection elementSelection =
+            owner.GetComponentInChildren<MonkElementSelection>(true);
+        return elementSelection != null
+            ? elementSelection.CurrentElement
+            : MonkElement.None;
+    }
+
+    void PlayLightningElementBurst(MonkElement strikeElement)
+    {
+        if (strikeElement != MonkElement.Lightning)
+            return;
+
+        Vector3 burstOrigin = transform.position;
+        float bellDiameter = 1f;
+        if (TryGetRendererBounds(out Bounds bounds))
+        {
+            burstOrigin = bounds.center;
+            bellDiameter = Mathf.Max(bounds.size.x, bounds.size.z);
+        }
+
+        Vector3 textureForward = Vector3.ProjectOnPlane(
+            transform.forward,
+            Vector3.up);
+        if (textureForward.sqrMagnitude <= 0.0001f)
+            textureForward = Vector3.forward;
+        Quaternion burstRotation = Quaternion.LookRotation(
+            Vector3.up,
+            textureForward.normalized);
+        float burstRadius = Mathf.Max(
+            bellDiameter * 1.35f,
+            shockwaveRadius * 0.68f) * 2f;
+        MonkTempleBellLightningBurstVfx.Play(
+            burstOrigin,
+            burstRotation,
+            burstRadius);
     }
 
     void SpawnRadialSmoke(Vector3 origin)

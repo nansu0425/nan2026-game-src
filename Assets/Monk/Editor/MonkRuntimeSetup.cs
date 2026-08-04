@@ -59,8 +59,8 @@ public static class MonkRuntimeSetup
     public const float LightningSlashUpperBandMinimumInset = 0.16f;
     public const float LightningSlashUpperBandMaximumInset = 0.52f;
     public const float LightningSlashUpperBandBiasPower = 2f;
-    public const float IceSpikeMaximumRange = 5f;
-    public const float IceSpikeMinimumRange = 4.5f;
+    public const float IceSpikeMaximumRange = 7f;
+    public const float IceSpikeMinimumRange = 7f;
     public const float IceSpikeTravelDuration = 0.3f;
     public const float IceSpikePrimarySpacing = 0.05f;
     public const int IceSpikeEndpointCount = 10;
@@ -140,10 +140,13 @@ public static class MonkRuntimeSetup
         "SM_Ice_Magic_Crystal3.fbx";
     public const string IceSpikeNoiseTexturePath =
         RootFolder + "/Resources/VFX/IceMagic/IceSpike/Textures/" +
-        "T_Ice_Magic_Noise2.png";
+        "T_Ice_Magic_Noise_3_height.png";
     public const string IceSpikeNormalTexturePath =
         RootFolder + "/Resources/VFX/IceMagic/IceSpike/Textures/" +
-        "T_Ice_Magic_Noise2_Normal.png";
+        "T_Ice_Magic_Noise_3_normal.png";
+    public const string IceElementNoiseTexturePath =
+        RootFolder + "/Resources/VFX/IceMagic/IceSpike/Textures/" +
+        "T_Ice_Magic_Noise2.png";
     public const string IceSpikeCrystalShaderPath =
         RootFolder + "/Resources/VFX/IceMagic/IceSpike/Shaders/" +
         "MonkIceSpikeCrystal.shader";
@@ -229,6 +232,9 @@ public static class MonkRuntimeSetup
         Texture2D iceSpikeNormal =
             AssetDatabase.LoadAssetAtPath<Texture2D>(
                 IceSpikeNormalTexturePath);
+        Texture2D iceElementNoise =
+            AssetDatabase.LoadAssetAtPath<Texture2D>(
+                IceElementNoiseTexturePath);
         Shader iceSpikeCrystalShader =
             AssetDatabase.LoadAssetAtPath<Shader>(
                 IceSpikeCrystalShaderPath);
@@ -249,6 +255,7 @@ public static class MonkRuntimeSetup
             iceSpikeCrystalModel == null ||
             iceSpikeNoise == null ||
             iceSpikeNormal == null ||
+            iceElementNoise == null ||
             iceSpikeCrystalShader == null ||
             iceSpikeGroundShader == null ||
             iceSpikeSparkShader == null ||
@@ -367,7 +374,7 @@ public static class MonkRuntimeSetup
             if (iceAura == null)
                 iceAura = root.AddComponent<MonkElementIceAuraVfx>();
             iceAura.Configure(
-                iceSpikeNoise,
+                iceElementNoise,
                 iceElementPartialFrostShader,
                 iceElementMistShader,
                 iceSpikeSparkShader);
@@ -646,7 +653,7 @@ public static class MonkRuntimeSetup
             iceAura == null ||
             !iceAura.HasValidAssets ||
             AssetDatabase.GetAssetPath(iceAura.NoiseTexture) !=
-                IceSpikeNoiseTexturePath ||
+                IceElementNoiseTexturePath ||
             AssetDatabase.GetAssetPath(iceAura.FrostShader) !=
                 IceElementPartialFrostShaderPath ||
             AssetDatabase.GetAssetPath(iceAura.MistShader) !=

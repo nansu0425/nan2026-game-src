@@ -109,7 +109,7 @@ public static class MonkCharacterPlayModeValidator
             Stage.WaitingForTargetedRightClickFinish =>
                 rightClickDuration + 0.15d,
             Stage.WaitingForE => 1.35d,
-            Stage.WaitingForQ => 0.6d,
+            Stage.WaitingForQ => 1.25d,
             _ => 0d,
         };
         if (EditorApplication.timeSinceStartup - stageStartedAt < requiredDelay)
@@ -956,7 +956,8 @@ public static class MonkCharacterPlayModeValidator
             rushTarget == null ||
             targetHealth >= iceTargetInitialHealth - 0.01f ||
             rushTarget.GetComponent<EnemyDirectionalFreezeVfx>() == null ||
-            controller.ECooldownRemaining <= 0f)
+            !controller.SkillCooldownsDisabled ||
+            controller.ECooldownRemaining > 0f)
         {
             throw new System.InvalidOperationException(
                 "Monk E did not create the IceSpike chain, endpoint burst, " +
@@ -993,13 +994,23 @@ public static class MonkCharacterPlayModeValidator
             host.ActiveVisual != null
                 ? host.ActiveVisual.GetComponent<MonkTempleBellSkill>()
                 : null;
+        MonkTempleBellSummonVfx summonVfx =
+            templeBellSkill != null &&
+            templeBellSkill.LastSpawnedBell != null
+                ? templeBellSkill.LastSpawnedBell
+                    .GetComponent<MonkTempleBellSummonVfx>()
+                : null;
         if (templeBellSkill == null ||
             templeBellSkill.SpawnCount != 1 ||
+            templeBellSkill.StaffGroundBurstCount != 1 ||
             templeBellSkill.LastSpawnedBell == null ||
             templeBellSkill.LastSpawnedTarget == null ||
+            templeBellSkill.LastSpawnedTarget.IsSummoning ||
             !templeBellSkill.LastSpawnedTarget.HasSolidBodyCollider ||
             !templeBellSkill.LastSpawnedTarget.HasAttackReceiverCollider ||
             !templeBellSkill.LastSpawnedTarget.HasVisualWobblePivot ||
+            summonVfx == null ||
+            !summonVfx.HasLanded ||
             !Mathf.Approximately(
                 templeBellSkill.LastSpawnedTarget.ShockwaveRadius,
                 MonkRuntimeSetup.TempleBellShockwaveRadius) ||
@@ -1010,7 +1021,8 @@ public static class MonkCharacterPlayModeValidator
                 templeBellSkill.LastSpawnedTarget
                     .ShockwaveExpansionDuration,
                 MonkRuntimeSetup.TempleBellShockwaveExpansionDuration) ||
-            controller.QCooldownRemaining <= 0f)
+            !controller.SkillCooldownsDisabled ||
+            controller.QCooldownRemaining > 0f)
         {
             throw new System.InvalidOperationException(
                 "Monk Q did not summon the temple bell.");
@@ -1030,8 +1042,9 @@ public static class MonkCharacterPlayModeValidator
             "selected / " +
             "E raises the Ice Magic IceSpike frost chain and endpoint " +
             "cluster, then deals 28 damage and freezes on wave contact / " +
-            "Q plays HeavyWeaponSwing 43-86 and summons a temple bell " +
-            "2m forward for 10s / " +
+            "Q plays HeavyWeaponSwing 43-86 with a gold staff-ground burst " +
+            "and drops a temple bell from overhead 2m forward, keeping " +
+            "it active for 10s / " +
             "staff hit triggers a visible expanding 3m / 14 damage shockwave.");
         Finish(true);
     }
