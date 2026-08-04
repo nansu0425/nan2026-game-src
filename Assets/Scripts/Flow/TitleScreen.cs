@@ -8,6 +8,12 @@ public sealed class TitleScreen : MonoBehaviour
 {
     const int ReferenceWidth = 1920;
     const int ReferenceHeight = 1080;
+    const string BackgroundResource =
+        "UI/TitleScreen/title-background-fallen-citadel";
+    const string LogoFrameResource =
+        "UI/TitleScreen/title-logo-citadel-frame";
+    const string StartButtonFrameResource =
+        "UI/TitleScreen/title-start-button-frame";
 
     GameFlowController flow;
     CharacterSelectionScreen characterSelection;
@@ -109,78 +115,114 @@ public sealed class TitleScreen : MonoBehaviour
 
         root = CreateImage(
             "TitleRoot", canvasObject.transform,
-            new Color(0.006f, 0.009f, 0.014f, 0.93f)).gameObject;
+            new Color(0.004f, 0.006f, 0.009f, 1f)).gameObject;
         Stretch(root.GetComponent<RectTransform>());
+
+        Image background = CreateImage(
+            "Background", root.transform, Color.white);
+        background.sprite = Resources.Load<Sprite>(BackgroundResource);
+        background.preserveAspect = true;
+        Stretch(background.rectTransform);
+        AspectRatioFitter backgroundFitter =
+            background.gameObject.AddComponent<AspectRatioFitter>();
+        backgroundFitter.aspectMode =
+            AspectRatioFitter.AspectMode.EnvelopeParent;
+        backgroundFitter.aspectRatio = 16f / 9f;
+
+        GameObject shade = CreateImage(
+            "BackgroundShade", root.transform,
+            new Color(0.005f, 0.007f, 0.011f, 0.2f)).gameObject;
+        Stretch(shade.GetComponent<RectTransform>());
 
         GameObject veil = CreateImage(
             "CenterVeil", root.transform,
-            new Color(0.012f, 0.012f, 0.016f, 0.78f)).gameObject;
+            Color.clear).gameObject;
         Place(veil.GetComponent<RectTransform>(),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 20f),
-            new Vector2(760f, 430f));
-        Outline veilOutline = veil.AddComponent<Outline>();
-        veilOutline.effectColor = new Color(0.34f, 0.27f, 0.2f, 0.8f);
-        veilOutline.effectDistance = new Vector2(1f, -1f);
+            new Vector2(0.5f, 0.5f), Vector2.zero,
+            new Vector2(1120f, 900f));
+
+        Image logoFrame = CreateImage(
+            "LogoFrame", veil.transform, Color.white);
+        logoFrame.sprite = Resources.Load<Sprite>(LogoFrameResource);
+        logoFrame.preserveAspect = true;
+        Place(logoFrame.rectTransform,
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 350f),
+            new Vector2(1040f, 347f));
 
         Text title = CreateText(
-            "GameTitle", veil.transform, "NAN 2026",
-            86, FontStyle.Bold, TextAnchor.MiddleCenter,
+            "GameTitle", veil.transform, "무너진 성채",
+            68, FontStyle.Bold, TextAnchor.MiddleCenter,
             new Color(0.92f, 0.84f, 0.68f),
-            new Vector2(0f, 110f), new Vector2(680f, 110f));
+            new Vector2(0f, 367f), new Vector2(760f, 96f));
         title.resizeTextForBestFit = true;
-        title.resizeTextMinSize = 52;
-        title.resizeTextMaxSize = 86;
+        title.resizeTextMinSize = 44;
+        title.resizeTextMaxSize = 68;
+        Shadow titleShadow = title.gameObject.AddComponent<Shadow>();
+        titleShadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
+        titleShadow.effectDistance = new Vector2(2f, -2f);
 
         CreateText(
+            "EnglishTitle", veil.transform, "THE FALLEN CITADEL",
+            25, FontStyle.Bold, TextAnchor.MiddleCenter,
+            new Color(0.78f, 0.67f, 0.5f),
+            new Vector2(0f, 307f), new Vector2(700f, 52f));
+
+        Text subtitle = CreateText(
             "Subtitle", veil.transform, "어둠을 가르고 끝까지 살아남아라",
-            24, FontStyle.Normal, TextAnchor.MiddleCenter,
-            new Color(0.65f, 0.62f, 0.6f),
-            new Vector2(0f, 40f), new Vector2(620f, 42f));
+            22, FontStyle.Normal, TextAnchor.MiddleCenter,
+            new Color(0.76f, 0.72f, 0.68f),
+            new Vector2(0f, 150f), new Vector2(620f, 44f));
+        Shadow subtitleShadow = subtitle.gameObject.AddComponent<Shadow>();
+        subtitleShadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
+        subtitleShadow.effectDistance = new Vector2(1f, -1f);
 
         GameObject rule = CreateImage(
             "Rule", veil.transform,
             new Color(0.58f, 0.38f, 0.17f, 0.88f)).gameObject;
         Place(rule.GetComponent<RectTransform>(),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 0f),
-            new Vector2(360f, 2f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 115f),
+            new Vector2(320f, 2f));
 
-        GameObject buttonObject = CreateImage(
-            "StartButton", veil.transform,
-            new Color(0.035f, 0.028f, 0.026f, 0.98f)).gameObject;
+        Image buttonImage = CreateImage(
+            "StartButton", veil.transform, Color.white);
+        buttonImage.sprite = Resources.Load<Sprite>(StartButtonFrameResource);
+        buttonImage.preserveAspect = false;
+        GameObject buttonObject = buttonImage.gameObject;
         Place(buttonObject.GetComponent<RectTransform>(),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -92f),
-            new Vector2(330f, 66f));
-        Outline buttonOutline = buttonObject.AddComponent<Outline>();
-        buttonOutline.effectColor = new Color(0.68f, 0.46f, 0.2f, 0.95f);
-        buttonOutline.effectDistance = new Vector2(2f, -2f);
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -220f),
+            new Vector2(620f, 190f));
 
         startButton = buttonObject.AddComponent<Button>();
         startButton.targetGraphic = buttonObject.GetComponent<Image>();
         startButton.targetGraphic.raycastTarget = true;
         ColorBlock colors = startButton.colors;
         colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.2f, 1.12f, 0.94f, 1f);
+        colors.highlightedColor = new Color(1.18f, 1.12f, 0.96f, 1f);
         colors.selectedColor = colors.highlightedColor;
-        colors.pressedColor = new Color(0.78f, 0.7f, 0.58f, 1f);
-        colors.fadeDuration = 0.08f;
+        colors.pressedColor = new Color(0.74f, 0.68f, 0.58f, 1f);
+        colors.fadeDuration = 0.12f;
         startButton.colors = colors;
         BindStartButton();
 
         Text label = CreateText(
             "Label", buttonObject.transform, "게임 시작",
-            24, FontStyle.Bold, TextAnchor.MiddleCenter,
+            28, FontStyle.Bold, TextAnchor.MiddleCenter,
             new Color(0.94f, 0.87f, 0.72f),
             Vector2.zero, Vector2.zero);
         Stretch(label.rectTransform);
+        Shadow labelShadow = label.gameObject.AddComponent<Shadow>();
+        labelShadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
+        labelShadow.effectDistance = new Vector2(1f, -1f);
 
         CreateText(
             "Hint", veil.transform, "Enter 또는 클릭",
-            15, FontStyle.Normal, TextAnchor.MiddleCenter,
-            new Color(0.46f, 0.45f, 0.46f),
-            new Vector2(0f, -154f), new Vector2(300f, 28f));
+            16, FontStyle.Normal, TextAnchor.MiddleCenter,
+            new Color(0.58f, 0.56f, 0.55f),
+            new Vector2(0f, -340f), new Vector2(300f, 30f));
     }
 
     void BindStartButton()
