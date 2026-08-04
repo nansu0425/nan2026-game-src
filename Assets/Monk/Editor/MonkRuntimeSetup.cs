@@ -68,8 +68,10 @@ public static class MonkRuntimeSetup
     public const float IceSpikeEndpointHitRadius = 1.65f;
     public const float IceSpikeDamage = 28f;
     public const float IceSpikeFreezeDuration = 2.25f;
+    public const int IceSpikeReleaseFrame = MonkIceSpikeSkill.ReleaseFrame;
     public const float TempleBellForwardDistance = 2f;
     public const float TempleBellLifetime = 10f;
+    public const float TempleBellAggroRadius = 8f;
     public const float TempleBellSummonPlaybackSpeed = 3f;
     public const int TempleBellSummonFrame = 40;
     public const float TempleBellShockwaveRadius = 3f;
@@ -91,6 +93,7 @@ public static class MonkRuntimeSetup
         new(-1, -1);
     public static readonly Vector2Int BasicAttackFollowUpSourceFrames =
         new(-1, -1);
+    public static readonly Vector2Int IceSpikeSourceFrames = new(0, 15);
     static readonly float[] LocomotionDirectionAngles =
     {
         0f,
@@ -124,6 +127,9 @@ public static class MonkRuntimeSetup
         "Monk@Smash_0_10_UpperBodyIdle.anim";
     public const string RightClickAnimationPath =
         RootFolder + "/Animations/Default/Monk@SlashAdvance.fbx";
+    public const string IceSpikeAnimationPath =
+        RootFolder + "/Animations/Default/Generated/" +
+        "Monk@PrimaryMeleeCSlow.anim";
     public const string RedLightningAtlasSourcePath =
         "Assets/Resources/VFX/RedLightning/Textures/" +
         "RedLightningAtlas.png";
@@ -206,17 +212,20 @@ public static class MonkRuntimeSetup
             LoadAnimationClip(RightClickAnimationPath);
         AnimationClip bellSummonClip =
             LoadAnimationClip(BellSummonAnimationPath);
+        AnimationClip iceSpikeClip =
+            LoadAnimationClip(IceSpikeAnimationPath);
         if (smashClip == null ||
             upperBodyIdleClip == null ||
             rightClickClip == null ||
-            bellSummonClip == null)
+            bellSummonClip == null ||
+            iceSpikeClip == null)
         {
             throw new MissingReferenceException(
                 "A Monk attack, idle, rush, or bell animation " +
                 "is missing.");
         }
         AnimationClip[] attackClips =
-            { smashClip, rightClickClip, null };
+            { smashClip, rightClickClip, iceSpikeClip };
         EnsureCyanLightningAtlas();
         Texture2D cyanLightningAtlas =
             AssetDatabase.LoadAssetAtPath<Texture2D>(
@@ -306,6 +315,8 @@ public static class MonkRuntimeSetup
             locomotion.ConfigureBasicAttackSourceFrameRanges(
                 BasicAttackSourceFrames,
                 BasicAttackFollowUpSourceFrames);
+            locomotion.ConfigureSkillAttackSourceFrameRange(
+                IceSpikeSourceFrames);
             locomotion.ConfigurePrimaryAttackPlaybackSpeed(
                 SmashPlaybackSpeed);
             locomotion.ConfigureSecondaryAttackPlaybackDuration(
@@ -463,6 +474,7 @@ public static class MonkRuntimeSetup
                 TempleBellSummonFrame,
                 TempleBellForwardDistance,
                 TempleBellLifetime,
+                TempleBellAggroRadius,
                 TempleBellShockwaveRadius,
                 TempleBellShockwaveDamage,
                 TempleBellShockwaveExpansionDuration);
@@ -533,7 +545,9 @@ public static class MonkRuntimeSetup
             "alternates Lightning/Ice, and uses a cyan body-lightning aura " +
             "plus slash-ribbon lightning for Lightning LMB or partial " +
             "body frost, foot mist, and frost motes for Ice / " +
-            "E reconstructs Ice Magic IceSpike as a forward frost chain " +
+            "E plays PrimaryMeleeCSlow frames 0-15; frame 9 emits only the " +
+            "triangular SubUV smoke for None, while Ice releases IceSpike " +
+            "as a frost chain " +
             "with a ten-crystal endpoint burst, 28 damage, and freeze / " +
             "Q plays HeavyWeaponSwing 43-86 and summons a temple bell " +
             "2m forward for 10s / " +
@@ -579,7 +593,7 @@ public static class MonkRuntimeSetup
                 WorldMovementDistanceScale) ||
             !locomotion.HasDirectionalWorldMovementDistanceScales ||
             !locomotion.HasValidRollClips ||
-            locomotion.HasValidAttackClips ||
+            !locomotion.HasValidAttackClips ||
             !locomotion.HasAnyValidAttackClip ||
             locomotion.HasValidBasicAttackFollowUpClip ||
             !locomotion.HasValidRoarClip ||
@@ -594,15 +608,18 @@ public static class MonkRuntimeSetup
                 SmashPath ||
             AssetDatabase.GetAssetPath(locomotion.AttackClips[1]) !=
                 RightClickAnimationPath ||
+            AssetDatabase.GetAssetPath(locomotion.AttackClips[2]) !=
+                IceSpikeAnimationPath ||
             AssetDatabase.GetAssetPath(locomotion.UpperBodyIdleClip) !=
                 UpperBodyIdlePath ||
             AssetDatabase.GetAssetPath(locomotion.RoarClip) !=
                 BellSummonAnimationPath ||
-            locomotion.AttackClips[2] != null ||
             locomotion.BasicAttackSourceFrameRange !=
                 BasicAttackSourceFrames ||
             locomotion.BasicAttackFollowUpSourceFrameRange !=
                 BasicAttackFollowUpSourceFrames ||
+            locomotion.SkillAttackSourceFrameRange !=
+                IceSpikeSourceFrames ||
             !Mathf.Approximately(
                 locomotion.PrimaryAttackPlaybackSpeedMultiplier,
                 SmashPlaybackSpeed) ||
@@ -753,6 +770,9 @@ public static class MonkRuntimeSetup
                 templeBellSkill.Lifetime,
                 TempleBellLifetime) ||
             !Mathf.Approximately(
+                templeBellSkill.AggroRadius,
+                TempleBellAggroRadius) ||
+            !Mathf.Approximately(
                 templeBellSkill.ShockwaveRadius,
                 TempleBellShockwaveRadius) ||
             !Mathf.Approximately(
@@ -821,6 +841,10 @@ public static class MonkRuntimeSetup
             visualPrefab,
             locomotion.AttackClips[1],
             "RMB target rush");
+        ValidateClipBindings(
+            visualPrefab,
+            locomotion.AttackClips[2],
+            "E IceSpike cast");
         ValidateClipBindings(
             visualPrefab,
             locomotion.RoarClip,

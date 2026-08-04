@@ -117,6 +117,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     Vector2Int basicAttackSourceFrameRange = new(-1, -1);
     [SerializeField]
     Vector2Int basicAttackFollowUpSourceFrameRange = new(-1, -1);
+    [SerializeField]
+    Vector2Int skillAttackSourceFrameRange = new(-1, -1);
     [SerializeField, Min(0.1f)]
     float primaryAttackPlaybackSpeedMultiplier = 1f;
     [SerializeField, Min(0.1f)]
@@ -367,6 +369,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         basicAttackSourceFrameRange;
     public Vector2Int BasicAttackFollowUpSourceFrameRange =>
         basicAttackFollowUpSourceFrameRange;
+    public Vector2Int SkillAttackSourceFrameRange =>
+        skillAttackSourceFrameRange;
     public float PrimaryAttackPlaybackSpeedMultiplier =>
         Mathf.Max(0.1f, primaryAttackPlaybackSpeedMultiplier);
     public AnimationClip RoarClip => roarClip;
@@ -559,6 +563,13 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             NormalizeSourceFrameRange(firstAttackFrames);
         basicAttackFollowUpSourceFrameRange =
             NormalizeSourceFrameRange(followUpFrames);
+    }
+
+    public void ConfigureSkillAttackSourceFrameRange(
+        Vector2Int skillAttackFrames)
+    {
+        skillAttackSourceFrameRange =
+            NormalizeSourceFrameRange(skillAttackFrames);
     }
 
     public void ConfigurePrimaryAttackPlaybackSpeed(float multiplier)
@@ -2950,6 +2961,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         frameRange = attackIndex switch
         {
             0 => basicAttackSourceFrameRange,
+            2 => skillAttackSourceFrameRange,
             BasicAttackFollowUpIndex =>
                 basicAttackFollowUpSourceFrameRange,
             _ => new Vector2Int(-1, -1),

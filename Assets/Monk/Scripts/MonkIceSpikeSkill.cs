@@ -9,6 +9,8 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class MonkIceSpikeSkill : MonoBehaviour
 {
+    public const int ReleaseFrame = 9;
+
     [Header("Cast")]
     [SerializeField, Min(1f)] float maximumRange = 7f;
     [SerializeField, Min(0.5f)] float minimumRange = 7f;
@@ -38,9 +40,11 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     readonly List<ActiveWave> activeWaves = new();
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
+    MonkElementSelection elementSelection;
 
     public int CastCount { get; private set; }
     public int EffectSpawnCount { get; private set; }
+    public int NoneSmokeCastCount { get; private set; }
     public int LastHitCount { get; private set; }
     public int LastFreezeAppliedCount { get; private set; }
     public int LastFreezeVisualPlayCount { get; private set; }
@@ -50,10 +54,25 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     public Vector3 LastCastOrigin { get; private set; }
     public Vector3 LastCastDirection { get; private set; }
     public MonkIceSpikeVfx LastEffect { get; private set; }
+    public MonkElementNoneSmokeVfx LastNoneSmokeEffect { get; private set; }
     public float MaximumRange => maximumRange;
     public float TravelDuration => travelDuration;
     public float Damage => damage;
     public float FreezeDuration => freezeDuration;
+    public MonkElement CurrentElement
+    {
+        get
+        {
+            ResolveOwner();
+            return elementSelection != null
+                ? elementSelection.CurrentElement
+                : MonkElement.None;
+        }
+    }
+    public bool IsIceElementSelected
+    {
+        get => CurrentElement == MonkElement.Ice;
+    }
     public bool HasValidAssets =>
         crystalModel != null &&
         noiseTexture != null &&
@@ -129,37 +148,21 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     {
         ResolveOwner();
         castDirection = Vector3.zero;
-        if (!isActiveAndEnabled || !HasValidAssets || !IsActiveMonk())
+        if (!isActiveAndEnabled ||
+            !HasValidAssets ||
+            !IsActiveMonk() ||
+            !IsIceElementSelected)
+        {
             return false;
+        }
 
-        Vector3 ownerPosition = playerController != null
-            ? playerController.transform.position
-            : transform.position;
-        Vector3 desiredPoint = requestedAimWorldPoint;
-        if (EnemyHoverTargetRuntime.IsTargetable(requestedTarget))
-            desiredPoint = ResolveEnemyCenter(requestedTarget);
-
-        Vector3 offset = desiredPoint - ownerPosition;
-        offset.y = 0f;
-        requestedAimDirection.y = 0f;
-        if (offset.sqrMagnitude > 0.01f)
-            castDirection = offset.normalized;
-        else if (requestedAimDirection.sqrMagnitude > 0.0001f)
-            castDirection = requestedAimDirection.normalized;
-        else
-            castDirection = transform.forward;
-
-        castDirection.y = 0f;
-        if (castDirection.sqrMagnitude <= 0.0001f)
-            castDirection = Vector3.forward;
-        castDirection.Normalize();
-
-        // Niagara's disabled REF sprite still drives the effect at a fixed
-        // 1000 cm/s for one second. Cursor/target input chooses direction;
-        // the frost chain itself always travels the configured fixed range.
-        float castDistance = Mathf.Max(minimumRange, maximumRange);
-        Vector3 castOrigin = ResolveGroundPoint(
-            ownerPosition + castDirection * 0.62f);
+        ResolveCastGeometry(
+            requestedTarget,
+            requestedAimDirection,
+            requestedAimWorldPoint,
+            out castDirection,
+            out Vector3 castOrigin,
+            out float castDistance);
 
         GameObject effectObject = new("MonkIceSpikeVfx");
         effectObject.transform.SetPositionAndRotation(
@@ -202,6 +205,91 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             Time.time,
             effect));
         return true;
+    }
+
+    public bool TryCastNoneElementSmoke(
+        EnemyController requestedTarget,
+        Vector3 requestedAimDirection,
+        Vector3 requestedAimWorldPoint,
+        out Vector3 castDirection)
+    {
+        ResolveOwner();
+        castDirection = Vector3.zero;
+        if (!isActiveAndEnabled ||
+            !IsActiveMonk() ||
+            CurrentElement != MonkElement.None)
+        {
+            return false;
+        }
+
+        ResolveCastGeometry(
+            requestedTarget,
+            requestedAimDirection,
+            requestedAimWorldPoint,
+            out castDirection,
+            out Vector3 castOrigin,
+            out float castDistance);
+
+        GameObject effectObject = new("MonkElementNoneSmokeVfx");
+        effectObject.transform.SetPositionAndRotation(
+            castOrigin,
+            Quaternion.LookRotation(castDirection, Vector3.up));
+        MonkElementNoneSmokeVfx effect =
+            effectObject.AddComponent<MonkElementNoneSmokeVfx>();
+        if (!effect.Initialize(
+                castDirection,
+                castDistance,
+                travelDuration,
+                primarySpikeSpacing,
+                endpointSpikeCount,
+                groundLayers,
+                groundOffset))
+        {
+            Destroy(effectObject);
+            return false;
+        }
+
+        LastNoneSmokeEffect = effect;
+        NoneSmokeCastCount++;
+        return true;
+    }
+
+    void ResolveCastGeometry(
+        EnemyController requestedTarget,
+        Vector3 requestedAimDirection,
+        Vector3 requestedAimWorldPoint,
+        out Vector3 castDirection,
+        out Vector3 castOrigin,
+        out float castDistance)
+    {
+        Vector3 ownerPosition = playerController != null
+            ? playerController.transform.position
+            : transform.position;
+        Vector3 desiredPoint = requestedAimWorldPoint;
+        if (EnemyHoverTargetRuntime.IsTargetable(requestedTarget))
+            desiredPoint = ResolveEnemyCenter(requestedTarget);
+
+        Vector3 offset = desiredPoint - ownerPosition;
+        offset.y = 0f;
+        requestedAimDirection.y = 0f;
+        if (offset.sqrMagnitude > 0.01f)
+            castDirection = offset.normalized;
+        else if (requestedAimDirection.sqrMagnitude > 0.0001f)
+            castDirection = requestedAimDirection.normalized;
+        else
+            castDirection = transform.forward;
+
+        castDirection.y = 0f;
+        if (castDirection.sqrMagnitude <= 0.0001f)
+            castDirection = Vector3.forward;
+        castDirection.Normalize();
+
+        // Niagara's disabled REF sprite still drives the effect at a fixed
+        // 1000 cm/s for one second. Cursor/target input chooses direction;
+        // both the Ice chain and the None smoke travel the configured range.
+        castDistance = Mathf.Max(minimumRange, maximumRange);
+        castOrigin = ResolveGroundPoint(
+            ownerPosition + castDirection * 0.62f);
     }
 
     void UpdateDamageWaves()
@@ -376,6 +464,8 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             playerController =
                 GetComponentInParent<WebGLTestPlayerController>();
         }
+        if (elementSelection == null)
+            elementSelection = GetComponent<MonkElementSelection>();
     }
 
     bool IsActiveMonk()

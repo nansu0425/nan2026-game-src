@@ -123,6 +123,7 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
     void Update()
     {
         float step = speed * Time.deltaTime;
+        Vector3 rayOrigin = transform.position;
 
         // 벽 판정. <b>이번 프레임에 지나갈 선분 전체</b>를 검사한다 — 도착 지점만
         // 보면 얇은 벽을 건너뛴다(속도 16 m/s 면 60fps 에서 한 프레임에 0.27m 를
@@ -130,13 +131,33 @@ public sealed class EnemyProjectile : MonoBehaviour, IPoolable
         //
         // 트리거는 무시한다 — 구역 판정용 트리거가 화살을 세우면 안 된다.
         if (Physics.Raycast(
-                transform.position,
+                rayOrigin,
                 direction,
                 out RaycastHit hit,
                 step,
                 blockingLayers,
                 QueryTriggerInteraction.Ignore))
         {
+            IDamageable blockingTarget = hit.collider != null
+                ? hit.collider.GetComponentInParent<IDamageable>()
+                : null;
+            if (targetDamageable != null &&
+                object.ReferenceEquals(blockingTarget, targetDamageable) &&
+                !IsTargetInvulnerable())
+            {
+                transform.position = hit.point;
+                targetDamageable.TakeDamage(
+                    damage,
+                    new DamageInfo(
+                        instigator,
+                        rayOrigin,
+                        hit.point,
+                        direction));
+                PlayImpactSfx(hitTarget: true);
+                Despawn();
+                return;
+            }
+
             // 벽에 닿은 자리에서 사라진다. 잔상(TrailRenderer)이 벽면에서 끝나야
             // 관통한 것처럼 보이지 않는다.
             transform.position = hit.point;

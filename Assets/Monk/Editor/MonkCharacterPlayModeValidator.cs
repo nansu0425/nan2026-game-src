@@ -231,7 +231,7 @@ public static class MonkCharacterPlayModeValidator
                 MonkRuntimeSetup.WorldMovementDistanceScale) ||
             !locomotion.HasDirectionalWorldMovementDistanceScales ||
             !locomotion.HasValidRollClips ||
-            locomotion.HasValidAttackClips ||
+            !locomotion.HasValidAttackClips ||
             !locomotion.HasAnyValidAttackClip ||
             locomotion.HasValidBasicAttackFollowUpClip ||
             !locomotion.HasValidRoarClip ||
@@ -244,7 +244,8 @@ public static class MonkCharacterPlayModeValidator
                 MonkRuntimeSetup.SmashPath ||
             AssetDatabase.GetAssetPath(locomotion.AttackClips[1]) !=
                 MonkRuntimeSetup.RightClickAnimationPath ||
-            locomotion.AttackClips[2] != null ||
+            AssetDatabase.GetAssetPath(locomotion.AttackClips[2]) !=
+                MonkRuntimeSetup.IceSpikeAnimationPath ||
             locomotion.BasicAttackFollowUpClip != null ||
             AssetDatabase.GetAssetPath(locomotion.RoarClip) !=
                 MonkRuntimeSetup.BellSummonAnimationPath ||
@@ -256,6 +257,8 @@ public static class MonkCharacterPlayModeValidator
                 MonkRuntimeSetup.BasicAttackSourceFrames ||
             locomotion.BasicAttackFollowUpSourceFrameRange !=
                 MonkRuntimeSetup.BasicAttackFollowUpSourceFrames ||
+            locomotion.SkillAttackSourceFrameRange !=
+                MonkRuntimeSetup.IceSpikeSourceFrames ||
             !Mathf.Approximately(
                 locomotion.PrimaryAttackPlaybackSpeedMultiplier,
                 MonkRuntimeSetup.SmashPlaybackSpeed) ||
@@ -1000,6 +1003,12 @@ public static class MonkCharacterPlayModeValidator
                 ? templeBellSkill.LastSpawnedBell
                     .GetComponent<MonkTempleBellSummonVfx>()
                 : null;
+        MonkTempleBellShatterVfx shatterVfx =
+            templeBellSkill != null &&
+            templeBellSkill.LastSpawnedBell != null
+                ? templeBellSkill.LastSpawnedBell
+                    .GetComponent<MonkTempleBellShatterVfx>()
+                : null;
         if (templeBellSkill == null ||
             templeBellSkill.SpawnCount != 1 ||
             templeBellSkill.StaffGroundBurstCount != 1 ||
@@ -1007,11 +1016,18 @@ public static class MonkCharacterPlayModeValidator
             templeBellSkill.LastSpawnedTarget == null ||
             templeBellSkill.LastSpawnedTarget.IsSummoning ||
             !templeBellSkill.LastSpawnedTarget.LandingStunTriggered ||
+            !templeBellSkill.LastSpawnedTarget.AggroActive ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget.AggroRadius,
+                MonkRuntimeSetup.TempleBellAggroRadius) ||
             !templeBellSkill.LastSpawnedTarget.HasSolidBodyCollider ||
             !templeBellSkill.LastSpawnedTarget.HasAttackReceiverCollider ||
             !templeBellSkill.LastSpawnedTarget.HasVisualWobblePivot ||
             summonVfx == null ||
             !summonVfx.HasLanded ||
+            shatterVfx == null ||
+            !shatterVfx.IsArmed ||
+            !shatterVfx.HasFragmentPrefab ||
             !Mathf.Approximately(
                 templeBellSkill.LastSpawnedTarget.ShockwaveRadius,
                 MonkRuntimeSetup.TempleBellShockwaveRadius) ||
@@ -1045,8 +1061,9 @@ public static class MonkCharacterPlayModeValidator
             "cluster, then deals 28 damage and freezes on wave contact / " +
             "Q plays HeavyWeaponSwing 43-86 with a gold staff-ground burst " +
             "and drops a temple bell from overhead 2m forward with a 3m " +
-            "landing stun, keeping " +
-            "it active for 10s / " +
+            "landing stun and an 8m enemy taunt, keeping it active for " +
+            "10s before its mesh " +
+            "breaks into physical fragments / " +
             "staff hit triggers a visible expanding 3m / 14 damage shockwave.");
         Finish(true);
     }

@@ -98,6 +98,7 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
         bellTarget?.SetSummoning(false);
         bellTarget?.PlayRadialSmoke();
         bellTarget?.ApplyLandingStun();
+        bellTarget?.ActivateAggro();
     }
 
     void ApplyFallingGlow()

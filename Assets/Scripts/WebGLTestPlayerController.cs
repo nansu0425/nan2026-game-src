@@ -10,6 +10,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 {
     const int HoverRaycastBufferSize = 32;
     const int BasicAttackIndex = 0;
+    const int ElementSkillAttackIndex = 2;
     const string CooldownFreeSceneName = "SampleSceneChanpago";
 
     [Header("Movement")]
@@ -132,6 +133,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     Vector3 bufferedAttackRootMotionDelta;
     Vector3 bufferedAttackAimDirection;
     Vector3 bufferedAttackAimWorldPoint;
+    Vector3 pendingMonkElementSkillAimDirection;
+    Vector3 pendingMonkElementSkillAimWorldPoint;
     Vector2 localMoveInput;
     float verticalVelocity;
     float smoothedDeltaTime;
@@ -173,6 +176,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     EnemyController hoveredEnemy;
     EnemyController bufferedAttackTarget;
     EnemyController activeAttackTarget;
+    EnemyController pendingMonkElementSkillTarget;
+    bool monkElementSkillReleasePending;
     readonly RaycastHit[] hoverRaycastHits =
         new RaycastHit[HoverRaycastBufferSize];
     GUIStyle titleStyle;
@@ -547,6 +552,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         roarEffectPending = false;
         activeAttackIndex = -1;
         activeAttackTarget = null;
+        ClearPendingMonkElementSkill();
         attackFacingCommitted = false;
         EnemyHoverTargetRuntime.ClearTarget(hoveredEnemy);
         hoveredEnemy = null;
@@ -857,6 +863,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
                   !isRoaring &&
                   locomotionMoving,
             locomotionDistanceScale);
+        TryTriggerMonkElementSkill();
         TryTriggerRoarEffect();
 
         bool actionFinished = false;
@@ -1077,24 +1084,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             return true;
         }
 
-        if (attackIndex == 2 &&
+        bool isMonkElementSkill =
+            attackIndex == ElementSkillAttackIndex &&
             monkIceSpike != null &&
-            monkIceSpike.isActiveAndEnabled)
-        {
-            if (!monkIceSpike.TryCast(
-                    gameObject,
-                    requestedTarget,
-                    requestedAimDirection,
-                    requestedAimWorldPoint,
-                    out Vector3 castDirection))
-            {
-                return false;
-            }
-
-            FaceDirection(castDirection);
-            eCooldownRemaining = ECooldownDuration;
-            return true;
-        }
+            monkIceSpike.isActiveAndEnabled;
 
         bool isMonkBasicFollowUp =
             attackIndex ==
@@ -1152,6 +1145,13 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         bufferedAttackRootMotionDelta = Vector3.zero;
         attackRootMotionHitSide = false;
         isAttacking = true;
+        if (isMonkElementSkill)
+        {
+            monkElementSkillReleasePending = true;
+            pendingMonkElementSkillTarget = requestedTarget;
+            pendingMonkElementSkillAimDirection = requestedAimDirection;
+            pendingMonkElementSkillAimWorldPoint = requestedAimWorldPoint;
+        }
         if (!IsUpperBodyBasicAttackActive)
         {
             locomotionMoving = false;
@@ -1163,6 +1163,73 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (attackIndex == 2)
             eCooldownRemaining = ECooldownDuration;
         return true;
+    }
+
+    void TryTriggerMonkElementSkill()
+    {
+        if (!monkElementSkillReleasePending ||
+            !isAttacking ||
+            activeAttackIndex != ElementSkillAttackIndex ||
+            markerSyncedLocomotion == null ||
+            monkIceSpike == null)
+        {
+            return;
+        }
+
+        AnimationClip[] attackClips = markerSyncedLocomotion.AttackClips;
+        AnimationClip skillClip =
+            attackClips != null &&
+            ElementSkillAttackIndex < attackClips.Length
+                ? attackClips[ElementSkillAttackIndex]
+                : null;
+        if (skillClip == null)
+        {
+            ClearPendingMonkElementSkill();
+            return;
+        }
+
+        float releaseSourceTime =
+            MonkIceSpikeSkill.ReleaseFrame /
+            Mathf.Max(skillClip.frameRate, 1f);
+        if (markerSyncedLocomotion.CurrentAttackSourceTime + 0.0001f <
+            releaseSourceTime)
+        {
+            return;
+        }
+
+        EnemyController requestedTarget = pendingMonkElementSkillTarget;
+        Vector3 requestedAimDirection =
+            pendingMonkElementSkillAimDirection;
+        Vector3 requestedAimWorldPoint =
+            pendingMonkElementSkillAimWorldPoint;
+        ClearPendingMonkElementSkill();
+
+        Vector3 castDirection;
+        bool effectStarted =
+            monkIceSpike.CurrentElement == MonkElement.None
+                ? monkIceSpike.TryCastNoneElementSmoke(
+                    requestedTarget,
+                    requestedAimDirection,
+                    requestedAimWorldPoint,
+                    out castDirection)
+                : monkIceSpike.TryCast(
+                    gameObject,
+                    requestedTarget,
+                    requestedAimDirection,
+                    requestedAimWorldPoint,
+                    out castDirection);
+        if (effectStarted)
+        {
+            FaceDirection(castDirection);
+        }
+    }
+
+    void ClearPendingMonkElementSkill()
+    {
+        monkElementSkillReleasePending = false;
+        pendingMonkElementSkillTarget = null;
+        pendingMonkElementSkillAimDirection = Vector3.zero;
+        pendingMonkElementSkillAimWorldPoint = Vector3.zero;
     }
 
     bool TryPerformRoar()
@@ -1473,6 +1540,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         isAttacking = false;
         activeAttackIndex = -1;
         activeAttackTarget = null;
+        ClearPendingMonkElementSkill();
         attackFacingCommitted = false;
         if (!keptLowerBodyLocomotion)
         {

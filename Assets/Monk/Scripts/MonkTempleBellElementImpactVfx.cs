@@ -72,7 +72,7 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
         Vector3 hitDirection,
         MonkElement element)
     {
-        if (element != MonkElement.Lightning && element != MonkElement.Ice)
+        if (element != MonkElement.Lightning)
             return null;
 
         EnsureResources();

@@ -167,6 +167,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         Mathf.Max(0f, crowdControlStunUntil - Time.time);
     public int CrowdControlStunAppliedCount =>
         crowdControlStunAppliedCount;
+    public bool HasTemporaryTarget => temporaryTargetOwner != null;
 
     /// <summary>
     /// 지금 <b>교전 중인</b>(추격·공격) 대상. 대기 중이거나 살아 있지 않으면
@@ -182,6 +183,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     Collider bodyCollider;
     Transform target;
     IDamageable targetDamageable;
+    Transform primaryTarget;
+    IDamageable primaryTargetDamageable;
+    UnityEngine.Object temporaryTargetOwner;
     State state = State.Dead;
     float nextAttackAt;
 
@@ -373,10 +377,13 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
             return;
         }
 
-        target = chaseTarget;
-        targetDamageable = chaseTarget != null
+        primaryTarget = chaseTarget;
+        primaryTargetDamageable = chaseTarget != null
             ? chaseTarget.GetComponentInParent<IDamageable>()
             : null;
+        temporaryTargetOwner = null;
+        target = primaryTarget;
+        targetDamageable = primaryTargetDamageable;
 
         Health.ResetHealth(definition.maxHealth);
         mover?.SetPositionLocked(false);
@@ -389,6 +396,87 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         ClearCrowdControlStun(false);
         crowdControlStunAppliedCount = 0;
         state = State.Idle;
+    }
+
+    public bool TrySetTemporaryTarget(
+        UnityEngine.Object targetOwner,
+        Transform temporaryTarget,
+        IDamageable temporaryDamageable = null)
+    {
+        ResolveComponents();
+        if (targetOwner == null ||
+            temporaryTarget == null ||
+            state == State.Dead ||
+            Health == null ||
+            Health.IsDead)
+        {
+            return false;
+        }
+
+        if (temporaryTargetOwner != null &&
+            temporaryTargetOwner != targetOwner)
+        {
+            return false;
+        }
+
+        if (temporaryTargetOwner == targetOwner && target == temporaryTarget)
+            return true;
+
+        bool wasIdle = state == State.Idle;
+        temporaryTargetOwner = targetOwner;
+        SetCombatTarget(
+            temporaryTarget,
+            temporaryDamageable ??
+                temporaryTarget.GetComponentInParent<IDamageable>());
+        ForceChaseCurrentTarget();
+        if (wasIdle)
+            Aggroed?.Invoke(this);
+        return true;
+    }
+
+    public void ClearTemporaryTarget(UnityEngine.Object targetOwner)
+    {
+        if (targetOwner == null || temporaryTargetOwner != targetOwner)
+            return;
+
+        temporaryTargetOwner = null;
+        SetCombatTarget(primaryTarget, primaryTargetDamageable);
+        if (state != State.Dead)
+            ForceChaseCurrentTarget();
+    }
+
+    void SetCombatTarget(Transform combatTarget, IDamageable damageable)
+    {
+        target = combatTarget;
+        targetDamageable = damageable;
+    }
+
+    void ForceChaseCurrentTarget()
+    {
+        attackImpactPending = false;
+        attackRecoverAt = 0f;
+        if (state == State.ChargeWindup ||
+            state == State.Charging ||
+            state == State.ChargeRecover)
+        {
+            SetChargeBlockerExempt(false);
+            mover?.StopCharging();
+            enemyAnimator?.StopCharge();
+            HideChargeTelegraph();
+        }
+
+        if (target == null)
+        {
+            mover?.StopMoving();
+            state = State.Idle;
+            return;
+        }
+
+        mover?.SetAvoidancePriority(ChasingAvoidancePriority);
+        mover?.StartChasing(target);
+        if (!IsCrowdControlStunned)
+            mover?.ResumeMoving();
+        state = State.Chase;
     }
 
     void Update()
@@ -1082,6 +1170,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         // 예약된 타격도 무효다.
         target = null;
         targetDamageable = null;
+        temporaryTargetOwner = null;
         attackImpactPending = false;
 
         mover?.SetPositionLocked(true);
@@ -1161,6 +1250,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         ClearCrowdControlStun(false);
         target = null;
         targetDamageable = null;
+        primaryTarget = null;
+        primaryTargetDamageable = null;
+        temporaryTargetOwner = null;
         state = State.Dead;
         despawnAt = float.MaxValue;
     }

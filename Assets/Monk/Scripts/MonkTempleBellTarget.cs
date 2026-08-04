@@ -7,7 +7,7 @@ using UnityEngine;
 /// the character is blocked without changing the staff target-layer query.
 /// </summary>
 [DisallowMultipleComponent]
-public sealed class MonkTempleBellTarget : MonoBehaviour
+public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
 {
     const string ReceiverName = "MonkTempleBellHitReceiver";
     const string VisualPivotName = "MonkTempleBellVisualPivot";
@@ -19,6 +19,9 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
     const float RadialSmokeLifetime = 2.2f;
     const float RadialSmokeRadius = 6f;
     const int LandingStunHitBufferSize = 64;
+    const int AggroHitBufferSize = 96;
+    const float AggroScanInterval = 0.2f;
+    const string AggroTargetName = "MonkTempleBellAggroTarget";
     const string BodyCollisionDebugName =
         "MonkTempleBellBodyCollisionDebug";
     const string AttackReceiverDebugName =
@@ -41,15 +44,21 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
     float shockwaveDamage;
     float shockwaveExpansionDuration;
     float landingStunDuration;
+    float aggroRadius;
     bool showShockwaveDebug;
     bool showCollisionDebug;
     bool summoning;
+    bool aggroActive;
+    float nextAggroScanAt;
     Transform visualPivot;
+    Transform aggroTarget;
     Quaternion visualRestLocalRotation = Quaternion.identity;
     Renderer[] bellRenderers;
     readonly Collider[] landingStunHitBuffer =
         new Collider[LandingStunHitBufferSize];
     readonly HashSet<EnemyController> landingStunEnemies = new();
+    readonly Collider[] aggroHitBuffer = new Collider[AggroHitBufferSize];
+    readonly HashSet<EnemyController> tauntedEnemies = new();
     MaterialPropertyBlock flashProperties;
     Vector2 wobbleAngles;
     Vector2 wobbleVelocity;
@@ -65,6 +74,10 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
     public float LandingStunDuration => landingStunDuration;
     public bool LandingStunTriggered { get; private set; }
     public int LandingStunCount { get; private set; }
+    public int EnemyAttackHitCount { get; private set; }
+    public bool AggroActive => aggroActive;
+    public int AggroTargetCount => tauntedEnemies.Count;
+    public float AggroRadius => aggroRadius;
     public bool HasVisualWobblePivot => visualPivot != null;
     public bool IsSummoning => summoning;
     public Transform VisualPivot => visualPivot;
@@ -88,6 +101,7 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
         float damage,
         float expansionDuration,
         float stunDuration,
+        float bellAggroRadius,
         LayerMask targetLayers,
         bool showDebug,
         bool showColliderDebug)
@@ -98,13 +112,16 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
         shockwaveDamage = Mathf.Max(0f, damage);
         shockwaveExpansionDuration = Mathf.Max(0.01f, expansionDuration);
         landingStunDuration = Mathf.Max(0.05f, stunDuration);
+        aggroRadius = Mathf.Max(0.1f, bellAggroRadius);
         enemyLayers = targetLayers;
         showShockwaveDebug = showDebug;
         showCollisionDebug = showColliderDebug;
         MonkTempleBellElementImpactVfx.PreloadAssets();
         MonkTempleBellLightningBurstVfx.PreloadAssets();
+        MonkTempleBellIceBurstVfx.PreloadAssets();
         MonkTempleBellRadialSmoke.PreloadAssets();
         EnsureColliders();
+        EnsureAggroTarget();
         UpdateCollisionDebug();
     }
 
@@ -122,7 +139,7 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
         {
             MonkTempleBellImpactVfx.Play(hitPoint, hitDirection);
         }
-        else
+        else if (strikeElement == MonkElement.Lightning)
         {
             MonkTempleBellElementImpactVfx.Play(
                 hitPoint,
@@ -132,7 +149,8 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
         PlayLightningElementBurst(strikeElement);
 
         Vector3 shockwaveOrigin = GetShockwaveOrigin();
-        PlayRadialSmoke();
+        PlayIceElementBurst(strikeElement, shockwaveOrigin);
+        PlayRadialSmoke(strikeElement == MonkElement.Ice);
 
         GameObject waveObject = new("MonkTempleBellShockwave");
         waveObject.transform.SetParent(transform, false);
@@ -151,7 +169,12 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
 
     public void PlayRadialSmoke()
     {
-        SpawnRadialSmoke(GetShockwaveOrigin());
+        PlayRadialSmoke(false);
+    }
+
+    void PlayRadialSmoke(bool iceVariant)
+    {
+        SpawnRadialSmoke(GetShockwaveOrigin(), iceVariant);
     }
 
     public void ApplyLandingStun()
@@ -218,6 +241,42 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
             landingStunHitBuffer[index] = null;
         }
         landingStunEnemies.Clear();
+    }
+
+    public void ActivateAggro()
+    {
+        if (summoning || aggroActive)
+            return;
+
+        EnsureAggroTarget();
+        aggroActive = true;
+        nextAggroScanAt = 0f;
+        ScanForAggroTargets();
+    }
+
+    public void TakeDamage(float amount, DamageInfo info)
+    {
+        if (summoning)
+            return;
+
+        EnemyAttackHitCount++;
+        Vector3 hitDirection = info.HasContact
+            ? info.HitDirection
+            : transform.position - info.SourcePosition;
+        hitDirection.y = 0f;
+        if (hitDirection.sqrMagnitude <= 0.0001f)
+            hitDirection = transform.forward;
+        hitDirection.Normalize();
+
+        Vector3 hitPoint = info.HasContact
+            ? info.HitPoint
+            : aggroTarget != null
+                ? aggroTarget.position
+                : transform.position;
+        ApplyWobbleImpulse(hitDirection);
+        flashRemaining = FlashDuration;
+        UpdateBellFlash(0f);
+        MonkTempleBellImpactVfx.Play(hitPoint, hitDirection);
     }
 
     float ResolveLandingStunDuration()
@@ -291,9 +350,33 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
             burstRadius);
     }
 
-    void SpawnRadialSmoke(Vector3 origin)
+    void PlayIceElementBurst(
+        MonkElement strikeElement,
+        Vector3 burstOrigin)
     {
-        GameObject smokeRoot = new("MonkTempleBellRadialSmoke")
+        if (strikeElement != MonkElement.Ice)
+            return;
+
+        float bellDiameter = 1f;
+        if (TryGetRendererBounds(out Bounds bounds))
+            bellDiameter = Mathf.Max(bounds.size.x, bounds.size.z);
+        float lightningBaseRadius = Mathf.Max(
+            bellDiameter * 1.35f,
+            shockwaveRadius * 0.68f) * 2f;
+        float lightningOuterRingRadius =
+            lightningBaseRadius * 2.42f * 0.5f;
+        MonkTempleBellIceBurstVfx.Play(
+            burstOrigin,
+            lightningOuterRingRadius,
+            shockwaveExpansionDuration);
+    }
+
+    void SpawnRadialSmoke(Vector3 origin, bool iceVariant)
+    {
+        GameObject smokeRoot = new(
+            iceVariant
+                ? "MonkTempleBellIceRadialSmoke"
+                : "MonkTempleBellRadialSmoke")
         {
             hideFlags = HideFlags.DontSave
         };
@@ -306,12 +389,14 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
         MonkTempleBellRadialSmoke.Spawn(
             smokeRoot.transform,
             RadialSmokeRadius,
-            bellDiameter);
+            bellDiameter,
+            iceVariant);
         Destroy(smokeRoot, RadialSmokeLifetime);
     }
 
     void Update()
     {
+        UpdateAggro();
         UpdateWobble(Time.deltaTime);
         UpdateBellFlash(Time.deltaTime);
         UpdateCollisionDebug();
@@ -319,11 +404,95 @@ public sealed class MonkTempleBellTarget : MonoBehaviour
 
     void OnDisable()
     {
+        ReleaseAggroTargets();
         if (visualPivot != null)
             visualPivot.localRotation = visualRestLocalRotation;
         ClearBellFlash();
         bodyCollisionDebugRenderer?.Hide();
         attackReceiverDebugRenderer?.Hide();
+    }
+
+    void UpdateAggro()
+    {
+        if (!aggroActive || Time.time < nextAggroScanAt)
+            return;
+
+        nextAggroScanAt = Time.time + AggroScanInterval;
+        ScanForAggroTargets();
+    }
+
+    void ScanForAggroTargets()
+    {
+        if (!aggroActive || aggroTarget == null)
+            return;
+
+        Vector3 origin = aggroTarget.position;
+        int hitCount = Physics.OverlapSphereNonAlloc(
+            origin,
+            aggroRadius + 2f,
+            aggroHitBuffer,
+            enemyLayers,
+            QueryTriggerInteraction.Ignore);
+        for (int index = 0; index < hitCount; index++)
+        {
+            Collider candidate = aggroHitBuffer[index];
+            aggroHitBuffer[index] = null;
+            if (candidate == null)
+                continue;
+
+            EnemyController enemy =
+                candidate.GetComponentInParent<EnemyController>();
+            if (enemy == null)
+                continue;
+
+            Vector3 sampleOrigin = origin;
+            sampleOrigin.y = candidate.bounds.center.y;
+            Vector3 contact = candidate.ClosestPoint(sampleOrigin);
+            Vector3 horizontalOffset = contact - sampleOrigin;
+            horizontalOffset.y = 0f;
+            if (horizontalOffset.sqrMagnitude > aggroRadius * aggroRadius)
+                continue;
+
+            if (enemy.TrySetTemporaryTarget(this, aggroTarget, this))
+                tauntedEnemies.Add(enemy);
+        }
+
+        for (int index = hitCount; index < aggroHitBuffer.Length; index++)
+        {
+            if (aggroHitBuffer[index] == null)
+                break;
+            aggroHitBuffer[index] = null;
+        }
+    }
+
+    void ReleaseAggroTargets()
+    {
+        aggroActive = false;
+        foreach (EnemyController enemy in tauntedEnemies)
+        {
+            if (enemy != null)
+                enemy.ClearTemporaryTarget(this);
+        }
+        tauntedEnemies.Clear();
+    }
+
+    void EnsureAggroTarget()
+    {
+        if (aggroTarget != null)
+            return;
+
+        Transform existing = transform.Find(AggroTargetName);
+        if (existing != null)
+        {
+            aggroTarget = existing;
+            return;
+        }
+
+        GameObject targetObject = new(AggroTargetName);
+        aggroTarget = targetObject.transform;
+        aggroTarget.SetParent(transform, false);
+        if (TryGetRendererBounds(out Bounds bounds))
+            aggroTarget.position = bounds.center;
     }
 
     void EnsureColliders()

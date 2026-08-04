@@ -14,6 +14,7 @@ public sealed class MonkStaffCombat :
     IWeaponSweepSegmentSource
 {
     const int PrimaryAttackIndex = 0;
+    const int ElementSkillAttackIndex = 2;
     const int HitBufferSize = 32;
 
     [Header("Primary attack animation frames")]
@@ -428,6 +429,9 @@ public sealed class MonkStaffCombat :
         float sourceTime,
         float normalizedTime)
     {
+        if (attackIndex == ElementSkillAttackIndex)
+            return -1;
+
         if (attackIndex == PrimaryAttackIndex)
         {
             float frame = sourceTime * PrimaryAttackFrameRate;

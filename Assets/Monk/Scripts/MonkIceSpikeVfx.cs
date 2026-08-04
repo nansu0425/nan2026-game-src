@@ -17,9 +17,11 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
     const float GroundMinimumLifetime = 1.5f;
     const float GroundMaximumLifetime = 2.5f;
     const float EndpointStagger = 0.12f;
+    const float MinimumCrystalLength = 0.4f;
     const float MaximumCrystalLength = 1f;
     const float EndpointOuterHalfWidth = 1.225f;
     const float SmokeExtraFullConeAngle = 20f;
+    const float GroundPatchVisualScale = 0.5f;
 
     static readonly int VisibilityId =
         Shader.PropertyToID("_Visibility");
@@ -231,9 +233,10 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
             float size = EvaluateSpikeSize(
                 localPosition.z,
                 safeDistance);
-            size = Mathf.Min(
-                MaximumCrystalLength,
-                size * RandomRange(random, 0.72f, 1.08f));
+            size = Mathf.Clamp(
+                size * RandomRange(random, 0.72f, 1.08f),
+                MinimumCrystalLength,
+                MaximumCrystalLength);
             float spawnTime = Mathf.Clamp(
                 Mathf.Lerp(
                     0.03f,
@@ -300,10 +303,11 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
                 random,
                 Mathf.Lerp(0.35f, 2.7f, endpointGrowth) *
                     RandomRange(random, 0.94f, 1.06f));
-            float endpointLength = Mathf.Min(
-                MaximumCrystalLength,
+            float endpointLength = Mathf.Clamp(
                 EvaluateSpikeSize(longitudinal, safeDistance) *
-                    RandomRange(random, 0.78f, 1.06f));
+                    RandomRange(random, 0.78f, 1.06f),
+                MinimumCrystalLength,
+                MaximumCrystalLength);
             CreateSpike(
                 crystalModel,
                 worldPosition,
@@ -500,10 +504,11 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
             0f,
             RandomRange(random, 0f, 360f),
             0f);
+        float visualSize = size * GroundPatchVisualScale;
         patchObject.transform.localScale = new Vector3(
-            size * RandomRange(random, 0.85f, 1.2f),
+            visualSize * RandomRange(random, 0.85f, 1.2f),
             1f,
-            size * RandomRange(random, 0.72f, 1.08f));
+            visualSize * RandomRange(random, 0.72f, 1.08f));
 
         MeshFilter filter = patchObject.AddComponent<MeshFilter>();
         filter.sharedMesh = groundMesh;
@@ -1494,7 +1499,10 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         float normalizedDistance = Mathf.Clamp01(
             distance / Mathf.Max(0.01f, maximumDistance));
         float quadraticGrowth = normalizedDistance * normalizedDistance;
-        return MaximumCrystalLength * quadraticGrowth;
+        return Mathf.Lerp(
+            MinimumCrystalLength,
+            MaximumCrystalLength,
+            quadraticGrowth);
     }
 
     static float RandomRange(

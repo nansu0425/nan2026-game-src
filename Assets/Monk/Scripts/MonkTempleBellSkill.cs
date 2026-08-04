@@ -14,6 +14,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     [SerializeField, Min(0f)] float forwardDistance = 2f;
     [SerializeField, Min(0.1f)] float lifetime = 10f;
     [SerializeField, Min(0.05f)] float landingStunDuration = 1.5f;
+    [SerializeField, Min(0.1f)] float aggroRadius = 8f;
 
     [Header("Summon animation")]
     [SerializeField] AnimationClip summonAnimation;
@@ -72,6 +73,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     public float Lifetime => Mathf.Max(0.1f, lifetime);
     public float LandingStunDuration =>
         Mathf.Max(0.05f, landingStunDuration);
+    public float AggroRadius => Mathf.Max(0.1f, aggroRadius);
     public float ShockwaveRadius => Mathf.Max(0.01f, shockwaveRadius);
     public float ShockwaveDamage => Mathf.Max(0f, shockwaveDamage);
     public float ShockwaveExpansionDuration =>
@@ -84,6 +86,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         int bellSummonFrame,
         float summonForwardDistance,
         float summonLifetime,
+        float summonAggroRadius,
         float summonShockwaveRadius,
         float summonShockwaveDamage,
         float summonShockwaveExpansionDuration)
@@ -96,6 +99,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         summonFrame = Mathf.Max(0, bellSummonFrame);
         forwardDistance = Mathf.Max(0f, summonForwardDistance);
         lifetime = Mathf.Max(0.1f, summonLifetime);
+        aggroRadius = Mathf.Max(0.1f, summonAggroRadius);
         shockwaveRadius = Mathf.Max(0.01f, summonShockwaveRadius);
         shockwaveDamage = Mathf.Max(0f, summonShockwaveDamage);
         shockwaveExpansionDuration = Mathf.Max(
@@ -198,6 +202,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             ShockwaveDamage,
             ShockwaveExpansionDuration,
             LandingStunDuration,
+            AggroRadius,
             shockwaveTargetLayers,
             showShockwaveDebug,
             showCollisionDebug);
@@ -206,8 +211,9 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         summonVfx.Initialize(
             bellTarget,
             spawnPosition);
-        Destroy(
-            bell,
+        MonkTempleBellShatterVfx shatterVfx =
+            bell.AddComponent<MonkTempleBellShatterVfx>();
+        shatterVfx.Initialize(
             Lifetime + MonkTempleBellSummonVfx.DropDuration);
 
         activeBells.RemoveAll(candidate => candidate == null);
@@ -239,6 +245,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         forwardDistance = Mathf.Max(0f, forwardDistance);
         lifetime = Mathf.Max(0.1f, lifetime);
         landingStunDuration = Mathf.Max(0.05f, landingStunDuration);
+        aggroRadius = Mathf.Max(0.1f, aggroRadius);
         shockwaveRadius = Mathf.Max(0.01f, shockwaveRadius);
         shockwaveDamage = Mathf.Max(0f, shockwaveDamage);
         shockwaveExpansionDuration = Mathf.Max(

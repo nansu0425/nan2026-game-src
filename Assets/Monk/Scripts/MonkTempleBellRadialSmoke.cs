@@ -24,6 +24,7 @@ public static class MonkTempleBellRadialSmoke
     const float BellSmokeSizeMultiplier = 0.7f;
     const float BellSmokeSpeedMultiplier = 3f;
     const float SpeedCurveDistanceFactor = 0.8204f;
+    const float IceParticleCountMultiplier = 1.5f;
 
     static bool loadAttempted;
     static Shader smokeShader;
@@ -33,6 +34,9 @@ public static class MonkTempleBellRadialSmoke
     static Material wispSmokeMaterial;
     static Material roundSmokeMaterial;
     static Material noiseSmokeMaterial;
+    static Material iceWispSmokeMaterial;
+    static Material iceRoundSmokeMaterial;
+    static Material iceNoiseSmokeMaterial;
 
     public static void PreloadAssets()
     {
@@ -76,7 +80,7 @@ public static class MonkTempleBellRadialSmoke
         ParticleSystem.ShapeModule shape = particles.shape;
         shape.enabled = false;
 
-        ConfigureLifetimeModules(particles);
+        ConfigureLifetimeModules(particles, false);
         ConfigureTextureSheet(particles, true);
         ConfigureRenderer(
             particles,
@@ -150,7 +154,8 @@ public static class MonkTempleBellRadialSmoke
     public static void Spawn(
         Transform root,
         float effectRadius,
-        float bellDiameter)
+        float bellDiameter,
+        bool iceVariant = false)
     {
         if (root == null || !EnsureAssets())
             return;
@@ -165,12 +170,21 @@ public static class MonkTempleBellRadialSmoke
             Mathf.Min(safeRadius, 3f) / 4f,
             safeDiameter / 3.2f);
         visualScale = Mathf.Max(0.5f, visualScale);
+        float countMultiplier = iceVariant
+            ? IceParticleCountMultiplier
+            : 1f;
+        int wispCount = Mathf.RoundToInt(
+            WispParticleCount * countMultiplier);
+        int roundCount = Mathf.RoundToInt(
+            RoundVolumeParticleCount * countMultiplier);
+        int noiseCount = Mathf.RoundToInt(
+            NoiseParticleCount * countMultiplier);
 
         CreateEmitter(
             root,
             "BellSmoke_RadialWisp_SubUV",
-            wispSmokeMaterial,
-            WispParticleCount,
+            iceVariant ? iceWispSmokeMaterial : wispSmokeMaterial,
+            wispCount,
             1f / BellSmokeSpeedMultiplier,
             2f / BellSmokeSpeedMultiplier,
             0.6f * visualScale * BellSmokeSizeMultiplier,
@@ -183,12 +197,13 @@ public static class MonkTempleBellRadialSmoke
             true,
             true,
             0.18f,
+            iceVariant,
             0x5A17);
         CreateEmitter(
             root,
             "BellSmoke_InnerVolume_SubUV",
-            roundSmokeMaterial,
-            RoundVolumeParticleCount,
+            iceVariant ? iceRoundSmokeMaterial : roundSmokeMaterial,
+            roundCount,
             0.7f / BellSmokeSpeedMultiplier,
             1.3f / BellSmokeSpeedMultiplier,
             0.45f * visualScale * BellSmokeSizeMultiplier,
@@ -201,12 +216,13 @@ public static class MonkTempleBellRadialSmoke
             true,
             false,
             0.12f,
+            iceVariant,
             0x41D3);
         CreateEmitter(
             root,
             "BellSmoke_Detail",
-            noiseSmokeMaterial,
-            NoiseParticleCount,
+            iceVariant ? iceNoiseSmokeMaterial : noiseSmokeMaterial,
+            noiseCount,
             0.1f / BellSmokeSpeedMultiplier,
             1.5f / BellSmokeSpeedMultiplier,
             0.56f * visualScale * BellSmokeSizeMultiplier,
@@ -219,6 +235,7 @@ public static class MonkTempleBellRadialSmoke
             false,
             false,
             0.06f,
+            iceVariant,
             0x2C91);
     }
 
@@ -232,7 +249,10 @@ public static class MonkTempleBellRadialSmoke
                    noiseSmokeTexture != null &&
                    wispSmokeMaterial != null &&
                    roundSmokeMaterial != null &&
-                   noiseSmokeMaterial != null;
+                   noiseSmokeMaterial != null &&
+                   iceWispSmokeMaterial != null &&
+                   iceRoundSmokeMaterial != null &&
+                   iceNoiseSmokeMaterial != null;
         }
 
         loadAttempted = true;
@@ -284,6 +304,36 @@ public static class MonkTempleBellRadialSmoke
             noiseSmokeTexture,
             new Color(0.62f, 0.63f, 0.64f, 1f),
             0.72f,
+            0.06f,
+            1f,
+            1,
+            1,
+            3004);
+        iceWispSmokeMaterial = CreateMaterial(
+            "M_MonkTempleBellIceSmoke_Wisp_SubUV_Runtime",
+            wispSmokeTexture,
+            new Color(0.98f, 0.99f, 1f, 1f),
+            1f,
+            0.18f,
+            1.35f,
+            8,
+            8,
+            3005);
+        iceRoundSmokeMaterial = CreateMaterial(
+            "M_MonkTempleBellIceSmoke_InnerVolume_Runtime",
+            roundSmokeTexture,
+            new Color(0.96f, 0.98f, 1f, 1f),
+            0.48f,
+            0.22f,
+            1.25f,
+            8,
+            8,
+            3004);
+        iceNoiseSmokeMaterial = CreateMaterial(
+            "M_MonkTempleBellIceSmoke_Detail_Runtime",
+            noiseSmokeTexture,
+            new Color(0.92f, 0.96f, 1f, 1f),
+            0.78f,
             0.06f,
             1f,
             1,
@@ -342,6 +392,7 @@ public static class MonkTempleBellRadialSmoke
         bool animateSubUv,
         bool stretchAlongVelocity,
         float sortingFudge,
+        bool brightWhite,
         int seedSalt)
     {
         GameObject particleObject = new(objectName);
@@ -380,7 +431,7 @@ public static class MonkTempleBellRadialSmoke
         ParticleSystem.ShapeModule shape = particles.shape;
         shape.enabled = false;
 
-        ConfigureLifetimeModules(particles);
+        ConfigureLifetimeModules(particles, brightWhite);
         ConfigureTextureSheet(particles, animateSubUv);
         ConfigureRenderer(
             particles,
@@ -507,7 +558,9 @@ public static class MonkTempleBellRadialSmoke
         }
     }
 
-    static void ConfigureLifetimeModules(ParticleSystem particles)
+    static void ConfigureLifetimeModules(
+        ParticleSystem particles,
+        bool brightWhite)
     {
         ParticleSystem.SizeOverLifetimeModule size =
             particles.sizeOverLifetime;
@@ -525,8 +578,18 @@ public static class MonkTempleBellRadialSmoke
             particles.colorOverLifetime;
         color.enabled = true;
         Gradient gradient = new();
-        gradient.SetKeys(
-            new[]
+        GradientColorKey[] colorKeys = brightWhite
+            ? new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(
+                    new Color(0.98f, 0.99f, 1f),
+                    0.7f),
+                new GradientColorKey(
+                    new Color(0.92f, 0.96f, 1f),
+                    1f),
+            }
+            : new[]
             {
                 new GradientColorKey(
                     new Color(0.96f, 0.97f, 0.98f),
@@ -536,8 +599,10 @@ public static class MonkTempleBellRadialSmoke
                     0.7f),
                 new GradientColorKey(
                     new Color(0.76f, 0.77f, 0.78f),
-                    1f)
-            },
+                    1f),
+            };
+        gradient.SetKeys(
+            colorKeys,
             new[]
             {
                 new GradientAlphaKey(0f, 0f),
