@@ -49,19 +49,45 @@ public static class BattleStageLayouts
     /// 유도한 값들이 상수로 흩어져 있어서, 카메라를 건드리면 어디를 같이 고쳐야 하는지가
     /// 주석에만 남아 있었다.
     /// </summary>
-    public static readonly Vector3 CameraOffset = new(9f, 12f, -9f);
+    public static readonly Vector3 CameraOffset = new(8.1f, 16.4f, -8.1f);
+
+    /// <summary>
+    /// 플레이어를 화면 정중앙에서 <b>위로</b> 얼마나 올리는가(화면 높이 대비 비율).
+    /// <c>WebGLTestPlayerController.cameraFramingOffset</c> 과 같아야 한다.
+    ///
+    /// <para><b>이것도 가림과 시야를 바꾼다</b> — 프레이밍은 카메라를 자기 up 축으로 미는
+    /// 것이라, 플레이어에서 본 카메라의 자리가 <see cref="CameraOffset"/> 이 아니라
+    /// <see cref="CameraEye"/> 가 된다. 아래 계산은 전부 눈의 자리를 쓴다.</para>
+    /// </summary>
+    public const float CameraFramingOffset = 0.1f;
+
+    /// <summary>
+    /// 프레이밍이 카메라를 미는 양. 시선(up 축)에 수직이라 <b>깊이는 그대로</b>이고 화면만
+    /// 미끄러진다. 부호가 음수인 이유는 플레이어를 위로 올리려면 겨누는 점이 플레이어보다
+    /// 아래여야 하기 때문이다.
+    /// </summary>
+    public static readonly Vector3 CameraFramingShift =
+        Quaternion.LookRotation(-CameraOffset, Vector3.up) * Vector3.up *
+        (-2f * CameraFramingOffset * CameraOffset.magnitude *
+         Mathf.Tan(CameraFieldOfView * 0.5f * Mathf.Deg2Rad));
+
+    /// <summary>
+    /// 플레이어에서 본 <b>눈의 자리</b>. 가림·시야 계산의 실제 기준이다 —
+    /// <see cref="CameraOffset"/> 은 프레이밍 전의 자리라 그대로 쓰면 안 된다.
+    /// </summary>
+    public static readonly Vector3 CameraEye = CameraOffset + CameraFramingShift;
 
     /// <summary>카메라가 있는 방향(정규화). 남동 = <c>+X / −Z</c>.</summary>
     public static readonly Vector2 CameraDirection =
-        new Vector2(CameraOffset.x, CameraOffset.z).normalized;
+        new Vector2(CameraEye.x, CameraEye.z).normalized;
 
     /// <summary>
     /// 카메라가 플레이어를 가리기 시작하는 기울기.
     ///
-    /// <para>카메라의 지면 투영은 플레이어의 남동쪽 <c>√(81+81) = 12.73m</c> 지점이고 높이는
-    /// 12m 다. 카메라→플레이어 시선이 <b>카메라 방향으로</b> <c>d</c> 만큼 간 자리에서 갖는
-    /// 높이는 <c>12 · d / 12.73 = 0.943 d</c> 이므로, 그보다 높은 것이 거기 있으면 플레이어를
-    /// 덮는다.</para>
+    /// <para>눈의 지면 투영은 플레이어의 남동쪽 <c>√(8.72² + 8.72²) = 12.33m</c> 지점이고
+    /// 높이는 15.79m 다. 카메라→플레이어 시선이 <b>카메라 방향으로</b> <c>d</c> 만큼 간
+    /// 자리에서 갖는 높이는 <c>15.79 · d / 12.33 = 1.28 d</c> 이므로, 그보다 높은 것이 거기
+    /// 있으면 플레이어를 덮는다.</para>
     ///
     /// <para><b>이 값은 "남동 대각선 위의 점"에만 맞는다.</b> 축에 나란히 길게 뻗은 벽처럼
     /// 카메라 방향과 비스듬한 면에는 그대로 쓰면 안 된다 — 시선이 그 면에 닿기까지 실제로는
@@ -69,7 +95,7 @@ public static class BattleStageLayouts
     /// <see cref="SightSlopeTowardFace"/> 가 준다.</para>
     /// </summary>
     public static readonly float OcclusionSlope =
-        CameraOffset.y / new Vector2(CameraOffset.x, CameraOffset.z).magnitude;
+        CameraEye.y / new Vector2(CameraEye.x, CameraEye.z).magnitude;
 
     /// <summary>
     /// 안쪽 법선이 <paramref name="inward"/> 인 <b>면</b>을 향할 때, 그 면과의 수직 거리 1m 당
@@ -93,7 +119,7 @@ public static class BattleStageLayouts
     /// <summary>
     /// 카메라 세로 시야각. <c>WebGLTestPlayerController.cameraFieldOfView</c> 와 같아야 한다.
     /// </summary>
-    public const float CameraFieldOfView = 45f;
+    public const float CameraFieldOfView = 30f;
 
     /// <summary>
     /// 카메라가 무는 초점이 플레이어 발보다 높은 만큼 —
@@ -113,7 +139,7 @@ public static class BattleStageLayouts
     /// 플레이어를 원점으로 봤을 때 <b>지면이 화면에 들어오는 사각형</b>(x = X, y = Z).
     ///
     /// <para>이것이 필요한 이유 — 카메라가 남동 위에서 내려다보므로 <b>플레이어보다 한참
-    /// 북서쪽 지면까지 프레임에 들어온다</b>. 지금 값으로 서·북 38.2m, 동·남 14.1m 다.
+    /// 북서쪽 지면까지 프레임에 들어온다</b>. 지금 값으로 서·북 16.5m, 동·남 12.2m 다.
     /// 지면이 거기까지 깔려 있지 않으면 <b>지면의 가장자리가 화면 안에서 끊겨</b> 맵이
     /// 덜 만들어진 것으로 보인다(실측 — 경계선을 79곳 훑어 62곳에서 샜고 최악은 화면의 23.6%).
     /// <see cref="Layout.TerrainMin"/>·<see cref="Layout.TerrainMax"/> 가 이 범위를 덮어야 하고,
@@ -124,11 +150,12 @@ public static class BattleStageLayouts
     /// </summary>
     public static Rect CameraGroundReach()
     {
-        float cameraHeight = CameraOffset.y + CameraFocusLift;
+        float cameraHeight = CameraEye.y + CameraFocusLift;
         float tanVertical = Mathf.Tan(CameraFieldOfView * 0.5f * Mathf.Deg2Rad);
         float tanHorizontal = tanVertical * WidestAspect;
 
-        // 카메라는 초점을 정확히 겨눈다 — 방향이 −CameraOffset 이다.
+        // 방향은 −CameraOffset 이다 — 프레이밍은 카메라를 up 축으로 밀 뿐 회전은 안 건드린다.
+        // 그래서 <b>겨누는 점은 플레이어가 아니고</b>, 눈의 자리도 CameraEye 로 밀려 있다.
         Quaternion rotation = Quaternion.LookRotation(-CameraOffset, Vector3.up);
         Vector3 forward = rotation * Vector3.forward;
         Vector3 up = rotation * Vector3.up;
@@ -154,8 +181,8 @@ public static class BattleStageLayouts
 
             float travel = cameraHeight / -ray.y;
             Vector2 hit = new(
-                CameraOffset.x + ray.x * travel,
-                CameraOffset.z + ray.z * travel);
+                CameraEye.x + ray.x * travel,
+                CameraEye.z + ray.z * travel);
 
             minX = Mathf.Min(minX, hit.x);
             maxX = Mathf.Max(maxX, hit.x);
@@ -187,7 +214,7 @@ public static class BattleStageLayouts
 
     /// <summary>
     /// 세로로 선 것이 카메라를 정면으로 보는 yaw. 카메라가 고정 쿼터뷰라
-    /// (<see cref="WebGLTestPlayerController"/> 의 <c>cameraOffset (9, 12, −9)</c> 가 시선을
+    /// (<see cref="WebGLTestPlayerController"/> 의 <c>cameraOffset (8.1, 16.4, −8.1)</c> 이 시선을
     /// <c>(−1, 0, +1)</c> 로 못 박는다) 이 각 하나로 정해진다.
     ///
     /// <para><see cref="Layout.PortalYaw"/> 의 기본값으로 쓴다 — 상수를 이름으로 두는 이유는
@@ -873,8 +900,8 @@ public static class BattleStageLayouts
     /// 거리로만 걸리므로 시야를 끊을 필요가 없고(<c>EnemyController</c>), 따라서 높은 벽 대신
     /// 낮은 것으로 "여기가 다른 마당"이라고만 말하면 된다.
     ///
-    /// <para>높이를 1.2m 로 고정한 이유는 오클루전이다 — <c>0.943 × 거리</c> 규칙에서 1.2m 는
-    /// 남동 1.3m 밖이면 절대 못 가린다. 즉 <b>어디에 놓아도 안전한 유일한 높이대</b>이고,
+    /// <para>높이를 1.2m 로 고정한 이유는 오클루전이다 — <c>1.28 × 거리</c> 규칙에서 1.2m 는
+    /// 남동 0.9m 밖이면 절대 못 가린다. 즉 <b>어디에 놓아도 안전한 유일한 높이대</b>이고,
     /// 그래서 지상 구조는 전부 이 높이로 만든다.</para>
     /// </summary>
     /// <summary>
@@ -1229,7 +1256,7 @@ public static class BattleStageLayouts
         /// <summary>
         /// 포탈이 바라보는 방향(도). 포탈 겉모습이 <b>세로로 선 원반</b>이라 이 각이
         /// 어긋나면 모서리만 보여 사라진다. 기본값 315° 는 고정 쿼터뷰 카메라
-        /// (<see cref="WebGLTestPlayerController"/> 의 <c>cameraOffset (9, 12, −9)</c>)를
+        /// (<see cref="WebGLTestPlayerController"/> 의 <c>cameraOffset (8.1, 16.4, −8.1)</c>)을
         /// 정면으로 보는 각이다 — 카메라가 고정이라 그 각도 하나로 정해진다.
         ///
         /// <para><b>상수가 아니라 데이터인 이유</b>: 씬에서 포탈을 돌린 손편집을
@@ -1512,13 +1539,18 @@ public static class BattleStageLayouts
             //
             // 위의 계산은 전부 "밑동이 지면을 벗어나지 않는가"였고, 그 요건은 5~15m 면
             // 충분했다. 그런데 그렇게 정한 지면은 <b>플레이 중 가장자리가 화면 안에 들어온다</b> —
-            // 카메라가 남동 위에서 내려다보므로 플레이어보다 서·북으로 38.2m 앞의 지면까지
-            // 프레임에 있는데(<see cref="CameraGroundReach"/>), 여유가 13~15m 뿐이었다.
+            // 카메라가 남동 위에서 내려다보므로 플레이어보다 서·북 앞의 지면까지 프레임에
+            // 있는데(<see cref="CameraGroundReach"/>), 여유가 13~15m 뿐이었다.
             // 실측: 경계선을 79곳 훑어 62곳에서 지면 밖이 보였고 최악은 화면의 23.65% 였다.
             //
             // 그래서 지금 값은 <b>경계 폴리곤 bbox + 카메라 도달 범위 + 여유</b>다.
-            // x[−18, 16] · z[−36, 33] 에 서·북 38.20 / 동·남 14.05 를 더하고
+            // x[−18, 16] · z[−36, 33] 에 당시 도달 범위(서·북 38.20 / 동·남 14.05)를 더하고
             // <see cref="TerrainReachSlack"/> 만큼 더 둔 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
+            //
+            // <b>카메라를 세운 뒤로는 크게 남는다</b> — 지금 도달 범위는 서·북 16.5 / 동·남
+            // 12.2m 뿐이라 이 지면은 필요한 것보다 훨씬 넓다. 규칙은 여유롭게 통과하지만
+            // 그만큼 <b>화면 밖 클러터 프롭을 깔고 있다</b>. 줄이려면 경계·구역까지 같이
+            // 움직여야 하므로 카메라 작업과 분리해 두었다.
             //
             // <b>넓어진 띠가 화면에 빈 땅으로 남지는 않는다</b> — 카메라가 남동에서 북서를
             // 보므로 성벽의 안쪽 면이 보이고 그 바깥의 지면은 성벽과 능선이 가린다. 플레이어가
@@ -1886,8 +1918,9 @@ public static class BattleStageLayouts
             Title = "성벽 안뜰",
 
             // 경계 폴리곤 bbox x[−32, 32] · z[−38, 36] 에 카메라 도달 범위
-            // (서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
+            // (당시 서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
             // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
+            // 카메라를 세운 뒤 도달 범위가 서·북 16.5 / 동·남 12.2m 로 줄어 크게 남는다.
             //
             // <b>예전(54×54)보다 커진 것은 구역 이격 24m 때문이다.</b> 구역 넷을 한 동선에
             // 꿰면 인접 쌍이 24m 씩 벌어져야 하고(규칙 ①), 꺾이는 자리에서 플레이어가
@@ -1972,7 +2005,7 @@ public static class BattleStageLayouts
             //
             // <b>왜 경계벽(5.85m)이 아니라 담인가.</b> 성벽으로 막으면 시야가 끊겨 안뜰이
             // 세 개의 복도가 되고, 그건 스테이지 3 의 어휘다(요약 참조). 1.2m 는
-            // <c>0.943 × 거리</c> 규칙에서 남동 1.3m 밖이면 절대 못 가리므로, 담 너머 마당도
+            // <c>1.28 × 거리</c> 규칙에서 남동 0.9m 밖이면 절대 못 가리므로, 담 너머 마당도
             // 내성 문(출구)도 <b>시작부터 보인다</b> — 못 갈 뿐 어디로 가야 하는지는 안다.
             Covers = new[]
             {
@@ -2135,8 +2168,9 @@ public static class BattleStageLayouts
             Title = "본성 내부",
 
             // 경계 폴리곤 bbox x[−27, 42] · z[−32, 44] 에 카메라 도달 범위
-            // (서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
+            // (당시 서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
             // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
+            // 카메라를 세운 뒤 도달 범위가 서·북 16.5 / 동·남 12.2m 로 줄어 크게 남는다.
             //
             // <b>ㄷ자 안쪽(x −9~23, z −8~18)까지 지면이 깔린다</b> — 플레이 영역은 아니지만
             // 방 안에서 북을 볼 때 프레임에 들어오는 자리다. 실내라 그쪽은 조명이 닿지
