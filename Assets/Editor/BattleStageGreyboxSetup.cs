@@ -469,6 +469,7 @@ public static class BattleStageGreyboxSetup
 
             BuildGround(stageRoot.transform, layout);
             BuildWalls(stageRoot.transform, layout, materials);
+            BuildWallShell(stageRoot.transform, layout);
             BuildPlatforms(stageRoot.transform, layout, materials);
             BuildCovers(stageRoot.transform, layout, materials);
             BuildRamps(stageRoot.transform, layout, materials);
@@ -605,6 +606,134 @@ public static class BattleStageGreyboxSetup
 
         // 옛 턱(Curb_NN)은 여기서 자동으로 사라진다 — expected 에 없으므로.
         PruneChildren(wallRoot.transform, expected);
+    }
+
+    // ---- 실내 벽 껍질 -------------------------------------------------------
+
+    const string WallShellName = "WallShell";
+    const string UnlitShaderName = "Universal Render Pipeline/Unlit";
+
+    /// <summary>
+    /// 실내 구역의 <b>벽 바깥면과 윗면을 빛이 닿지 않는 검은 판으로 덮는다.</b>
+    ///
+    /// <para><b>왜 조명이 아니라 판인가.</b> 등불은 전부 <c>shadows = None</c> 이라(point
+    /// light 그림자는 하나당 shadow map 6장이라 켤 수 없다) <b>벽을 그대로 통과해</b>
+    /// 바깥면과 윗면을 밝힌다. 실측 2026-08-04: 벽 밖으로 카메라를 내보내면 바깥면이 등불빛을
+    /// 정면으로 받고 있었다. 조명 쪽에서 막아 보려고 벽걸이 횃불을 Spot 으로 돌려 봤지만
+    /// <b>횃불이 붙은 벽면까지 어두워져</b> 실내 조명이 무너졌고, 통로 랜턴·화로처럼 사방을
+    /// 비춰야 하는 광원은 애초에 돌릴 수도 없었다(그 기록은
+    /// <see cref="BattleStageDressing.ConfigureLights"/>). 이 판은 광원이 몇 개든 어떤 종류든
+    /// <b>항상 검고 방 안 조명을 하나도 건드리지 않는다</b> — 그래서 이쪽만 남겼다.</para>
+    ///
+    /// <para><b>Unlit 이라 조명 계산에 들어가지 않는다.</b> 그림자도 만들지 않고 받지도
+    /// 않으며 라이트맵·프로브에도 참여하지 않는다. 콜라이더가 없으므로 이동·NavMesh·
+    /// 레이캐스트도 건드리지 않는다 — 순수하게 보이는 것만 가린다.</para>
+    ///
+    /// <para><b>실외 구역에서는 컨테이너째 지운다.</b> 스테이지를 실내에서 실외로 되돌렸을 때
+    /// 이전 실행이 남긴 껍질이 살아남아 검은 벽으로 남는 것을 막는다(멱등 — 규칙 18 ①).</para>
+    /// </summary>
+    static void BuildWallShell(Transform root, BattleStageLayouts.Layout layout)
+    {
+        if (!layout.Indoor)
+        {
+            DestroyChild(root, WallShellName);
+            return;
+        }
+
+        GameObject shellRoot = EnsureChild(root, WallShellName);
+        ResetLocal(shellRoot.transform);
+
+        Material material = EnsureWallShellMaterial();
+        HashSet<string> expected = new();
+
+        float height = BattleStageLayouts.WallShellHeight;
+        float thickness = BattleStageLayouts.WallShellThickness;
+
+        for (int i = 0; i < layout.Walls.Length; i++)
+        {
+            BattleStageLayouts.Wall wall = layout.Walls[i];
+
+            Vector2 delta = wall.B - wall.A;
+            float length = delta.magnitude;
+            if (length < 0.01f)
+                continue;
+
+            Vector2 direction = delta / length;
+            Vector2 center = (wall.A + wall.B) * 0.5f;
+            Quaternion rotation = Quaternion.LookRotation(
+                new Vector3(direction.x, 0f, direction.y), Vector3.up);
+
+            float span = length + BattleStageLayouts.WallShellCornerOverlap * 2f;
+
+            // ① 바깥면 — 경계선에서 바깥으로 민 자리에 세운다.
+            string faceName = $"Shell_{i:00}_Face";
+            expected.Add(faceName);
+            Vector2 face = center + wall.Outward * BattleStageLayouts.WallShellOutset;
+            GameObject faceBox = EnsureShellBox(shellRoot.transform, faceName, material);
+            faceBox.transform.localPosition = new Vector3(face.x, height * 0.5f, face.y);
+            faceBox.transform.localRotation = rotation;
+            faceBox.transform.localScale = new Vector3(thickness, height, span);
+
+            // ② 윗면 — 경계선을 가운데 두고 벽 두께(실측 약 1.74m)를 덮는다.
+            string capName = $"Shell_{i:00}_Cap";
+            expected.Add(capName);
+            GameObject capBox = EnsureShellBox(shellRoot.transform, capName, material);
+            capBox.transform.localPosition =
+                new Vector3(center.x, height + thickness * 0.5f, center.y);
+            capBox.transform.localRotation = rotation;
+            capBox.transform.localScale = new Vector3(
+                BattleStageLayouts.WallShellCapWidth, thickness, span);
+        }
+
+        PruneChildren(shellRoot.transform, expected);
+    }
+
+    /// <summary>
+    /// 껍질 판 하나. <see cref="EnsureBox"/> 와 달리 <b>콜라이더를 붙이지 않고</b>
+    /// 그림자·라이트맵·프로브에서 전부 뺀다 — 이 판이 하는 일은 가리는 것뿐이다.
+    /// </summary>
+    static GameObject EnsureShellBox(Transform parent, string name, Material material)
+    {
+        GameObject box = EnsureChild(parent, name);
+
+        MeshFilter filter = EnsureComponent<MeshFilter>(box);
+        Mesh cube = GetPrimitiveMesh(PrimitiveType.Cube);
+        if (filter.sharedMesh != cube)
+            filter.sharedMesh = cube;
+
+        MeshRenderer renderer = EnsureComponent<MeshRenderer>(box);
+        if (renderer.sharedMaterial != material)
+            renderer.sharedMaterial = material;
+        renderer.enabled = true;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+
+        GameObjectUtility.SetStaticEditorFlags(box, StaticEditorFlags.BatchingStatic);
+        return box;
+    }
+
+    /// <summary>
+    /// 껍질 머티리얼 — <b>Unlit 검정</b>. 색을 만들 때만 쓰고 다시 대입하지 않는 이유는
+    /// <see cref="EnsureGroundMaterial"/> 과 같다(gamma 왕복이 매 실행 diff 를 만든다).
+    /// </summary>
+    static Material EnsureWallShellMaterial()
+    {
+        string path = $"{MaterialFolder}/M_WallShell.mat";
+        Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (material != null)
+            return material;
+
+        Shader shader = Shader.Find(UnlitShaderName);
+        if (shader == null)
+            throw new InvalidOperationException(UnlitShaderName + " 셰이더를 찾지 못했습니다.");
+
+        EnsureFolder(MaterialFolder);
+        material = new Material(shader);
+        material.SetColor("_BaseColor", Color.black);
+        AssetDatabase.CreateAsset(material, path);
+        return material;
     }
 
     // ---- 단 · 경사로 --------------------------------------------------------
@@ -882,21 +1011,34 @@ public static class BattleStageGreyboxSetup
     /// </summary>
     static void BuildGround(Transform root, BattleStageLayouts.Layout layout)
     {
-        Vector2 size = layout.TerrainSize;
-        Vector2 center = (layout.TerrainMin + layout.TerrainMax) * 0.5f;
-
         GameObject ground = EnsureChild(root, GroundObjectName);
         ground.layer = GroundLayer;
-        ground.transform.localPosition = new Vector3(center.x, 0f, center.y);
         ground.transform.localRotation = Quaternion.identity;
-        ground.transform.localScale = new Vector3(
-            size.x / PlaneMeshSize, 1f, size.y / PlaneMeshSize);
 
-        Mesh plane = GetPrimitiveMesh(PrimitiveType.Plane);
+        Mesh mesh;
+
+        if (layout.Indoor)
+        {
+            // 실내 — <b>경계 폴리곤 모양으로만</b> 깐다. 메시가 이미 구역 로컬 좌표로
+            // 만들어지므로 오브젝트는 원점에 스케일 1 로 둔다.
+            ground.transform.localPosition = Vector3.zero;
+            ground.transform.localScale = Vector3.one;
+            mesh = EnsureIndoorFloorMesh(layout);
+        }
+        else
+        {
+            Vector2 size = layout.TerrainSize;
+            Vector2 center = (layout.TerrainMin + layout.TerrainMax) * 0.5f;
+
+            ground.transform.localPosition = new Vector3(center.x, 0f, center.y);
+            ground.transform.localScale = new Vector3(
+                size.x / PlaneMeshSize, 1f, size.y / PlaneMeshSize);
+            mesh = GetPrimitiveMesh(PrimitiveType.Plane);
+        }
 
         MeshFilter filter = EnsureComponent<MeshFilter>(ground);
-        if (filter.sharedMesh != plane)
-            filter.sharedMesh = plane;
+        if (filter.sharedMesh != mesh)
+            filter.sharedMesh = mesh;
 
         Material material = EnsureGroundMaterial(layout);
         MeshRenderer renderer = EnsureComponent<MeshRenderer>(ground);
@@ -905,16 +1047,275 @@ public static class BattleStageGreyboxSetup
         renderer.enabled = true;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
 
-        // 콜라이더도 같은 Plane 메시다. Plane 은 두께가 없어 아래에서는 통과하지만, 지면
-        // 아래로 갈 일이 없고 SampleSceneChanpago 도 같은 구성이라 차이를 만들지 않는다.
+        // 콜라이더도 같은 메시다. 두께가 없어 아래에서는 통과하지만, 지면 아래로 갈 일이
+        // 없고 SampleSceneChanpago 도 같은 구성이라 차이를 만들지 않는다.
         MeshCollider collider = EnsureComponent<MeshCollider>(ground);
-        if (collider.sharedMesh != plane)
-            collider.sharedMesh = plane;
+        if (collider.sharedMesh != mesh)
+            collider.sharedMesh = mesh;
         collider.convex = false;
+
+        // <b>실내 바닥은 라이트맵에 넣지 않는다 — 넣으면 엉뚱한 조각을 샘플링한다.</b>
+        //
+        // <see cref="EnsureIndoorFloorMesh"/> 가 굽는 메시에는 <b>uv2(라이트맵 UV)가 없다.</b>
+        // 그러면 Unity 는 uv1 을 대신 쓰는데, 그 uv 는 판석 타일링용이라 −1.75~2.69 처럼
+        // 0~1 을 한참 벗어난다(실측). 결과는 라이트맵 아틀라스의 <b>남의 자리</b>를 읽는
+        // 것이고, 화면에는 <b>바닥에 뜬금없이 밝은 사각형 조각</b>으로 나타난다
+        // (2026-08-04 실제 화면에서 관측). 사각 <c>Plane</c> 은 uv 가 0~1 이라 이 문제가
+        // 없어서 실외 두 구역은 그대로 둔다.
+        //
+        // <b>빼도 잃는 것이 없다.</b> 실내는 태양이 layer 로 빠져 있고 등불도 Realtime 이라
+        // (<see cref="BattleStageDressing"/> 의 <c>LanternBakeType</c>) 라이트맵에 담길 빛이
+        // 애초에 없다. 실측으로도 등불 웅덩이·판석 질감이 그대로였다. 나중에 이 구역을
+        // Baked 로 돌린다면 그때는 uv2 를 함께 구워야 한다.
+        //
+        // <b>여기서 대입하는 값은 오래가지 못한다.</b> 씬을 다시 열거나 play mode 에 들어가면
+        // <c>LightingData</c> 에셋이 오브젝트별 인덱스를 <b>다시 덮어쓴다</b>(실측). 그것까지
+        // 없애려면 라이트맵을 다시 구워야 하는데, 이 씬은 지금 설정으로 굽으면 아틀라스가
+        // <b>166장·1.7GB</b> 로 불어난다(실측 2026-08-04 — WebGL 예산 55MB 를 통째로 넘긴다).
+        // 그래서 굽지 않고, 런타임에는 <see cref="BattleStageIndoorFloorLightmap"/> 이 매번
+        // 다시 끊는다. 여기 대입은 <b>편집 중 화면</b>을 위한 것이다.
+        if (layout.Indoor)
+        {
+            renderer.lightmapIndex = -1;
+            renderer.lightmapScaleOffset = new Vector4(1f, 1f, 0f, 0f);
+            EnsureComponent<BattleStageIndoorFloorLightmap>(ground);
+        }
+        else
+        {
+            BattleStageIndoorFloorLightmap stale =
+                ground.GetComponent<BattleStageIndoorFloorLightmap>();
+            if (stale != null)
+                UnityEngine.Object.DestroyImmediate(stale);
+        }
 
         GameObjectUtility.SetStaticEditorFlags(
             ground,
-            StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic);
+            layout.Indoor
+                ? StaticEditorFlags.BatchingStatic
+                : StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic);
+    }
+
+    /// <summary>
+    /// 지면 텍스처 한 장이 덮는 실제 거리(m). 타일링과 실내 UV 굽기가 <b>같은 값</b>을 써야
+    /// 두 경로의 바닥이 같은 크기의 판석으로 보인다.
+    /// </summary>
+    static float GroundCoverMeters(BattleStageLayouts.Layout layout)
+    {
+        GroundSurface surface = GroundSurfaceFor(layout.BaseLayer);
+        return surface.Bake.HasValue
+            ? surface.Bake.Value.BigCoverMeters
+            : surface.Flagstone.HasValue
+                ? surface.Flagstone.Value.CoverMeters
+                : surface.BaseTileSize;
+    }
+
+    /// <summary>
+    /// 실내 바닥 메시. <b>경계 폴리곤 안쪽(+ 벽 밑동 몫)만</b> 덮는 평면 메시를 만들어
+    /// 에셋으로 굽는다.
+    ///
+    /// <para><b>왜 사각 평면이면 안 되는가.</b> 이 씬의 등불은 전부 <c>shadows = None</c>
+    /// 이라 벽을 통과한다(<see cref="BattleStageLayouts.Layout.Indoor"/>). 벽 밖에 바닥이
+    /// 한 뼘이라도 있으면 그 빛을 받아 <b>벽 너머로 바닥이 이어져 보이고</b>, 그러면
+    /// "실내"가 아니라 "개활지에 벽을 세운 것"으로 읽힌다. 빛을 막을 수 없으니 빛이 닿을
+    /// 바닥을 없앤다.</para>
+    ///
+    /// <para><b>삼각분할을 하지 않는다.</b> 경계 폴리곤은 변이 전부 축과 나란하므로
+    /// (<c>BuildStage3</c> 의 ring), 꼭짓점 좌표로 격자를 만들어 <b>칸을 채우고 가로로
+    /// 합치면</b> 사각형 목록이 그대로 나온다. 일반 폴리곤 삼각분할보다 짧고, 무엇보다
+    /// <b>칸이 겹치지 않아</b> 같은 평면이 두 번 그려지는 z-fighting 이 생길 수 없다.</para>
+    ///
+    /// <para><b>격자 좌표에 ±<see cref="BattleStageLayouts.IndoorFloorOutset"/> 을 함께
+    /// 넣는 것이 요점이다.</b> 그래야 칸 경계가 정확히 "벽 밑동까지"에 놓여, 폴리곤 밖으로
+    /// 내미는 양이 칸 크기에 좌우되지 않는다.</para>
+    ///
+    /// <para>UV 는 <b>구역 로컬 좌표를 그대로</b> 텍스처 커버 크기로 나눈 값이다. 그래서
+    /// 조각이 몇 개로 갈리든 판석 줄눈이 이어지고, 머티리얼 tiling 은 (1,1) 로 둔다.</para>
+    /// </summary>
+    static Mesh EnsureIndoorFloorMesh(BattleStageLayouts.Layout layout)
+    {
+        List<Rect> tiles = BuildIndoorFloorTiles(layout);
+        if (tiles.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"Stage {layout.Index}: 실내 바닥으로 덮을 칸이 하나도 없습니다. " +
+                "경계 폴리곤(Walls)이 닫혀 있는지 확인하세요.");
+        }
+
+        float cover = GroundCoverMeters(layout);
+
+        Vector3[] vertices = new Vector3[tiles.Count * 4];
+        Vector3[] normals = new Vector3[tiles.Count * 4];
+        Vector2[] uv = new Vector2[tiles.Count * 4];
+        int[] triangles = new int[tiles.Count * 6];
+
+        for (int i = 0; i < tiles.Count; i++)
+        {
+            Rect tile = tiles[i];
+            int v = i * 4;
+
+            // 반시계(위에서 볼 때)로 네 귀퉁이 — 노멀이 +Y 를 향한다.
+            vertices[v + 0] = new Vector3(tile.xMin, 0f, tile.yMin);
+            vertices[v + 1] = new Vector3(tile.xMin, 0f, tile.yMax);
+            vertices[v + 2] = new Vector3(tile.xMax, 0f, tile.yMax);
+            vertices[v + 3] = new Vector3(tile.xMax, 0f, tile.yMin);
+
+            for (int k = 0; k < 4; k++)
+            {
+                normals[v + k] = Vector3.up;
+                uv[v + k] = new Vector2(vertices[v + k].x, vertices[v + k].z) / cover;
+            }
+
+            int t = i * 6;
+            triangles[t + 0] = v + 0;
+            triangles[t + 1] = v + 1;
+            triangles[t + 2] = v + 2;
+            triangles[t + 3] = v + 0;
+            triangles[t + 4] = v + 2;
+            triangles[t + 5] = v + 3;
+        }
+
+        string path = $"{SceneDataFolder}/Floor_Stage{layout.Index:00}.asset";
+        Mesh mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        bool created = mesh == null;
+        if (created)
+        {
+            EnsureFolder(SceneDataFolder);
+            mesh = new Mesh();
+            AssetDatabase.CreateAsset(mesh, path);
+        }
+
+        // 같은 데이터면 같은 바이트가 나오도록 매번 통째로 다시 쓴다(규칙 18 ①).
+        mesh.Clear();
+        mesh.name = $"Floor_Stage{layout.Index:00}";
+        mesh.vertices = vertices;
+        mesh.normals = normals;
+        mesh.uv = uv;
+        mesh.triangles = triangles;
+        mesh.RecalculateBounds();
+        EditorUtility.SetDirty(mesh);
+
+        return mesh;
+    }
+
+    /// <summary>
+    /// 실내 바닥이 덮을 칸(구역 로컬 좌표계의 축 정렬 사각형) 목록.
+    /// <see cref="EnsureIndoorFloorMesh"/> 의 요약에 방법을 적어 두었다.
+    /// </summary>
+    static List<Rect> BuildIndoorFloorTiles(BattleStageLayouts.Layout layout)
+    {
+        float outset = BattleStageLayouts.IndoorFloorOutset;
+
+        float[] xs = GridCoordinates(layout, outset, horizontal: true);
+        float[] zs = GridCoordinates(layout, outset, horizontal: false);
+
+        int cols = xs.Length - 1;
+        int rows = zs.Length - 1;
+        bool[,] filled = new bool[cols, rows];
+
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                Vector2 center = new(
+                    (xs[c] + xs[c + 1]) * 0.5f,
+                    (zs[r] + zs[r + 1]) * 0.5f);
+
+                filled[c, r] =
+                    InsideBoundary(layout, center) ||
+                    DistanceToBoundary(layout, center) <= outset;
+            }
+        }
+
+        // 한 행에서 이어진 칸을 하나로 합친다. 세로까지 합치지 않는 것은 조각 수가 이미
+        // 충분히 적고(스테이지 3 기준 수십 개), 합치는 코드가 길어지는 값이 없어서다.
+        List<Rect> tiles = new();
+        for (int r = 0; r < rows; r++)
+        {
+            int c = 0;
+            while (c < cols)
+            {
+                if (!filled[c, r])
+                {
+                    c++;
+                    continue;
+                }
+
+                int end = c;
+                while (end + 1 < cols && filled[end + 1, r])
+                    end++;
+
+                tiles.Add(Rect.MinMaxRect(xs[c], zs[r], xs[end + 1], zs[r + 1]));
+                c = end + 1;
+            }
+        }
+
+        return tiles;
+    }
+
+    /// <summary>
+    /// 격자선 좌표. 폴리곤 꼭짓점과 <b>그 ±<paramref name="outset"/></b> 을 모두 넣어
+    /// 정렬·중복 제거한다.
+    /// </summary>
+    static float[] GridCoordinates(
+        BattleStageLayouts.Layout layout, float outset, bool horizontal)
+    {
+        SortedSet<float> values = new();
+        foreach (BattleStageLayouts.Wall wall in layout.Walls)
+        {
+            foreach (Vector2 end in new[] { wall.A, wall.B })
+            {
+                float value = horizontal ? end.x : end.y;
+                foreach (float offset in new[] { -outset, 0f, outset })
+                {
+                    // 끝자리 흔들림으로 같은 선이 둘로 갈리지 않게 mm 단위로 맞춘다.
+                    values.Add(Mathf.Round((value + offset) * 1000f) / 1000f);
+                }
+            }
+        }
+
+        float[] sorted = new float[values.Count];
+        values.CopyTo(sorted);
+        return sorted;
+    }
+
+    /// <summary>경계 폴리곤 안인가(ray casting).</summary>
+    static bool InsideBoundary(BattleStageLayouts.Layout layout, Vector2 point)
+    {
+        BattleStageLayouts.Wall[] walls = layout.Walls;
+        bool inside = false;
+
+        for (int i = 0, j = walls.Length - 1; i < walls.Length; j = i++)
+        {
+            Vector2 a = walls[i].A;
+            Vector2 b = walls[j].A;
+
+            if ((a.y > point.y) != (b.y > point.y) &&
+                point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x)
+            {
+                inside = !inside;
+            }
+        }
+
+        return inside;
+    }
+
+    /// <summary>경계 폴리곤의 변까지 가장 가까운 거리.</summary>
+    static float DistanceToBoundary(BattleStageLayouts.Layout layout, Vector2 point)
+    {
+        float best = float.MaxValue;
+
+        foreach (BattleStageLayouts.Wall wall in layout.Walls)
+        {
+            Vector2 delta = wall.B - wall.A;
+            float lengthSquared = delta.sqrMagnitude;
+            float t = lengthSquared < 1e-6f
+                ? 0f
+                : Mathf.Clamp01(Vector2.Dot(point - wall.A, delta) / lengthSquared);
+
+            best = Mathf.Min(best, Vector2.Distance(point, wall.A + delta * t));
+        }
+
+        return best;
     }
 
     /// <summary>
@@ -994,12 +1395,14 @@ public static class BattleStageGreyboxSetup
         }
 
         // detiled·판석은 큰 텍스처라 그 커버 크기로 몇 번만 깐다. 그 외는 소스 타일 크기대로.
-        float cover = surface.Bake.HasValue
-            ? surface.Bake.Value.BigCoverMeters
-            : surface.Flagstone.HasValue
-                ? surface.Flagstone.Value.CoverMeters
-                : surface.BaseTileSize;
-        Vector2 tiling = layout.TerrainSize / cover;
+        //
+        // <b>실내는 tiling 을 쓰지 않는다.</b> built-in Plane 은 UV 가 0~1 이라 오브젝트
+        // 크기를 tiling 으로 되갚아야 하지만, 실내 바닥은 폴리곤 모양 메시라
+        // <see cref="EnsureIndoorFloorMesh"/> 가 <b>UV 를 월드 좌표로 직접 굽는다.</b>
+        // 여기서 또 곱하면 두 번 적용된다.
+        Vector2 tiling = layout.Indoor
+            ? Vector2.one
+            : layout.TerrainSize / GroundCoverMeters(layout);
 
         material.SetTexture("_BaseMap", albedo);
         material.SetTextureScale("_BaseMap", tiling);
