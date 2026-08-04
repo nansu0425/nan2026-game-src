@@ -61,9 +61,28 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     [Header("Quarter View Camera")]
     [SerializeField] Transform followCamera;
-    [SerializeField] Vector3 cameraOffset = new(9f, 12f, -9f);
-    [SerializeField] float cameraFieldOfView = 45f;
+    [SerializeField] Vector3 cameraOffset = new(8.1f, 16.4f, -8.1f);
+    [SerializeField] float cameraFieldOfView = 30f;
     [SerializeField] float cameraSmoothTime = 0.12f;
+
+    /// <summary>
+    /// 플레이어가 화면 정중앙에서 <b>위로</b> 얼마나 올라가 있는가. 화면 높이 대비 비율이다
+    /// (0.1 = 화면 높이의 10% 만큼 위, 0 = 정중앙, 음수면 아래).
+    ///
+    /// <para>0 이면 카메라가 겨누는 점이 <c>루트 + 0.8m</c> = <b>머리 높이</b>라, 머리가
+    /// 정중앙에 오고 몸이 그 아래로 늘어져 캐릭터 전체는 중앙보다 아래로 보인다. 캐릭터가
+    /// 화면에서 차지하는 높이가 대략 0.10 이므로, 이 값을 그만큼 주면 <b>발끝이 정중앙</b>에
+    /// 오고 몸 전체가 중앙 위에 선다.</para>
+    ///
+    /// <para><b>각도·거리를 건드리지 않는다</b> — 카메라를 자기 up 축으로만 밀어 프레임을
+    /// 다시 잡는 것이라 pitch·yaw·플레이어까지의 거리가 그대로다. 비율이라서 FOV 나 거리를
+    /// 나중에 바꿔도 프레이밍은 유지된다.</para>
+    ///
+    /// <para><b>앞이 그만큼 덜 보인다</b> — 화면 아래쪽은 카메라 쪽(남동)이므로, 플레이어를
+    /// 올리면 북서쪽 지면이 프레임에서 밀려난다. <c>BattleStageLayouts.CameraGroundReach</c>
+    /// 가 이 값을 반영해야 한다.</para>
+    /// </summary>
+    [SerializeField, Range(-0.3f, 0.3f)] float cameraFramingOffset = 0.1f;
 
     [Header("Animation")]
     [SerializeField] Animator animator;
@@ -1591,8 +1610,22 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             followCamera.position =
                 smoothedCameraFocusPoint +
                 cameraOffset +
+                GetCameraFramingShift() +
                 EvaluateCameraShakeOffset();
             followCamera.rotation = GetFixedCameraRotation();
+
+#if UNITY_EDITOR
+            // 에디터에서만 시야각을 매 프레임 다시 댄다. 빌드에서는 SnapCamera 가 한 번
+            // 넣는 것으로 충분하지만, 쿼터뷰 각도를 정하는 동안에는 play mode 에서
+            // cameraOffset 을 끌면 위치·각도는 바로 따라오는데 FOV 만 안 따라와서
+            // 원근의 세기를 눈으로 비교할 수가 없다. 그 한 가지를 없애는 것이다.
+            Camera editorCamera = followCamera.GetComponent<Camera>();
+            if (editorCamera != null &&
+                !Mathf.Approximately(editorCamera.fieldOfView, cameraFieldOfView))
+            {
+                editorCamera.fieldOfView = cameraFieldOfView;
+            }
+#endif
         }
 
     }
@@ -2064,8 +2097,30 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         smoothedCameraFocusPoint = focusPoint;
         cameraVelocity = Vector3.zero;
         followCamera.position =
-            smoothedCameraFocusPoint + cameraOffset;
+            smoothedCameraFocusPoint + cameraOffset + GetCameraFramingShift();
         followCamera.rotation = GetFixedCameraRotation();
+    }
+
+    /// <summary>
+    /// <see cref="cameraFramingOffset"/> 때문에 카메라를 <b>자기 up 축으로</b> 미는 양.
+    ///
+    /// <para>up 축은 시선에 수직이므로 이 이동은 플레이어까지의 <b>깊이를 바꾸지 않는다</b> —
+    /// 각도도 거리도 그대로고 프레임만 미끄러진다. 플레이어를 화면에서 위로 올리려면
+    /// 겨누는 점이 플레이어보다 아래여야 하므로 부호가 음수다.</para>
+    /// </summary>
+    Vector3 GetCameraFramingShift()
+    {
+        if (Mathf.Approximately(cameraFramingOffset, 0f))
+            return Vector3.zero;
+
+        // 초점 깊이에서 화면 세로 절반이 덮는 길이. 카메라가 offset 만큼 떨어져 있고
+        // 그 거리가 곧 깊이다.
+        float halfHeight =
+            cameraOffset.magnitude *
+            Mathf.Tan(cameraFieldOfView * 0.5f * Mathf.Deg2Rad);
+
+        return GetFixedCameraRotation() * Vector3.up *
+            (-2f * cameraFramingOffset * halfHeight);
     }
 
     Quaternion GetFixedCameraRotation()
