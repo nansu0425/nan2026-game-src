@@ -15,10 +15,13 @@ using UnityEngine;
 /// inflate 로 푸는 값이다.
 ///
 /// 압축이 없으면 Content-Encoding 헤더가 애초에 필요 없으므로, 헤더를 못 붙이는 제약은
-/// 그대로 두고 병목만 사라진다. <b>대가는 다운로드가 179.0 MB → 241.3 MB (+34.9%) 로 느는
-/// 것이다</b> — Disabled 는 `.data` 뿐 아니라 `.wasm` 에도 걸려 12.6 MB 가 50.5 MB 가 된다.
-/// 회선이 약 33 Mbps 보다 빠르면 이득이고, 그보다 느리면 손해다(다운로드 증가분 62.4 MB 가
-/// 절감한 CPU 14.9초를 잡아먹는 지점). 국내 median 은 225 Mbps 다.
+/// 그대로 두고 병목만 사라진다.
+///
+/// <para><b>다운로드는 늘지 않는다 (배포 후 실측).</b> 산출물이 241.3 MB 로 커지는 건 맞지만
+/// <b>디스크 크기일 뿐이다</b> — GitHub Pages 가 `.data`(application/octet-stream)와
+/// `.wasm`(application/wasm)에 <b>on-the-fly gzip 을 붙여</b> 준다. 실제 wire 는 182.8 MB 로
+/// 종전 179.0 MB 대비 +2.1% 이고, 그 차이의 상당 부분은 그 사이 늘어난 콘텐츠다. 헤더가
+/// 붙으므로 브라우저가 <b>네이티브로</b> 푼다 — 우리가 JS 로 풀던 그 일이다.</para>
 ///
 /// CI(GitHub Actions)는 game-ci/unity-builder 의 기본 빌드를 쓰며, 압축 설정은
 /// ProjectSettings 에 커밋된 값을 사용한다. 이 스크립트는 로컬 빌드·검증 및 개발 편의용이다.

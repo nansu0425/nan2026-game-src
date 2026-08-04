@@ -67,8 +67,20 @@ WebGL 압축은 **끕니다** (`Disabled` + Decompression Fallback off).
 
   세 경우 모두 텍스처 업로드 콜 수가 4,614 로 같아 **같은 콘텐츠**입니다.
 - **압축이 없으면 `Content-Encoding` 헤더가 애초에 필요 없습니다.** 헤더를 못 붙이는 제약을 우회하는 것이 아니라 전제를 없애는 쪽이라, Pages·itch 모두에서 그대로 로드됩니다.
-- **대가는 다운로드 크기입니다**: 179.0 MB → **241.3 MB (+62.4 MB)**. `Disabled` 는 `.data` 뿐 아니라 `.wasm` 에도 걸려 12.6 MB 가 50.5 MB 가 됩니다. 절감한 CPU 14.9초를 늘어난 다운로드가 잡아먹는 지점이 **약 33 Mbps** 이므로, 그보다 빠른 회선에서는 이득이고 느린 회선에서는 손해입니다(국내 median 225 Mbps — [PAGES_SIZE_BUDGET.md](PAGES_SIZE_BUDGET.md) §4-2).
-- **미확인**: GitHub Pages 가 비압축 `.data`·`.wasm` 에 on-the-fly gzip 을 붙이는지. `loader.js`·`.css`·`.ico` 에는 붙는 것을 확인했고 `.unityweb`(`application/vnd.unity`)에는 안 붙습니다. 붙는다면 위 다운로드 증가분이 사라집니다. 배포 후 응답 헤더로 확인하세요.
+- **다운로드는 늘지 않습니다 (배포 후 실측 — 확인).** 산출물이 179.0 MB → 241.3 MB 로 커지는 것은 **디스크 크기일 뿐**입니다. GitHub Pages 가 비압축 파일에 **on-the-fly gzip 을 붙여** 줍니다.
+
+  | 파일 | Content-Type | Content-Encoding | wire |
+  | --- | --- | --- | --- |
+  | `WebGL.data` | `application/octet-stream` | **gzip** | 169.42 MB |
+  | `WebGL.wasm` | `application/wasm` | **gzip** | 13.24 MB |
+  | `WebGL.framework.js` | `application/javascript` | gzip | 0.09 MB |
+  | `WebGL.loader.js` | `application/javascript` | gzip | 0.01 MB |
+  | | | **합계** | **182.76 MB** |
+
+  종전(`.unityweb` 사전 압축) 178.97 MB 대비 **+2.1%** 이고, 그 차이의 상당 부분은 그 사이 늘어난 콘텐츠입니다. **헤더가 붙으므로 브라우저가 네이티브로 풉니다** — 우리가 JS 로 풀던 바로 그 일입니다.
+
+  > 종전에 `.unityweb` 이 압축되지 않던 이유는 그 확장자가 `application/vnd.unity` 로 잡혀 Pages 의 압축 대상 밖이었기 때문입니다. 압축을 끄면서 확장자가 `.data`/`.wasm` 으로 바뀌어 대상에 들어왔습니다.
+- **Pages 실측 (2026-08-04, 57 MB/s 회선)**: cold READY **7.2초** (다운로드 3.5초 + 나머지 3.7초). 다운로드 뒤 구간은 2.6~3.7초로 로컬 측정치와 일치합니다.
 - 로컬 빌드는 `WebGLBuilder.cs` 가 이 값을 강제하고, CI 빌드는 커밋된 `ProjectSettings/ProjectSettings.asset` 값을 사용합니다. **두 곳이 같아야 합니다.**
 
 ---
