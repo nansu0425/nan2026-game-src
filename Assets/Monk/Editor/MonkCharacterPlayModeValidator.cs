@@ -53,6 +53,8 @@ public static class MonkCharacterPlayModeValidator
     static int rushStartedCountBeforeRightClick;
     static int hologramSpawnCountBeforeRightClick;
     static int slashParticlesBeforeLightningLeftClick;
+    static int slashTopEdgeParticlesBeforeLightningLeftClick;
+    static int secondSlashTopEdgeParticlesBeforeLightningLeftClick;
     static float iceTargetInitialHealth;
     static EnemyController rushTarget;
     static bool subscribed;
@@ -284,15 +286,20 @@ public static class MonkCharacterPlayModeValidator
             lightningAura.MaximumSlashParticles !=
                 MonkRuntimeSetup.LightningSlashMaximumParticles ||
             !Mathf.Approximately(
-                lightningAura.SlashTopBandStart,
-                MonkRuntimeSetup.LightningSlashTopBandStart) ||
+                lightningAura.SlashUpperBandMinimumInset,
+                MonkRuntimeSetup.LightningSlashUpperBandMinimumInset) ||
             !Mathf.Approximately(
-                lightningAura.SlashTopBandEnd,
-                MonkRuntimeSetup.LightningSlashTopBandEnd) ||
+                lightningAura.SlashUpperBandMaximumInset,
+                MonkRuntimeSetup.LightningSlashUpperBandMaximumInset) ||
+            !Mathf.Approximately(
+                lightningAura.SlashUpperBandBiasPower,
+                MonkRuntimeSetup.LightningSlashUpperBandBiasPower) ||
             !lightningAura.HasSlashLightningEmitter ||
             lightningAura.LiveSlashParticleCount != 0 ||
             lightningAura.SlashParticleEmissionCount != 0 ||
             lightningAura.SlashTrajectoryAlignedEmissionCount != 0 ||
+            lightningAura.SlashRibbonTopEdgeEmissionCount != 0 ||
+            lightningAura.SecondSlashRibbonTopEdgeEmissionCount != 0 ||
             iceAura == null ||
             !iceAura.IsRuntimeReady ||
             iceAura.IsAuraActive ||
@@ -679,6 +686,10 @@ public static class MonkCharacterPlayModeValidator
 
         slashParticlesBeforeLightningLeftClick =
             lightningAura.SlashParticleEmissionCount;
+        slashTopEdgeParticlesBeforeLightningLeftClick =
+            lightningAura.SlashRibbonTopEdgeEmissionCount;
+        secondSlashTopEdgeParticlesBeforeLightningLeftClick =
+            lightningAura.SecondSlashRibbonTopEdgeEmissionCount;
         controller.SetEditorAimDirectionOverride(Vector3.forward);
         controller.RequestEditorAttack(0);
         SetStage(Stage.WaitingForLightningLeftClickStart);
@@ -712,6 +723,8 @@ public static class MonkCharacterPlayModeValidator
                 slashParticlesBeforeLightningLeftClick ||
             lightningAura.SlashTrajectoryAlignedEmissionCount <=
                 slashParticlesBeforeLightningLeftClick ||
+            lightningAura.SlashRibbonTopEdgeEmissionCount <=
+                slashTopEdgeParticlesBeforeLightningLeftClick ||
             lightningAura.LastSlashTrajectoryDirection.sqrMagnitude < 0.99f ||
             lightningAura.LiveSlashParticleCount <= 0 ||
             slashVfx == null ||
@@ -720,7 +733,7 @@ public static class MonkCharacterPlayModeValidator
         {
             throw new System.InvalidOperationException(
                 "Monk Lightning LMB did not emit trajectory-aligned cyan " +
-                "lightning from its slash ribbon. " +
+                "lightning from the ribbon top edge. " +
                 $"element={elementSelection?.CurrentElement}, " +
                 $"slash={slashVfx?.IsSlashTrailEmitting}, " +
                 $"emitted/live={lightningAura?.SlashParticleEmissionCount}/" +
@@ -753,10 +766,15 @@ public static class MonkCharacterPlayModeValidator
             rushAfterimageVfx == null ||
             lightningAura == null ||
             lightningAura.SlashParticleEmissionCount <=
-                slashParticlesBeforeLightningLeftClick)
+                slashParticlesBeforeLightningLeftClick ||
+            lightningAura.SlashRibbonTopEdgeEmissionCount <=
+                slashTopEdgeParticlesBeforeLightningLeftClick ||
+            lightningAura.SecondSlashRibbonTopEdgeEmissionCount <=
+                secondSlashTopEdgeParticlesBeforeLightningLeftClick)
         {
             throw new System.InvalidOperationException(
-                "Monk Lightning LMB did not complete with slash lightning.");
+                "Monk Lightning LMB did not complete with top-edge " +
+                "lightning on both slash windows.");
         }
 
         controller.SetEditorAimDirectionOverride(Vector3.forward);

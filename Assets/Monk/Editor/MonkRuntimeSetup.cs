@@ -56,9 +56,9 @@ public static class MonkRuntimeSetup
     public const float LightningSlashMaximumLifetime = 0.16f;
     public const float LightningSlashMinimumSize = 0.2f;
     public const float LightningSlashMaximumSize = 0.34f;
-    public const float LightningSlashPositionJitter = 0.045f;
-    public const float LightningSlashTopBandStart = 0.82f;
-    public const float LightningSlashTopBandEnd = 1f;
+    public const float LightningSlashUpperBandMinimumInset = 0.16f;
+    public const float LightningSlashUpperBandMaximumInset = 0.52f;
+    public const float LightningSlashUpperBandBiasPower = 2f;
     public const float IceSpikeMaximumRange = 5f;
     public const float IceSpikeMinimumRange = 4.5f;
     public const float IceSpikeTravelDuration = 0.3f;
@@ -357,9 +357,9 @@ public static class MonkRuntimeSetup
                 LightningSlashMaximumLifetime,
                 LightningSlashMinimumSize,
                 LightningSlashMaximumSize,
-                LightningSlashPositionJitter,
-                LightningSlashTopBandStart,
-                LightningSlashTopBandEnd);
+                LightningSlashUpperBandMinimumInset,
+                LightningSlashUpperBandMaximumInset,
+                LightningSlashUpperBandBiasPower);
             EditorUtility.SetDirty(lightningAura);
 
             MonkElementIceAuraVfx iceAura =
@@ -632,11 +632,14 @@ public static class MonkRuntimeSetup
             lightningAura.MaximumSlashParticles !=
                 LightningSlashMaximumParticles ||
             !Mathf.Approximately(
-                lightningAura.SlashTopBandStart,
-                LightningSlashTopBandStart) ||
+                lightningAura.SlashUpperBandMinimumInset,
+                LightningSlashUpperBandMinimumInset) ||
             !Mathf.Approximately(
-                lightningAura.SlashTopBandEnd,
-                LightningSlashTopBandEnd) ||
+                lightningAura.SlashUpperBandMaximumInset,
+                LightningSlashUpperBandMaximumInset) ||
+            !Mathf.Approximately(
+                lightningAura.SlashUpperBandBiasPower,
+                LightningSlashUpperBandBiasPower) ||
             !Mathf.Approximately(
                 lightningAura.AuraIntensity,
                 LightningAuraIntensity) ||

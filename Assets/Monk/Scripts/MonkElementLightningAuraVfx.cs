@@ -47,9 +47,11 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
     [SerializeField, Min(0.01f)] float maximumSlashLifetime = 0.16f;
     [SerializeField, Min(0.01f)] float minimumSlashSize = 0.2f;
     [SerializeField, Min(0.01f)] float maximumSlashSize = 0.34f;
-    [SerializeField, Min(0f)] float slashPositionJitter = 0.045f;
-    [SerializeField, Range(0f, 1f)] float slashTopBandStart = 0.82f;
-    [SerializeField, Range(0f, 1f)] float slashTopBandEnd = 1f;
+    [SerializeField, Range(0f, 0.75f)]
+    float slashUpperBandMinimumInset = 0.16f;
+    [SerializeField, Range(0f, 0.75f)]
+    float slashUpperBandMaximumInset = 0.52f;
+    [SerializeField, Range(1f, 4f)] float slashUpperBandBiasPower = 2f;
 
     const string EffectObjectName = "VFX_MonkCyanLightningAura";
     const string SlashEffectObjectName = "VFX_MonkCyanLightningSlash";
@@ -88,7 +90,6 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
 
     MonkElementSelection elementSelection;
     DarkKnightDarkSlashVfx slashVfx;
-    MonkStaffCombat staffCombat;
     Animator characterAnimator;
     Camera targetCamera;
     GameObject slashEffectObject;
@@ -101,9 +102,6 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
     bool auraActive;
     bool subscribed;
     int lastObservedSlashSampleSerial = -1;
-    bool hasPreviousSlashVisualSegment;
-    Vector3 previousSlashVisualBase;
-    Vector3 previousSlashVisualTip;
 
     public Texture2D LightningAtlas => lightningAtlas;
     public Color Tint => tint;
@@ -115,8 +113,9 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
     public float SlashLightningIntensity => slashLightningIntensity;
     public int SlashParticlesPerSample => slashParticlesPerSample;
     public int MaximumSlashParticles => maximumSlashParticles;
-    public float SlashTopBandStart => slashTopBandStart;
-    public float SlashTopBandEnd => slashTopBandEnd;
+    public float SlashUpperBandMinimumInset => slashUpperBandMinimumInset;
+    public float SlashUpperBandMaximumInset => slashUpperBandMaximumInset;
+    public float SlashUpperBandBiasPower => slashUpperBandBiasPower;
     public bool HasSlashLightningEmitter => slashEmitter != null;
     public int LiveSlashParticleCount =>
         slashEmitter != null && slashEmitter.ParticleSystem != null
@@ -124,6 +123,8 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
             : 0;
     public int SlashParticleEmissionCount { get; private set; }
     public int SlashTrajectoryAlignedEmissionCount { get; private set; }
+    public int SlashRibbonTopEdgeEmissionCount { get; private set; }
+    public int SecondSlashRibbonTopEdgeEmissionCount { get; private set; }
     public Vector3 LastSlashTrajectoryDirection { get; private set; }
     public float LastSlashParticleRotationDegrees { get; private set; }
     public bool IsAuraActive => auraActive;
@@ -137,7 +138,6 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
     public bool IsRuntimeReady =>
         elementSelection != null &&
         slashVfx != null &&
-        staffCombat != null &&
         characterAnimator != null &&
         lightningAtlas != null &&
         boneEmitters.Count > 0 &&
@@ -182,9 +182,9 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
         float lifetimeMaximum,
         float sizeMinimum,
         float sizeMaximum,
-        float positionJitter,
-        float topBandStart,
-        float topBandEnd)
+        float upperBandMinimumInset,
+        float upperBandMaximumInset,
+        float upperBandBiasPower)
     {
         slashLightningIntensity = Mathf.Max(0f, intensity);
         slashParticlesPerSample = Mathf.Clamp(particlesPerSample, 1, 4);
@@ -195,12 +195,18 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
             lifetimeMaximum);
         minimumSlashSize = Mathf.Max(0.01f, sizeMinimum);
         maximumSlashSize = Mathf.Max(minimumSlashSize, sizeMaximum);
-        slashPositionJitter = Mathf.Max(0f, positionJitter);
-        slashTopBandStart = Mathf.Clamp01(topBandStart);
-        slashTopBandEnd = Mathf.Clamp(
-            topBandEnd,
-            slashTopBandStart,
-            1f);
+        slashUpperBandMinimumInset = Mathf.Clamp(
+            upperBandMinimumInset,
+            0f,
+            0.75f);
+        slashUpperBandMaximumInset = Mathf.Clamp(
+            upperBandMaximumInset,
+            slashUpperBandMinimumInset,
+            0.75f);
+        slashUpperBandBiasPower = Mathf.Clamp(
+            upperBandBiasPower,
+            1f,
+            4f);
 
         if (Application.isPlaying)
             CreateSlashEmitter();
@@ -286,12 +292,18 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
             maximumSlashLifetime);
         minimumSlashSize = Mathf.Max(0.01f, minimumSlashSize);
         maximumSlashSize = Mathf.Max(minimumSlashSize, maximumSlashSize);
-        slashPositionJitter = Mathf.Max(0f, slashPositionJitter);
-        slashTopBandStart = Mathf.Clamp01(slashTopBandStart);
-        slashTopBandEnd = Mathf.Clamp(
-            slashTopBandEnd,
-            slashTopBandStart,
-            1f);
+        slashUpperBandMinimumInset = Mathf.Clamp(
+            slashUpperBandMinimumInset,
+            0f,
+            0.75f);
+        slashUpperBandMaximumInset = Mathf.Clamp(
+            slashUpperBandMaximumInset,
+            slashUpperBandMinimumInset,
+            0.75f);
+        slashUpperBandBiasPower = Mathf.Clamp(
+            slashUpperBandBiasPower,
+            1f,
+            4f);
     }
 
     void ResolveReferences()
@@ -300,8 +312,6 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
             elementSelection = GetComponent<MonkElementSelection>();
         if (slashVfx == null)
             slashVfx = GetComponent<DarkKnightDarkSlashVfx>();
-        if (staffCombat == null)
-            staffCombat = GetComponent<MonkStaffCombat>();
         if (characterAnimator == null)
             characterAnimator = GetComponentInChildren<Animator>();
         if (targetCamera == null)
@@ -555,7 +565,6 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
         slashEmitter?.Play();
         lastObservedSlashSampleSerial =
             slashVfx != null ? slashVfx.RibbonSampleSerial : -1;
-        hasPreviousSlashVisualSegment = false;
 
         auraActive = true;
         activatedAt = Time.time;
@@ -578,18 +587,15 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
         }
         slashEmitter?.Stop(clearParticles);
         lastObservedSlashSampleSerial = -1;
-        hasPreviousSlashVisualSegment = false;
     }
 
     void UpdateSlashLightning()
     {
         if (slashEmitter == null ||
             slashVfx == null ||
-            staffCombat == null ||
             !slashVfx.IsSlashTrailEmitting)
         {
             lastObservedSlashSampleSerial = -1;
-            hasPreviousSlashVisualSegment = false;
             return;
         }
 
@@ -600,90 +606,57 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
             return;
         }
 
-        if (!staffCombat.TryGetWeaponSweepSegment(
-                out Vector3 staffBase,
-                out Vector3 staffTip))
-        {
-            return;
-        }
-
-        float visualScale = Mathf.Max(1f, slashVfx.PrimaryRibbonTipScale);
-        Vector3 centre = (staffBase + staffTip) * 0.5f;
-        Vector3 halfSegment = (staffTip - staffBase) * 0.5f * visualScale;
-        Vector3 visualBase = centre - halfSegment;
-        Vector3 visualTip = centre + halfSegment;
-        OrderSlashVisualSegmentBottomToTop(ref visualBase, ref visualTip);
+        int newSampleCount = lastObservedSlashSampleSerial >= 0 &&
+            sampleSerial > lastObservedSlashSampleSerial
+                ? sampleSerial - lastObservedSlashSampleSerial
+                : 1;
         lastObservedSlashSampleSerial = sampleSerial;
-        if (!hasPreviousSlashVisualSegment)
+        int recentSegmentCount = Mathf.Min(
+            newSampleCount,
+            Mathf.Max(0, slashVfx.ActiveRibbonSampleCount - 1));
+        for (int segmentOffset = recentSegmentCount - 1;
+             segmentOffset >= 0;
+             segmentOffset--)
         {
-            previousSlashVisualBase = visualBase;
-            previousSlashVisualTip = visualTip;
-            hasPreviousSlashVisualSegment = true;
-            return;
+            for (int index = 0; index < slashParticlesPerSample; index++)
+            {
+                float edgeProgress =
+                    (index + Random.value) / slashParticlesPerSample;
+                float upperBandProgress = Mathf.Pow(
+                    Random.value,
+                    slashUpperBandBiasPower);
+                float ribbonInset = Mathf.Lerp(
+                    slashUpperBandMinimumInset,
+                    slashUpperBandMaximumInset,
+                    upperBandProgress);
+                if (!slashVfx.TrySampleRecentRibbonTopEdge(
+                        segmentOffset,
+                        edgeProgress,
+                        ribbonInset,
+                        out Vector3 worldPosition,
+                        out Vector3 trajectory))
+                {
+                    continue;
+                }
+
+                Vector3 localPosition =
+                    slashEffectObject.transform.InverseTransformPoint(
+                        worldPosition);
+                float rotationDegrees =
+                    CalculateSlashBillboardRotationDegrees(trajectory);
+                slashEmitter.EmitAtLocalPositionAndRotation(
+                    localPosition,
+                    rotationDegrees,
+                    Random.Range(0.85f, 1.15f));
+                SlashParticleEmissionCount++;
+                SlashTrajectoryAlignedEmissionCount++;
+                SlashRibbonTopEdgeEmissionCount++;
+                if (slashVfx.ActiveSlashWindowIndex == 1)
+                    SecondSlashRibbonTopEdgeEmissionCount++;
+                LastSlashTrajectoryDirection = trajectory.normalized;
+                LastSlashParticleRotationDegrees = rotationDegrees;
+            }
         }
-
-        Vector3 previousCentre =
-            (previousSlashVisualBase + previousSlashVisualTip) * 0.5f;
-        Vector3 centreTrajectory = centre - previousCentre;
-        for (int index = 0; index < slashParticlesPerSample; index++)
-        {
-            float bandProgress =
-                (index + Random.value) / slashParticlesPerSample;
-            float alongSegment = Mathf.Lerp(
-                slashTopBandStart,
-                slashTopBandEnd,
-                bandProgress);
-            Vector3 previousPoint = Vector3.Lerp(
-                previousSlashVisualBase,
-                previousSlashVisualTip,
-                alongSegment);
-            Vector3 currentPoint = Vector3.Lerp(
-                visualBase,
-                visualTip,
-                alongSegment);
-            Vector3 trajectory = currentPoint - previousPoint;
-            if (trajectory.sqrMagnitude <= 0.000001f)
-                trajectory = centreTrajectory;
-            if (trajectory.sqrMagnitude <= 0.000001f)
-                continue;
-
-            Vector3 worldPosition = Vector3.Lerp(
-                previousPoint,
-                currentPoint,
-                Random.value);
-            worldPosition += Random.insideUnitSphere * slashPositionJitter;
-            Vector3 localPosition =
-                slashEffectObject.transform.InverseTransformPoint(
-                    worldPosition);
-            float rotationDegrees =
-                CalculateSlashBillboardRotationDegrees(trajectory);
-            slashEmitter.EmitAtLocalPositionAndRotation(
-                localPosition,
-                rotationDegrees,
-                Random.Range(0.85f, 1.15f));
-            SlashParticleEmissionCount++;
-            SlashTrajectoryAlignedEmissionCount++;
-            LastSlashTrajectoryDirection = trajectory.normalized;
-            LastSlashParticleRotationDegrees = rotationDegrees;
-        }
-
-        previousSlashVisualBase = visualBase;
-        previousSlashVisualTip = visualTip;
-    }
-
-    void OrderSlashVisualSegmentBottomToTop(
-        ref Vector3 visualBase,
-        ref Vector3 visualTip)
-    {
-        if (targetCamera == null)
-            targetCamera = Camera.main;
-        Vector3 screenUp = targetCamera != null
-            ? targetCamera.transform.up
-            : Vector3.up;
-        if (Vector3.Dot(visualTip - visualBase, screenUp) >= 0f)
-            return;
-
-        (visualBase, visualTip) = (visualTip, visualBase);
     }
 
     float CalculateSlashBillboardRotationDegrees(Vector3 trajectory)

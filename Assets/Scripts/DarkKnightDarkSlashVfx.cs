@@ -202,6 +202,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     public int ActiveRibbonVertexCount => ribbonVertexCount;
     public int ActiveRibbonTriangleCount => ribbonIndexCount / 3;
     public int RibbonSampleSerial => ribbonSampleSerial;
+    public int ActiveSlashWindowIndex => activeSlashWindowIndex;
     public float LastSlashEmissionAttackTime =>
         lastSlashEmissionAttackTime;
     public float MaximumAcceptedRibbonSampleStep =>
@@ -242,6 +243,113 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         ribbonTipWorldPosition);
     public bool ReversedSecondPrimarySlashEndpoints =>
         reversedSecondPrimarySlashEndpoints;
+
+    /// <summary>
+    /// Samples one of the newest rendered ribbon sections along its UV-top
+    /// edge. This uses the stored ribbon samples after any per-attack endpoint
+    /// reversal, so callers follow the same edge that the mesh renders.
+    /// </summary>
+    public bool TrySampleRecentRibbonTopEdge(
+        int segmentOffsetFromNewest,
+        float interpolation,
+        float normalizedInsetFromTopEdge,
+        out Vector3 worldPosition,
+        out Vector3 worldTrajectory)
+    {
+        worldPosition = Vector3.zero;
+        worldTrajectory = Vector3.zero;
+        if (ribbonSamples == null ||
+            ribbonSampleCount < 2 ||
+            segmentOffsetFromNewest < 0)
+        {
+            return false;
+        }
+
+        int toIndex =
+            ribbonSampleCount - 1 - segmentOffsetFromNewest;
+        int fromIndex = toIndex - 1;
+        if (fromIndex < 0 || toIndex >= ribbonSampleCount)
+            return false;
+
+        TrailSample from = GetRibbonSample(fromIndex);
+        TrailSample to = GetRibbonSample(toIndex);
+        if (from.SegmentId != to.SegmentId)
+            return false;
+
+        TrailSample before = from;
+        if (fromIndex > 0)
+        {
+            TrailSample candidate = GetRibbonSample(fromIndex - 1);
+            if (candidate.SegmentId == from.SegmentId)
+                before = candidate;
+        }
+
+        TrailSample after = to;
+        if (toIndex + 1 < ribbonSampleCount)
+        {
+            TrailSample candidate = GetRibbonSample(toIndex + 1);
+            if (candidate.SegmentId == to.SegmentId)
+                after = candidate;
+        }
+
+        float sampleInterpolation = Mathf.Clamp01(interpolation);
+        worldPosition = EvaluateRibbonTopEdge(
+            before,
+            from,
+            to,
+            after,
+            sampleInterpolation,
+            normalizedInsetFromTopEdge,
+            Time.time);
+        const float TangentSampleStep = 1f / RibbonTessellation;
+        float tangentStart = Mathf.Max(
+            0f,
+            sampleInterpolation - TangentSampleStep);
+        float tangentEnd = Mathf.Min(
+            1f,
+            sampleInterpolation + TangentSampleStep);
+        Vector3 startPoint = EvaluateRibbonTopEdge(
+            before,
+            from,
+            to,
+            after,
+            tangentStart,
+            normalizedInsetFromTopEdge,
+            Time.time);
+        Vector3 endPoint = EvaluateRibbonTopEdge(
+            before,
+            from,
+            to,
+            after,
+            tangentEnd,
+            normalizedInsetFromTopEdge,
+            Time.time);
+        worldTrajectory = endPoint - startPoint;
+        if (worldTrajectory.sqrMagnitude <= 0.000001f)
+        {
+            Vector3 fromPoint = EvaluateRibbonTopEdge(
+                from,
+                from,
+                from,
+                from,
+                0f,
+                normalizedInsetFromTopEdge,
+                Time.time);
+            Vector3 toPoint = EvaluateRibbonTopEdge(
+                to,
+                to,
+                to,
+                to,
+                0f,
+                normalizedInsetFromTopEdge,
+                Time.time);
+            worldTrajectory = toPoint - fromPoint;
+        }
+
+        return IsFinite(worldPosition) &&
+               IsFinite(worldTrajectory) &&
+               worldTrajectory.sqrMagnitude > 0.000001f;
+    }
 
     public void SetRibbonTint(Color tint)
     {
@@ -1693,6 +1801,65 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
                 255);
         ribbonColors[vertex] = color;
         ribbonColors[vertex + 1] = color;
+    }
+
+    Vector3 EvaluateRibbonTopEdge(
+        TrailSample before,
+        TrailSample from,
+        TrailSample to,
+        TrailSample after,
+        float interpolation,
+        float normalizedInsetFromTopEdge,
+        float currentTime)
+    {
+        Vector3 curvedBase =
+            CatmullRom(
+                before.Base,
+                from.Base,
+                to.Base,
+                after.Base,
+                interpolation);
+        Vector3 curvedTip =
+            CatmullRom(
+                before.Tip,
+                from.Tip,
+                to.Tip,
+                after.Tip,
+                interpolation);
+        Vector3 worldCenter = (curvedBase + curvedTip) * 0.5f;
+        Vector3 ribbonDirection = (curvedTip - curvedBase).normalized;
+        if (ribbonDirection.sqrMagnitude < 0.99f)
+            ribbonDirection = (from.Tip - from.Base).normalized;
+
+        float birthTime = Mathf.Lerp(
+            from.BirthTime,
+            to.BirthTime,
+            interpolation);
+        float lifetime = Mathf.Max(
+            Mathf.Lerp(from.Lifetime, to.Lifetime, interpolation),
+            0.02f);
+        float normalizedAge = Mathf.Clamp01(
+            (currentTime - birthTime) / lifetime);
+        float shrinkInterpolation = Mathf.InverseLerp(
+            ribbonWidthShrinkStartNormalizedAge,
+            1f,
+            normalizedAge);
+        float smoothShrink =
+            shrinkInterpolation *
+            shrinkInterpolation *
+            (3f - 2f * shrinkInterpolation);
+        float sourceHalfWidth = matchCombatSweepSegment
+            ? Mathf.Max(
+                Vector3.Distance(curvedBase, curvedTip) *
+                0.5f *
+                Mathf.Max(1f, primaryRibbonTipScale),
+                0.0005f)
+            : 0.5f;
+        float halfWidth = sourceHalfWidth * Mathf.Max(
+            1f - smoothShrink,
+            MinimumVisibleRibbonWidthScale);
+        float edgeScale = 1f - Mathf.Clamp01(normalizedInsetFromTopEdge);
+        return worldCenter + ribbonDirection * halfWidth * edgeScale;
     }
 
     static Vector3 CatmullRom(
