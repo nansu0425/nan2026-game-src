@@ -1291,6 +1291,18 @@ public static class BattleStageLayouts
         public int LootDropCount;
 
         /// <summary>
+        /// 전투 중 발견할 수 있는 고정 체력 물약 위치. 증강 전리품과 달리 숫자만 정하지
+        /// 않고 진행 동선의 회복 지점이라는 의미가 있으므로 좌표를 설계 데이터로 둔다.
+        /// </summary>
+        public Vector3[] HealthPotionPickups = System.Array.Empty<Vector3>();
+
+        /// <summary>
+        /// 이 스테이지에서 체력 물약을 확정 드롭할 적의 평탄화된 배치 순번.
+        /// -1이면 지정 적 드롭이 없다.
+        /// </summary>
+        public int PotionCarrierIndex = -1;
+
+        /// <summary>
         /// 이 맵에 배치되는 적의 총 수 — 구역마다 <see cref="Zone.Squad"/> 길이만큼이다.
         /// <b>구역 수의 배수가 아니다</b>(옛 계산이 그랬다) — 구역별로 편성이 다르다.
         /// </summary>
@@ -1892,6 +1904,9 @@ public static class BattleStageLayouts
             // <c>PruneChildren</c> 으로 씬 오브젝트를 붙였다 뗀다(스테이지 2·3 이 이미
             // null 로 돈다).
             LootDropCount = 3,
+            // 첫 야영지 전투 뒤 다리 위 — 진행하면서 반드시 보되 전투 시작점에서는
+            // 바로 집을 수 없는 거리다.
+            HealthPotionPickups = new[] { new Vector3(0f, 0f, -18f) },
         };
     }
 
@@ -2168,6 +2183,10 @@ public static class BattleStageLayouts
             Portal = new Vector3(22f, 0f, 34.61f),
             PortalYaw = 0f,
             LootDropCount = 3,
+            // 동쪽 다리의 마지막 구간에 하나를 보이고, Zone2 첫 적(평탄 순번 4)이
+            // 나머지 하나를 확정 드롭한다. 두 회복 지점이 한곳에 몰리지 않는다.
+            HealthPotionPickups = new[] { new Vector3(24f, 0f, 13f) },
+            PotionCarrierIndex = 4,
         };
     }
 
@@ -2386,6 +2405,8 @@ public static class BattleStageLayouts
             Portal = new Vector3(10f, 0f, 42f),
             PortalYaw = CameraFacingYaw,
             LootDropCount = 4,
+            // 예배당에서 보스 홀로 들어가는 좁은 목. 마지막 큰 전투 직전 확정 보급이다.
+            HealthPotionPickups = new[] { new Vector3(-6f, 0f, 31f) },
         };
     }
 
@@ -2562,6 +2583,13 @@ public static class BattleStageLayouts
                 $"전리품 수({layout.LootDropCount})가 배치 수({layout.EnemyCount})보다 " +
                 "많다. 그만큼 획득 기회가 사라진다.");
         }
+        if (layout.PotionCarrierIndex < -1 ||
+            layout.PotionCarrierIndex >= layout.EnemyCount)
+        {
+            problems.Add(
+                $"물약 운반자 순번({layout.PotionCarrierIndex})이 적 배치 범위 " +
+                $"0~{layout.EnemyCount - 1} 밖이다.");
+        }
 
         // ⑥ 포탈·시작점이 경계 안에 있는가 (대충이라도 벗어나면 즉시 안다).
         Bounds bounds = new(
@@ -2578,6 +2606,14 @@ public static class BattleStageLayouts
             !bounds.Contains(new Vector3(layout.Hazard.Value.x, 0f, layout.Hazard.Value.z)))
         {
             problems.Add("Hazard 가 Terrain 범위 밖이다.");
+        }
+        foreach (Vector3 potion in layout.HealthPotionPickups)
+        {
+            if (!bounds.Contains(new Vector3(potion.x, 0f, potion.z)))
+            {
+                problems.Add(
+                    $"체력 물약 ({potion.x:0.0}, {potion.z:0.0})이 Terrain 범위 밖이다.");
+            }
         }
 
         // ⑩ 지면이 <b>카메라가 보는 범위</b>를 덮는가. ⑨-b 가 "드레싱 밑동이 지면 안인가"를
