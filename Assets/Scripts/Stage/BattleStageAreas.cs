@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 /// <summary>
@@ -38,6 +39,21 @@ public sealed class BattleStageAreas : MonoBehaviour
 
     /// <summary>지금 켜져 있는 구역 번호(1부터). 아직 아무것도 안 켰으면 0.</summary>
     public int ActiveStage { get; private set; }
+
+    /// <summary>
+    /// 구역이 실제로 <b>켜진 직후</b> 그 번호로 발행된다.
+    ///
+    /// <para><b><see cref="GameFlowController.StageStarted"/> 와 갈린다.</b> 저쪽은 "판이
+    /// 몇 번째 스테이지를 시작했는가"이고 이쪽은 "지금 화면에 어느 구역이 떠 있는가"다.
+    /// 둘은 대개 같지만 <see cref="ActivateStage"/> 를 직접 부르는 경로(Inspector 의 context
+    /// menu, 디버그 이동)에서는 흐름이 그대로인 채 구역만 바뀌므로 갈라진다 — 실제로 그
+    /// 상태에서 <b>구역은 3인데 흐름은 1</b>인 화면이 나왔고, 흐름 이벤트에 붙어 있던
+    /// 분위기 전환(<see cref="BattleStageAtmosphere"/>)이 따라오지 못했다.</para>
+    ///
+    /// <para>그래서 <b>보이는 것에 딸린 것은 이 이벤트를 쓴다.</b> 안개·배경처럼 "지금 어느
+    /// 구역을 보고 있는가"로 정해지는 값이 그렇다.</para>
+    /// </summary>
+    public event Action<int> StageActivated;
 
     /// <summary>씬에 놓인 구역 수. <see cref="GameFlowController.StageCount"/> 와 같아야 한다.</summary>
     public int StageCount => stageRoots != null ? stageRoots.Length : 0;
@@ -88,6 +104,7 @@ public sealed class BattleStageAreas : MonoBehaviour
 
         ActiveStage = index + 1;
         MovePlayerToStart(index);
+        StageActivated?.Invoke(ActiveStage);
     }
 
     /// <summary>

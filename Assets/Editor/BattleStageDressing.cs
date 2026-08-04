@@ -363,7 +363,7 @@ public static class BattleStageDressing
     static void ApplyInteriorLightLayer(
         Transform stageRoot, BattleStageLayouts.Layout layout)
     {
-        uint mask = layout.BaseLayer == "KeepFloor"
+        uint mask = layout.Indoor
             ? InteriorRenderingLayer
             : DefaultRenderingLayer;
 
@@ -406,6 +406,19 @@ public static class BattleStageDressing
         RenderSettings.ambientSkyColor = AmbientSky * AmbientIntensity;
         RenderSettings.ambientEquatorColor = AmbientEquator * AmbientIntensity;
         RenderSettings.ambientGroundColor = AmbientGround * AmbientIntensity;
+
+        // <b>환경 반사를 끈다.</b> ambient 를 Trilight 로 바꿀 때 <b>반사 소스는 손대지 않아</b>
+        // 기본값 <c>Skybox</c>(Default-Skybox, 밝은 회색)가 그대로 남아 있었다. 그 결과 광원이
+        // <b>하나도 닿지 않는 표면까지</b> 회색으로 들어올려졌다 — 실측 2026-08-04: 스테이지 3
+        // 에서 태양을 layer 로 빼고 ambient 를 0 으로 만들고 등불 44개를 전부 끈 뒤 안개만
+        // 걷어 보니 바닥이 <b>밝은 회색</b>이었다. "빛이 반사되는 것처럼 보인다"는 인상의 정체다.
+        //
+        // 실외 두 구역도 잃는 것이 없다 — 스카이박스를 광원으로 쓰지 않기로 한 씬이고
+        // (<see cref="AmbientSky"/> 주석), 스테이지 1 을 A/B 로 찍어 봐도 차이가 눈에 띄지
+        // 않았다. 대신 어두운 판타지 화면이 의도한 만큼 어두워진다.
+        RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+        RenderSettings.customReflectionTexture = null;
+        RenderSettings.reflectionIntensity = 0f;
 
         GameObject lightObject = FindRoot(scene, LightName);
         if (lightObject != null)
@@ -453,15 +466,87 @@ public static class BattleStageDressing
         VolumeProfile profile = EnsureVolumeProfile();
 
         GameObject volumeObject = FindRoot(scene, VolumeName);
+        Volume globalVolume = null;
         if (volumeObject != null)
         {
-            Volume volume = volumeObject.GetComponent<Volume>();
-            if (volume != null && volume.sharedProfile != profile)
+            globalVolume = volumeObject.GetComponent<Volume>();
+            if (globalVolume != null && globalVolume.sharedProfile != profile)
             {
-                volume.sharedProfile = profile;
-                EditorUtility.SetDirty(volume);
+                globalVolume.sharedProfile = profile;
+                EditorUtility.SetDirty(globalVolume);
             }
         }
+
+        // <b>Volume 이 정해진 뒤에 배선한다</b> — 실내 전환이 안개·배경뿐 아니라 그레이딩의
+        // lift 까지 건드리므로 그 참조가 필요하다.
+        EnsureAtmosphereController(scene, globalVolume, profile);
+    }
+
+    /// <summary>실내 구역에서 쓸 안개·배경색. <b>완전한 검정</b>이라야 벽 밖이 어둠이 된다.</summary>
+    static readonly Color IndoorFogColor = Color.black;
+
+    /// <summary>
+    /// 실내 구역의 <c>LiftGammaGain.lift</c> — <b>중립</b>. 실외 값
+    /// (<see cref="EnsureVolumeProfile"/> 이 넣는 <c>(1, 1, 1.03, 0.01)</c>)은 셰이더에서
+    /// <b>더해지므로</b> 검정 픽셀까지 linear 0.038 의 푸른빛으로 들어올린다. 실외에서는
+    /// 그늘의 형태를 살리는 값이지만 실내에서는 <b>벽 밖의 어둠을 지운다</b> — 실제 빌드에서
+    /// "벽 밖이 이질적인 배경색"으로 보인 원인이 이것이었다(2026-08-04).
+    /// </summary>
+    static readonly Vector4 IndoorLift = new(1f, 1f, 1f, 0f);
+
+    /// <summary>
+    /// <see cref="BattleStageAtmosphere"/> 를 씬에 두고 값을 채운다 — <b>실내 구역만 안개·배경을
+    /// 검정으로</b> 바꾸는 런타임 스위치다.
+    ///
+    /// <para><b>왜 여기서 못 끝내는가.</b> <c>RenderSettings</c> 와 카메라 배경은 씬에 하나뿐인데
+    /// 세 구역이 한 씬에 있다. 그래서 이 함수가 대입하는 것은 <b>실외 값</b>이고(위
+    /// <see cref="ApplyAtmosphere"/> 가 이미 그렇게 한다), 구역이 3번으로 넘어가는 순간의 전환은
+    /// 런타임 컴포넌트가 맡는다. 여기서는 그 컴포넌트에 <b>어느 구역이 실내이고 두 색이
+    /// 무엇인지</b>만 알려 준다.</para>
+    ///
+    /// <para><b>구독 대상은 <see cref="BattleStageAreas"/> 다</b>(흐름이 아니라) — 안개·배경은
+    /// "지금 어느 구역이 보이는가"로 정해지기 때문이고, 그 둘이 갈라진 실제 화면이 있었다.
+    /// 사정은 <see cref="BattleStageAreas.StageActivated"/> 주석에 적어 두었다.</para>
+    /// </summary>
+    static void EnsureAtmosphereController(
+        Scene scene, Volume globalVolume, VolumeProfile profile)
+    {
+        GameObject stageAreas = FindRoot(scene, StageAreasName);
+        if (stageAreas == null)
+            return;
+
+        BattleStageAtmosphere atmosphere =
+            stageAreas.GetComponent<BattleStageAtmosphere>();
+        if (atmosphere == null)
+            atmosphere = stageAreas.AddComponent<BattleStageAtmosphere>();
+
+        // 실내 구역 번호는 데이터에서 찾는다 — 3 을 여기 적으면 레이아웃을 고쳤을 때
+        // 조용히 어긋난다.
+        int indoorStage = 0;
+        foreach (BattleStageLayouts.Layout layout in BattleStageLayouts.All)
+        {
+            if (layout.Indoor)
+                indoorStage = layout.Index;
+        }
+
+        GameObject cameraObject = FindRoot(scene, CameraName);
+
+        // 실외 lift 는 <b>프로파일에서 읽는다</b> — 값을 여기 또 적으면 프로파일을 손봤을 때
+        // 조용히 어긋난다. 실내는 중립이다(그 이유는 BattleStageAtmosphere 요약 참조).
+        Vector4 outdoorLift = IndoorLift;
+        if (profile != null && profile.TryGet(out LiftGammaGain liftGammaGain))
+            outdoorLift = liftGammaGain.lift.value;
+
+        atmosphere.EditorAssign(
+            stageAreas.GetComponent<BattleStageAreas>(),
+            cameraObject != null ? cameraObject.GetComponent<Camera>() : null,
+            globalVolume,
+            indoorStage,
+            FogColor,
+            IndoorFogColor,
+            outdoorLift,
+            IndoorLift);
+        EditorUtility.SetDirty(atmosphere);
     }
 
     /// <summary>
@@ -882,6 +967,11 @@ public static class BattleStageDressing
         if (renderer == null)
             return;
 
+        // 실내 바닥은 라이트맵에서 아예 빠져 있으므로 배율이 의미가 없다 — 그리고 여기서
+        // 건드리면 <c>BuildGround</c> 가 끊어 둔 참조를 되살릴 여지를 준다(그쪽 주석 참조).
+        if (layout.Indoor)
+            return;
+
         float scale = LanternBakeType(layout.Index) == LightmapBakeType.Baked
             ? BakedGroundLightmapScale
             : UnbakedGroundLightmapScale;
@@ -1258,6 +1348,18 @@ public static class BattleStageDressing
     /// <para>대신 세기와 반경을 올린다. 프리팹 기본값(강도 1 · 반경 5m)은 밝은 씬 기준이라
     /// 우리 어두운 화면에서는 <b>있는지도 모를 만큼 약하다.</b> 원본 씬이 횃불에 15~51 을
     /// 쓴 것을 감안해 그 아래쪽으로 잡았다.</para>
+    ///
+    /// <para><b>실내에서도 Spot 으로 돌리지 않는다 — 시도했고 되돌렸다.</b> 이 씬의 광원은
+    /// 그림자를 만들지 않아 <b>벽을 통과해</b> 바깥면을 밝히므로, 벽걸이 횃불
+    /// (<c>SM_CastleTorch1</c>) 25개를 프롭 forward 방향의 150° 원뿔로 바꿔 그 누출을 원천에서
+    /// 막아 봤다. 누출은 실제로 크게 줄었지만 <b>횃불이 붙은 벽면 자체가 원뿔 밖으로 밀려나</b>
+    /// 방 안이 통째로 어두워졌다(실측 2026-08-04 A/B). 이 씬에서 벽면의 불빛 얼룩은 실내
+    /// 조명의 거의 전부라 잃을 수 없는 것이었다.</para>
+    ///
+    /// <para>바깥으로 새는 빛은 <see cref="BattleStageGreyboxSetup"/> 의 <c>BuildWallShell</c>
+    /// 이 씌우는 검은 껍질이 대신 가린다 — 그쪽은 광원 종류와 무관하게 항상 검고,
+    /// <b>방 안 조명을 하나도 건드리지 않는다.</b> 같은 A/B 에서 Point 로 되돌려도 벽 밖은
+    /// 그대로 검은 것을 확인했다.</para>
     /// </summary>
     static void ConfigureLights(GameObject instance, LightmapBakeType lanternBake)
     {
