@@ -19,10 +19,10 @@ using UnityEngine;
 /// 그래서 메시를 UE LOD2 로 내렸고 Dress 는 <b>2,651 정점</b>이 됐다(실측). 이 숫자가
 /// 이 셋업이 성립하는 근거다.</para>
 ///
-/// <para><b>max distance 를 붓으로 칠하지 않는다.</b> 어느 정점이 고정이고 어느 정점이
-/// 자유인지는 <b>cloth 본 가중치가 이미 알고 있다</b> — 부착부는 몸 본에 스킨돼 있고,
-/// 늘어진 끝일수록 체인 깊은 본에 스킨돼 있다. 그 깊이에서 거리를 역산하므로 재실행해도
-/// 같은 결과가 나온다.</para>
+/// <para><b>max distance 를 붓으로 칠하지 않는다.</b> 어느 정점이 고정인지는 <b>cloth 본
+/// 가중치와 절단 경계가 이미 알고 있고</b>, 자유 정점의 한계는 <b>고정점까지의 geodesic
+/// 거리</b>에서 나온다(<see cref="GeodesicSlack"/> 참조). 둘 다 메시에서 계산하므로
+/// 재실행해도 같은 결과가 나온다.</para>
 /// </summary>
 public static class SevarogClothSetup
 {
@@ -59,10 +59,30 @@ public static class SevarogClothSetup
     };
 
     /// <summary>
-    /// 체인 깊이별로 허용할 이탈 거리(m). 본 이름 끝의 <c>_01.._04</c> 가 깊이다.
-    /// 캐릭터 키가 3.24m 라 사람 기준보다 크게 잡는다.
+    /// 자유 정점의 <c>maxDistance</c> = 고정점까지의 geodesic 거리 × 이 배율 (상한
+    /// <see cref="GeodesicCap"/>).
+    ///
+    /// <para><b>왜 거리 비례인가.</b> 모든 클립이 cloth 본 62개를 <b>고정 reference 포즈</b>로
+    /// 굽는다(실측: Idle 과 Stun_Loop 의 cloth 본 델타가 동일한 상수 커브). 그래서 스킨
+    /// 타깃은 몸통이 기울면 통째로 같이 기우는 강체 날이고, maxDistance 는 그 타깃에서
+    /// 중력이 가닥을 늘어뜨릴 반경 전부를 감당해야 한다. 처음의 깊이 사다리
+    /// {0.03..0.20} 은 가닥을 타깃 주변 20cm 에 가둬 수평으로 뻗친 채 꺾여 보였고, 이를
+    /// ×6 한 사다리도 <b>밴드 경계마다 처짐 한계가 계단으로 바뀌어 Z자 꺾임</b>을 남겼다
+    /// (play mode 같은 포즈 A/B 실측). 고정점에서의 geodesic 거리는 "이 정점이 부착부를
+    /// 축으로 어디까지 돌 수 있나"의 정확한 반경이라 연속적이고 — 계단이 원천적으로 없고 —
+    /// 뿌리(후드·가닥 상단)는 팽팽하게, 끝은 자유롭게 남는다. 배율 1.15 는 완전히 늘어진
+    /// 위치에서 관성으로 조금 더 흔들릴 여유다.</para>
     /// </summary>
-    static readonly float[] MaxDistanceByDepth = { 0.03f, 0.08f, 0.14f, 0.20f };
+    const float GeodesicSlack = 1.15f;
+
+    /// <summary>maxDistance 상한(m). 가장 긴 가닥도 이 이상 벗어날 일이 없다.</summary>
+    const float GeodesicCap = 2.0f;
+
+    /// <summary>
+    /// cloth 본 가중치 합이 이 미만인 정점은 몸이 끌고 가는 부착부로 보고 고정한다.
+    /// 그 위의 자유 정점은 위의 geodesic 규칙으로 maxDistance 를 받는다.
+    /// </summary>
+    const float FreeWeightThreshold = 0.25f;
 
     struct CapsuleSpec
     {
@@ -232,7 +252,8 @@ public static class SevarogClothSetup
 
             report.AppendLine(
                 $"  계수 Cloth정점={LastClothVertexCount} 고정={anchored} " +
-                $"미대응={LastUnmatched}");
+                $"미대응={LastUnmatched} 고립고정={LastIsolatedPinned} " +
+                $"도달불가고정={LastUnreachablePinned}");
         }
         finally
         {
@@ -509,6 +530,16 @@ public static class SevarogClothSetup
         cloth.friction = 0.5f;
         cloth.useGravity = true;
 
+        // maxDistance 를 키워 이동 거리가 커진 만큼 솔버도 Dark Knight 와 같게 올린다.
+        cloth.clothSolverFrequency = 240f;
+
+        // 가닥은 앞·뒷면 두 겹 셸이다(실측: 668/2086 정점이 반대 노멀 상대와 평균
+        // 17.5mm 간격). 벌려줄 힘이 없으면 단면이 무너져 구겨지고, 가닥끼리도 엉킨다.
+        // 8mm 는 그 간격보다 작아 휴지 상태를 건드리지 않으면서 붕괴·엉킴만 막는다
+        // (play mode 라이브에서 떨림·NaN 없음 확인).
+        cloth.selfCollisionDistance = 0.008f;
+        cloth.selfCollisionStiffness = 0.5f;
+
         // 본 스프링과 천이 같은 정점을 두고 다투면 안 된다. Dress 는 이제 Cloth 가
         // 소유하므로 스프링은 꺼 둔다 (후드 끈처럼 Cloth 밖에 있는 것은 별도 판단).
         SpringBoneCloth spring = root.GetComponent<SpringBoneCloth>();
@@ -536,47 +567,42 @@ public static class SevarogClothSetup
     }
 
     /// <summary>
-    /// 정점별 <c>maxDistance</c> 를 <b>cloth 본 체인 깊이</b>에서 만든다.
-    /// cloth 본 가중치가 0 인 정점은 몸에 붙은 부착부이므로 고정(0)이고,
-    /// 깊은 본에 스킨된 정점일수록 멀리 움직일 수 있다.
+    /// 정점별 <c>maxDistance</c>. 부착부(cloth 본 가중치가 약한 정점·경계 정점·고립
+    /// 정점)는 고정(0)하고, 자유 정점은 <b>고정점까지의 geodesic 거리 × 배율</b>을 받는다
+    /// (<see cref="GeodesicSlack"/> 참조 — 깊이 사다리의 계단 꺾임을 없앤 이유가 거기 있다).
     /// </summary>
     static int ApplyCoefficients(
         Cloth cloth, Mesh mesh, SkinnedMeshRenderer skin, bool[] seam)
     {
         Transform[] bones = skin.bones;
-        float[] boneDistance = new float[bones.Length];
+        bool[] isClothBone = new bool[bones.Length];
         for (int i = 0; i < bones.Length; i++)
         {
             string name = bones[i].name.ToLowerInvariant();
-            if (!name.Contains("cloth") && !name.Contains("hood"))
-            {
-                boneDistance[i] = 0f;
-                continue;
-            }
-
-            boneDistance[i] = MaxDistanceByDepth[Mathf.Clamp(
-                ChainDepth(name) - 1, 0, MaxDistanceByDepth.Length - 1)];
+            isClothBone[i] = name.Contains("cloth") || name.Contains("hood");
         }
 
+        // 메시 정점을 자유/고정으로만 분류한다. 자유 정점의 값은 아래 geodesic 단계가 정한다.
         BoneWeight[] weights = mesh.boneWeights;
-        Vector3[] meshVertices = mesh.vertices;
-        float[] perMeshVertex = new float[mesh.vertexCount];
-        for (int v = 0; v < perMeshVertex.Length; v++)
+        bool[] freePerMeshVertex = new bool[mesh.vertexCount];
+        for (int v = 0; v < freePerMeshVertex.Length; v++)
         {
             BoneWeight w = weights[v];
-            float distance =
-                boneDistance[w.boneIndex0] * w.weight0 +
-                boneDistance[w.boneIndex1] * w.weight1 +
-                boneDistance[w.boneIndex2] * w.weight2 +
-                boneDistance[w.boneIndex3] * w.weight3;
+            float blend = 0f;
+            if (isClothBone[w.boneIndex0]) blend += w.weight0;
+            if (isClothBone[w.boneIndex1]) blend += w.weight1;
+            if (isClothBone[w.boneIndex2]) blend += w.weight2;
+            if (isClothBone[w.boneIndex3]) blend += w.weight3;
 
-            // 경계 정점은 무조건 고정한다. 체인 깊이만으로 판단하면, LOD2 에서
+            bool free = blend >= FreeWeightThreshold;
+
+            // 경계 정점은 무조건 고정한다. 본 가중치만으로 판단하면, LOD2 에서
             // 사라진 체인 루트 본(46/62 만 남았다) 때문에 어떤 가닥은 고정점을
             // 하나도 못 얻어 통째로 떨어져 나간다.
             if (seam != null && v < seam.Length && seam[v])
-                distance = 0f;
+                free = false;
 
-            perMeshVertex[v] = distance;
+            freePerMeshVertex[v] = free;
         }
 
         // <b>계수는 메시 정점이 아니라 Cloth 정점 순서를 따른다.</b> Unity 는 같은
@@ -601,7 +627,7 @@ public static class SevarogClothSetup
         // 0.5mm 격자 해시. 행렬 곱 뒤의 부동소수 오차 때문에 정확 일치만으로는 샌다.
         const float cell = 0.0005f;
         Dictionary<Vector3Int, List<int>> grid = new();
-        for (int v = 0; v < bakedVertices.Length && v < perMeshVertex.Length; v++)
+        for (int v = 0; v < bakedVertices.Length && v < freePerMeshVertex.Length; v++)
         {
             Vector3Int key = Cell(bakedVertices[v], cell);
             if (!grid.TryGetValue(key, out List<int> bucket))
@@ -611,15 +637,15 @@ public static class SevarogClothSetup
         }
 
         Vector3[] clothVertices = cloth.vertices;
-        ClothSkinningCoefficient[] coefficients =
-            new ClothSkinningCoefficient[clothVertices.Length];
-        int anchored = 0;
+        Vector3[] clothInSkin = new Vector3[clothVertices.Length];
+        bool[] freeCloth = new bool[clothVertices.Length];
         int unmatched = 0;
         for (int i = 0; i < clothVertices.Length; i++)
         {
             Vector3 probe = clothToSkin.MultiplyPoint3x4(clothVertices[i]);
-            float distance = 0f;
+            clothInSkin[i] = probe;
             float best = float.MaxValue;
+            bool free = false;
             Vector3Int origin = Cell(probe, cell);
             for (int dx = -1; dx <= 1; dx++)
             for (int dy = -1; dy <= 1; dy++)
@@ -636,16 +662,150 @@ public static class SevarogClothSetup
                         continue;
 
                     best = d;
-                    // 합쳐진 정점끼리는 가장 단단한 값(최솟값)을 쓴다.
-                    distance = perMeshVertex[v];
+                    free = freePerMeshVertex[v];
                 }
             }
 
             if (best == float.MaxValue)
             {
                 // 대응을 못 찾으면 고정한다 — 자유롭게 두면 그 정점만 날아간다.
-                distance = 0f;
+                free = false;
                 unmatched++;
+            }
+
+            freeCloth[i] = free;
+        }
+
+        // 이웃 없는 고립 cloth 정점은 고정한다. 병합으로 퇴화한 삼각형에만 걸친 정점
+        // (실측: 후드 앞 장식 11개)은 어느 모서리 제약도 받지 않아 maxDistance 만큼
+        // 홀로 떠돌며 렌더 삼각형을 찢는다. 연결 여부는 렌더 삼각형을 cloth 정점으로
+        // 사상해 판정한다 — 두 꼭짓점이 서로 다른 cloth 정점이면 그 둘은 이어져 있다.
+        Dictionary<Vector3Int, List<int>> clothGrid = new();
+        for (int i = 0; i < clothVertices.Length; i++)
+        {
+            Vector3Int key = Cell(clothInSkin[i], cell);
+            if (!clothGrid.TryGetValue(key, out List<int> bucket))
+                clothGrid[key] = bucket = new List<int>();
+
+            bucket.Add(i);
+        }
+
+        int[] meshToCloth = new int[bakedVertices.Length];
+        for (int v = 0; v < bakedVertices.Length; v++)
+        {
+            float best = float.MaxValue;
+            meshToCloth[v] = -1;
+            Vector3Int origin = Cell(bakedVertices[v], cell);
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                Vector3Int key = new(origin.x + dx, origin.y + dy, origin.z + dz);
+                if (!clothGrid.TryGetValue(key, out List<int> bucket))
+                    continue;
+
+                foreach (int i in bucket)
+                {
+                    float d = (clothInSkin[i] - bakedVertices[v]).sqrMagnitude;
+                    if (d >= best)
+                        continue;
+
+                    best = d;
+                    meshToCloth[v] = i;
+                }
+            }
+        }
+
+        // cloth 공간 모서리(고유)와 길이. 고립 판정과 geodesic 이 같은 그래프를 쓴다.
+        List<int>[] adjacency = new List<int>[clothVertices.Length];
+        List<float>[] adjacencyLength = new List<float>[clothVertices.Length];
+        for (int i = 0; i < clothVertices.Length; i++)
+        {
+            adjacency[i] = new List<int>();
+            adjacencyLength[i] = new List<float>();
+        }
+
+        HashSet<long> seenEdges = new();
+        for (int s = 0; s < mesh.subMeshCount; s++)
+        {
+            int[] tris = mesh.GetTriangles(s);
+            for (int i = 0; i < tris.Length; i += 3)
+            {
+                int a = meshToCloth[tris[i]];
+                int b = meshToCloth[tris[i + 1]];
+                int c = meshToCloth[tris[i + 2]];
+                if (a < 0 || b < 0 || c < 0)
+                    continue;
+
+                AddEdge(a, b, clothInSkin, seenEdges, adjacency, adjacencyLength);
+                AddEdge(b, c, clothInSkin, seenEdges, adjacency, adjacencyLength);
+                AddEdge(a, c, clothInSkin, seenEdges, adjacency, adjacencyLength);
+            }
+        }
+
+        int isolatedPinned = 0;
+        for (int i = 0; i < clothVertices.Length; i++)
+        {
+            if (adjacency[i].Count > 0 || !freeCloth[i])
+                continue;
+
+            freeCloth[i] = false;
+            isolatedPinned++;
+        }
+
+        // 고정점들에서의 geodesic 거리(모서리 길이는 스킨 포즈 기준 ≈ 휴지 길이).
+        // 정점 2,086개라 O(V²) 다익스트라로 충분하다.
+        float[] geodesic = new float[clothVertices.Length];
+        bool[] visited = new bool[clothVertices.Length];
+        for (int i = 0; i < geodesic.Length; i++)
+            geodesic[i] = freeCloth[i] ? float.PositiveInfinity : 0f;
+
+        for (int iteration = 0; iteration < geodesic.Length; iteration++)
+        {
+            int u = -1;
+            float best = float.PositiveInfinity;
+            for (int i = 0; i < geodesic.Length; i++)
+            {
+                if (visited[i] || geodesic[i] >= best)
+                    continue;
+
+                best = geodesic[i];
+                u = i;
+            }
+
+            if (u < 0)
+                break;
+
+            visited[u] = true;
+            for (int k = 0; k < adjacency[u].Count; k++)
+            {
+                int w = adjacency[u][k];
+                float candidate = geodesic[u] + adjacencyLength[u][k];
+                if (candidate < geodesic[w])
+                    geodesic[w] = candidate;
+            }
+        }
+
+        ClothSkinningCoefficient[] coefficients =
+            new ClothSkinningCoefficient[clothVertices.Length];
+        int anchored = 0;
+        int unreachablePinned = 0;
+        for (int i = 0; i < coefficients.Length; i++)
+        {
+            float distance;
+            if (!freeCloth[i])
+            {
+                distance = 0f;
+            }
+            else if (float.IsPositiveInfinity(geodesic[i]))
+            {
+                // 고정점과 이어지지 않은 자유 정점은 지지대가 없다 — 고정이 안전하다.
+                distance = 0f;
+                unreachablePinned++;
+            }
+            else
+            {
+                distance = Mathf.Min(geodesic[i] * GeodesicSlack, GeodesicCap);
             }
 
             coefficients[i].maxDistance = distance;
@@ -657,8 +817,28 @@ public static class SevarogClothSetup
         cloth.coefficients = coefficients;
         UnityEngine.Object.DestroyImmediate(baked);
         LastUnmatched = unmatched;
+        LastIsolatedPinned = isolatedPinned;
+        LastUnreachablePinned = unreachablePinned;
         LastClothVertexCount = clothVertices.Length;
         return anchored;
+    }
+
+    static void AddEdge(
+        int u, int v, Vector3[] positions, HashSet<long> seen,
+        List<int>[] adjacency, List<float>[] adjacencyLength)
+    {
+        if (u == v)
+            return;
+
+        long key = u < v ? ((long)u << 32) | (uint)v : ((long)v << 32) | (uint)u;
+        if (!seen.Add(key))
+            return;
+
+        float length = (positions[u] - positions[v]).magnitude;
+        adjacency[u].Add(v);
+        adjacencyLength[u].Add(length);
+        adjacency[v].Add(u);
+        adjacencyLength[v].Add(length);
     }
 
     static Vector3Int Cell(Vector3 p, float size) => new(
@@ -667,19 +847,9 @@ public static class SevarogClothSetup
         Mathf.RoundToInt(p.z / size));
 
     static int LastUnmatched;
+    static int LastIsolatedPinned;
+    static int LastUnreachablePinned;
     static int LastClothVertexCount;
-
-    /// <summary>본 이름 끝의 <c>_01.._04</c>. 접미사가 없으면 1단으로 본다.</summary>
-    static int ChainDepth(string loweredName)
-    {
-        int underscore = loweredName.LastIndexOf('_');
-        if (underscore < 0 || underscore + 1 >= loweredName.Length)
-            return 1;
-
-        return int.TryParse(loweredName[(underscore + 1)..], out int depth)
-            ? depth
-            : 1;
-    }
 
     static CapsuleCollider[] BuildCapsules(
         GameObject root, SkinnedMeshRenderer skin, StringBuilder report)
