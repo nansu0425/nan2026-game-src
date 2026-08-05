@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -27,6 +28,11 @@ public sealed class MonkTempleBellStaffGroundBurstVfx : MonoBehaviour
 
     static readonly Color GoldTint = new(1.7f, 0.72f, 0.07f, 1f);
     static readonly Color PaleGoldTint = new(2.3f, 1.34f, 0.22f, 1f);
+    static Queue<MonkTempleBellStaffGroundBurstVfx> available = new();
+    static List<MonkTempleBellStaffGroundBurstVfx> all = new();
+
+    public static int PoolSize => all.Count;
+    static Shader cachedShader;
 
     sealed class BurstCard
     {
@@ -46,20 +52,27 @@ public sealed class MonkTempleBellStaffGroundBurstVfx : MonoBehaviour
     BurstCard primaryRing;
     BurstCard secondaryRing;
     Light burstLight;
+    ParticleSystem flash;
+    ParticleSystem sparks;
     float elapsed;
     float visualRadius;
     bool initialized;
+
+    public static void PreloadAssets()
+    {
+        if (!EnsureShader() || all.Count > 0)
+            return;
+        MonkTempleBellStaffGroundBurstVfx effect = CreatePooledEffect();
+        if (effect != null)
+            ReturnToPool(effect);
+    }
 
     public static MonkTempleBellStaffGroundBurstVfx Play(
         Vector3 groundPosition,
         Vector3 facingDirection,
         float radius = 1.8f)
     {
-        Shader shader = Resources.Load<Shader>(
-            AdditiveShaderResourcePath);
-        if (shader == null)
-            shader = Shader.Find("NAN2026/VFX/Monk Bell Additive");
-        if (shader == null)
+        if (!EnsureShader())
         {
             Debug.LogWarning(
                 "[MonkTempleBellStaffGroundBurstVfx] Additive shader " +
@@ -73,22 +86,20 @@ public sealed class MonkTempleBellStaffGroundBurstVfx : MonoBehaviour
         if (facingDirection.sqrMagnitude <= 0.0001f)
             facingDirection = Vector3.forward;
 
-        GameObject effectObject = new("MonkTempleBellStaffGroundBurstVfx")
-        {
-            hideFlags = HideFlags.DontSave,
-        };
-        effectObject.transform.SetPositionAndRotation(
+        MonkTempleBellStaffGroundBurstVfx effect = TakeFromPool();
+        if (effect == null)
+            return null;
+        effect.transform.SetPositionAndRotation(
             groundPosition + Vector3.up * 0.035f,
             Quaternion.LookRotation(
                 Vector3.up,
                 facingDirection.normalized));
-        MonkTempleBellStaffGroundBurstVfx effect =
-            effectObject.AddComponent<MonkTempleBellStaffGroundBurstVfx>();
-        effect.Initialize(shader, radius);
+        effect.gameObject.SetActive(true);
+        effect.Restart(radius);
         return effect;
     }
 
-    void Initialize(Shader shader, float radius)
+    void Initialize(float radius)
     {
         visualRadius = Mathf.Max(0.8f, radius);
         quadMesh = CreateQuadMesh();
@@ -97,21 +108,21 @@ public sealed class MonkTempleBellStaffGroundBurstVfx : MonoBehaviour
         streakTexture = CreateStreakTexture(48);
 
         cardMaterial = CreateMaterial(
-            shader,
+            cachedShader,
             "M_MonkBellStaffGroundCards_Runtime",
             Texture2D.whiteTexture,
             PaleGoldTint,
             1f,
             0.62f);
         flashMaterial = CreateMaterial(
-            shader,
+            cachedShader,
             "M_MonkBellStaffGroundFlash_Runtime",
             burstTexture,
             PaleGoldTint,
             1.15f,
             0.8f);
         sparkMaterial = CreateMaterial(
-            shader,
+            cachedShader,
             "M_MonkBellStaffGroundSparks_Runtime",
             streakTexture,
             GoldTint,
@@ -137,10 +148,19 @@ public sealed class MonkTempleBellStaffGroundBurstVfx : MonoBehaviour
             19f,
             41);
 
-        CreateFlashParticles();
-        CreateRadialSparks();
         CreateBurstLight();
         initialized = true;
+        Restart(radius);
+    }
+
+    void Restart(float radius)
+    {
+        elapsed = 0f;
+        visualRadius = Mathf.Max(0.8f, radius);
+        CreateFlashParticles();
+        CreateRadialSparks();
+        if (burstLight != null)
+            burstLight.range = visualRadius * 2.4f;
         UpdateVisuals();
     }
 
@@ -152,7 +172,7 @@ public sealed class MonkTempleBellStaffGroundBurstVfx : MonoBehaviour
         elapsed += Time.deltaTime;
         UpdateVisuals();
         if (elapsed >= TotalDuration)
-            Destroy(gameObject);
+            ReturnToPool(this);
     }
 
     void UpdateVisuals()
@@ -275,11 +295,17 @@ public sealed class MonkTempleBellStaffGroundBurstVfx : MonoBehaviour
 
     void CreateFlashParticles()
     {
-        ParticleSystem flash = CreateParticleSystem(
-            "GoldGroundBurstFlash",
-            ParticleSystemRenderMode.Billboard,
-            flashMaterial,
-            46);
+        if (flash == null)
+        {
+            flash = CreateParticleSystem(
+                "GoldGroundBurstFlash",
+                ParticleSystemRenderMode.Billboard,
+                flashMaterial,
+                46);
+        }
+        flash.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
         ParticleSystem.MainModule main = flash.main;
         main.startLifetime = 0.14f;
         main.startSize = visualRadius * 0.72f;
@@ -298,11 +324,17 @@ public sealed class MonkTempleBellStaffGroundBurstVfx : MonoBehaviour
 
     void CreateRadialSparks()
     {
-        ParticleSystem sparks = CreateParticleSystem(
-            "GoldGroundBurstSparks",
-            ParticleSystemRenderMode.Stretch,
-            sparkMaterial,
-            45);
+        if (sparks == null)
+        {
+            sparks = CreateParticleSystem(
+                "GoldGroundBurstSparks",
+                ParticleSystemRenderMode.Stretch,
+                sparkMaterial,
+                45);
+        }
+        sparks.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
         ParticleSystem.MainModule main = sparks.main;
         main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.42f);
         main.startSize = new ParticleSystem.MinMaxCurve(0.035f, 0.095f);
@@ -438,6 +470,77 @@ public sealed class MonkTempleBellStaffGroundBurstVfx : MonoBehaviour
             Destroy(streakTexture);
         if (quadMesh != null)
             Destroy(quadMesh);
+    }
+
+    static bool EnsureShader()
+    {
+        if (cachedShader != null)
+            return true;
+        cachedShader = Resources.Load<Shader>(AdditiveShaderResourcePath);
+        if (cachedShader == null)
+        {
+            cachedShader = Shader.Find(
+                "NAN2026/VFX/Monk Bell Additive");
+        }
+        return cachedShader != null;
+    }
+
+    static MonkTempleBellStaffGroundBurstVfx TakeFromPool()
+    {
+        while (available.Count > 0)
+        {
+            MonkTempleBellStaffGroundBurstVfx effect = available.Dequeue();
+            if (effect != null)
+                return effect;
+        }
+        return CreatePooledEffect();
+    }
+
+    static MonkTempleBellStaffGroundBurstVfx CreatePooledEffect()
+    {
+        if (!EnsureShader())
+            return null;
+        GameObject effectObject = new(
+            "MonkTempleBellStaffGroundBurstVfx_Pooled")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        DontDestroyOnLoad(effectObject);
+        MonkTempleBellStaffGroundBurstVfx effect =
+            effectObject.AddComponent<MonkTempleBellStaffGroundBurstVfx>();
+        effect.Initialize(1.8f);
+        all.Add(effect);
+        return effect;
+    }
+
+    static void ReturnToPool(MonkTempleBellStaffGroundBurstVfx effect)
+    {
+        if (effect == null || !effect.gameObject.activeSelf)
+            return;
+        if (effect.flash != null)
+        {
+            effect.flash.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        if (effect.sparks != null)
+        {
+            effect.sparks.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        if (effect.burstLight != null)
+            effect.burstLight.enabled = false;
+        effect.gameObject.SetActive(false);
+        available.Enqueue(effect);
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        available = new Queue<MonkTempleBellStaffGroundBurstVfx>();
+        all = new List<MonkTempleBellStaffGroundBurstVfx>();
+        cachedShader = null;
     }
 
     static Material CreateMaterial(

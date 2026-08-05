@@ -9,6 +9,7 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class MonkTempleBellSkill : MonoBehaviour
 {
+    const int PrewarmBellCount = 2;
     [Header("Summon")]
     [SerializeField] GameObject templeBellPrefab;
     [SerializeField, Min(0f)] float forwardDistance = 2f;
@@ -37,7 +38,11 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     [SerializeField, Min(0f)] float groundOffset = 0.01f;
 
     readonly List<GameObject> activeBells = new();
+    readonly Queue<GameObject> availableBells = new();
+    readonly HashSet<GameObject> idleBells = new();
+    readonly List<GameObject> allBells = new();
     readonly RaycastHit[] groundHitBuffer = new RaycastHit[16];
+    Transform bellPoolRoot;
 
     Vector3 pendingSummonDirection;
     float pendingSummonElapsed;
@@ -78,6 +83,30 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     public float ShockwaveDamage => Mathf.Max(0f, shockwaveDamage);
     public float ShockwaveExpansionDuration =>
         Mathf.Max(0.01f, shockwaveExpansionDuration);
+    public int BellPoolSize => allBells.Count;
+    public bool HasPrewarmedBellEffects
+    {
+        get
+        {
+            if (allBells.Count < 1 || allBells[0] == null)
+                return false;
+            MonkTempleBellTarget target =
+                allBells[0].GetComponent<MonkTempleBellTarget>();
+            return target != null && target.ShockwavePoolSize >= 1;
+        }
+    }
+
+    void Awake()
+    {
+        MonkTempleBellElementImpactVfx.PreloadAssets();
+        MonkTempleBellImpactVfx.PreloadAssets();
+        MonkTempleBellLightningBurstVfx.PreloadAssets();
+        MonkTempleBellIceBurstVfx.PreloadAssets();
+        MonkTempleBellRadialSmoke.PreloadAssets();
+        MonkTempleBellShatterVfx.PreloadAssets();
+        MonkTempleBellStaffGroundBurstVfx.PreloadAssets();
+        EnsureBellPool();
+    }
 
     public void Configure(
         GameObject bellPrefab,
@@ -105,6 +134,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         shockwaveExpansionDuration = Mathf.Max(
             0.01f,
             summonShockwaveExpansionDuration);
+        EnsureBellPool();
     }
 
     public bool TryBeginCast(
@@ -180,21 +210,16 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         Quaternion spawnRotation = Quaternion.LookRotation(
             facingDirection,
             Vector3.up);
-        GameObject bell = new("MonkTempleBell");
+        GameObject bell = AcquireBell();
+        if (bell == null)
+            return false;
         bell.transform.SetPositionAndRotation(
             spawnPosition,
             spawnRotation);
-        GameObject bellVisual = Instantiate(
-            templeBellPrefab,
-            bell.transform,
-            false);
-        bellVisual.name = "SM_TempleBell_Visual";
         AlignBottomToGround(bell, spawnPosition.y);
         spawnPosition = bell.transform.position;
         MonkTempleBellTarget bellTarget =
             bell.GetComponent<MonkTempleBellTarget>();
-        if (bellTarget == null)
-            bellTarget = bell.AddComponent<MonkTempleBellTarget>();
         bellTarget.Configure(
             GetComponentInParent<WebGLTestPlayerController>(),
             groundHeight,
@@ -207,16 +232,16 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             showShockwaveDebug,
             showCollisionDebug);
         MonkTempleBellSummonVfx summonVfx =
-            bell.AddComponent<MonkTempleBellSummonVfx>();
+            bell.GetComponent<MonkTempleBellSummonVfx>();
         summonVfx.Initialize(
             bellTarget,
             spawnPosition);
         MonkTempleBellShatterVfx shatterVfx =
-            bell.AddComponent<MonkTempleBellShatterVfx>();
+            bell.GetComponent<MonkTempleBellShatterVfx>();
         shatterVfx.Initialize(
-            Lifetime + MonkTempleBellSummonVfx.DropDuration);
+            Lifetime + MonkTempleBellSummonVfx.DropDuration,
+            ReturnBellAfterShatter);
 
-        activeBells.RemoveAll(candidate => candidate == null);
         activeBells.Add(bell);
         LastSpawnedBell = bell;
         LastSpawnedTarget = bellTarget;
@@ -230,14 +255,138 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         summonPending = false;
         pendingSummonElapsed = 0f;
         pendingSummonDuration = 0f;
-        for (int index = 0; index < activeBells.Count; index++)
-        {
-            if (activeBells[index] != null)
-                Destroy(activeBells[index]);
-        }
-        activeBells.Clear();
+        while (activeBells.Count > 0)
+            ReturnBell(activeBells[activeBells.Count - 1]);
         LastSpawnedBell = null;
         LastSpawnedTarget = null;
+    }
+
+    void OnDestroy()
+    {
+        for (int index = 0; index < allBells.Count; index++)
+        {
+            if (allBells[index] != null)
+                Destroy(allBells[index]);
+        }
+        activeBells.Clear();
+        availableBells.Clear();
+        idleBells.Clear();
+        allBells.Clear();
+    }
+
+    void EnsureBellPool()
+    {
+        if (templeBellPrefab == null)
+            return;
+        while (allBells.Count < PrewarmBellCount)
+        {
+            GameObject bell = CreatePooledBell();
+            if (bell == null)
+                break;
+            ReturnBell(bell);
+        }
+    }
+
+    GameObject AcquireBell()
+    {
+        while (availableBells.Count > 0)
+        {
+            GameObject bell = availableBells.Dequeue();
+            if (bell == null)
+                continue;
+            idleBells.Remove(bell);
+            bell.transform.SetParent(null, true);
+            bell.SetActive(true);
+            return bell;
+        }
+
+        GameObject created = CreatePooledBell();
+        if (created != null)
+            created.SetActive(true);
+        return created;
+    }
+
+    GameObject CreatePooledBell()
+    {
+        if (templeBellPrefab == null)
+            return null;
+
+        GameObject bell = new("MonkTempleBell_Pooled")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        bell.transform.SetPositionAndRotation(
+            transform.position,
+            transform.rotation);
+        GameObject bellVisual = Instantiate(
+            templeBellPrefab,
+            bell.transform,
+            false);
+        bellVisual.name = "SM_TempleBell_Visual";
+
+        MonkTempleBellTarget bellTarget =
+            bell.AddComponent<MonkTempleBellTarget>();
+        bellTarget.Configure(
+            GetComponentInParent<WebGLTestPlayerController>(),
+            transform.position.y,
+            ShockwaveRadius,
+            ShockwaveDamage,
+            ShockwaveExpansionDuration,
+            LandingStunDuration,
+            AggroRadius,
+            shockwaveTargetLayers,
+            showShockwaveDebug,
+            showCollisionDebug);
+        MonkTempleBellSummonVfx summonVfx =
+            bell.AddComponent<MonkTempleBellSummonVfx>();
+        summonVfx.Prepare(bellTarget);
+        bell.AddComponent<MonkTempleBellShatterVfx>();
+        allBells.Add(bell);
+        return bell;
+    }
+
+    void ReturnBellAfterShatter(MonkTempleBellShatterVfx shatterVfx)
+    {
+        if (shatterVfx != null)
+            ReturnBell(shatterVfx.gameObject);
+    }
+
+    void ReturnBell(GameObject bell)
+    {
+        if (bell == null || idleBells.Contains(bell))
+            return;
+        activeBells.Remove(bell);
+        MonkTempleBellTarget target =
+            bell.GetComponent<MonkTempleBellTarget>();
+        target?.StopForPool();
+        MonkTempleBellSummonVfx summon =
+            bell.GetComponent<MonkTempleBellSummonVfx>();
+        summon?.StopForPool();
+        MonkTempleBellShatterVfx shatter =
+            bell.GetComponent<MonkTempleBellShatterVfx>();
+        shatter?.StopForPool();
+        bell.transform.SetParent(EnsureBellPoolRoot(), false);
+        bell.SetActive(false);
+        idleBells.Add(bell);
+        availableBells.Enqueue(bell);
+        if (LastSpawnedBell == bell)
+        {
+            LastSpawnedBell = null;
+            LastSpawnedTarget = null;
+        }
+    }
+
+    Transform EnsureBellPoolRoot()
+    {
+        if (bellPoolRoot != null)
+            return bellPoolRoot;
+        GameObject rootObject = new("MonkTempleBellPool")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        rootObject.transform.SetParent(transform, false);
+        bellPoolRoot = rootObject.transform;
+        return bellPoolRoot;
     }
 
     void OnValidate()

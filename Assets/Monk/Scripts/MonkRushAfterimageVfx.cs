@@ -15,6 +15,8 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
         "NAN2026/VFX/Monk Rush Hologram";
 
     const string ShaderResourcePath = "VFX/MonkRushAfterimage";
+    const string LowPolyMeshResourcePath = "VFX/MonkRushLowPolyMeshes";
+    const string LowPolyMeshSuffix = "_MonkRushLowPoly";
     const float MinimumReportedMovement = 0.002f;
 
     [Header("Pose hologram echoes")]
@@ -27,13 +29,21 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
     [SerializeField, Min(0f)] float backwardDriftSpeed = 0.12f;
 
     readonly List<HologramSnapshot> holograms = new();
+    readonly Queue<HologramSnapshot> availableHolograms = new();
+    readonly List<HologramSnapshot> allHolograms = new();
+    readonly Dictionary<string, Mesh> lowPolyMeshes = new();
+    readonly Dictionary<SkinnedMeshRenderer, SkinnedMeshRenderer>
+        lowPolyBakeSources = new();
+    readonly List<GameObject> lowPolyBakeProxyObjects = new();
 
     Material hologramMaterial;
     MaterialPropertyBlock hologramProperties;
     bool rushActive;
     bool warnedMissingShader;
+    bool warnedMissingLowPolyMeshes;
     bool hasSpawnedEchoThisRush;
     bool echoSpawnPending;
+    bool lowPolyMeshesLoaded;
     float nextEchoTime;
     float distanceSinceEcho;
     Vector3 pendingRushDirection;
@@ -52,11 +62,19 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
     public bool IsRuntimeReady => UsesPoseBakedHolograms;
     public Material HologramMaterial => hologramMaterial;
     public int ActiveHologramCount => holograms.Count;
+    public int HologramPoolSize => allHolograms.Count;
     public int HologramSpawnCount { get; private set; }
     public int LastCapturedSkinnedMeshCount { get; private set; }
     public int LastCapturedStaffMeshCount { get; private set; }
     public int LastCapturedRendererCount { get; private set; }
     public int LastCapturedVertexCount { get; private set; }
+    public int LowPolyBakeProxyCount => lowPolyBakeSources.Count;
+    public int OriginalSkinnedVertexCount { get; private set; }
+    public int LowPolySkinnedVertexCount { get; private set; }
+    public bool UsesLowPolyBakeProxies =>
+        LowPolyBakeProxyCount > 0 &&
+        LowPolySkinnedVertexCount > 0 &&
+        LowPolySkinnedVertexCount < OriginalSkinnedVertexCount;
 
     // Kept as an alias for diagnostics that were written against the first
     // implementation. The rendered objects are now hologram echoes, not flat
@@ -78,6 +96,7 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
         echoDistanceInterval = Mathf.Max(0.05f, distanceInterval);
         maximumEchoCount = Mathf.Clamp(maxEchoes, 2, 8);
         backwardDriftSpeed = Mathf.Max(0f, driftSpeed);
+        PrewarmHolograms();
     }
 
     public void BeginRush(Vector3 initialRushDirection)
@@ -133,7 +152,11 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
         echoSpawnPending = false;
     }
 
-    void Awake() => EnsureRuntime();
+    void Awake()
+    {
+        if (EnsureRuntime())
+            PrewarmHolograms();
+    }
 
     void LateUpdate()
     {
@@ -153,7 +176,8 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
 
     void OnDestroy()
     {
-        DestroyAllHolograms();
+        DisposeAllHolograms();
+        DisposeLowPolyBakeProxies();
         DestroyRuntimeObject(hologramMaterial);
     }
 
@@ -209,34 +233,133 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
         return IsRuntimeReady;
     }
 
+    void PrewarmHolograms()
+    {
+        if (!IsRuntimeReady)
+            return;
+
+        while (allHolograms.Count < MaximumEchoCount)
+        {
+            HologramSnapshot snapshot = CreateHologramShell();
+            if (snapshot == null)
+                break;
+            snapshot.Root.SetActive(false);
+            allHolograms.Add(snapshot);
+            availableHolograms.Enqueue(snapshot);
+        }
+    }
+
+    HologramSnapshot AcquireHologram()
+    {
+        PrewarmHolograms();
+        while (availableHolograms.Count > 0)
+        {
+            HologramSnapshot snapshot = availableHolograms.Dequeue();
+            if (snapshot?.Root != null)
+                return snapshot;
+        }
+
+        HologramSnapshot created = CreateHologramShell();
+        if (created != null)
+            allHolograms.Add(created);
+        return created;
+    }
+
+    HologramSnapshot CreateHologramShell()
+    {
+        GameObject root = new("MonkRushHologram_Pooled")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        HologramSnapshot snapshot = new(root);
+        CaptureSkinnedMeshes(snapshot);
+        CaptureStaffMeshes(snapshot);
+        if (snapshot.Renderers.Count > 0)
+            return snapshot;
+
+        foreach (Mesh mesh in snapshot.OwnedMeshes)
+            DestroyRuntimeObject(mesh);
+        DestroyRuntimeObject(root);
+        return null;
+    }
+
+    static void RefreshHologram(HologramSnapshot snapshot)
+    {
+        foreach (HologramBinding binding in snapshot.Bindings)
+        {
+            Renderer source = binding.Source;
+            bool visible = CanCapture(source);
+            binding.Renderer.enabled = visible;
+            if (!visible)
+                continue;
+
+            if (binding.OwnsMesh &&
+                source is SkinnedMeshRenderer skinnedSource)
+            {
+                SkinnedMeshRenderer bakeSource =
+                    binding.BakeSource != null
+                        ? binding.BakeSource
+                        : skinnedSource;
+                SynchronizeBakeSource(skinnedSource, bakeSource);
+                bakeSource.BakeMesh(binding.Mesh, false);
+            }
+            else
+            {
+                MeshFilter sourceFilter = source.GetComponent<MeshFilter>();
+                if (sourceFilter != null && sourceFilter.sharedMesh != null)
+                {
+                    binding.Mesh = sourceFilter.sharedMesh;
+                    binding.Filter.sharedMesh = binding.Mesh;
+                }
+            }
+
+            binding.Transform.SetPositionAndRotation(
+                source.transform.position,
+                source.transform.rotation);
+            binding.Transform.localScale = binding.OwnsMesh
+                ? Vector3.one
+                : source.transform.lossyScale;
+            binding.Renderer.sortingOrder = 50 + snapshot.Sequence;
+        }
+    }
+
     void SpawnHologram(Vector3 rushDirection)
     {
         while (holograms.Count >= MaximumEchoCount)
-            DestroyHologramAt(0);
+            ReleaseHologramAt(0);
 
         rushDirection.y = 0f;
         if (rushDirection.sqrMagnitude <= 0.0001f)
             rushDirection = transform.forward;
         rushDirection.Normalize();
 
-        GameObject root = new($"MonkRushHologram_{HologramSpawnCount + 1}")
-        {
-            hideFlags = HideFlags.DontSave,
-        };
-        HologramSnapshot snapshot = new(
-            root,
-            rushDirection,
-            HologramSpawnCount);
+        HologramSnapshot snapshot = AcquireHologram();
+        if (snapshot == null)
+            return;
+        snapshot.Reset(rushDirection, HologramSpawnCount);
+        snapshot.Root.name =
+            $"MonkRushHologram_{HologramSpawnCount + 1}";
+        RefreshHologram(snapshot);
+        snapshot.Root.SetActive(true);
 
         LastCapturedSkinnedMeshCount = 0;
         LastCapturedStaffMeshCount = 0;
         LastCapturedRendererCount = 0;
         LastCapturedVertexCount = 0;
-        CaptureSkinnedMeshes(snapshot);
-        CaptureStaffMeshes(snapshot);
+        foreach (HologramBinding binding in snapshot.Bindings)
+        {
+            if (binding.OwnsMesh)
+                LastCapturedSkinnedMeshCount++;
+            else
+                LastCapturedStaffMeshCount++;
+            LastCapturedVertexCount += binding.Mesh != null
+                ? binding.Mesh.vertexCount
+                : 0;
+        }
         if (snapshot.Renderers.Count == 0)
         {
-            DestroyRuntimeObject(root);
+            snapshot.Root.SetActive(false);
+            availableHolograms.Enqueue(snapshot);
             return;
         }
 
@@ -260,13 +383,16 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
                 name = $"{source.name}_RushPoseHologramMesh",
                 hideFlags = HideFlags.DontSave,
             };
-            source.BakeMesh(bakedMesh, false);
+            SkinnedMeshRenderer bakeSource = ResolveBakeSource(source);
+            SynchronizeBakeSource(source, bakeSource);
+            bakeSource.BakeMesh(bakedMesh, false);
             CreateHologramRenderer(
                 snapshot,
                 source,
                 bakedMesh,
                 true,
-                Vector3.one);
+                Vector3.one,
+                bakeSource);
             LastCapturedSkinnedMeshCount++;
             LastCapturedVertexCount += bakedMesh.vertexCount;
         }
@@ -292,10 +418,127 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
                 source,
                 mesh,
                 false,
-                source.transform.lossyScale);
+                source.transform.lossyScale,
+                null);
             LastCapturedStaffMeshCount++;
             LastCapturedVertexCount += mesh.vertexCount;
         }
+    }
+
+    SkinnedMeshRenderer ResolveBakeSource(SkinnedMeshRenderer source)
+    {
+        if (source == null || source.sharedMesh == null)
+            return source;
+        if (lowPolyBakeSources.TryGetValue(
+                source,
+                out SkinnedMeshRenderer cached))
+        {
+            return cached != null ? cached : source;
+        }
+
+        LoadLowPolyMeshes();
+        lowPolyMeshes.TryGetValue(
+            source.sharedMesh.name,
+            out Mesh lowPolyMesh);
+        if (lowPolyMesh == null && lowPolyMeshes.Count == 1)
+        {
+            foreach (Mesh onlyMesh in lowPolyMeshes.Values)
+            {
+                lowPolyMesh = onlyMesh;
+                break;
+            }
+        }
+        if (lowPolyMesh == null)
+        {
+            if (!warnedMissingLowPolyMeshes)
+            {
+                Debug.LogWarning(
+                    "[MonkRushAfterimageVfx] The low-poly rush hologram " +
+                    "mesh asset is missing or does not match the Monk mesh. " +
+                    "Falling back to the full character mesh.",
+                    this);
+                warnedMissingLowPolyMeshes = true;
+            }
+            lowPolyBakeSources[source] = source;
+            return source;
+        }
+
+        GameObject proxyObject = new(
+            source.name + "_RushLowPolyBakeProxy")
+        {
+            hideFlags = HideFlags.HideAndDontSave,
+            layer = source.gameObject.layer,
+        };
+        Transform proxyTransform = proxyObject.transform;
+        proxyTransform.SetParent(source.transform.parent, false);
+        proxyTransform.localPosition = source.transform.localPosition;
+        proxyTransform.localRotation = source.transform.localRotation;
+        proxyTransform.localScale = source.transform.localScale;
+
+        SkinnedMeshRenderer proxy =
+            proxyObject.AddComponent<SkinnedMeshRenderer>();
+        proxy.sharedMesh = lowPolyMesh;
+        proxy.rootBone = source.rootBone;
+        proxy.bones = source.bones;
+        proxy.localBounds = source.localBounds;
+        proxy.quality = source.quality;
+        proxy.updateWhenOffscreen = true;
+        proxy.shadowCastingMode = ShadowCastingMode.Off;
+        proxy.receiveShadows = false;
+        proxy.lightProbeUsage = LightProbeUsage.Off;
+        proxy.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        proxy.motionVectorGenerationMode =
+            MotionVectorGenerationMode.ForceNoMotion;
+        proxy.enabled = false;
+
+        lowPolyBakeSources[source] = proxy;
+        lowPolyBakeProxyObjects.Add(proxyObject);
+        OriginalSkinnedVertexCount += source.sharedMesh.vertexCount;
+        LowPolySkinnedVertexCount += lowPolyMesh.vertexCount;
+        return proxy;
+    }
+
+    void LoadLowPolyMeshes()
+    {
+        if (lowPolyMeshesLoaded)
+            return;
+        lowPolyMeshesLoaded = true;
+        foreach (Mesh mesh in Resources.LoadAll<Mesh>(LowPolyMeshResourcePath))
+        {
+            if (mesh == null)
+                continue;
+            string sourceName = mesh.name.EndsWith(LowPolyMeshSuffix)
+                ? mesh.name.Substring(
+                    0,
+                    mesh.name.Length - LowPolyMeshSuffix.Length)
+                : mesh.name;
+            lowPolyMeshes[sourceName] = mesh;
+        }
+    }
+
+    static void SynchronizeBakeSource(
+        SkinnedMeshRenderer source,
+        SkinnedMeshRenderer bakeSource)
+    {
+        if (source == null || bakeSource == null || source == bakeSource)
+            return;
+
+        Transform sourceTransform = source.transform;
+        Transform bakeTransform = bakeSource.transform;
+        if (bakeTransform.parent != sourceTransform.parent)
+            bakeTransform.SetParent(sourceTransform.parent, false);
+        bakeTransform.localPosition = sourceTransform.localPosition;
+        bakeTransform.localRotation = sourceTransform.localRotation;
+        bakeTransform.localScale = sourceTransform.localScale;
+    }
+
+    void DisposeLowPolyBakeProxies()
+    {
+        lowPolyBakeSources.Clear();
+        foreach (GameObject proxyObject in lowPolyBakeProxyObjects)
+            DestroyRuntimeObject(proxyObject);
+        lowPolyBakeProxyObjects.Clear();
+        lowPolyMeshes.Clear();
     }
 
     static bool CanCapture(Renderer source)
@@ -319,7 +562,8 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
         Renderer source,
         Mesh mesh,
         bool ownsMesh,
-        Vector3 worldScale)
+        Vector3 worldScale,
+        SkinnedMeshRenderer bakeSource)
     {
         GameObject fragment = new($"{source.name}_PoseHologram")
         {
@@ -348,6 +592,16 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
             MotionVectorGenerationMode.ForceNoMotion;
         renderer.sortingOrder = 50 + snapshot.Sequence;
         snapshot.Renderers.Add(renderer);
+        snapshot.Bindings.Add(new HologramBinding
+        {
+            Source = source,
+            Transform = fragment.transform,
+            Filter = filter,
+            Renderer = renderer,
+            Mesh = mesh,
+            OwnsMesh = ownsMesh,
+            BakeSource = bakeSource,
+        });
         if (ownsMesh)
             snapshot.OwnedMeshes.Add(mesh);
     }
@@ -360,7 +614,7 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
             hologram.Age += Time.deltaTime;
             if (hologram.Age >= EchoLifetime)
             {
-                DestroyHologramAt(index);
+                ReleaseHologramAt(index);
                 continue;
             }
 
@@ -399,16 +653,30 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
     void DestroyAllHolograms()
     {
         for (int index = holograms.Count - 1; index >= 0; index--)
-            DestroyHologramAt(index);
+            ReleaseHologramAt(index);
     }
 
-    void DestroyHologramAt(int index)
+    void ReleaseHologramAt(int index)
     {
         HologramSnapshot hologram = holograms[index];
         holograms.RemoveAt(index);
-        foreach (Mesh mesh in hologram.OwnedMeshes)
-            DestroyRuntimeObject(mesh);
-        DestroyRuntimeObject(hologram.Root);
+        hologram.Root.SetActive(false);
+        availableHolograms.Enqueue(hologram);
+    }
+
+    void DisposeAllHolograms()
+    {
+        holograms.Clear();
+        availableHolograms.Clear();
+        foreach (HologramSnapshot hologram in allHolograms)
+        {
+            if (hologram == null)
+                continue;
+            foreach (Mesh mesh in hologram.OwnedMeshes)
+                DestroyRuntimeObject(mesh);
+            DestroyRuntimeObject(hologram.Root);
+        }
+        allHolograms.Clear();
     }
 
     static void DestroyRuntimeObject(Object value)
@@ -424,22 +692,36 @@ public sealed class MonkRushAfterimageVfx : MonoBehaviour
     sealed class HologramSnapshot
     {
         public readonly GameObject Root;
-        public readonly Vector3 RushDirection;
-        public readonly float Seed;
-        public readonly int Sequence;
         public readonly List<MeshRenderer> Renderers = new();
         public readonly List<Mesh> OwnedMeshes = new();
+        public readonly List<HologramBinding> Bindings = new();
+        public Vector3 RushDirection;
+        public float Seed;
+        public int Sequence;
         public float Age;
 
-        public HologramSnapshot(
-            GameObject root,
-            Vector3 rushDirection,
-            int sequence)
+        public HologramSnapshot(GameObject root)
         {
             Root = root;
+        }
+
+        public void Reset(Vector3 rushDirection, int sequence)
+        {
             RushDirection = rushDirection;
             Sequence = sequence;
             Seed = Random.value * 17f + sequence * 0.731f;
+            Age = 0f;
         }
+    }
+
+    sealed class HologramBinding
+    {
+        public Renderer Source;
+        public Transform Transform;
+        public MeshFilter Filter;
+        public MeshRenderer Renderer;
+        public SkinnedMeshRenderer BakeSource;
+        public Mesh Mesh;
+        public bool OwnsMesh;
     }
 }

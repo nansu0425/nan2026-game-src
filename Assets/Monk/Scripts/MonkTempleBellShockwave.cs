@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -23,6 +24,7 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
     float previousRadius;
     bool showDebug;
     CombatArcDebugRenderer debugRenderer;
+    Action<MonkTempleBellShockwave> releaseToPool;
 
     public void Configure(
         WebGLTestPlayerController skillOwner,
@@ -30,7 +32,8 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
         float shockwaveDamage,
         float duration,
         LayerMask targetLayers,
-        bool showShockwaveDebug)
+        bool showShockwaveDebug,
+        Action<MonkTempleBellShockwave> releaseAction = null)
     {
         owner = skillOwner;
         maximumRadius = Mathf.Max(0.01f, radius);
@@ -38,8 +41,12 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
         expansionDuration = Mathf.Max(0.01f, duration);
         enemyLayers = targetLayers;
         showDebug = showShockwaveDebug;
+        releaseToPool = releaseAction;
         age = 0f;
         previousRadius = 0f;
+        hitEnemies.Clear();
+        for (int index = 0; index < hitBuffer.Length; index++)
+            hitBuffer[index] = null;
         ShowDebugRange(0.01f);
     }
 
@@ -53,7 +60,12 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
         previousRadius = currentRadius;
 
         if (progress >= 1f)
-            Destroy(gameObject);
+        {
+            if (releaseToPool != null)
+                releaseToPool(this);
+            else
+                Destroy(gameObject);
+        }
     }
 
     void ApplyExpandingRingDamage(float innerRadius, float outerRadius)

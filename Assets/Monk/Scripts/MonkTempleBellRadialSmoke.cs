@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -8,6 +10,7 @@ using UnityEngine.Rendering;
 /// </summary>
 public static class MonkTempleBellRadialSmoke
 {
+    const int PrewarmCountPerVariant = 2;
     const string ShaderResourcePath =
         "VFX/Meteor/Imported/P_Smoke_C/Shaders/" +
         "SorceressMeteorRadialSmoke";
@@ -36,10 +39,122 @@ public static class MonkTempleBellRadialSmoke
     static Material noiseSmokeMaterial;
     static Material iceWispSmokeMaterial;
     static Material iceNoiseSmokeMaterial;
+    static Queue<MonkTempleBellRadialSmokePoolItem> availableNeutral = new();
+    static Queue<MonkTempleBellRadialSmokePoolItem> availableIce = new();
+    static List<MonkTempleBellRadialSmokePoolItem> all = new();
+
+    public static int PoolSize => all.Count;
 
     public static void PreloadAssets()
     {
         EnsureAssets();
+    }
+
+    public static void Prewarm(float effectRadius, float bellDiameter)
+    {
+        if (!EnsureAssets())
+            return;
+        EnsurePooledVariant(false, effectRadius, bellDiameter);
+        EnsurePooledVariant(true, effectRadius, bellDiameter);
+    }
+
+    public static MonkTempleBellRadialSmokePoolItem Play(
+        Vector3 worldPosition,
+        float effectRadius,
+        float bellDiameter,
+        bool iceVariant,
+        float lifetime)
+    {
+        if (!EnsureAssets())
+            return null;
+        MonkTempleBellRadialSmokePoolItem item = Acquire(
+            iceVariant,
+            effectRadius,
+            bellDiameter);
+        if (item == null)
+            return null;
+        item.Restart(worldPosition, lifetime);
+        return item;
+    }
+
+    static void EnsurePooledVariant(
+        bool iceVariant,
+        float effectRadius,
+        float bellDiameter)
+    {
+        int variantCount = 0;
+        for (int index = 0; index < all.Count; index++)
+        {
+            if (all[index] != null && all[index].IceVariant == iceVariant)
+                variantCount++;
+        }
+        while (variantCount < PrewarmCountPerVariant)
+        {
+            MonkTempleBellRadialSmokePoolItem item = CreatePooledItem(
+                iceVariant,
+                effectRadius,
+                bellDiameter);
+            if (item == null)
+                break;
+            ReturnToPool(item);
+            variantCount++;
+        }
+    }
+
+    static MonkTempleBellRadialSmokePoolItem Acquire(
+        bool iceVariant,
+        float effectRadius,
+        float bellDiameter)
+    {
+        Queue<MonkTempleBellRadialSmokePoolItem> queue = iceVariant
+            ? availableIce
+            : availableNeutral;
+        while (queue.Count > 0)
+        {
+            MonkTempleBellRadialSmokePoolItem item = queue.Dequeue();
+            if (item == null)
+                continue;
+            item.gameObject.SetActive(true);
+            return item;
+        }
+
+        MonkTempleBellRadialSmokePoolItem created = CreatePooledItem(
+            iceVariant,
+            effectRadius,
+            bellDiameter);
+        if (created != null)
+            created.gameObject.SetActive(true);
+        return created;
+    }
+
+    static MonkTempleBellRadialSmokePoolItem CreatePooledItem(
+        bool iceVariant,
+        float effectRadius,
+        float bellDiameter)
+    {
+        GameObject root = new(
+            iceVariant
+                ? "MonkTempleBellIceRadialSmoke_Pooled"
+                : "MonkTempleBellRadialSmoke_Pooled")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        UnityEngine.Object.DontDestroyOnLoad(root);
+        MonkTempleBellRadialSmokePoolItem item =
+            root.AddComponent<MonkTempleBellRadialSmokePoolItem>();
+        item.Prepare(iceVariant, effectRadius, bellDiameter);
+        all.Add(item);
+        return item;
+    }
+
+    internal static void ReturnToPool(
+        MonkTempleBellRadialSmokePoolItem item)
+    {
+        if (item == null || !item.gameObject.activeSelf)
+            return;
+        item.StopForPool();
+        item.gameObject.SetActive(false);
+        (item.IceVariant ? availableIce : availableNeutral).Enqueue(item);
     }
 
     public static ParticleSystem CreateDirectionalEmitter(Transform root)
@@ -663,5 +778,138 @@ public static class MonkTempleBellRadialSmoke
         renderer.receiveShadows = false;
         renderer.lightProbeUsage = LightProbeUsage.Off;
         renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        loadAttempted = false;
+        smokeShader = null;
+        roundSmokeTexture = null;
+        wispSmokeTexture = null;
+        noiseSmokeTexture = null;
+        wispSmokeMaterial = null;
+        roundSmokeMaterial = null;
+        noiseSmokeMaterial = null;
+        iceWispSmokeMaterial = null;
+        iceNoiseSmokeMaterial = null;
+        availableNeutral = new Queue<MonkTempleBellRadialSmokePoolItem>();
+        availableIce = new Queue<MonkTempleBellRadialSmokePoolItem>();
+        all = new List<MonkTempleBellRadialSmokePoolItem>();
+    }
+}
+
+[DisallowMultipleComponent]
+[AddComponentMenu("")]
+public sealed class MonkTempleBellRadialSmokePoolItem : MonoBehaviour
+{
+    sealed class ParticleSnapshot
+    {
+        public ParticleSystem System;
+        public ParticleSystem.Particle[] Template;
+        public ParticleSystem.Particle[] Replay;
+        public int Count;
+    }
+
+    readonly List<ParticleSnapshot> snapshots = new();
+    float elapsed;
+    float lifetime;
+    bool prepared;
+
+    public bool IceVariant { get; private set; }
+
+    public void Prepare(
+        bool iceVariant,
+        float effectRadius,
+        float bellDiameter)
+    {
+        if (prepared)
+            return;
+
+        IceVariant = iceVariant;
+        MonkTempleBellRadialSmoke.Spawn(
+            transform,
+            effectRadius,
+            bellDiameter,
+            iceVariant);
+        ParticleSystem[] systems =
+            GetComponentsInChildren<ParticleSystem>(true);
+        for (int systemIndex = 0;
+            systemIndex < systems.Length;
+            systemIndex++)
+        {
+            ParticleSystem particles = systems[systemIndex];
+            int count = particles.particleCount;
+            ParticleSystem.Particle[] template =
+                new ParticleSystem.Particle[Mathf.Max(1, count)];
+            count = particles.GetParticles(template);
+            for (int particleIndex = 0;
+                particleIndex < count;
+                particleIndex++)
+            {
+                ParticleSystem.Particle particle = template[particleIndex];
+                particle.position = particles.transform.InverseTransformPoint(
+                    particle.position);
+                particle.velocity = particles.transform.InverseTransformDirection(
+                    particle.velocity);
+                template[particleIndex] = particle;
+            }
+
+            ParticleSystem.MainModule main = particles.main;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            particles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            snapshots.Add(new ParticleSnapshot
+            {
+                System = particles,
+                Template = template,
+                Replay = new ParticleSystem.Particle[template.Length],
+                Count = count,
+            });
+        }
+        prepared = true;
+    }
+
+    public void Restart(Vector3 worldPosition, float effectLifetime)
+    {
+        transform.position = worldPosition;
+        elapsed = 0f;
+        lifetime = Mathf.Max(0.05f, effectLifetime);
+        for (int snapshotIndex = 0;
+            snapshotIndex < snapshots.Count;
+            snapshotIndex++)
+        {
+            ParticleSnapshot snapshot = snapshots[snapshotIndex];
+            if (snapshot.System == null)
+                continue;
+            snapshot.System.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            Array.Copy(
+                snapshot.Template,
+                snapshot.Replay,
+                snapshot.Count);
+            snapshot.System.SetParticles(snapshot.Replay, snapshot.Count);
+            snapshot.System.Play(false);
+        }
+    }
+
+    void Update()
+    {
+        elapsed += Time.deltaTime;
+        if (elapsed >= lifetime)
+            MonkTempleBellRadialSmoke.ReturnToPool(this);
+    }
+
+    public void StopForPool()
+    {
+        elapsed = 0f;
+        for (int index = 0; index < snapshots.Count; index++)
+        {
+            snapshots[index].System?.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
     }
 }

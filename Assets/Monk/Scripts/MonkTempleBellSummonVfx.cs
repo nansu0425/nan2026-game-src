@@ -41,11 +41,13 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
     float fallStreakAccumulator;
     bool initialized;
     bool landed;
+    bool prepared;
     ParticleSystem fallStreaks;
     Material streakMaterial;
     Texture2D softStreakTexture;
     Renderer[] glowRenderers;
     Material[][] originalBellMaterials;
+    Material[][] fallingGlowRendererMaterials;
     readonly List<Material> fallingGlowMaterials = new();
 
     public const float DropDuration = DropDurationValue;
@@ -58,15 +60,50 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
     {
         bellTarget = target;
         groundPosition = settledPosition;
-        MeasureBell();
+        Prepare(target);
+        elapsed = 0f;
+        fallStreakAccumulator = 0f;
+        landed = false;
         ApplyFallingGlow();
-        PrepareFallStreakResources();
-        CreateFallStreaks();
+        if (fallStreaks != null)
+        {
+            fallStreaks.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            fallStreaks.Play(false);
+        }
 
         dropStartPosition = groundPosition + Vector3.up * DropHeightValue;
         transform.position = dropStartPosition;
         bellTarget?.SetSummoning(true);
         initialized = true;
+    }
+
+    public void Prepare(MonkTempleBellTarget target)
+    {
+        bellTarget = target;
+        if (prepared)
+            return;
+        MeasureBell();
+        PrepareFallingGlowResources();
+        PrepareFallStreakResources();
+        CreateFallStreaks();
+        prepared = true;
+    }
+
+    public void StopForPool()
+    {
+        initialized = false;
+        landed = false;
+        elapsed = 0f;
+        fallStreakAccumulator = 0f;
+        RemoveFallingGlow();
+        if (fallStreaks != null)
+        {
+            fallStreaks.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
     }
 
     void Update()
@@ -101,8 +138,15 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
         bellTarget?.ActivateAggro();
     }
 
-    void ApplyFallingGlow()
+    void PrepareFallingGlowResources()
     {
+        if (glowRenderers != null &&
+            originalBellMaterials != null &&
+            fallingGlowRendererMaterials != null)
+        {
+            return;
+        }
+
         Transform visualRoot = bellTarget != null
             ? bellTarget.VisualPivot
             : null;
@@ -110,6 +154,8 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
             ? visualRoot.GetComponentsInChildren<Renderer>(true)
             : GetComponentsInChildren<Renderer>(true);
         originalBellMaterials = new Material[glowRenderers.Length][];
+        fallingGlowRendererMaterials =
+            new Material[glowRenderers.Length][];
 
         for (int rendererIndex = 0;
             rendererIndex < glowRenderers.Length;
@@ -142,7 +188,26 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
                 glowingMaterials[materialIndex] = glowing;
                 fallingGlowMaterials.Add(glowing);
             }
-            bellRenderer.sharedMaterials = glowingMaterials;
+            fallingGlowRendererMaterials[rendererIndex] = glowingMaterials;
+        }
+    }
+
+    void ApplyFallingGlow()
+    {
+        PrepareFallingGlowResources();
+        if (glowRenderers == null || fallingGlowRendererMaterials == null)
+            return;
+        int count = Mathf.Min(
+            glowRenderers.Length,
+            fallingGlowRendererMaterials.Length);
+        for (int index = 0; index < count; index++)
+        {
+            if (glowRenderers[index] != null &&
+                fallingGlowRendererMaterials[index] != null)
+            {
+                glowRenderers[index].sharedMaterials =
+                    fallingGlowRendererMaterials[index];
+            }
         }
     }
 
@@ -180,14 +245,6 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
             }
         }
 
-        for (int index = 0; index < fallingGlowMaterials.Count; index++)
-        {
-            if (fallingGlowMaterials[index] != null)
-                Destroy(fallingGlowMaterials[index]);
-        }
-        fallingGlowMaterials.Clear();
-        glowRenderers = null;
-        originalBellMaterials = null;
     }
 
     void MeasureBell()
@@ -221,6 +278,8 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
 
     void PrepareFallStreakResources()
     {
+        if (streakMaterial != null)
+            return;
         Shader additiveShader = Resources.Load<Shader>(
             AdditiveShaderResourcePath);
         if (additiveShader == null)
@@ -252,7 +311,7 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
 
     void CreateFallStreaks()
     {
-        if (streakMaterial == null)
+        if (streakMaterial == null || fallStreaks != null)
             return;
         GameObject particleObject = new("BellSummonFallStreaks")
         {
@@ -353,10 +412,21 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
     void OnDestroy()
     {
         RemoveFallingGlow();
+        for (int index = 0; index < fallingGlowMaterials.Count; index++)
+        {
+            if (fallingGlowMaterials[index] != null)
+                Destroy(fallingGlowMaterials[index]);
+        }
+        fallingGlowMaterials.Clear();
         if (streakMaterial != null)
             Destroy(streakMaterial);
         if (softStreakTexture != null)
             Destroy(softStreakTexture);
+    }
+
+    void OnDisable()
+    {
+        StopForPool();
     }
 
     static Texture2D CreateSoftStreakTexture()

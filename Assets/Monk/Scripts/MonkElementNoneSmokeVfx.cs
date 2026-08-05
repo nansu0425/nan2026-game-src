@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -20,12 +21,42 @@ public sealed class MonkElementNoneSmokeVfx : MonoBehaviour
     float elapsed;
     float effectLifetime;
     float latestSpawnTime;
+    Action<MonkElementNoneSmokeVfx> releaseToPool;
+    bool prepared;
     bool initialized;
 
     public int ScheduledPuffCount => scheduledPuffs.Count;
     public int EmittedPuffCount { get; private set; }
     public bool IsPlaying => initialized;
     public bool HasValidEmitter => smokeParticles != null;
+
+    public void SetPoolRelease(
+        Action<MonkElementNoneSmokeVfx> releaseAction)
+    {
+        releaseToPool = releaseAction;
+    }
+
+    public void StopForPool()
+    {
+        initialized = false;
+        if (smokeParticles != null)
+        {
+            smokeParticles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+    }
+
+    public bool Prepare()
+    {
+        if (prepared)
+            return smokeParticles != null;
+
+        smokeParticles =
+            MonkTempleBellRadialSmoke.CreateDirectionalEmitter(transform);
+        prepared = smokeParticles != null;
+        return prepared;
+    }
 
     public bool Initialize(
         Vector3 worldDirection,
@@ -36,6 +67,20 @@ public sealed class MonkElementNoneSmokeVfx : MonoBehaviour
         LayerMask groundLayers,
         float groundOffset)
     {
+        if (!Prepare())
+            return false;
+
+        initialized = false;
+        scheduledPuffs.Clear();
+        elapsed = 0f;
+        effectLifetime = 0f;
+        latestSpawnTime = 0f;
+        EmittedPuffCount = 0;
+        smokeParticles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        smokeParticles.Play(true);
+
         direction = Vector3.ProjectOnPlane(worldDirection, Vector3.up);
         if (direction.sqrMagnitude <= 0.0001f)
             direction = transform.forward;
@@ -43,11 +88,6 @@ public sealed class MonkElementNoneSmokeVfx : MonoBehaviour
             direction = Vector3.forward;
         direction.Normalize();
         transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
-
-        smokeParticles =
-            MonkTempleBellRadialSmoke.CreateDirectionalEmitter(transform);
-        if (smokeParticles == null)
-            return false;
 
         float safeDistance = Mathf.Max(0.5f, distance);
         float safeTravelDuration = Mathf.Max(0.04f, travelDuration);
@@ -166,6 +206,7 @@ public sealed class MonkElementNoneSmokeVfx : MonoBehaviour
                 puff.Endpoint,
                 coneHalfAngle);
             puff.Emitted = true;
+            scheduledPuffs[index] = puff;
             EmittedPuffCount++;
         }
 
@@ -173,7 +214,10 @@ public sealed class MonkElementNoneSmokeVfx : MonoBehaviour
             return;
 
         initialized = false;
-        Destroy(gameObject);
+        if (releaseToPool != null)
+            releaseToPool(this);
+        else
+            Destroy(gameObject);
     }
 
     void SchedulePuff(
@@ -231,7 +275,7 @@ public sealed class MonkElementNoneSmokeVfx : MonoBehaviour
             (float)random.NextDouble());
     }
 
-    sealed class ScheduledPuff
+    struct ScheduledPuff
     {
         public Vector3 Position;
         public float SpawnTime;

@@ -42,6 +42,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
     MonkElementSelection elementSelection;
+    MonkVfxPool vfxPool;
 
     public int CastCount { get; private set; }
     public int EffectSpawnCount { get; private set; }
@@ -87,7 +88,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     void Awake()
     {
         ResolveOwner();
-        MonkLightningTripleSweepVfx.PreloadAssets();
+        EnsureVfxPool();
     }
 
     void OnEnable()
@@ -143,6 +144,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         endpointHitRadius = Mathf.Max(0.1f, finalRadius);
         damage = Mathf.Max(0f, impactDamage);
         freezeDuration = Mathf.Max(0f, impactFreezeDuration);
+        EnsureVfxPool();
     }
 
     public bool TryCast(
@@ -170,12 +172,15 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             out Vector3 castOrigin,
             out float castDistance);
 
-        GameObject effectObject = new("MonkIceSpikeVfx");
-        effectObject.transform.SetPositionAndRotation(
-            castOrigin,
-            Quaternion.LookRotation(castDirection, Vector3.up));
-        MonkIceSpikeVfx effect =
-            effectObject.AddComponent<MonkIceSpikeVfx>();
+        EnsureVfxPool();
+        Quaternion effectRotation = Quaternion.LookRotation(
+            castDirection,
+            Vector3.up);
+        MonkIceSpikeVfx effect = vfxPool != null
+            ? vfxPool.AcquireIce(castOrigin, effectRotation)
+            : null;
+        if (effect == null)
+            return false;
         effect.Initialize(
             crystalModel,
             noiseTexture,
@@ -190,6 +195,12 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             endpointSpikeCount,
             groundLayers,
             groundOffset);
+        if (!effect.IsPlaying)
+        {
+            if (vfxPool != null)
+                vfxPool.Release(effect);
+            return false;
+        }
 
         LastEffect = effect;
         LastCastOrigin = castOrigin;
@@ -236,12 +247,15 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             out Vector3 castOrigin,
             out float castDistance);
 
-        GameObject effectObject = new("MonkElementNoneSmokeVfx");
-        effectObject.transform.SetPositionAndRotation(
-            castOrigin,
-            Quaternion.LookRotation(castDirection, Vector3.up));
-        MonkElementNoneSmokeVfx effect =
-            effectObject.AddComponent<MonkElementNoneSmokeVfx>();
+        EnsureVfxPool();
+        Quaternion effectRotation = Quaternion.LookRotation(
+            castDirection,
+            Vector3.up);
+        MonkElementNoneSmokeVfx effect = vfxPool != null
+            ? vfxPool.AcquireNone(castOrigin, effectRotation)
+            : null;
+        if (effect == null)
+            return false;
         if (!effect.Initialize(
                 castDirection,
                 castDistance,
@@ -251,7 +265,8 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
                 groundLayers,
                 groundOffset))
         {
-            Destroy(effectObject);
+            if (vfxPool != null)
+                vfxPool.Release(effect);
             return false;
         }
 
@@ -283,19 +298,23 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             out Vector3 castOrigin,
             out float castDistance);
 
-        GameObject effectObject = new("MonkLightningTripleSweepVfx");
-        effectObject.transform.SetPositionAndRotation(
-            castOrigin,
-            Quaternion.LookRotation(castDirection, Vector3.up));
-        MonkLightningTripleSweepVfx effect =
-            effectObject.AddComponent<MonkLightningTripleSweepVfx>();
+        EnsureVfxPool();
+        Quaternion effectRotation = Quaternion.LookRotation(
+            castDirection,
+            Vector3.up);
+        MonkLightningTripleSweepVfx effect = vfxPool != null
+            ? vfxPool.AcquireLightning(castOrigin, effectRotation)
+            : null;
+        if (effect == null)
+            return false;
         if (!effect.Initialize(
                 castDirection,
                 castDistance,
                 groundLayers,
                 groundOffset))
         {
-            Destroy(effectObject);
+            if (vfxPool != null)
+                vfxPool.Release(effect);
             return false;
         }
 
@@ -608,6 +627,28 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         }
         if (elementSelection == null)
             elementSelection = GetComponent<MonkElementSelection>();
+    }
+
+    void EnsureVfxPool()
+    {
+        if (vfxPool == null && !TryGetComponent(out vfxPool))
+            vfxPool = gameObject.AddComponent<MonkVfxPool>();
+        if (vfxPool == null)
+            return;
+
+        vfxPool.Configure(
+            crystalModel,
+            noiseTexture,
+            normalTexture,
+            crystalShader,
+            groundShader,
+            sparkShader,
+            maximumRange,
+            travelDuration,
+            primarySpikeSpacing,
+            endpointSpikeCount,
+            groundLayers,
+            groundOffset);
     }
 
     bool IsActiveMonk()
