@@ -64,6 +64,17 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField, Range(9, 33)] int gridColumns = 25;
     [SerializeField, Range(9, 33)] int gridRows = 25;
 
+    [Header("Circular fracture radial smoke")]
+    [SerializeField] bool enableImpactRadialSmoke = true;
+    [SerializeField, Min(0.1f)] float impactRadialSmokeRadius = 4.5f;
+    [SerializeField, Min(0.1f)]
+    float impactRadialSmokeCoreDiameter = 3.2f;
+    [SerializeField, Min(0.05f)]
+    float impactRadialSmokeLifetime = 2.2f;
+    [SerializeField, Min(0f)] float impactRadialSmokeDelay = 0.3f;
+    [SerializeField, Min(0f)]
+    float impactRadialSmokeSurfaceOffset = 0.025f;
+
     [Header("Shallow crater mesh")]
     [SerializeField, Range(0f, 0.2f)] float craterRimHeight = 0.16f;
     [SerializeField, Range(0.35f, 0.9f)]
@@ -268,6 +279,11 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     int previousAttackIndex = -1;
     int spawnCount;
     int shockwaveSpawnCount;
+    int radialSmokeSpawnCount;
+    float pendingRadialSmokePlayTime;
+    Vector3 pendingRadialSmokePosition;
+    Vector3 pendingRadialSmokeNormal = Vector3.up;
+    bool radialSmokePending;
     int lastSpawnVertexCount;
     int lastSpawnTriangleCount;
     bool wasSkillAttacking;
@@ -423,6 +439,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     public Texture2D ImpactFrameCoreTexture =>
         vefectsImpactCoreTexture;
     public int ShockwaveSpawnCount => shockwaveSpawnCount;
+    public int RadialSmokeSpawnCount => radialSmokeSpawnCount;
     public int ActiveShockwaveCount
     {
         get
@@ -605,6 +622,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         UpdateImpactScreenPulse(currentUnscaledTime);
         UpdateImpactFrame(currentUnscaledTime);
         UpdateImpactDistortion(currentUnscaledTime);
+        UpdatePendingImpactRadialSmoke(Time.time);
 
         if (!runtimeReady)
         {
@@ -648,6 +666,16 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         circularCrackRadius = Mathf.Max(0.5f, circularCrackRadius);
         gridColumns = Mathf.Clamp(gridColumns, 9, 33);
         gridRows = Mathf.Clamp(gridRows, 9, 33);
+        impactRadialSmokeRadius =
+            Mathf.Max(0.1f, impactRadialSmokeRadius);
+        impactRadialSmokeCoreDiameter =
+            Mathf.Max(0.1f, impactRadialSmokeCoreDiameter);
+        impactRadialSmokeLifetime =
+            Mathf.Max(0.05f, impactRadialSmokeLifetime);
+        impactRadialSmokeDelay =
+            Mathf.Max(0f, impactRadialSmokeDelay);
+        impactRadialSmokeSurfaceOffset =
+            Mathf.Max(0f, impactRadialSmokeSurfaceOffset);
         craterRimHeight = Mathf.Clamp(craterRimHeight, 0f, 0.2f);
         craterRimRadiusRatio = Mathf.Clamp(
             craterRimRadiusRatio,
@@ -1813,6 +1841,44 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
         impactFrameWorldPosition = frameWorldPosition;
         lastImpactFrameUsedSwordContact = usedSwordContact;
         PlayImpactScreenPulse();
+    }
+
+    public void ScheduleImpactRadialSmoke(
+        Vector3 worldPosition,
+        Vector3 surfaceNormal)
+    {
+        if (!enableImpactRadialSmoke)
+            return;
+
+        pendingRadialSmokePosition = worldPosition;
+        pendingRadialSmokeNormal = surfaceNormal.sqrMagnitude > 0.0001f
+            ? surfaceNormal.normalized
+            : Vector3.up;
+        pendingRadialSmokePlayTime =
+            Time.time + impactRadialSmokeDelay;
+        radialSmokePending = true;
+    }
+
+    void UpdatePendingImpactRadialSmoke(float currentTime)
+    {
+        if (!radialSmokePending ||
+            currentTime + 0.0001f < pendingRadialSmokePlayTime)
+        {
+            return;
+        }
+
+        radialSmokePending = false;
+        MonkTempleBellRadialSmokePoolItem smoke =
+            MonkTempleBellRadialSmoke.Play(
+                pendingRadialSmokePosition +
+                    pendingRadialSmokeNormal *
+                    impactRadialSmokeSurfaceOffset,
+                impactRadialSmokeRadius,
+                impactRadialSmokeCoreDiameter,
+                false,
+                impactRadialSmokeLifetime);
+        if (smoke != null)
+            radialSmokeSpawnCount++;
     }
 
     void PlayImpactScreenPulse()
@@ -3196,6 +3262,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     {
         wasSkillAttacking = false;
         impactTriggered = false;
+        radialSmokePending = false;
         previousAttackIndex = -1;
         previousAttackNormalizedTime = 0f;
         previousAttackElapsedTime = 0f;
