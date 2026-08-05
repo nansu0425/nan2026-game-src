@@ -25,6 +25,11 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     const int ImpactPoolSize = 16;
     const int LightPoolSize = 8;
     const int TargetBufferSize = 64;
+    const int BoltPathPointCount = 11;
+    const int CompanionCurrentsPerBolt = 3;
+    const int CompanionPathPointCount = 7;
+    const float BoltNoiseRefreshInterval = 0.042f;
+    const float TravelingBoltAfterglow = 0.1f;
     const float CastAnimationDuration = 1f;
     const int CastReleaseFrame = 35;
     const int CastLastFrame = 69;
@@ -139,6 +144,26 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         public float ExpiresAt;
         public float BaseWidth;
         public bool IsTraveling;
+        public Vector3 Start;
+        public Vector3 End;
+        public int VariantSeed;
+        public int NoiseGeneration;
+        public float NextNoiseRefreshAt;
+        public readonly Vector3[] Path =
+            new Vector3[BoltPathPointCount];
+        public readonly List<BoltCompanionSlot> CompanionCurrents =
+            new(CompanionCurrentsPerBolt);
+    }
+
+    sealed class BoltCompanionSlot
+    {
+        public GameObject GameObject;
+        public LineRenderer GlowRenderer;
+        public LineRenderer CoreRenderer;
+        public MaterialPropertyBlock GlowProperties;
+        public MaterialPropertyBlock CoreProperties;
+        public readonly Vector3[] Path =
+            new Vector3[CompanionPathPointCount];
     }
 
     sealed class ImpactSlot
@@ -537,44 +562,16 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             Vector3 end = IsTargetable(trackedTarget)
                 ? GetTargetPoint(trackedTarget)
                 : fallbackEnd;
-            Vector3 path = end - start;
-            Vector3 pathDirection = path.sqrMagnitude > 0.0001f
-                ? path.normalized
-                : Vector3.forward;
-            Vector3 side = Vector3.Cross(Vector3.up, pathDirection);
-            if (side.sqrMagnitude <= 0.0001f)
-                side = Vector3.right;
-            side.Normalize();
-
-            float jitterEnvelope = Mathf.Sin(progress * Mathf.PI);
-            float phase = variantSeed * 1.71f;
-            Vector3 jitterOffset =
-                side *
-                Mathf.Sin(progress * Mathf.PI * 8f + phase) *
-                travelJitter *
-                jitterEnvelope +
-                Vector3.up *
-                Mathf.Sin(progress * Mathf.PI * 11f + phase * 0.73f) *
-                travelJitter *
-                0.35f *
-                jitterEnvelope;
-            Vector3 head =
-                Vector3.Lerp(start, end, progress) + jitterOffset;
-            Vector3 travelled = head - start;
-            float travelledDistance = travelled.magnitude;
-            Vector3 tail = travelledDistance > projectileSegmentLength
-                ? head -
-                  travelled / travelledDistance * projectileSegmentLength
-                : start;
-
-            SetBoltPositions(slot, tail, head);
+            Vector3 head = Vector3.Lerp(start, end, progress);
+            SetBoltPositions(slot, start, head);
             yield return null;
         }
 
         if (slot.IsTraveling)
         {
             slot.IsTraveling = false;
-            slot.GameObject.SetActive(false);
+            slot.StartedAt = Time.time;
+            slot.ExpiresAt = Time.time + TravelingBoltAfterglow;
         }
     }
 
@@ -947,7 +944,6 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         BoltSlot slot = boltSlots[nextBoltSlot];
         nextBoltSlot = (nextBoltSlot + 1) % boltSlots.Count;
 
-        SetBoltPositions(slot, start, end);
         slot.BaseWidth = Mathf.Max(0.01f, width);
         slot.GlowRenderer.widthMultiplier = slot.BaseWidth * 1.9f;
         slot.Renderer.widthMultiplier = slot.BaseWidth;
@@ -955,6 +951,12 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         slot.StartedAt = Time.time;
         slot.ExpiresAt = Time.time + Mathf.Max(0.01f, lifetime);
         slot.IsTraveling = isTraveling;
+        slot.VariantSeed = variantSeed;
+        slot.NoiseGeneration = 0;
+        slot.NextNoiseRefreshAt =
+            Time.time + BoltNoiseRefreshInterval;
+        if (slot.BaseWidth >= Mathf.Max(0.05f, boltWidth * 0.4f))
+            EnsureCompanionCurrents(slot);
 
         int row = PositiveModulo(variantSeed, BoltAtlasRows);
         ConfigureBoltLayer(
@@ -972,8 +974,26 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             slot.CoreProperties,
             boltCoreTint,
             row);
-        SetBoltOpacity(slot, 1f);
+        for (int currentIndex = 0;
+             currentIndex < slot.CompanionCurrents.Count;
+             currentIndex++)
+        {
+            BoltCompanionSlot current =
+                slot.CompanionCurrents[currentIndex];
+            ConfigureBoltLayer(
+                current.GlowRenderer,
+                current.GlowProperties,
+                boltGlowTint,
+                PositiveModulo(row + currentIndex + 2, BoltAtlasRows));
+            ConfigureBoltLayer(
+                current.CoreRenderer,
+                current.CoreProperties,
+                boltCoreTint,
+                PositiveModulo(row + currentIndex + 1, BoltAtlasRows));
+        }
         slot.GameObject.SetActive(true);
+        SetBoltPositions(slot, start, end);
+        SetBoltOpacity(slot, 1f);
         return slot;
     }
 
@@ -997,17 +1017,182 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         renderer.SetPropertyBlock(properties);
     }
 
-    static void SetBoltPositions(
+    void SetBoltPositions(
         BoltSlot slot,
         Vector3 start,
         Vector3 end)
     {
-        slot.GlowRenderer.SetPosition(0, start);
-        slot.GlowRenderer.SetPosition(1, end);
-        slot.Renderer.SetPosition(0, start);
-        slot.Renderer.SetPosition(1, end);
-        slot.CoreRenderer.SetPosition(0, start);
-        slot.CoreRenderer.SetPosition(1, end);
+        slot.Start = start;
+        slot.End = end;
+        if (Time.time + 0.0001f >= slot.NextNoiseRefreshAt)
+        {
+            slot.NoiseGeneration++;
+            slot.NextNoiseRefreshAt =
+                Time.time + BoltNoiseRefreshInterval;
+        }
+
+        BuildStraightBoltPath(slot);
+        slot.GlowRenderer.SetPositions(slot.Path);
+        slot.Renderer.SetPositions(slot.Path);
+        slot.CoreRenderer.SetPositions(slot.Path);
+        BuildCompanionCurrents(slot);
+    }
+
+    void BuildStraightBoltPath(BoltSlot slot)
+    {
+        Vector3 delta = slot.End - slot.Start;
+        float length = delta.magnitude;
+        Vector3 direction = length > 0.0001f
+            ? delta / length
+            : Vector3.forward;
+        Vector3 side = Vector3.Cross(Vector3.up, direction);
+        if (side.sqrMagnitude <= 0.0001f)
+            side = Vector3.right;
+        else
+            side.Normalize();
+        Vector3 secondary = Vector3.Cross(direction, side);
+        if (secondary.sqrMagnitude <= 0.0001f)
+            secondary = Vector3.up;
+        else
+            secondary.Normalize();
+
+        float amplitude = Mathf.Min(
+            length * 0.12f,
+            Mathf.Lerp(
+                Mathf.Max(0.08f, travelJitter),
+                Mathf.Max(0.18f, travelJitter * 1.85f),
+                Mathf.Clamp01(length / 8f)));
+        int noiseSeed = slot.VariantSeed * 48611 +
+            slot.NoiseGeneration * 131071;
+        for (int index = 0; index < slot.Path.Length; index++)
+        {
+            float nominalT = index / (slot.Path.Length - 1f);
+            float t = index == 0 || index == slot.Path.Length - 1
+                ? nominalT
+                : Mathf.Clamp01(
+                    nominalT +
+                    HashSigned(noiseSeed + index * 31337) * 0.032f);
+            float envelope = Mathf.Sin(t * Mathf.PI);
+            float sideNoise =
+                HashSigned(noiseSeed + index * 92821) * 0.9f +
+                Mathf.Sin(
+                    t * Mathf.PI * 7f +
+                    slot.VariantSeed * 0.73f) * 0.1f;
+            float secondaryNoise =
+                HashSigned(noiseSeed + index * 3571 + 1733) * 0.88f +
+                Mathf.Sin(
+                    t * Mathf.PI * 11f +
+                    slot.VariantSeed * 1.17f) * 0.12f;
+            slot.Path[index] =
+                Vector3.Lerp(slot.Start, slot.End, t) +
+                side * sideNoise * amplitude * envelope +
+                secondary * secondaryNoise * amplitude * 0.58f * envelope;
+        }
+
+        slot.Path[0] = slot.Start;
+        slot.Path[^1] = slot.End;
+    }
+
+    void BuildCompanionCurrents(BoltSlot slot)
+    {
+        if (slot.CompanionCurrents.Count == 0)
+            return;
+
+        float length = Vector3.Distance(slot.Start, slot.End);
+        bool canShow =
+            length >= 1.1f &&
+            slot.BaseWidth >= Mathf.Max(0.05f, boltWidth * 0.4f);
+        Vector3 direction = length > 0.0001f
+            ? (slot.End - slot.Start) / length
+            : Vector3.forward;
+        Vector3 side = Vector3.Cross(Vector3.up, direction);
+        if (side.sqrMagnitude <= 0.0001f)
+            side = Vector3.right;
+        else
+            side.Normalize();
+        Vector3 secondary = Vector3.Cross(direction, side);
+        if (secondary.sqrMagnitude <= 0.0001f)
+            secondary = Vector3.up;
+        else
+            secondary.Normalize();
+
+        int activitySeed =
+            slot.VariantSeed * 48611 +
+            slot.NoiseGeneration * 12289;
+        int activeCount = 2 +
+            (Hash01(activitySeed + 19) > 0.58f ? 1 : 0);
+        for (int currentIndex = 0;
+             currentIndex < slot.CompanionCurrents.Count;
+             currentIndex++)
+        {
+            BoltCompanionSlot current =
+                slot.CompanionCurrents[currentIndex];
+            bool active = canShow && currentIndex < activeCount;
+            current.GameObject.SetActive(active);
+            if (!active)
+                continue;
+
+            int seed = activitySeed + currentIndex * 65537;
+            float routeStart = Mathf.Lerp(
+                0.08f,
+                0.46f,
+                Hash01(seed + 31));
+            float routeLength = Mathf.Lerp(
+                0.22f,
+                0.48f,
+                Hash01(seed + 47));
+            float routeEnd = Mathf.Min(0.94f, routeStart + routeLength);
+            float currentSign = currentIndex % 2 == 0 ? -1f : 1f;
+            float currentAmplitude = Mathf.Min(
+                0.34f,
+                length * 0.055f) *
+                Mathf.Lerp(0.72f, 1.18f, Hash01(seed + 61));
+
+            for (int pointIndex = 0;
+                 pointIndex < current.Path.Length;
+                 pointIndex++)
+            {
+                float localT =
+                    pointIndex / (current.Path.Length - 1f);
+                float routeT = Mathf.Lerp(routeStart, routeEnd, localT);
+                float envelope = Mathf.Sin(localT * Mathf.PI);
+                Vector3 mainPoint = SampleBoltPath(slot.Path, routeT);
+                float sideOffset =
+                    currentSign *
+                    Mathf.Lerp(0.52f, 1f, Hash01(seed + 73)) +
+                    HashSigned(seed + pointIndex * 92821) * 0.34f;
+                float secondaryOffset =
+                    HashSigned(seed + pointIndex * 3571 + 101) * 0.52f;
+                current.Path[pointIndex] =
+                    mainPoint +
+                    side * sideOffset * currentAmplitude * envelope +
+                    secondary *
+                    secondaryOffset *
+                    currentAmplitude *
+                    0.62f *
+                    envelope;
+            }
+
+            current.Path[0] = SampleBoltPath(slot.Path, routeStart);
+            current.Path[^1] = SampleBoltPath(slot.Path, routeEnd);
+            current.GlowRenderer.SetPositions(current.Path);
+            current.CoreRenderer.SetPositions(current.Path);
+            current.GlowRenderer.widthMultiplier = slot.BaseWidth * 0.32f;
+            current.CoreRenderer.widthMultiplier = slot.BaseWidth * 0.12f;
+        }
+    }
+
+    static Vector3 SampleBoltPath(Vector3[] path, float normalizedPosition)
+    {
+        if (path == null || path.Length == 0)
+            return Vector3.zero;
+        if (path.Length == 1)
+            return path[0];
+
+        float scaled =
+            Mathf.Clamp01(normalizedPosition) * (path.Length - 1);
+        int left = Mathf.Min(Mathf.FloorToInt(scaled), path.Length - 2);
+        return Vector3.Lerp(path[left], path[left + 1], scaled - left);
     }
 
     static void SetBoltOpacity(BoltSlot slot, float opacity)
@@ -1018,6 +1203,13 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         slot.GlowRenderer.SetPropertyBlock(slot.GlowProperties);
         slot.Renderer.SetPropertyBlock(slot.Properties);
         slot.CoreRenderer.SetPropertyBlock(slot.CoreProperties);
+        foreach (BoltCompanionSlot current in slot.CompanionCurrents)
+        {
+            current.GlowProperties.SetFloat(OpacityId, opacity * 0.18f);
+            current.CoreProperties.SetFloat(OpacityId, opacity * 0.68f);
+            current.GlowRenderer.SetPropertyBlock(current.GlowProperties);
+            current.CoreRenderer.SetPropertyBlock(current.CoreProperties);
+        }
     }
 
     void SpawnImpact(
@@ -1090,6 +1282,9 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                 continue;
             }
 
+            if (now + 0.0001f >= slot.NextNoiseRefreshAt)
+                SetBoltPositions(slot, slot.Start, slot.End);
+
             float progress = Mathf.InverseLerp(
                 slot.StartedAt,
                 slot.ExpiresAt,
@@ -1102,6 +1297,13 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
                 slot.BaseWidth * widthScale;
             slot.CoreRenderer.widthMultiplier =
                 slot.BaseWidth * 0.34f * widthScale;
+            foreach (BoltCompanionSlot current in slot.CompanionCurrents)
+            {
+                current.GlowRenderer.widthMultiplier =
+                    slot.BaseWidth * 0.32f * widthScale;
+                current.CoreRenderer.widthMultiplier =
+                    slot.BaseWidth * 0.12f * widthScale;
+            }
             SetBoltOpacity(slot, opacity);
         }
     }
@@ -1228,6 +1430,22 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         return result < 0 ? result + modulus : result;
     }
 
+    static float Hash01(int seed)
+    {
+        unchecked
+        {
+            uint value = (uint)seed;
+            value ^= value >> 16;
+            value *= 0x7feb352du;
+            value ^= value >> 15;
+            value *= 0x846ca68bu;
+            value ^= value >> 16;
+            return (value & 0x00ffffffu) / 16777215f;
+        }
+    }
+
+    static float HashSigned(int seed) => Hash01(seed) * 2f - 1f;
+
     BoltSlot CreateBoltSlot(int index)
     {
         GameObject bolt = new($"ChainLightningBolt_{index:00}");
@@ -1237,18 +1455,20 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         LineRenderer glowRenderer = CreateBoltLayer(
             bolt.transform,
             "Glow",
-            24);
+            24,
+            BoltPathPointCount);
         LineRenderer renderer = CreateBoltLayer(
             bolt.transform,
             "Main",
-            25);
+            25,
+            BoltPathPointCount);
         LineRenderer coreRenderer = CreateBoltLayer(
             bolt.transform,
             "Core",
-            26);
+            26,
+            BoltPathPointCount);
 
-        bolt.SetActive(false);
-        return new BoltSlot
+        BoltSlot slot = new()
         {
             GameObject = bolt,
             GlowRenderer = glowRenderer,
@@ -1258,12 +1478,51 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             Properties = new MaterialPropertyBlock(),
             CoreProperties = new MaterialPropertyBlock(),
         };
+        bolt.SetActive(false);
+        return slot;
+    }
+
+    void EnsureCompanionCurrents(BoltSlot slot)
+    {
+        if (slot == null)
+            return;
+
+        for (int currentIndex = slot.CompanionCurrents.Count;
+             currentIndex < CompanionCurrentsPerBolt;
+             currentIndex++)
+        {
+            GameObject currentObject =
+                new($"CompanionCurrent_{currentIndex:00}");
+            currentObject.hideFlags = HideFlags.DontSave;
+            currentObject.transform.SetParent(
+                slot.GameObject.transform,
+                false);
+            LineRenderer currentGlow = CreateBoltLayer(
+                currentObject.transform,
+                "Glow",
+                24,
+                CompanionPathPointCount);
+            LineRenderer currentCore = CreateBoltLayer(
+                currentObject.transform,
+                "Core",
+                27,
+                CompanionPathPointCount);
+            slot.CompanionCurrents.Add(new BoltCompanionSlot
+            {
+                GameObject = currentObject,
+                GlowRenderer = currentGlow,
+                CoreRenderer = currentCore,
+                GlowProperties = new MaterialPropertyBlock(),
+                CoreProperties = new MaterialPropertyBlock(),
+            });
+        }
     }
 
     LineRenderer CreateBoltLayer(
         Transform root,
         string layerName,
-        int sortingOrder)
+        int sortingOrder,
+        int pointCount)
     {
         GameObject layer = new(layerName);
         layer.hideFlags = HideFlags.DontSave;
@@ -1272,7 +1531,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         LineRenderer renderer = layer.AddComponent<LineRenderer>();
         renderer.sharedMaterial = sharedMaterial;
         renderer.useWorldSpace = true;
-        renderer.positionCount = 2;
+        renderer.positionCount = Mathf.Max(2, pointCount);
         renderer.alignment = LineAlignment.View;
         renderer.textureMode = LineTextureMode.Stretch;
         renderer.numCapVertices = 0;
