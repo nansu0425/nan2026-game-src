@@ -63,6 +63,33 @@
 *.yaml            text
 
 # -------------------------------------------------------------
+# Unreal Engine 프로젝트 (Tools/UnrealTools/) — 작업본만 CRLF
+#
+# UE 는 Windows 에서 텍스트를 항상 CRLF 로 직렬화한다(이 저장소의
+# Saved/Config .ini 46 개, 엔진 배포 템플릿 .uproject, git 밖 UE 프로젝트의
+# .uproject 를 전수 확인). 위 기본값 eol=lf 로 두면 UE 가 저장할 때마다
+# 작업본(CRLF)과 index 에 기록된 크기(LF 기준)가 어긋나는데, git 은 크기가
+# 다르면 stat 캐시에 "clean" 을 굽지 못한다. 그래서 내용이 완전히 같은데도
+# git status 가 영구히 ` M` 을 띄운다 — git diff 는 정규화 후 비교라 빈 출력이
+# 나오므로 원인이 드러나지 않는다.
+#
+# 그래서 UE 가 소유한 파일만 작업본을 CRLF 로 확정한다. text=auto 정규화는
+# 그대로라 저장소 blob 은 계속 LF 이고, "전원 LF" 정책과 이력은 영향이 없다.
+# Pipeline/ 의 .py·.ps1·.md 는 사람이 쓰므로 기본값 LF 를 그대로 상속한다.
+#
+# 아래 LFS 블록보다 앞에 두는 이유: 뒤 규칙이 이기므로 Source/ 밑에 바이너리가
+# 들어와도 LFS 의 -text 가 마지막 말을 해야 한다(이 파일 첫머리의 text=auto
+# 주의 참조).
+# 여기서는 [iI][nN][iI] 식 대소문자 클래스를 쓰지 않는다 — UE 는 확장자를 항상
+# 소문자로 쓰고, 설령 빗나가도 기본값 LF 로 떨어져 유령이 다시 보일 뿐
+# LFS 규칙처럼 조용히 깨지지 않는다.
+# -------------------------------------------------------------
+/Tools/UnrealTools/**/*.ini       text=auto eol=crlf
+/Tools/UnrealTools/**/*.uproject  text=auto eol=crlf
+/Tools/UnrealTools/**/*.uplugin   text=auto eol=crlf
+/Tools/UnrealTools/Source/**      text=auto eol=crlf
+
+# -------------------------------------------------------------
 # 대용량 바이너리 에셋 → Git LFS
 #
 # 확장자를 `*.png` 가 아니라 `*.[pP][nN][gG]` 로 쓰는 이유:
@@ -104,7 +131,7 @@
 *.[mM][aA]                  filter=lfs diff=lfs merge=lfs -text
 *.[mM][bB]                  filter=lfs diff=lfs merge=lfs -text
 
-# Unreal Engine 에셋 (Tools/Retargeter/)
+# Unreal Engine 에셋 (Tools/UnrealTools/)
 # 지금은 커밋되는 .uasset 이 없지만, 규칙이 없는 상태에서 누군가 하나라도
 # 추가하면 위의 `* text=auto eol=lf` 기본값에 노출된다. 이 저장소는 바로 그
 # 경로로 .FBX 5 개·.PNG 11 개가 깨진 전례가 있다(위 주석 참조).
