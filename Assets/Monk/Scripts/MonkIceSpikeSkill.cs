@@ -38,6 +38,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     [SerializeField] Shader sparkShader;
 
     readonly List<ActiveWave> activeWaves = new();
+    readonly List<ActiveLightningStrike> activeLightningStrikes = new();
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
     MonkElementSelection elementSelection;
@@ -98,11 +99,13 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     {
         ResolveOwner();
         UpdateDamageWaves();
+        UpdateLightningDamage();
     }
 
     void OnDisable()
     {
         activeWaves.Clear();
+        activeLightningStrikes.Clear();
     }
 
     public void Configure(
@@ -297,6 +300,12 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         }
 
         LastLightningEffect = effect;
+        LastHitCount = 0;
+        activeLightningStrikes.Add(new ActiveLightningStrike(
+            playerController != null
+                ? playerController.gameObject
+                : gameObject,
+            effect));
         LightningCastCount++;
         return true;
     }
@@ -352,6 +361,92 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             if (progress >= 1f)
                 activeWaves.RemoveAt(index);
         }
+    }
+
+    void UpdateLightningDamage()
+    {
+        for (int index = activeLightningStrikes.Count - 1;
+             index >= 0;
+             index--)
+        {
+            ActiveLightningStrike strike = activeLightningStrikes[index];
+            MonkLightningTripleSweepVfx effect = strike.Effect;
+            if (effect == null)
+            {
+                activeLightningStrikes.RemoveAt(index);
+                continue;
+            }
+
+            ApplyLightningHits(strike);
+            if (effect.DamageWindowComplete)
+                activeLightningStrikes.RemoveAt(index);
+        }
+    }
+
+    void ApplyLightningHits(ActiveLightningStrike strike)
+    {
+        EnemyController[] enemies =
+            FindObjectsByType<EnemyController>(
+                FindObjectsInactive.Exclude,
+                FindObjectsSortMode.None);
+        foreach (EnemyController enemy in enemies)
+        {
+            if (enemy == null ||
+                strike.HitEnemies.Contains(enemy) ||
+                enemy.Health == null ||
+                enemy.Health.IsDead)
+            {
+                continue;
+            }
+
+            Vector3 targetCenter = ResolveEnemyCenter(enemy);
+            if (!strike.Effect.TryGetDamageContact(
+                    targetCenter,
+                    lineHitRadius,
+                    out Vector3 sourcePoint,
+                    out Vector3 hitDirection))
+            {
+                continue;
+            }
+
+            strike.HitEnemies.Add(enemy);
+            ApplyLightningHit(
+                strike.Instigator,
+                enemy,
+                sourcePoint,
+                hitDirection);
+        }
+    }
+
+    void ApplyLightningHit(
+        GameObject instigator,
+        EnemyController enemy,
+        Vector3 sourcePoint,
+        Vector3 direction)
+    {
+        Collider body = FindBodyCollider(enemy);
+        Vector3 targetCenter = ResolveEnemyCenter(enemy);
+        Vector3 sample = sourcePoint;
+        sample.y = targetCenter.y;
+        Vector3 hitPoint = body != null
+            ? body.ClosestPoint(sample)
+            : targetCenter;
+
+        if (damage > 0f && enemy.Health != null && !enemy.Health.IsDead)
+        {
+            float outgoingDamage = playerController != null
+                ? playerController.ScaleOutgoingDamage(damage)
+                : damage;
+            enemy.Health.TakeDamage(
+                outgoingDamage,
+                new DamageInfo(
+                    instigator,
+                    sourcePoint,
+                    hitPoint,
+                    direction,
+                    DamageType.Lightning));
+        }
+        LastHitCount++;
     }
 
     void ApplyWaveHits(
@@ -549,6 +644,21 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         public float Distance { get; }
         public float StartedAt { get; }
         public MonkIceSpikeVfx Effect { get; }
+        public HashSet<EnemyController> HitEnemies { get; } = new();
+    }
+
+    sealed class ActiveLightningStrike
+    {
+        public ActiveLightningStrike(
+            GameObject instigator,
+            MonkLightningTripleSweepVfx effect)
+        {
+            Instigator = instigator;
+            Effect = effect;
+        }
+
+        public GameObject Instigator { get; }
+        public MonkLightningTripleSweepVfx Effect { get; }
         public HashSet<EnemyController> HitEnemies { get; } = new();
     }
 }

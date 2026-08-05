@@ -119,6 +119,8 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     public int ImpactCount { get; private set; }
     public int NoiseRegenerationCount { get; private set; }
     public bool IsPlaying => initialized;
+    public bool DamageWindowComplete =>
+        !initialized || elapsed > growthEndTime + HoldDuration;
     public bool UsesVolumetricTubeBeams => false;
     public bool UsesCrossRibbonBeams => false;
     public bool UsesAtlasLineBeams => true;
@@ -143,6 +145,66 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         sharedGroundTrenchSmokeMaterial != null;
 
     public static void PreloadAssets() => EnsureAssets();
+
+    /// <summary>
+    /// Finds the nearest point on the currently revealed main lightning lanes.
+    /// Gameplay damage uses the same paths as the visible strike, while branch
+    /// arcs remain cosmetic.
+    /// </summary>
+    public bool TryGetDamageContact(
+        Vector3 worldPoint,
+        float hitRadius,
+        out Vector3 sourcePoint,
+        out Vector3 hitDirection)
+    {
+        sourcePoint = Vector3.zero;
+        hitDirection = Vector3.zero;
+        if (!initialized || lanes.Count == 0)
+            return false;
+
+        float radiusSquared =
+            Mathf.Max(0.01f, hitRadius) * Mathf.Max(0.01f, hitRadius);
+        float closestDistanceSquared = float.PositiveInfinity;
+        foreach (BeamLane lane in lanes)
+        {
+            if (lane?.Path == null || lane.Path.Length < 2)
+                continue;
+
+            for (int index = 1; index < lane.Path.Length; index++)
+            {
+                Vector3 segmentStart =
+                    transform.TransformPoint(lane.Path[index - 1]);
+                Vector3 segmentEnd =
+                    transform.TransformPoint(lane.Path[index]);
+                Vector3 flatSegment = segmentEnd - segmentStart;
+                flatSegment.y = 0f;
+                float segmentLengthSquared = flatSegment.sqrMagnitude;
+                if (segmentLengthSquared <= 0.0001f)
+                    continue;
+
+                Vector3 toPoint = worldPoint - segmentStart;
+                toPoint.y = 0f;
+                float interpolation = Mathf.Clamp01(
+                    Vector3.Dot(toPoint, flatSegment) /
+                    segmentLengthSquared);
+                Vector3 candidate = Vector3.Lerp(
+                    segmentStart,
+                    segmentEnd,
+                    interpolation);
+                Vector3 separation = worldPoint - candidate;
+                separation.y = 0f;
+                float distanceSquared = separation.sqrMagnitude;
+                if (distanceSquared >= closestDistanceSquared)
+                    continue;
+
+                closestDistanceSquared = distanceSquared;
+                sourcePoint = candidate;
+                hitDirection = flatSegment.normalized;
+            }
+        }
+
+        return closestDistanceSquared <= radiusSquared;
+    }
 
     public bool Initialize(
         Vector3 worldDirection,
@@ -218,6 +280,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             return;
 
         float deltaTime = Time.deltaTime;
+        float previousElapsed = elapsed;
         elapsed += deltaTime;
         foreach (BeamLane lane in lanes)
         {
@@ -239,8 +302,12 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             while (elapsed + 0.0001f >= nextNoiseRefreshTime)
                 nextNoiseRefreshTime += NoiseRefreshInterval;
         }
-        if (elapsed <= growthEndTime || refreshNoise)
+        if (elapsed <= growthEndTime ||
+            previousElapsed <= growthEndTime ||
+            refreshNoise)
+        {
             RebuildBeamPaths(refreshNoise);
+        }
 
         UpdateGroundTrenchSmoke(deltaTime);
         UpdateIndependentBeams(elapsed, false);
