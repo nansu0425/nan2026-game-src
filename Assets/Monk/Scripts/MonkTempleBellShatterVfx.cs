@@ -96,14 +96,7 @@ public sealed class MonkTempleBellShatterVfx : MonoBehaviour
                 renderer.receiveShadows = true;
             }
 
-            BoxCollider fragmentCollider =
-                fragment.AddComponent<BoxCollider>();
             Bounds meshBounds = filter.sharedMesh.bounds;
-            fragmentCollider.center = meshBounds.center;
-            fragmentCollider.size = new Vector3(
-                Mathf.Max(0.05f, meshBounds.size.x * 0.82f),
-                Mathf.Max(0.05f, meshBounds.size.y * 0.82f),
-                Mathf.Max(0.05f, meshBounds.size.z * 0.82f));
 
             Rigidbody body = fragment.AddComponent<Rigidbody>();
             float approximateVolume = Mathf.Max(
@@ -117,6 +110,7 @@ public sealed class MonkTempleBellShatterVfx : MonoBehaviour
             body.maxAngularVelocity = 18f;
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+            body.detectCollisions = false;
 
             Vector3 outward = renderer != null
                 ? renderer.bounds.center - burstCenter
@@ -201,7 +195,6 @@ sealed class MonkTempleBellFragmentLifetime : MonoBehaviour
     float shrinkDuration;
     float elapsed;
     Vector3 initialScale;
-    Collider fragmentCollider;
     bool initialized;
 
     public void Initialize(float duration, float finalShrinkDuration)
@@ -212,7 +205,6 @@ sealed class MonkTempleBellFragmentLifetime : MonoBehaviour
             0.1f,
             lifetime);
         initialScale = transform.localScale;
-        fragmentCollider = GetComponent<Collider>();
         initialized = true;
     }
 
@@ -230,8 +222,6 @@ sealed class MonkTempleBellFragmentLifetime : MonoBehaviour
         {
             float scale = Mathf.Pow(1f - shrinkProgress, 0.72f);
             transform.localScale = initialScale * scale;
-            if (fragmentCollider != null && shrinkProgress >= 0.42f)
-                fragmentCollider.enabled = false;
         }
 
         if (elapsed >= lifetime)
