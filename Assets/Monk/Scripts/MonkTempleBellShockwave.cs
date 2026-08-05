@@ -20,6 +20,10 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
     float maximumRadius;
     float damage;
     float expansionDuration;
+    MonkElement strikeElement;
+    float crowdControlChance;
+    float lightningStunDuration;
+    float iceFreezeDuration;
     float age;
     float previousRadius;
     bool showDebug;
@@ -31,6 +35,10 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
         float radius,
         float shockwaveDamage,
         float duration,
+        MonkElement element,
+        float elementalCrowdControlChance,
+        float elementalLightningStunDuration,
+        float elementalIceFreezeDuration,
         LayerMask targetLayers,
         bool showShockwaveDebug,
         Action<MonkTempleBellShockwave> releaseAction = null)
@@ -39,6 +47,15 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
         maximumRadius = Mathf.Max(0.01f, radius);
         damage = Mathf.Max(0f, shockwaveDamage);
         expansionDuration = Mathf.Max(0.01f, duration);
+        strikeElement = element;
+        crowdControlChance = Mathf.Clamp01(
+            elementalCrowdControlChance);
+        lightningStunDuration = Mathf.Max(
+            0.05f,
+            elementalLightningStunDuration);
+        iceFreezeDuration = Mathf.Max(
+            0.5f,
+            elementalIceFreezeDuration);
         enemyLayers = targetLayers;
         showDebug = showShockwaveDebug;
         releaseToPool = releaseAction;
@@ -93,6 +110,8 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
                 candidate.GetComponentInParent<EnemyHealth>();
             if (enemy == null || hitEnemies.Contains(enemy))
                 continue;
+            EnemyController enemyController =
+                candidate.GetComponentInParent<EnemyController>();
 
             Vector3 contact = candidate.ClosestPoint(origin);
             Vector3 offset = contact - origin;
@@ -115,7 +134,63 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
                     origin,
                     contact,
                     offset));
+            TryApplyElementalCrowdControl(
+                enemyController,
+                origin,
+                contact,
+                offset);
         }
+    }
+
+    void TryApplyElementalCrowdControl(
+        EnemyController enemy,
+        Vector3 waveOrigin,
+        Vector3 hitPoint,
+        Vector3 hitDirection)
+    {
+        if ((strikeElement != MonkElement.Lightning &&
+            strikeElement != MonkElement.Ice) ||
+            enemy == null ||
+            crowdControlChance <= 0f ||
+            UnityEngine.Random.value > crowdControlChance)
+        {
+            return;
+        }
+
+        Vector3 direction = hitDirection;
+        direction.y = 0f;
+        if (direction.sqrMagnitude <= 0.0001f)
+            direction = enemy.transform.forward;
+        direction.Normalize();
+
+        if (strikeElement == MonkElement.Lightning)
+        {
+            if (!enemy.ApplyCrowdControlStun(lightningStunDuration))
+                return;
+            EnemyRoarStunVfx stunVfx =
+                enemy.GetComponent<EnemyRoarStunVfx>();
+            if (stunVfx == null)
+                stunVfx = enemy.gameObject.AddComponent<EnemyRoarStunVfx>();
+            stunVfx.Play(lightningStunDuration, waveOrigin);
+            return;
+        }
+
+        if (strikeElement != MonkElement.Ice ||
+            !enemy.ApplyCrowdControlStun(
+                iceFreezeDuration,
+                EnemyCrowdControlMode.Freeze))
+        {
+            return;
+        }
+
+        EnemyDirectionalFreezeVfx freezeVfx =
+            enemy.GetComponent<EnemyDirectionalFreezeVfx>();
+        if (freezeVfx == null)
+        {
+            freezeVfx = enemy.gameObject.AddComponent<
+                EnemyDirectionalFreezeVfx>();
+        }
+        freezeVfx.Play(iceFreezeDuration, hitPoint, direction);
     }
 
     void ShowDebugRange(float radius)

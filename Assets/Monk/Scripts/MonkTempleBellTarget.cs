@@ -44,6 +44,9 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
     float shockwaveDamage;
     float shockwaveExpansionDuration;
     float landingStunDuration;
+    float elementalCrowdControlChance;
+    float lightningStunDuration;
+    float iceFreezeDuration;
     float aggroRadius;
     bool showShockwaveDebug;
     bool showCollisionDebug;
@@ -74,6 +77,10 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
     public float ShockwaveDamage => shockwaveDamage;
     public float ShockwaveExpansionDuration => shockwaveExpansionDuration;
     public float LandingStunDuration => landingStunDuration;
+    public float ElementalCrowdControlChance =>
+        elementalCrowdControlChance;
+    public float LightningStunDuration => lightningStunDuration;
+    public float IceFreezeDuration => iceFreezeDuration;
     public bool LandingStunTriggered { get; private set; }
     public int LandingStunCount { get; private set; }
     public int EnemyAttackHitCount { get; private set; }
@@ -104,6 +111,9 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
         float damage,
         float expansionDuration,
         float stunDuration,
+        float crowdControlChance,
+        float elementalLightningStunDuration,
+        float elementalIceFreezeDuration,
         float bellAggroRadius,
         LayerMask targetLayers,
         bool showDebug,
@@ -116,6 +126,14 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
         shockwaveDamage = Mathf.Max(0f, damage);
         shockwaveExpansionDuration = Mathf.Max(0.01f, expansionDuration);
         landingStunDuration = Mathf.Max(0.05f, stunDuration);
+        elementalCrowdControlChance = Mathf.Clamp01(
+            crowdControlChance);
+        lightningStunDuration = Mathf.Max(
+            0.05f,
+            elementalLightningStunDuration);
+        iceFreezeDuration = Mathf.Max(
+            0.5f,
+            elementalIceFreezeDuration);
         aggroRadius = Mathf.Max(0.1f, bellAggroRadius);
         enemyLayers = targetLayers;
         showShockwaveDebug = showDebug;
@@ -208,6 +226,10 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
             shockwaveRadius,
             shockwaveDamage,
             shockwaveExpansionDuration,
+            strikeElement,
+            elementalCrowdControlChance,
+            lightningStunDuration,
+            iceFreezeDuration,
             enemyLayers,
             showShockwaveDebug,
             ReturnShockwave);

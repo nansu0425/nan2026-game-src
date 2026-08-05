@@ -30,6 +30,12 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     [SerializeField] bool showShockwaveDebug;
     [SerializeField] bool showCollisionDebug;
 
+    [Header("Elemental shockwave control")]
+    [SerializeField, Range(0f, 1f)]
+    float elementalCrowdControlChance = 0.2f;
+    [SerializeField, Min(0.05f)] float lightningStunDuration = 1.5f;
+    [SerializeField, Min(0.5f)] float iceFreezeDuration = 2.25f;
+
     [Header("Ground placement")]
     [SerializeField] LayerMask groundLayers =
         ~((1 << 7) | (1 << 8));
@@ -83,6 +89,11 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     public float ShockwaveDamage => Mathf.Max(0f, shockwaveDamage);
     public float ShockwaveExpansionDuration =>
         Mathf.Max(0.01f, shockwaveExpansionDuration);
+    public float ElementalCrowdControlChance =>
+        Mathf.Clamp01(elementalCrowdControlChance);
+    public float LightningStunDuration =>
+        Mathf.Max(0.05f, lightningStunDuration);
+    public float IceFreezeDuration => Mathf.Max(0.5f, iceFreezeDuration);
     public int BellPoolSize => allBells.Count;
     public bool HasPrewarmedBellEffects
     {
@@ -118,7 +129,10 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         float summonAggroRadius,
         float summonShockwaveRadius,
         float summonShockwaveDamage,
-        float summonShockwaveExpansionDuration)
+        float summonShockwaveExpansionDuration,
+        float shockwaveCrowdControlChance,
+        float shockwaveLightningStunDuration,
+        float shockwaveIceFreezeDuration)
     {
         templeBellPrefab = bellPrefab;
         summonAnimation = bellSummonAnimation;
@@ -134,6 +148,14 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         shockwaveExpansionDuration = Mathf.Max(
             0.01f,
             summonShockwaveExpansionDuration);
+        elementalCrowdControlChance = Mathf.Clamp01(
+            shockwaveCrowdControlChance);
+        lightningStunDuration = Mathf.Max(
+            0.05f,
+            shockwaveLightningStunDuration);
+        iceFreezeDuration = Mathf.Max(
+            0.5f,
+            shockwaveIceFreezeDuration);
         EnsureBellPool();
     }
 
@@ -227,6 +249,9 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             ShockwaveDamage,
             ShockwaveExpansionDuration,
             LandingStunDuration,
+            ElementalCrowdControlChance,
+            LightningStunDuration,
+            IceFreezeDuration,
             AggroRadius,
             shockwaveTargetLayers,
             showShockwaveDebug,
@@ -333,6 +358,9 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             ShockwaveDamage,
             ShockwaveExpansionDuration,
             LandingStunDuration,
+            ElementalCrowdControlChance,
+            LightningStunDuration,
+            IceFreezeDuration,
             AggroRadius,
             shockwaveTargetLayers,
             showShockwaveDebug,
@@ -400,6 +428,10 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         shockwaveExpansionDuration = Mathf.Max(
             0.01f,
             shockwaveExpansionDuration);
+        elementalCrowdControlChance = Mathf.Clamp01(
+            elementalCrowdControlChance);
+        lightningStunDuration = Mathf.Max(0.05f, lightningStunDuration);
+        iceFreezeDuration = Mathf.Max(0.5f, iceFreezeDuration);
         groundProbeHeight = Mathf.Max(0.1f, groundProbeHeight);
         groundProbeDistance = Mathf.Max(0.1f, groundProbeDistance);
         groundOffset = Mathf.Max(0f, groundOffset);

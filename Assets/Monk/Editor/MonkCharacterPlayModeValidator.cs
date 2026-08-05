@@ -1065,6 +1065,16 @@ public static class MonkCharacterPlayModeValidator
                 templeBellSkill.LastSpawnedTarget
                     .ShockwaveExpansionDuration,
                 MonkRuntimeSetup.TempleBellShockwaveExpansionDuration) ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget
+                    .ElementalCrowdControlChance,
+                MonkRuntimeSetup.TempleBellElementCrowdControlChance) ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget.LightningStunDuration,
+                MonkRuntimeSetup.TempleBellLightningStunDuration) ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget.IceFreezeDuration,
+                MonkRuntimeSetup.TempleBellIceFreezeDuration) ||
             !controller.SkillCooldownsDisabled ||
             controller.QCooldownRemaining > 0f)
         {

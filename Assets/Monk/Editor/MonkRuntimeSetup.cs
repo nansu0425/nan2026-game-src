@@ -77,6 +77,9 @@ public static class MonkRuntimeSetup
     public const float TempleBellShockwaveRadius = 3f;
     public const float TempleBellShockwaveDamage = 14f;
     public const float TempleBellShockwaveExpansionDuration = 0.3f;
+    public const float TempleBellElementCrowdControlChance = 0.2f;
+    public const float TempleBellLightningStunDuration = 1.5f;
+    public const float TempleBellIceFreezeDuration = 2.25f;
     public static readonly Vector2Int PrimaryFirstHitFrames =
         new(11, 26);
     public static readonly Vector2Int PrimarySecondHitFrames =
@@ -478,7 +481,10 @@ public static class MonkRuntimeSetup
                 TempleBellAggroRadius,
                 TempleBellShockwaveRadius,
                 TempleBellShockwaveDamage,
-                TempleBellShockwaveExpansionDuration);
+                TempleBellShockwaveExpansionDuration,
+                TempleBellElementCrowdControlChance,
+                TempleBellLightningStunDuration,
+                TempleBellIceFreezeDuration);
             EditorUtility.SetDirty(templeBellSkill);
 
             // This optional LateUpdate solver was authored for the existing
@@ -787,6 +793,15 @@ public static class MonkRuntimeSetup
             !Mathf.Approximately(
                 templeBellSkill.ShockwaveExpansionDuration,
                 TempleBellShockwaveExpansionDuration) ||
+            !Mathf.Approximately(
+                templeBellSkill.ElementalCrowdControlChance,
+                TempleBellElementCrowdControlChance) ||
+            !Mathf.Approximately(
+                templeBellSkill.LightningStunDuration,
+                TempleBellLightningStunDuration) ||
+            !Mathf.Approximately(
+                templeBellSkill.IceFreezeDuration,
+                TempleBellIceFreezeDuration) ||
             grip == null ||
             grip.enabled)
         {

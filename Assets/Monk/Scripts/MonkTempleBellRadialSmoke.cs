@@ -85,8 +85,14 @@ public static class MonkTempleBellRadialSmoke
         int variantCount = 0;
         for (int index = 0; index < all.Count; index++)
         {
-            if (all[index] != null && all[index].IceVariant == iceVariant)
+            if (all[index] != null &&
+                all[index].MatchesConfiguration(
+                    iceVariant,
+                    effectRadius,
+                    bellDiameter))
+            {
                 variantCount++;
+            }
         }
         while (variantCount < PrewarmCountPerVariant)
         {
@@ -109,11 +115,20 @@ public static class MonkTempleBellRadialSmoke
         Queue<MonkTempleBellRadialSmokePoolItem> queue = iceVariant
             ? availableIce
             : availableNeutral;
-        while (queue.Count > 0)
+        int availableCount = queue.Count;
+        for (int index = 0; index < availableCount; index++)
         {
             MonkTempleBellRadialSmokePoolItem item = queue.Dequeue();
             if (item == null)
                 continue;
+            if (!item.MatchesConfiguration(
+                    iceVariant,
+                    effectRadius,
+                    bellDiameter))
+            {
+                queue.Enqueue(item);
+                continue;
+            }
             item.gameObject.SetActive(true);
             return item;
         }
@@ -817,6 +832,22 @@ public sealed class MonkTempleBellRadialSmokePoolItem : MonoBehaviour
     bool prepared;
 
     public bool IceVariant { get; private set; }
+    public float EffectRadius { get; private set; }
+    public float BellDiameter { get; private set; }
+
+    public bool MatchesConfiguration(
+        bool iceVariant,
+        float effectRadius,
+        float bellDiameter)
+    {
+        return IceVariant == iceVariant &&
+               Mathf.Approximately(
+                   EffectRadius,
+                   Mathf.Max(0.1f, effectRadius)) &&
+               Mathf.Approximately(
+                   BellDiameter,
+                   Mathf.Max(0.1f, bellDiameter));
+    }
 
     public void Prepare(
         bool iceVariant,
@@ -827,10 +858,12 @@ public sealed class MonkTempleBellRadialSmokePoolItem : MonoBehaviour
             return;
 
         IceVariant = iceVariant;
+        EffectRadius = Mathf.Max(0.1f, effectRadius);
+        BellDiameter = Mathf.Max(0.1f, bellDiameter);
         MonkTempleBellRadialSmoke.Spawn(
             transform,
-            effectRadius,
-            bellDiameter,
+            EffectRadius,
+            BellDiameter,
             iceVariant);
         ParticleSystem[] systems =
             GetComponentsInChildren<ParticleSystem>(true);

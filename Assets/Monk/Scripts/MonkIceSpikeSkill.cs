@@ -10,6 +10,18 @@ using UnityEngine;
 public sealed class MonkIceSpikeSkill : MonoBehaviour
 {
     public const int ReleaseFrame = 9;
+    const int LightningWallHitCapacity = 32;
+    const int LightningWallOverlapCapacity = 8;
+    const float LightningWallProbeHeight = 0.24f;
+    const float LightningWallProbeRadius = 0.09f;
+    const float LightningWallStopPadding = 0.08f;
+    const float LightningMinimumStoppedDistance = 0.12f;
+    const float LightningWallNormalUpLimit = 0.65f;
+
+    static readonly RaycastHit[] LightningWallHits =
+        new RaycastHit[LightningWallHitCapacity];
+    static readonly Collider[] LightningWallOverlaps =
+        new Collider[LightningWallOverlapCapacity];
 
     [Header("Cast")]
     [SerializeField, Min(1f)] float maximumRange = 7f;
@@ -297,6 +309,10 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             out castDirection,
             out Vector3 castOrigin,
             out float castDistance);
+        castDistance = ResolveLightningCastDistance(
+            castOrigin,
+            castDirection,
+            castDistance);
 
         EnsureVfxPool();
         Quaternion effectRotation = Quaternion.LookRotation(
@@ -319,6 +335,9 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         }
 
         LastLightningEffect = effect;
+        LastCastOrigin = castOrigin;
+        LastCastDirection = castDirection;
+        LastCastDistance = castDistance;
         LastHitCount = 0;
         activeLightningStrikes.Add(new ActiveLightningStrike(
             playerController != null
@@ -365,6 +384,58 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         castDistance = Mathf.Max(minimumRange, maximumRange);
         castOrigin = ResolveGroundPoint(
             ownerPosition + castDirection * 0.62f);
+    }
+
+    float ResolveLightningCastDistance(
+        Vector3 castOrigin,
+        Vector3 castDirection,
+        float requestedDistance)
+    {
+        float safeDistance = Mathf.Max(
+            LightningMinimumStoppedDistance,
+            requestedDistance);
+        Vector3 probeOrigin = castOrigin +
+            Vector3.up * LightningWallProbeHeight;
+
+        int overlapCount = Physics.OverlapSphereNonAlloc(
+            probeOrigin,
+            LightningWallProbeRadius,
+            LightningWallOverlaps,
+            groundLayers,
+            QueryTriggerInteraction.Ignore);
+        if (overlapCount > 0)
+            return LightningMinimumStoppedDistance;
+
+        int hitCount = Physics.SphereCastNonAlloc(
+            probeOrigin,
+            LightningWallProbeRadius,
+            castDirection,
+            LightningWallHits,
+            safeDistance,
+            groundLayers,
+            QueryTriggerInteraction.Ignore);
+        float closestWallDistance = safeDistance;
+        for (int index = 0; index < hitCount; index++)
+        {
+            RaycastHit hit = LightningWallHits[index];
+            if (hit.collider == null)
+                continue;
+            if (Mathf.Abs(Vector3.Dot(hit.normal, Vector3.up)) >
+                LightningWallNormalUpLimit)
+            {
+                continue;
+            }
+
+            closestWallDistance = Mathf.Min(
+                closestWallDistance,
+                hit.distance);
+        }
+
+        if (closestWallDistance >= safeDistance)
+            return safeDistance;
+        return Mathf.Max(
+            LightningMinimumStoppedDistance,
+            closestWallDistance - LightningWallStopPadding);
     }
 
     void UpdateDamageWaves()
