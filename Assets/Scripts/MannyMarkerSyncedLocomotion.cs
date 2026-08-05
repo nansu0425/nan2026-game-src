@@ -32,7 +32,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     const int UpperBodyIdleBasePoseInputIndex = 0;
     const int UpperBodyIdleOverrideInputIndex = 1;
     const int UpperBodyIdleLayerMixerInputCount = 2;
-    const float WalkGroundSpeed = 300f;
+    const float WalkGroundSpeed = 400f;
     const float JogGroundSpeed = 600f;
     const float MaximumRunDirectionAngle = 67.5f;
     public const float UpperBodySkillReleaseTime = 0.33f;
@@ -95,6 +95,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     [SerializeField, Min(0.01f)] float worldMovementDistanceScale = 1f;
     [SerializeField] float[] directionalWorldMovementDistanceScales =
         Array.Empty<float>();
+    [SerializeField, Min(0.01f)] float walkCadenceMultiplier = 4f / 3f;
+    [SerializeField, Min(0.01f)] float runCadenceMultiplier = 1.2f;
 
     [Header("Directional stability")]
     [SerializeField] float directionSectorHysteresis = 6f;
@@ -2660,6 +2662,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
         float weightedHalfCycleDuration = 0f;
         float locomotionWeight = 0f;
+        float jogLocomotionWeight = 0f;
         for (int index = 0; index < WalkDirectionCount; index++)
         {
             float walkWeight =
@@ -2680,6 +2683,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                     locomotionCycle) *
                 jogWeight;
             locomotionWeight += jogWeight;
+            jogLocomotionWeight += jogWeight;
         }
 
         if (locomotionWeight <= 0.0001f)
@@ -2689,6 +2693,12 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         float cadence =
             0.5f /
             Mathf.Max(weightedHalfCycleDuration, 0.01f);
+        float normalizedJogWeight = Mathf.Clamp01(
+            jogLocomotionWeight / locomotionWeight);
+        cadence *= Mathf.Lerp(
+            Mathf.Max(walkCadenceMultiplier, 0.01f),
+            Mathf.Max(runCadenceMultiplier, 0.01f),
+            normalizedJogWeight);
         if (requestedGroundSpeed < WalkGroundSpeed)
         {
             cadence *= Mathf.Clamp01(
