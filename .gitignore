@@ -105,6 +105,7 @@ crashlytics-build.properties
 # Assets/Characters/Manny/Models/Default/SKM_Manny_Simple.fbx 에서
 # 실행 시점에 import 하므로 커밋할 .uasset 이 하나도 없다.
 # -------------------------------------------------------------
+/Tools/UnrealTools/.idea/
 /Tools/UnrealTools/Binaries/
 /Tools/UnrealTools/Intermediate/
 /Tools/UnrealTools/DerivedDataCache/
