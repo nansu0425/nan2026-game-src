@@ -343,7 +343,9 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         Transform searchRoot = controller != null
             ? controller.transform
             : target.transform;
-        Transform closest = fallbackAnchor != null
+        Transform closest =
+            fallbackAnchor != null &&
+            !IsWeaponAnchor(fallbackAnchor, searchRoot)
             ? fallbackAnchor
             : searchRoot;
         float closestDistance = closest != null
@@ -354,11 +356,20 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
             searchRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true);
         foreach (SkinnedMeshRenderer skin in skins)
         {
+            if (skin == null ||
+                IsWeaponAnchor(skin.transform, searchRoot))
+            {
+                continue;
+            }
+
             Transform[] bones = skin.bones;
             foreach (Transform bone in bones)
             {
-                if (bone == null)
+                if (bone == null ||
+                    IsWeaponAnchor(bone, searchRoot))
+                {
                     continue;
+                }
 
                 float distance =
                     (bone.position - worldHitPoint).sqrMagnitude;
@@ -371,6 +382,56 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         }
 
         return closest;
+    }
+
+    static bool IsWeaponAnchor(Transform candidate, Transform searchRoot)
+    {
+        for (Transform current = candidate;
+             current != null && current != searchRoot;
+             current = current.parent)
+        {
+            string objectName = current.name;
+            if (objectName.Contains(
+                    "weapon",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "sword",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "blade",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "katana",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "dagger",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "knife",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "spear",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "staff",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "mace",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "axe",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "crossbow",
+                    StringComparison.OrdinalIgnoreCase) ||
+                objectName.Contains(
+                    "shield",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     void Fizzle(Vector3 point)
