@@ -1925,28 +1925,36 @@ public static class BattleStageDressingLayouts
         //    아무리 높아도 가리지 않는 유일한 방향이다.
         // 수레·장작은 엄폐물 <b>위</b>에 둔다 — 뭉툭한 엄폐물은 석벽이 아니라 짐더미로
         // 덮이므로(AddCoverPile), 그 더미 한가운데 서서 "여기가 야영지"를 말하는 쪽이 맞다.
+        // <b>야영지가 깔때기가 되면서 여덟 자리를 전부 다시 잡았다</b>
+        //    (<c>BattleStageLayouts.CampBay</c>). 옛 자리는 열린 폭이 30m 이던 때 것이라
+        //    수레(−12)·수레통(−13.8)·각재(8,−24)·장작(8.2,−21.8) 넷이 <b>새 덤불 안</b>이었다.
+        //    엄폐물 <b>위</b>에 둔다는 원칙은 그대로다 — 다만 그 엄폐물이 옮겨 갔다.
         plan.Props.Add(new PropPlacement("Camp_Wagon", "SM_haywagon",
-            new Vector3(-12f, 0f, -31f), 90f));
+            new Vector3(-7f, 0f, -34.2f), 90f));
         plan.Props.Add(new PropPlacement("Camp_WagonBarrel", "SM_BarrelClosed",
-            new Vector3(-13.8f, 0f, -29f)));
+            new Vector3(-6.6f, 0f, -31.4f)));
 
+        // 각재·장작은 <b>깔때기의 허리</b>(셋째 칸 동쪽 담 선)다 — 지나가면서 옆을 스치는
+        // 자리라, 여기 물건이 서 있으면 죄어드는 것이 한 번 더 눈에 띈다.
         plan.Props.Add(new PropPlacement("Camp_Timbers", "SM_TimbersS",
-            new Vector3(8f, 0f, -24f)));
+            new Vector3(4.8f, 0f, -28.2f)));
         plan.Props.Add(new PropPlacement("Camp_Wood", "SM_PileOfWoodS1",
-            new Vector3(8.2f, 0f, -21.8f), 25f));
+            new Vector3(4.6f, 0f, -26.2f), 25f));
 
+        // 천막·자루·궤짝·통은 <b>첫 칸</b>(시작점 뒤, 폭 18m)에 남는다 — 시작 화면의 아래쪽
+        // 절반이라 길을 막지 않고, 바닥 클러터(<c>CampFloor_*</c>)와 1.2m 이상 띄웠다.
         plan.Props.Add(new PropPlacement("Camp_Shelter", "SM_Shelter",
-            new Vector3(-9f, 0f, -33.5f), 15f));
+            new Vector3(-1.5f, 0f, -34.9f), 15f));
         plan.Props.Add(new PropPlacement("Camp_Bags", "SM_LinenBags",
-            new Vector3(-6.6f, 0f, -33f), -30f));
+            new Vector3(0.4f, 0f, -33.4f), -30f));
         plan.Props.Add(new PropPlacement("Camp_Crate", "SM_crate",
-            new Vector3(3f, 0f, -33.4f), 10f));
+            new Vector3(3.4f, 0f, -34.9f), 10f));
         plan.Props.Add(new PropPlacement("Camp_Barrel", "SM_BarrelClosed",
-            new Vector3(4.2f, 0f, -32.6f)));
+            new Vector3(4.6f, 0f, -34.2f)));
 
         // ⑥-b <b>구석의 큰 소품 셋(천막·수레·각재)은 걷어냈다.</b>
         //
-        //     그 셋은 <c>Cover_CampStore*</c> 짐더미 <b>한가운데</b>에 서서 "여기가 진영"을
+        //     그 셋은 <c>Cover_CampBay*</c> 짐더미 <b>한가운데</b>에 서서 "여기가 진영"을
         //     말하던 것인데, 그 세 자리가 덤불이 된 지금은 <b>수풀 속에 천막이 쳐져 있고
         //     덤불 위에 짐수레가 올라앉은</b> 꼴이 된다. 마당의 담이 숲으로 바뀌면서 그 옆
         //     소품들(통·상자 다섯)을 걷어낸 것과 <b>같은 판단</b>이다(아래 ④ 주석) —
@@ -1958,7 +1966,7 @@ public static class BattleStageDressingLayouts
 
         // ⑥-c 야영지 <b>바닥</b> — 숲 바닥이 야영지 안까지 들어온다.
         //
-        //     구석 셋이 덤불이 되고(<c>Cover_CampStore*</c>) 둘레에 배경 숲이 섰지만
+        //     구석 셋이 덤불이 되고(<c>Cover_CampBay*</c>) 둘레에 배경 숲이 섰지만
         //     (<c>CampBackdrop*</c>), 그 둘 사이의 <b>열린 바닥</b>은 여전히 맨 BrownMud 다.
         //     시작점(6, −32)이 바로 거기라 <b>플레이어 발밑</b>이 가장 오래 화면에 남는데,
         //     숲이 둘러싸기만 하고 발밑이 흙바닥이면 "숲에서 나왔다"가 아니라 "숲 앞의
@@ -2195,10 +2203,15 @@ public static class BattleStageDressingLayouts
         //    등불 몇 개로 그 몫을 흉내 내야 했다. <b>지금은 횃불도 쓴다</b> — 불꽃을 URP 로
         //    이식해 제약을 풀었다(asset-ledger 의 Fire VFX 행). 등불이 못 닿는 어둠은 아래
         //    ⑧-b·⑧-c 가 채운다.
+        // <b>다리 남쪽 등불 짝은 목 선(z −21)으로 내렸다.</b> 이 둘이 이 맵에서 <b>시작
+        // 화면에 들어오는 유일한 2.72m 짜리 세로 광원</b>이다 — 화로(0.64m)는 바닥 웅덩이만
+        // 만들지만 등불은 <b>기둥이 서 있는 것</b>으로 읽혀 8m 앞에서도 문설주가 된다.
+        // x ∓5.2 는 열린 폭(±4.5) 바로 <b>바깥</b>, 즉 덤불선 위다 — 지나갈 자리를 막지 않고
+        // 문틀만 그린다.
         plan.Props.Add(new PropPlacement("Lantern_BridgeSouthEast", "SM_MedievalLanternBase",
-            new Vector3(5.6f, 0f, -20f)));
+            new Vector3(5.2f, 0f, -21f)));
         plan.Props.Add(new PropPlacement("Lantern_BridgeSouthWest", "SM_MedievalLanternBase",
-            new Vector3(-5.05f, 0f, -20f)));
+            new Vector3(-5.2f, 0f, -21f)));
         plan.Props.Add(new PropPlacement("Lantern_BridgeNorthEast", "SM_MedievalLanternBase",
             new Vector3(5.6f, 0f, -8f)));
         plan.Props.Add(new PropPlacement("Lantern_BridgeNorthWest", "SM_MedievalLanternBase",
@@ -2216,15 +2229,27 @@ public static class BattleStageDressingLayouts
         //      4.5m 이상, 기존 프롭·엄폐물에서 2m 이상. 그래서 이미 밝은 데 겹쳐 몰리지 않는다.
         //
         //      <b>격자가 잡아 준 자리는 하나뿐이었다</b> — 프롭이 199개로 빽빽해 격자점이 거의
-        //      다 막혔다(실측). 그래서 <b>나머지 다섯은 씬에서 손으로 잡아 백포트했다</b>.
+        //      다 막혔다(실측). 그래서 <b>나머지는 씬에서 손으로 잡아 백포트했다</b>.
         //      손으로 정한 자리는 격자 대신 <b>길 축의 좌우 대칭</b>을 규칙으로 삼는다 —
-        //      x ≈ ∓8 로 짝을 지어 z 세 줄(−28.4 · −1.4 · +9.5)에 놓여, 다리에서 성문으로
-        //      올라가는 동선을 <b>양쪽에서 사다리처럼</b> 밝힌다. 야영지 줄(z −28.4)은 원래
-        //      <c>Lantern_Camp</c> 가 혼자 맡던 자리다.
+        //      짝을 지어 z 세 줄(−22.2 · −1.4 · +9.5)에 놓여, 야영지에서 성문으로 올라가는
+        //      동선을 <b>양쪽에서 사다리처럼</b> 밝힌다.
+        //
+        //      <b>야영지 줄은 −28.4 에서 −22.2 로 올라왔다.</b> 옛 자리(∓7.1 · 7.8)는 열린 폭이
+        //      30m 이던 때 잡은 것이라 <b>둘 다 새 덤불에 물렸고</b>(동쪽은 아예 장작더미
+        //      <c>Cover_CampWood</c> 안이었다), 무엇보다 <b>야영지 한복판을 밝히기만 하고
+        //      나갈 곳을 가리키지 않았다</b>. 지금 둘은 <b>다리 목(z −21, 폭 9m) 바로 앞
+        //      문설주</b>다 — 시작 지점에서 10m 앞에 불 두 점이 좌우 대칭으로 서고, 그
+        //      사이가 곧 문이다. 이어서 다리 등불(z −20 · −8)이 같은 축으로 이어지므로
+        //      <b>불이 곧 전진 방향</b>이 된다(스테이지 3 의 통로 등불과 같은 규칙).
+        //
+        //      <c>Brazier_07</c> 은 그 대신 <b>모닥불</b>이다 — 문설주가 위로 올라가면서 시작
+        //      지점 앞 8m 가 어두워지는데, 야영지에 불 피운 자리가 하나도 없는 편이 더 이상하다.
         plan.Props.Add(new PropPlacement("Brazier_01", "SM_bowlwfire",
-            new Vector3(-7.13f, 0f, -28.43f)));
+            new Vector3(-4.2f, 0f, -22.2f)));
         plan.Props.Add(new PropPlacement("Brazier_02", "SM_bowlwfire",
-            new Vector3(7.84f, 0f, -28.43f)));
+            new Vector3(4.2f, 0f, -22.2f)));
+        plan.Props.Add(new PropPlacement("Brazier_07", "SM_bowlwfire",
+            new Vector3(-3f, 0f, -29.6f)));
         plan.Props.Add(new PropPlacement("Brazier_03", "SM_bowlwfire",
             new Vector3(-4.66f, 0f, -3.15f)));
         plan.Props.Add(new PropPlacement("Brazier_04", "SM_bowlwfire",
@@ -2302,7 +2327,7 @@ public static class BattleStageDressingLayouts
         //      기준으로 나무 키를 재게 되어</b> 동쪽 숲이 이유 없이 작아진다.
         //      <b>야영지가 한 덩어리에서 세 칸으로 쪼개졌다.</b> 예전에는
         //      <c>MinMaxRect(−18.5, −40, 16.5, −7)</c> 하나로 야영지와 다리를 통째로 덮었는데,
-        //      구석 셋이 덤불이 된 지금(<c>Cover_CampStore*</c> 의 <c>Thicket</c>) 그 땅은
+        //      구석 셋이 덤불이 된 지금(<c>Cover_CampBay*</c> 의 <c>Thicket</c>) 그 땅은
         //      <b>갈 수 없다.</b> 한 덩어리로 두면 실제로는 못 가는 자리를 기준으로 나무 키를
         //      재게 되어 야영지 안쪽에 나무가 아예 못 선다 — 마당 어귀를 세 칸으로 쪼갠 것과
         //      같은 이유다.
@@ -2562,12 +2587,47 @@ public static class BattleStageDressingLayouts
             campKeepClear.Add((new Vector2(spawn.x, spawn.z), 2f));
         }
 
+        // ⑩-b <b>동선 회랑은 비운다 — 이것이 길을 그리는 장치다.</b>
+        //
+        //      ⑩ 이 세운 전제("담은 촘촘하고 바닥은 성기므로 밀도로 구분된다")는 간격을
+        //      1.4m 까지 좁히면서 스스로 깨졌다 — 담(1.5m)보다 바닥이 더 촘촘해져
+        //      <b>같은 수풀이 같은 밀도로 양쪽에</b> 깔렸고, 그러면 경계가 없다.
+        //
+        //      회랑 좌표를 여기 적지 않고 <b>깔때기 엄폐물에서 읽는다.</b>
+        //      <c>Cover_CampBayWest_n</c>·<c>East_n</c> 의 <b>안쪽 면 사이</b>가 곧 그 칸의
+        //      열린 폭이므로, <see cref="BattleStageLayouts"/> 의 <c>CampBay</c> 를 고치면
+        //      길이 따라온다 — 숫자를 두 곳에 적어 두면 반드시 어긋난다.
+        //
+        //      <b>가장자리 0.6m 는 남긴다.</b> 담 선에서 칼로 자른 듯 끊으면 화단이 되고,
+        //      수풀이 길가에 조금 걸쳐야 밟아 다져진 길로 읽힌다.
+        const float campLaneFringe = 0.6f;
+        var campLanes = new List<Rect>();
+        for (int band = 0; ; band++)
+        {
+            BattleStageLayouts.Cover west = default, east = default;
+            bool hasWest = false, hasEast = false;
+            foreach (BattleStageLayouts.Cover cover in layout.Covers)
+            {
+                if (cover.Name == $"Cover_CampBayWest_{band}") { west = cover; hasWest = true; }
+                else if (cover.Name == $"Cover_CampBayEast_{band}") { east = cover; hasEast = true; }
+            }
+            if (!hasWest || !hasEast)
+                break;
+
+            campLanes.Add(Rect.MinMaxRect(
+                west.Center.x + west.Size.x * 0.5f + campLaneFringe,
+                west.Center.y - west.Size.y * 0.5f,
+                east.Center.x - east.Size.x * 0.5f - campLaneFringe,
+                west.Center.y + west.Size.y * 0.5f));
+        }
+
         AddUndergrowth(
             plan, "CampBrush",
             Rect.MinMaxRect(-19f, -40f, 19f, -20f),
             1.4f, 0.6f,
             campKeepClear.ToArray(),
-            layout, bodies);
+            layout, bodies,
+            campLanes.ToArray());
 
         return plan;
     }
@@ -4099,10 +4159,25 @@ public static class BattleStageDressingLayouts
     /// 발밑에 겹쳐 서면 <b>서 있는 것이 무엇인지</b>가 흐려진다(적 배치 자리를 프롭 여유 2m 로
     /// 고른 것과 같은 이유 — <see cref="BattleStageLayouts.Stage1EntrySpawns"/> 의 remarks).
     /// </param>
+    /// <param name="keepClearLanes">
+    /// 비워 둘 <b>회랑</b>. 원(<paramref name="keepClear"/>)으로는 표현할 수 없어 따로 받는다.
+    ///
+    /// <para><b>이 인자가 없던 동안 이 함수는 길을 지우고 있었다.</b> 위 요약이 세운 전제는
+    /// "담은 촘촘하고 바닥은 성기므로 <b>밀도로</b> 갈 수 있는 곳이 보인다"인데, 바닥이 휑해
+    /// 보인다는 판정에 간격을 2.4 → 1.7 → 1.4m 로 좁히면서 <b>담(1.5m)보다 바닥이 더 촘촘해졌다.</b>
+    /// 같은 수풀이 같은 밀도로 양쪽에 깔리면 경계가 사라지고, 그러면 엄폐물로 아무리 정확한
+    /// 깔때기를 세워도 <b>길이 보이지 않는다</b>(실측 2026-08-05 — 야영지를 4단 깔때기로 다시
+    /// 세운 뒤에도 시작 화면에서 좌우 담이 읽히지 않았다).</para>
+    ///
+    /// <para>그래서 <b>동선 위만 비운다.</b> 지면 재질을 새로 깔지 않고도 좌우는 수풀,
+    /// 가운데는 맨 흙이 되어 <b>밟아 다져진 길</b>이 그려진다. 가장자리 여유를 두어 경계가
+    /// 칼로 자른 듯 끊기지 않게 하는 것은 부르는 쪽 몫이다.</para>
+    /// </param>
     static void AddUndergrowth(
         DressingPlan plan, string prefix, Rect area, float step, float jitter,
         (Vector2 Center, float Radius)[] keepClear,
-        BattleStageLayouts.Layout layout, List<Corridor> bodies)
+        BattleStageLayouts.Layout layout, List<Corridor> bodies,
+        Rect[] keepClearLanes = null)
     {
         // <b>0.85m 다 — 1.1 에서 내렸다.</b> 간격을 좁혀도 이 값이 크면 후보가 줄줄이
         // 걸러져 <b>밀도가 안 오른다</b>. 여기 놓는 것은 1m 안팎의 수풀이라 0.85m 면
@@ -4157,6 +4232,22 @@ public static class BattleStageDressingLayouts
                 }
                 if (cleared)
                     continue;
+
+                // ②-b 동선 회랑 — 여기가 비어 있어야 길이 보인다(위 keepClearLanes 주석).
+                if (keepClearLanes != null)
+                {
+                    bool onLane = false;
+                    foreach (Rect lane in keepClearLanes)
+                    {
+                        if (lane.Contains(point))
+                        {
+                            onLane = true;
+                            break;
+                        }
+                    }
+                    if (onLane)
+                        continue;
+                }
 
                 // ③ 성벽·능선 몸통 안
                 if (InsideAnyWall(bodies, point, 0.4f))
