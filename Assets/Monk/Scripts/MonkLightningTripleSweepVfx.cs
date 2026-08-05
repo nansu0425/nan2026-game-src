@@ -19,6 +19,21 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         "VFX/Elements/Lightning/MonkLightningGroundRibbon";
     const string ImpactTextureResourcePath =
         "VFX/ChainLightning/Textures/T_ChainLightningImpactAtlas";
+    const string GroundTrenchDepthMaskShaderResourcePath =
+        "VFX/Elements/Lightning/MonkLightningGroundTrenchDepthMask";
+    const string GroundTrenchInteriorShaderResourcePath =
+        "VFX/Elements/Lightning/MonkLightningGroundTrenchInterior";
+    const string GroundTrenchInteriorTextureResourcePath =
+        "VFX/Elements/Lightning/Textures/T_MonkLightningTrenchInterior_v8";
+    const string GroundTrenchEmissionMaskResourcePath =
+        "VFX/Elements/Lightning/Textures/T_MonkLightningTrenchEmissionMask_v2";
+    const string GroundTrenchSmokeShaderResourcePath =
+        "VFX/Meteor/Imported/P_Smoke_C/Shaders/" +
+        "SorceressMeteorRadialSmoke";
+    const string GroundTrenchSmokeTextureResourcePath =
+        "VFX/Meteor/Imported/P_Fire_Big/Textures/T_Smoke_A";
+    const string GroundTrenchSmokeNoiseResourcePath =
+        "VFX/Meteor/Imported/P_Smoke_C/Textures/T_Smoke_B";
     const int LaneCount = 3;
     const int MainBeamAtlasRows = 4;
     const int BranchesPerLane = 6;
@@ -32,11 +47,29 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     const float FadeDuration = 0.14f;
     const float ImpactLifetime = 0.15f;
     const float NoiseRefreshInterval = 0.036f;
+    const float GroundTrenchPointSpacing = 0.16f;
+    const float GroundTrenchLateralJitter = 0.045f;
+    const float GroundTrenchAfterglowDuration = 6f;
+    const float GroundTrenchFinalFadeDuration = 0.65f;
+    const float GroundTrenchInitialEmissionStrength = 3.2f;
+    const float GroundTrenchSmokeEmissionDuration = 4f;
+    const float GroundTrenchSmokeSpawnRatePerLane = 5.2f;
+    const int GroundTrenchSurfaceColumnCount = 11;
+    const int GroundTrenchCornerSegmentCount = 4;
+    const int GroundTrenchInteriorColumnCount =
+        GroundTrenchCornerSegmentCount * 2 + 4;
+    const float GroundTrenchMaximumDepth = 0.2f;
+    const float GroundTrenchCornerRadius = 0.05f;
+    const float GroundTrenchWidthReductionPerSide = 0.05f;
+    const float GroundTrenchTextureLengthTilesPerMeter = 0.38f;
+    const float GroundTrenchTextureProfileTilesPerMeter = 1.3f;
 
     static readonly int MainTextureId = Shader.PropertyToID("_MainTex");
     static readonly int TintId = Shader.PropertyToID("_Tint");
     static readonly int AtlasStId = Shader.PropertyToID("_AtlasST");
     static readonly int OpacityId = Shader.PropertyToID("_Opacity");
+    static readonly int EmissionStrengthId =
+        Shader.PropertyToID("_EmissionStrength");
     static readonly int RevealId = Shader.PropertyToID("_Reveal");
     static readonly int RevealSoftnessId =
         Shader.PropertyToID("_RevealSoftness");
@@ -50,11 +83,21 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     static Shader mainBeamShader;
     static Shader proceduralBeamShader;
     static Shader impactShader;
+    static Shader groundTrenchDepthMaskShader;
+    static Shader groundTrenchInteriorShader;
+    static Shader groundTrenchSmokeShader;
     static Texture2D mainBeamTexture;
     static Texture2D impactTexture;
+    static Texture2D groundTrenchInteriorTexture;
+    static Texture2D groundTrenchEmissionMask;
+    static Texture2D groundTrenchSmokeTexture;
+    static Texture2D groundTrenchSmokeNoise;
     static Material sharedMainBeamMaterial;
     static Material sharedBeamMaterial;
     static Material sharedImpactMaterial;
+    static Material sharedGroundTrenchDepthMaskMaterial;
+    static Material sharedGroundTrenchInteriorMaterial;
+    static Material sharedGroundTrenchSmokeMaterial;
 
     readonly List<BeamLane> lanes = new();
     readonly List<Mesh> runtimeMeshes = new();
@@ -83,11 +126,21 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         mainBeamShader != null &&
         proceduralBeamShader != null &&
         impactShader != null &&
+        groundTrenchDepthMaskShader != null &&
+        groundTrenchInteriorShader != null &&
+        groundTrenchSmokeShader != null &&
         mainBeamTexture != null &&
         impactTexture != null &&
+        groundTrenchInteriorTexture != null &&
+        groundTrenchEmissionMask != null &&
+        groundTrenchSmokeTexture != null &&
+        groundTrenchSmokeNoise != null &&
         sharedMainBeamMaterial != null &&
         sharedBeamMaterial != null &&
-        sharedImpactMaterial != null;
+        sharedImpactMaterial != null &&
+        sharedGroundTrenchDepthMaskMaterial != null &&
+        sharedGroundTrenchInteriorMaterial != null &&
+        sharedGroundTrenchSmokeMaterial != null;
 
     public static void PreloadAssets() => EnsureAssets();
 
@@ -149,6 +202,9 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                     branch.HoldDuration + branch.FadeDuration);
             }
         }
+        effectLifetime = Mathf.Max(
+            effectLifetime,
+            growthEndTime + GroundTrenchAfterglowDuration);
         nextNoiseRefreshTime = NoiseRefreshInterval;
         initialized = true;
         UpdateIndependentBeams(0f, true);
@@ -161,7 +217,8 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         if (!initialized)
             return;
 
-        elapsed += Time.deltaTime;
+        float deltaTime = Time.deltaTime;
+        elapsed += deltaTime;
         foreach (BeamLane lane in lanes)
         {
             float laneAge = Mathf.Max(0f, elapsed - lane.ReachDelay);
@@ -185,6 +242,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         if (elapsed <= growthEndTime || refreshNoise)
             RebuildBeamPaths(refreshNoise);
 
+        UpdateGroundTrenchSmoke(deltaTime);
         UpdateIndependentBeams(elapsed, false);
         UpdateVisuals(elapsed);
         if (elapsed < effectLifetime)
@@ -369,8 +427,223 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             result.Root,
             laneIndex,
             baseSeed + laneIndex * 3571);
+        result.GroundTrench = CreateGroundTrench(
+            result.Root,
+            laneIndex,
+            laneWidthScale,
+            baseSeed + laneIndex * 65537);
         ImpactCount++;
         return result;
+    }
+
+    GroundTrenchVisual CreateGroundTrench(
+        Transform parent,
+        int laneIndex,
+        float laneWidthScale,
+        int seed)
+    {
+        GameObject trenchObject = new($"Lane{laneIndex}_GroundTrench");
+        trenchObject.transform.SetParent(parent, false);
+        Mesh surfaceMesh = new()
+        {
+            name = $"Lane{laneIndex}_GroundTrenchSurface_Runtime",
+        };
+        surfaceMesh.MarkDynamic();
+        runtimeMeshes.Add(surfaceMesh);
+        Mesh interiorMesh = new()
+        {
+            name = $"Lane{laneIndex}_GroundTrenchInterior_Runtime",
+        };
+        interiorMesh.MarkDynamic();
+        runtimeMeshes.Add(interiorMesh);
+
+        MeshRenderer depthMaskRenderer = CreateGroundTrenchRenderer(
+            "ShallowTrenchDepthMask",
+            trenchObject.transform,
+            surfaceMesh,
+            sharedGroundTrenchDepthMaskMaterial,
+            0,
+            false);
+        MeshRenderer interiorRenderer = CreateGroundTrenchRenderer(
+            "ShallowTrenchInterior",
+            trenchObject.transform,
+            interiorMesh,
+            sharedGroundTrenchInteriorMaterial,
+            -1,
+            true);
+
+        MaterialPropertyBlock depthMaskProperties = new();
+        depthMaskProperties.SetFloat(OpacityId, 0f);
+        depthMaskRenderer.SetPropertyBlock(depthMaskProperties);
+
+        MaterialPropertyBlock interiorProperties = new();
+        interiorProperties.SetFloat(OpacityId, 0f);
+        interiorRenderer.SetPropertyBlock(interiorProperties);
+        ParticleSystem smokeParticles = CreateGroundTrenchSmokeEmitter(
+            trenchObject.transform,
+            laneIndex);
+        System.Random smokeRandom = new(unchecked(seed ^ 0x4A51B7D));
+
+        return new GroundTrenchVisual
+        {
+            Root = trenchObject.transform,
+            SurfaceMesh = surfaceMesh,
+            InteriorMesh = interiorMesh,
+            DepthMaskRenderer = depthMaskRenderer,
+            DepthMaskProperties = depthMaskProperties,
+            InteriorRenderer = interiorRenderer,
+            InteriorProperties = interiorProperties,
+            OpeningHalfWidth =
+                0.195f * laneWidthScale -
+                GroundTrenchWidthReductionPerSide,
+            Seed = seed,
+            TextureOffset = new Vector2(
+                PositiveModulo(seed, 1009) / 1009f,
+                PositiveModulo(seed, 1013) / 1013f),
+            Random = new System.Random(seed),
+            SmokeParticles = smokeParticles,
+            SmokeRandom = smokeRandom,
+            SmokeSpawnAccumulator =
+                (float)smokeRandom.NextDouble() * 0.65f,
+        };
+    }
+
+    static MeshRenderer CreateGroundTrenchRenderer(
+        string objectName,
+        Transform parent,
+        Mesh mesh,
+        Material material,
+        int sortingOrder,
+        bool receiveLighting)
+    {
+        GameObject rendererObject = new(objectName);
+        rendererObject.transform.SetParent(parent, false);
+        MeshFilter filter = rendererObject.AddComponent<MeshFilter>();
+        filter.sharedMesh = mesh;
+        MeshRenderer renderer = rendererObject.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = material;
+        ConfigureRenderer(renderer, sortingOrder);
+        if (receiveLighting)
+        {
+            renderer.receiveShadows = true;
+            renderer.lightProbeUsage = LightProbeUsage.BlendProbes;
+        }
+        return renderer;
+    }
+
+    static ParticleSystem CreateGroundTrenchSmokeEmitter(
+        Transform parent,
+        int laneIndex)
+    {
+        GameObject smokeObject = new(
+            $"Lane{laneIndex}_GroundTrenchSmoke_SubUV");
+        smokeObject.transform.SetParent(parent, false);
+        ParticleSystem particles =
+            smokeObject.AddComponent<ParticleSystem>();
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = false;
+        main.playOnAwake = false;
+        main.duration = 0.05f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+        main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
+        main.stopAction = ParticleSystemStopAction.None;
+        main.maxParticles = 192;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(1.15f, 1.9f);
+        main.startSpeed = 0f;
+        main.startSize = new ParticleSystem.MinMaxCurve(0.66f, 1.38f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            -Mathf.PI,
+            Mathf.PI);
+        main.startColor = Color.white;
+        main.gravityModifier = 0f;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.enabled = false;
+        emission.rateOverTime = 0f;
+        emission.rateOverDistance = 0f;
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = false;
+
+        ParticleSystem.SizeOverLifetimeModule size =
+            particles.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 0.55f),
+                new Keyframe(0.28f, 0.9f),
+                new Keyframe(0.72f, 1.28f),
+                new Keyframe(1f, 1.48f)));
+
+        ParticleSystem.ColorOverLifetimeModule color =
+            particles.colorOverLifetime;
+        color.enabled = true;
+        Gradient smokeGradient = new();
+        smokeGradient.SetKeys(
+            new[]
+            {
+                new GradientColorKey(new Color(0.92f, 0.92f, 0.92f), 0f),
+                new GradientColorKey(new Color(0.72f, 0.72f, 0.72f), 0.58f),
+                new GradientColorKey(new Color(0.48f, 0.48f, 0.48f), 1f),
+            },
+            new[]
+            {
+                new GradientAlphaKey(0f, 0f),
+                new GradientAlphaKey(0.76f, 0.12f),
+                new GradientAlphaKey(0.58f, 0.62f),
+                new GradientAlphaKey(0f, 1f),
+            });
+        color.color = new ParticleSystem.MinMaxGradient(smokeGradient);
+
+        ParticleSystem.VelocityOverLifetimeModule velocity =
+            particles.velocityOverLifetime;
+        velocity.enabled = true;
+        velocity.speedModifier = new ParticleSystem.MinMaxCurve(
+            1f,
+            new AnimationCurve(
+                new Keyframe(0f, 1f),
+                new Keyframe(0.45f, 0.82f),
+                new Keyframe(1f, 0.46f)));
+
+        ParticleSystem.RotationOverLifetimeModule rotation =
+            particles.rotationOverLifetime;
+        rotation.enabled = true;
+        rotation.z = new ParticleSystem.MinMaxCurve(-0.3f, 0.3f);
+
+        ParticleSystem.TextureSheetAnimationModule sheet =
+            particles.textureSheetAnimation;
+        sheet.enabled = true;
+        sheet.mode = ParticleSystemAnimationMode.Grid;
+        sheet.numTilesX = 8;
+        sheet.numTilesY = 8;
+        sheet.animation = ParticleSystemAnimationType.WholeSheet;
+        sheet.timeMode = ParticleSystemAnimationTimeMode.Lifetime;
+        sheet.cycleCount = 1;
+        sheet.startFrame = new ParticleSystem.MinMaxCurve(0f, 0.08f);
+        sheet.frameOverTime = new ParticleSystem.MinMaxCurve(
+            1f,
+            AnimationCurve.Linear(0f, 0f, 1f, 0.999f));
+
+        ParticleSystemRenderer renderer =
+            particles.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.alignment = ParticleSystemRenderSpace.View;
+        renderer.sortMode = ParticleSystemSortMode.Distance;
+        renderer.sortingFudge = 0.12f;
+        renderer.sortingOrder = 7;
+        renderer.sharedMaterial = sharedGroundTrenchSmokeMaterial;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+
+        particles.Play(true);
+        return particles;
     }
 
     TexturedBeamLayer CreateMainBeamLayer(
@@ -553,6 +826,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                     lane.Index * 131071);
             }
 
+            UpdateGroundTrenchGeometry(lane);
             lane.Impact.Root.localPosition =
                 lane.Path[^1] + Vector3.up * 0.025f;
             lane.MidpointLight.transform.localPosition =
@@ -560,6 +834,565 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         }
     }
 
+    void UpdateGroundTrenchGeometry(BeamLane lane)
+    {
+        GroundTrenchVisual trench = lane.GroundTrench;
+        Vector3 endpointWorld = transform.TransformPoint(lane.Path[^1]);
+        endpointWorld = ProjectToGround(
+            endpointWorld,
+            groundLayers,
+            groundOffset + 0.008f);
+        Vector3 endpointLocal = trench.Root.InverseTransformPoint(endpointWorld);
+
+        if (trench.StablePoints.Count == 0)
+        {
+            Vector3 startWorld = transform.TransformPoint(lane.Path[0]);
+            startWorld = ProjectToGround(
+                startWorld,
+                groundLayers,
+                groundOffset + 0.008f);
+            trench.StablePoints.Add(
+                trench.Root.InverseTransformPoint(startWorld));
+            trench.WidthFactors.Add(0.84f);
+        }
+
+        Vector3 stablePoint = trench.StablePoints[^1];
+        Vector3 toEndpoint = endpointLocal - stablePoint;
+        while (toEndpoint.magnitude > GroundTrenchPointSpacing)
+        {
+            Vector3 direction = toEndpoint.normalized;
+            Vector3 side = Vector3.Cross(Vector3.up, direction);
+            if (side.sqrMagnitude <= 0.0001f)
+                side = Vector3.right;
+            else
+                side.Normalize();
+
+            float lateralJitter = RandomRange(
+                trench.Random,
+                -GroundTrenchLateralJitter,
+                GroundTrenchLateralJitter);
+            Vector3 nextPoint =
+                stablePoint + direction * GroundTrenchPointSpacing +
+                side * lateralJitter;
+            Vector3 nextPointWorld = trench.Root.TransformPoint(nextPoint);
+            nextPointWorld = ProjectToGround(
+                nextPointWorld,
+                groundLayers,
+                groundOffset + 0.008f);
+            nextPoint = trench.Root.InverseTransformPoint(nextPointWorld);
+
+            trench.StablePoints.Add(nextPoint);
+            float targetWidth = RandomRange(
+                trench.Random,
+                0.86f,
+                1.14f);
+            trench.WidthFactors.Add(Mathf.Lerp(
+                trench.WidthFactors[^1],
+                targetWidth,
+                0.3f));
+            stablePoint = nextPoint;
+            toEndpoint = endpointLocal - stablePoint;
+        }
+
+        RebuildGroundTrenchMesh(trench, endpointLocal);
+    }
+
+    void UpdateGroundTrenchSmoke(float deltaTime)
+    {
+        if (deltaTime <= 0f)
+            return;
+
+        foreach (BeamLane lane in lanes)
+        {
+            GroundTrenchVisual trench = lane.GroundTrench;
+            float smokeAge = elapsed - lane.CompletionTime;
+            if (trench.SmokeParticles == null ||
+                trench.StablePoints.Count < 2 ||
+                smokeAge < 0f ||
+                smokeAge > GroundTrenchSmokeEmissionDuration)
+            {
+                continue;
+            }
+
+            if (!trench.SmokeStarted)
+            {
+                trench.SmokeStarted = true;
+                EmitGroundTrenchSmoke(trench, 3);
+            }
+
+            float smokeActivity = 1f - Mathf.SmoothStep(
+                0f,
+                1f,
+                Mathf.InverseLerp(
+                    0.35f,
+                    GroundTrenchSmokeEmissionDuration,
+                    smokeAge));
+            trench.SmokeSpawnAccumulator +=
+                deltaTime *
+                GroundTrenchSmokeSpawnRatePerLane *
+                smokeActivity;
+            int spawnCount = Mathf.Min(
+                6,
+                Mathf.FloorToInt(trench.SmokeSpawnAccumulator));
+            if (spawnCount <= 0)
+                continue;
+
+            trench.SmokeSpawnAccumulator -= spawnCount;
+            EmitGroundTrenchSmoke(trench, spawnCount);
+        }
+    }
+
+    static void EmitGroundTrenchSmoke(
+        GroundTrenchVisual trench,
+        int particleCount)
+    {
+        for (int index = 0; index < particleCount; index++)
+        {
+            int pathIndex = trench.SmokeRandom.Next(
+                1,
+                trench.StablePoints.Count);
+            Vector3 pathPosition = trench.Root.TransformPoint(
+                trench.StablePoints[pathIndex]);
+            float angle = RandomRange(
+                trench.SmokeRandom,
+                0f,
+                Mathf.PI * 2f);
+            Vector3 driftDirection = new(
+                Mathf.Cos(angle),
+                0f,
+                Mathf.Sin(angle));
+            float spawnRadius = RandomRange(
+                trench.SmokeRandom,
+                0f,
+                trench.OpeningHalfWidth * 0.62f);
+            float lateralSpeed = RandomRange(
+                trench.SmokeRandom,
+                0.045f,
+                0.18f);
+
+            ParticleSystem.EmitParams emit = new()
+            {
+                position =
+                    pathPosition +
+                    driftDirection * spawnRadius +
+                    Vector3.up * RandomRange(
+                        trench.SmokeRandom,
+                        0.025f,
+                        0.07f),
+                velocity =
+                    Vector3.up * RandomRange(
+                        trench.SmokeRandom,
+                        0.42f,
+                        0.88f) +
+                    driftDirection * lateralSpeed,
+                startLifetime = RandomRange(
+                    trench.SmokeRandom,
+                    1.15f,
+                    1.9f),
+                startSize = RandomRange(
+                    trench.SmokeRandom,
+                    0.66f,
+                    1.38f),
+                rotation = RandomRange(
+                    trench.SmokeRandom,
+                    -Mathf.PI,
+                    Mathf.PI),
+                startColor = new Color(
+                    0.92f,
+                    0.92f,
+                    0.92f,
+                    RandomRange(
+                        trench.SmokeRandom,
+                        0.72f,
+                        0.94f)),
+                randomSeed = (uint)trench.SmokeRandom.Next(
+                    1,
+                    int.MaxValue),
+            };
+            trench.SmokeParticles.Emit(emit, 1);
+        }
+    }
+
+    void RebuildGroundTrenchMesh(
+        GroundTrenchVisual trench,
+        Vector3 endpointLocal)
+    {
+        int stableCount = trench.StablePoints.Count;
+        bool appendEndpoint = stableCount == 0 ||
+            Vector3.Distance(trench.StablePoints[^1], endpointLocal) > 0.01f;
+        int pointCount = stableCount + (appendEndpoint ? 1 : 0);
+        if (pointCount < 2)
+        {
+            trench.SurfaceMesh.Clear();
+            trench.InteriorMesh.Clear();
+            return;
+        }
+
+        Vector3[] centers = new Vector3[pointCount];
+        float[] widthFactors = new float[pointCount];
+        for (int index = 0; index < stableCount; index++)
+        {
+            centers[index] = trench.StablePoints[index];
+            widthFactors[index] = trench.WidthFactors[index];
+        }
+        if (appendEndpoint)
+        {
+            centers[^1] = endpointLocal;
+            widthFactors[^1] = stableCount > 0
+                ? trench.WidthFactors[^1]
+                : 0.84f;
+        }
+
+        Vector3[] centerWorlds = new Vector3[pointCount];
+        Vector3[] sideWorlds = new Vector3[pointCount];
+        float[] leftOpeningWidths = new float[pointCount];
+        float[] rightOpeningWidths = new float[pointCount];
+        float[] distances = new float[pointCount];
+
+        float travelledDistance = 0f;
+        for (int pointIndex = 0; pointIndex < pointCount; pointIndex++)
+        {
+            if (pointIndex > 0)
+            {
+                travelledDistance += Vector3.Distance(
+                    centers[pointIndex - 1],
+                    centers[pointIndex]);
+            }
+            distances[pointIndex] = travelledDistance;
+
+            Vector3 tangent;
+            if (pointIndex == 0)
+                tangent = centers[1] - centers[0];
+            else if (pointIndex == pointCount - 1)
+                tangent = centers[^1] - centers[^2];
+            else
+                tangent = centers[pointIndex + 1] - centers[pointIndex - 1];
+
+            Vector3 centerProbe = trench.Root.TransformPoint(
+                centers[pointIndex]);
+            Vector3 centerWorld = ProjectToGroundWithNormal(
+                centerProbe,
+                groundLayers,
+                0f,
+                out Vector3 groundNormal);
+            Vector3 tangentWorld = trench.Root.TransformDirection(tangent);
+            tangentWorld = Vector3.ProjectOnPlane(
+                tangentWorld,
+                groundNormal);
+            if (tangentWorld.sqrMagnitude <= 0.0001f)
+            {
+                tangentWorld = Vector3.ProjectOnPlane(
+                    transform.forward,
+                    groundNormal);
+            }
+            if (tangentWorld.sqrMagnitude <= 0.0001f)
+                tangentWorld = Vector3.forward;
+            tangentWorld.Normalize();
+
+            Vector3 sideWorld =
+                Vector3.Cross(groundNormal, tangentWorld).normalized;
+            float pathT = pointIndex / (pointCount - 1f);
+            float endTaper =
+                Mathf.SmoothStep(
+                    0f,
+                    1f,
+                    Mathf.InverseLerp(0f, 0.11f, pathT)) *
+                Mathf.SmoothStep(
+                    0f,
+                    1f,
+                    Mathf.InverseLerp(1f, 0.87f, pathT));
+            float widthTaper = Mathf.Lerp(0.48f, 1f, endTaper);
+            float leftNoise = Mathf.Lerp(
+                0.9f,
+                1.1f,
+                Mathf.PerlinNoise(
+                    trench.Seed * 0.00017f + 1.7f,
+                    pointIndex * 0.19f));
+            float rightNoise = Mathf.Lerp(
+                0.9f,
+                1.1f,
+                Mathf.PerlinNoise(
+                    trench.Seed * 0.00017f + 8.3f,
+                    pointIndex * 0.19f));
+
+            centerWorlds[pointIndex] = centerWorld;
+            sideWorlds[pointIndex] = sideWorld;
+            leftOpeningWidths[pointIndex] =
+                trench.OpeningHalfWidth *
+                widthFactors[pointIndex] * widthTaper * leftNoise;
+            rightOpeningWidths[pointIndex] =
+                trench.OpeningHalfWidth *
+                widthFactors[pointIndex] * widthTaper * rightNoise;
+        }
+
+        List<Vector3> surfaceVertices = new(
+            pointCount * GroundTrenchSurfaceColumnCount);
+        List<Vector3> surfaceNormals = new(surfaceVertices.Capacity);
+        List<Vector2> surfaceUvs = new(surfaceVertices.Capacity);
+        List<int> surfaceTriangles = new(
+            (pointCount - 1) *
+            (GroundTrenchSurfaceColumnCount - 1) * 6);
+        for (int pointIndex = 0; pointIndex < pointCount; pointIndex++)
+        {
+            for (int column = 0;
+                 column < GroundTrenchSurfaceColumnCount;
+                 column++)
+            {
+                float columnT =
+                    column / (GroundTrenchSurfaceColumnCount - 1f);
+                float cross = Mathf.Lerp(-1f, 1f, columnT);
+                float sideWidth = cross < 0f
+                    ? leftOpeningWidths[pointIndex]
+                    : rightOpeningWidths[pointIndex];
+                Vector3 probe =
+                    centerWorlds[pointIndex] +
+                    sideWorlds[pointIndex] *
+                    (Mathf.Abs(cross) * sideWidth * Mathf.Sign(cross));
+                Vector3 worldPosition = ProjectToGroundWithNormal(
+                    probe,
+                    groundLayers,
+                    groundOffset + 0.003f,
+                    out Vector3 normal);
+                surfaceVertices.Add(
+                    trench.Root.InverseTransformPoint(worldPosition));
+                surfaceNormals.Add(
+                    trench.Root.InverseTransformDirection(normal).normalized);
+                surfaceUvs.Add(new Vector2(
+                    columnT,
+                    distances[pointIndex]));
+            }
+        }
+        AddGroundTrenchGridTriangles(
+            surfaceTriangles,
+            pointCount,
+            GroundTrenchSurfaceColumnCount);
+
+        List<Vector3> interiorVertices = new(
+            pointCount * GroundTrenchInteriorColumnCount);
+        List<Vector3> interiorNormals = new(interiorVertices.Capacity);
+        List<Vector2> interiorUvs = new(interiorVertices.Capacity);
+        List<Vector2> interiorFlowUvs = new(interiorVertices.Capacity);
+        List<Color> interiorColors = new(interiorVertices.Capacity);
+        List<int> interiorTriangles = new(
+            (pointCount - 1) *
+            (GroundTrenchInteriorColumnCount - 1) * 6);
+
+        for (int pointIndex = 0; pointIndex < pointCount; pointIndex++)
+        {
+            float rowDepth = GroundTrenchMaximumDepth;
+            float leftCornerRadius = Mathf.Min(
+                GroundTrenchCornerRadius,
+                rowDepth * 0.45f,
+                leftOpeningWidths[pointIndex] * 0.45f);
+            float rightCornerRadius = Mathf.Min(
+                GroundTrenchCornerRadius,
+                rowDepth * 0.45f,
+                rightOpeningWidths[pointIndex] * 0.45f);
+            float leftWallLength = rowDepth - leftCornerRadius;
+            float leftArcLength = leftCornerRadius * Mathf.PI * 0.5f;
+            float floorLength = Mathf.Max(
+                0.001f,
+                leftOpeningWidths[pointIndex] +
+                rightOpeningWidths[pointIndex] -
+                leftCornerRadius -
+                rightCornerRadius);
+            float rightArcLength = rightCornerRadius * Mathf.PI * 0.5f;
+            float rightWallLength = rowDepth - rightCornerRadius;
+            float profileLength =
+                leftWallLength +
+                leftArcLength +
+                floorLength +
+                rightArcLength +
+                rightWallLength;
+
+            for (int column = 0;
+                 column < GroundTrenchInteriorColumnCount;
+                 column++)
+            {
+                float columnT =
+                    column / (GroundTrenchInteriorColumnCount - 1f);
+                float lateralOffset;
+                float vertexDepth;
+                float lateralNormalSign;
+                float lateralNormalWeight;
+                float upNormalWeight;
+                float profileDistance;
+
+                int rightArcStart = GroundTrenchCornerSegmentCount + 2;
+                if (column == 0)
+                {
+                    lateralOffset = -leftOpeningWidths[pointIndex];
+                    vertexDepth = 0f;
+                    lateralNormalSign = 1f;
+                    lateralNormalWeight = 1f;
+                    upNormalWeight = 0f;
+                    profileDistance = 0f;
+                }
+                else if (column <= GroundTrenchCornerSegmentCount + 1)
+                {
+                    float arcProgress =
+                        (column - 1f) / GroundTrenchCornerSegmentCount;
+                    float angle = arcProgress * Mathf.PI * 0.5f;
+                    lateralOffset =
+                        -leftOpeningWidths[pointIndex] +
+                        leftCornerRadius * (1f - Mathf.Cos(angle));
+                    vertexDepth =
+                        rowDepth - leftCornerRadius +
+                        leftCornerRadius * Mathf.Sin(angle);
+                    lateralNormalSign = 1f;
+                    lateralNormalWeight = Mathf.Cos(angle);
+                    upNormalWeight = Mathf.Sin(angle);
+                    profileDistance =
+                        leftWallLength +
+                        leftArcLength * arcProgress;
+                }
+                else if (column < GroundTrenchInteriorColumnCount - 1)
+                {
+                    float arcProgress = 1f -
+                        (column - rightArcStart) /
+                        (float)GroundTrenchCornerSegmentCount;
+                    float angle = arcProgress * Mathf.PI * 0.5f;
+                    lateralOffset =
+                        rightOpeningWidths[pointIndex] -
+                        rightCornerRadius * (1f - Mathf.Cos(angle));
+                    vertexDepth =
+                        rowDepth - rightCornerRadius +
+                        rightCornerRadius * Mathf.Sin(angle);
+                    lateralNormalSign = -1f;
+                    lateralNormalWeight = Mathf.Cos(angle);
+                    upNormalWeight = Mathf.Sin(angle);
+                    profileDistance =
+                        leftWallLength +
+                        leftArcLength +
+                        floorLength +
+                        rightArcLength * (1f - arcProgress);
+                }
+                else
+                {
+                    lateralOffset = rightOpeningWidths[pointIndex];
+                    vertexDepth = 0f;
+                    lateralNormalSign = -1f;
+                    lateralNormalWeight = 1f;
+                    upNormalWeight = 0f;
+                    profileDistance = profileLength;
+                }
+
+                float depthProfile = vertexDepth / rowDepth;
+                Vector3 probe =
+                    centerWorlds[pointIndex] +
+                    sideWorlds[pointIndex] * lateralOffset;
+                Vector3 surfacePosition = ProjectToGroundWithNormal(
+                    probe,
+                    groundLayers,
+                    -0.003f,
+                    out Vector3 surfaceNormal);
+                Vector3 worldPosition =
+                    surfacePosition -
+                    surfaceNormal * vertexDepth;
+                interiorVertices.Add(
+                    trench.Root.InverseTransformPoint(worldPosition));
+                Vector3 worldNormal =
+                    sideWorlds[pointIndex] *
+                        (lateralNormalSign * lateralNormalWeight) +
+                    surfaceNormal * upNormalWeight;
+                interiorNormals.Add(
+                    trench.Root.InverseTransformDirection(
+                        worldNormal).normalized);
+                interiorUvs.Add(new Vector2(
+                    distances[pointIndex] *
+                        GroundTrenchTextureLengthTilesPerMeter +
+                        trench.TextureOffset.x,
+                    profileDistance *
+                        GroundTrenchTextureProfileTilesPerMeter +
+                        trench.TextureOffset.y));
+                interiorFlowUvs.Add(new Vector2(
+                    distances[pointIndex],
+                    columnT));
+                interiorColors.Add(new Color(
+                    Mathf.Clamp01(depthProfile),
+                    0f,
+                    0f,
+                    1f));
+            }
+        }
+        AddGroundTrenchGridTriangles(
+            interiorTriangles,
+            pointCount,
+            GroundTrenchInteriorColumnCount);
+        AddGroundTrenchEndCap(
+            interiorTriangles,
+            0,
+            GroundTrenchInteriorColumnCount,
+            false);
+        AddGroundTrenchEndCap(
+            interiorTriangles,
+            pointCount - 1,
+            GroundTrenchInteriorColumnCount,
+            true);
+
+        trench.SurfaceMesh.Clear(false);
+        trench.SurfaceMesh.SetVertices(surfaceVertices);
+        trench.SurfaceMesh.SetNormals(surfaceNormals);
+        trench.SurfaceMesh.SetUVs(0, surfaceUvs);
+        trench.SurfaceMesh.SetTriangles(surfaceTriangles, 0, true);
+        trench.SurfaceMesh.RecalculateBounds();
+
+        trench.InteriorMesh.Clear(false);
+        trench.InteriorMesh.SetVertices(interiorVertices);
+        trench.InteriorMesh.SetNormals(interiorNormals);
+        trench.InteriorMesh.SetUVs(0, interiorUvs);
+        trench.InteriorMesh.SetUVs(1, interiorFlowUvs);
+        trench.InteriorMesh.SetColors(interiorColors);
+        trench.InteriorMesh.SetTriangles(interiorTriangles, 0, true);
+        trench.InteriorMesh.RecalculateBounds();
+    }
+
+    static void AddGroundTrenchGridTriangles(
+        List<int> triangles,
+        int rowCount,
+        int columnCount)
+    {
+        for (int row = 0; row < rowCount - 1; row++)
+        {
+            for (int column = 0; column < columnCount - 1; column++)
+            {
+                int nearLeft = row * columnCount + column;
+                int nearRight = nearLeft + 1;
+                int farLeft = nearLeft + columnCount;
+                int farRight = farLeft + 1;
+                triangles.Add(nearLeft);
+                triangles.Add(farLeft);
+                triangles.Add(nearRight);
+                triangles.Add(nearRight);
+                triangles.Add(farLeft);
+                triangles.Add(farRight);
+            }
+        }
+    }
+
+    static void AddGroundTrenchEndCap(
+        List<int> triangles,
+        int row,
+        int columnCount,
+        bool reverse)
+    {
+        int rowStart = row * columnCount;
+        for (int column = 1; column < columnCount - 1; column++)
+        {
+            if (reverse)
+            {
+                triangles.Add(rowStart);
+                triangles.Add(rowStart + column);
+                triangles.Add(rowStart + column + 1);
+            }
+            else
+            {
+                triangles.Add(rowStart);
+                triangles.Add(rowStart + column + 1);
+                triangles.Add(rowStart + column);
+            }
+        }
+    }
     void UpdateArcRangesFromCurvature(BeamLane lane, int seed)
     {
         System.Random random = new(seed);
@@ -1126,6 +1959,31 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             0.72f,
             1f,
             Mathf.Abs(Mathf.Sin(age * 211f)));
+        float trenchAftergrowthAge = Mathf.Max(0f, age - growthEndTime);
+        float trenchFormation = Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.Clamp01(age / 0.045f));
+        float trenchFadeStart =
+            GroundTrenchAfterglowDuration -
+            GroundTrenchFinalFadeDuration;
+        float trenchOpacity = trenchFormation *
+            (1f - Mathf.SmoothStep(
+                0f,
+                1f,
+                Mathf.InverseLerp(
+                    trenchFadeStart,
+                    GroundTrenchAfterglowDuration,
+                    trenchAftergrowthAge)));
+        float trenchEmissionStrength =
+            GroundTrenchInitialEmissionStrength *
+            (1f - Mathf.SmoothStep(
+                0f,
+                1f,
+                Mathf.InverseLerp(
+                    0f,
+                    GroundTrenchAfterglowDuration,
+                    trenchAftergrowthAge)));
         foreach (BeamLane lane in lanes)
         {
             float laneSpawnFade = Mathf.SmoothStep(
@@ -1139,6 +1997,21 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 Mathf.Abs(Mathf.Sin(
                     age * 137f + lane.Index * 1.9f)));
             lane.MidpointLight.intensity = 3.4f * illumination;
+            GroundTrenchVisual trench = lane.GroundTrench;
+            trench.DepthMaskProperties.SetFloat(
+                OpacityId,
+                trenchOpacity);
+            trench.DepthMaskRenderer.SetPropertyBlock(
+                trench.DepthMaskProperties);
+
+            trench.InteriorProperties.SetFloat(
+                OpacityId,
+                trenchOpacity);
+            trench.InteriorProperties.SetFloat(
+                EmissionStrengthId,
+                trenchEmissionStrength);
+            trench.InteriorRenderer.SetPropertyBlock(
+                trench.InteriorProperties);
         }
 
         foreach (BeamLane lane in lanes)
@@ -1342,6 +2215,19 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         LayerMask layers,
         float offset)
     {
+        return ProjectToGroundWithNormal(
+            worldPosition,
+            layers,
+            offset,
+            out _);
+    }
+
+    static Vector3 ProjectToGroundWithNormal(
+        Vector3 worldPosition,
+        LayerMask layers,
+        float offset,
+        out Vector3 groundNormal)
+    {
         Ray ray = new(worldPosition + Vector3.up * 8f, Vector3.down);
         if (Physics.Raycast(
                 ray,
@@ -1350,8 +2236,10 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 layers,
                 QueryTriggerInteraction.Ignore))
         {
+            groundNormal = hit.normal;
             return hit.point + hit.normal * offset;
         }
+        groundNormal = Vector3.up;
         return worldPosition;
     }
 
@@ -1362,7 +2250,10 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             return
                 sharedMainBeamMaterial != null &&
                 sharedBeamMaterial != null &&
-                sharedImpactMaterial != null;
+                sharedImpactMaterial != null &&
+                sharedGroundTrenchDepthMaskMaterial != null &&
+                sharedGroundTrenchInteriorMaterial != null &&
+                sharedGroundTrenchSmokeMaterial != null;
         }
 
         loadAttempted = true;
@@ -1386,15 +2277,51 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             impactShader = Shader.Find(
                 "NAN2026/VFX/Monk Lightning Ground Ribbon");
         }
+        groundTrenchDepthMaskShader = Resources.Load<Shader>(
+            GroundTrenchDepthMaskShaderResourcePath);
+        if (groundTrenchDepthMaskShader == null)
+        {
+            groundTrenchDepthMaskShader = Shader.Find(
+                "NAN2026/VFX/Monk Lightning Ground Trench Depth Mask");
+        }
+        groundTrenchInteriorShader = Resources.Load<Shader>(
+            GroundTrenchInteriorShaderResourcePath);
+        if (groundTrenchInteriorShader == null)
+        {
+            groundTrenchInteriorShader = Shader.Find(
+                "NAN2026/VFX/Monk Lightning Ground Trench Interior");
+        }
+        groundTrenchSmokeShader = Resources.Load<Shader>(
+            GroundTrenchSmokeShaderResourcePath);
+        if (groundTrenchSmokeShader == null)
+        {
+            groundTrenchSmokeShader = Shader.Find(
+                "NAN2026/VFX/SorceressMeteorRadialSmoke");
+        }
         mainBeamTexture = Resources.Load<Texture2D>(
             MainBeamTextureResourcePath);
         impactTexture = Resources.Load<Texture2D>(
             ImpactTextureResourcePath);
+        groundTrenchInteriorTexture = Resources.Load<Texture2D>(
+            GroundTrenchInteriorTextureResourcePath);
+        groundTrenchEmissionMask = Resources.Load<Texture2D>(
+            GroundTrenchEmissionMaskResourcePath);
+        groundTrenchSmokeTexture = Resources.Load<Texture2D>(
+            GroundTrenchSmokeTextureResourcePath);
+        groundTrenchSmokeNoise = Resources.Load<Texture2D>(
+            GroundTrenchSmokeNoiseResourcePath);
         if (mainBeamShader == null ||
             proceduralBeamShader == null ||
             impactShader == null ||
+            groundTrenchDepthMaskShader == null ||
+            groundTrenchInteriorShader == null ||
+            groundTrenchSmokeShader == null ||
             mainBeamTexture == null ||
-            impactTexture == null)
+            impactTexture == null ||
+            groundTrenchInteriorTexture == null ||
+            groundTrenchEmissionMask == null ||
+            groundTrenchSmokeTexture == null ||
+            groundTrenchSmokeNoise == null)
         {
             Debug.LogWarning(
                 "[MonkLightningTripleSweepVfx] Atlas beam assets " +
@@ -1420,6 +2347,57 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             hideFlags = HideFlags.HideAndDontSave,
             renderQueue = 3047,
         };
+        sharedGroundTrenchInteriorMaterial = new Material(
+            groundTrenchInteriorShader)
+        {
+            name = "M_MonkLightningTrenchInterior_Runtime",
+            hideFlags = HideFlags.HideAndDontSave,
+            renderQueue = 1998,
+        };
+        sharedGroundTrenchInteriorMaterial.SetTexture(
+            "_InteriorTex",
+            groundTrenchInteriorTexture);
+        sharedGroundTrenchInteriorMaterial.SetTexture(
+            "_EmissionMask",
+            groundTrenchEmissionMask);
+        sharedGroundTrenchDepthMaskMaterial = new Material(
+            groundTrenchDepthMaskShader)
+        {
+            name = "M_MonkLightningTexturelessTrenchDepthMask_Runtime",
+            hideFlags = HideFlags.HideAndDontSave,
+            renderQueue = 1999,
+        };
+        sharedGroundTrenchSmokeMaterial = new Material(
+            groundTrenchSmokeShader)
+        {
+            name = "M_MonkLightningGroundTrenchSmoke_SubUV_Runtime",
+            hideFlags = HideFlags.HideAndDontSave,
+            renderQueue = 3006,
+        };
+        sharedGroundTrenchSmokeMaterial.SetTexture(
+            "_BaseMap",
+            groundTrenchSmokeTexture);
+        sharedGroundTrenchSmokeMaterial.SetTexture(
+            "_NoiseMap",
+            groundTrenchSmokeNoise);
+        sharedGroundTrenchSmokeMaterial.SetColor(
+            "_TintColor",
+            Color.white);
+        sharedGroundTrenchSmokeMaterial.SetFloat("_Opacity", 1.08f);
+        sharedGroundTrenchSmokeMaterial.SetFloat("_NoiseStrength", 0.38f);
+        sharedGroundTrenchSmokeMaterial.SetFloat("_NoiseTiling", 1.4f);
+        sharedGroundTrenchSmokeMaterial.SetVector(
+            "_NoiseScroll",
+            new Vector4(0.055f, -0.035f, 0f, 0f));
+        sharedGroundTrenchSmokeMaterial.SetFloat("_EdgeSoftness", 0.07f);
+        sharedGroundTrenchSmokeMaterial.SetFloat(
+            "_DepthFadeDistance",
+            0.32f);
+        sharedGroundTrenchSmokeMaterial.SetFloat("_SheetColumns", 8f);
+        sharedGroundTrenchSmokeMaterial.SetFloat("_SheetRows", 8f);
+        sharedGroundTrenchSmokeMaterial.SetFloat(
+            "_ZTest",
+            (float)CompareFunction.LessEqual);
         return true;
     }
 
@@ -1466,6 +2444,28 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         public readonly List<BranchBeam> Branches = new();
         public Light MidpointLight;
         public ImpactVisual Impact;
+        public GroundTrenchVisual GroundTrench;
+    }
+
+    sealed class GroundTrenchVisual
+    {
+        public Transform Root;
+        public Mesh SurfaceMesh;
+        public Mesh InteriorMesh;
+        public MeshRenderer DepthMaskRenderer;
+        public MaterialPropertyBlock DepthMaskProperties;
+        public MeshRenderer InteriorRenderer;
+        public MaterialPropertyBlock InteriorProperties;
+        public float OpeningHalfWidth;
+        public int Seed;
+        public Vector2 TextureOffset;
+        public System.Random Random;
+        public ParticleSystem SmokeParticles;
+        public System.Random SmokeRandom;
+        public float SmokeSpawnAccumulator;
+        public bool SmokeStarted;
+        public readonly List<Vector3> StablePoints = new();
+        public readonly List<float> WidthFactors = new();
     }
 
     sealed class IndependentArc
