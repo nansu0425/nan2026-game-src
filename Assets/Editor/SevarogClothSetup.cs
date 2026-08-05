@@ -72,16 +72,28 @@ public static class SevarogClothSetup
     }
 
     /// <summary>
-    /// <see cref="Cloth"/> 는 캡슐과 구만 받는다. 다리와 골반만 두면 천이 몸을
-    /// 통과하는 것은 막힌다 — 팔은 천과 겹치지 않아 넣지 않는다.
+    /// 충돌은 <b>pelvis 하나뿐</b>이다.
+    ///
+    /// <para><b>Sevarog 에게는 다리가 없다.</b> 본체 메시는 y=0.90 에서 끝나고(실측:
+    /// 정점 12,397개의 y 범위가 [0.90, 3.26]), 무릎 아래부터 바닥까지 보이는 것은 전부
+    /// 이 천이다 — 떠다니는 망령이다. 그런데 처음 셋업은 "로브 밑에 다리가 있다"를 가정해
+    /// thigh·calf 본에 캡슐 4개를 세웠다. 감쌀 몸이 없으니 그 캡슐들은 <b>천이 있어야 할
+    /// 자리를 차지</b>했고, 천 정점의 25.6%(534/2,086)가 캡슐 안에서 시작해 첫 프레임에
+    /// 바깥으로 밀려나 그대로 굳었다. 이것이 "시작부터 깨져 보이고 떨리지는 않는" 증상의
+    /// 정체였다.</para>
+    ///
+    /// <para><b>줄이는 것으로는 못 고친다.</b> 전 클립을 훑어 캡슐 축에서 천까지의 최소
+    /// 거리를 재면 thigh 0.004~0.007 m, calf 0.006~0.021 m 다. 침투 0 을 만들려면 반지름을
+    /// 5 mm 로 잡아야 하는데 그건 다리가 아니다. 그래서 삭제한다.</para>
+    ///
+    /// <para><b>pelvis 는 남긴다.</b> 몸이 실제로 있는 유일한 자리이고(몸 표면 ≈0.221 m),
+    /// A/B 에서 "pelvis 하나"가 "전부 제거"와 같은 개선을 내면서 <c>Ultimate_Swing</c> 의
+    /// 과도한 벌어짐은 억제했다(바깥으로 밀린 양 p95: 전부제거 0.252 vs pelvis만 0.108).
+    /// 반지름은 0.26 → 0.20 으로 줄인다 — 0.26 에서 31개가 침투했고 0.20 에서는 거의 없다.</para>
     /// </summary>
     static readonly CapsuleSpec[] Capsules =
     {
-        new() { Bone = "thigh_l", To = "calf_l", Radius = 0.17f },
-        new() { Bone = "thigh_r", To = "calf_r", Radius = 0.17f },
-        new() { Bone = "calf_l", To = "foot_l", Radius = 0.13f },
-        new() { Bone = "calf_r", To = "foot_r", Radius = 0.13f },
-        new() { Bone = "pelvis", To = "spine_01", Radius = 0.26f },
+        new() { Bone = "pelvis", To = "spine_01", Radius = 0.20f },
     };
 
     [MenuItem("Tools/NAN2026/Sevarog/Setup Cloth")]
@@ -707,6 +719,23 @@ public static class SevarogClothSetup
             // 천 전용이다. 게임플레이 물리(공격 판정·NavMesh)에 끼어들면 안 된다.
             capsule.isTrigger = true;
             result.Add(capsule);
+        }
+
+        // 목록에서 빠진 캡슐은 지운다. 만들기만 하고 지우지 않으면, 다리 캡슐을 뺀 뒤에도
+        // 프리팹에 유령 오브젝트가 남아 다음 사람이 데이터와 씬을 대조할 때 어긋난다.
+        HashSet<string> wanted = new();
+        foreach (CapsuleSpec spec in Capsules)
+            wanted.Add(ColliderPrefix + spec.Bone);
+
+        List<Transform> stale = new();
+        foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            if (t.name.StartsWith(ColliderPrefix) && !wanted.Contains(t.name))
+                stale.Add(t);
+
+        foreach (Transform t in stale)
+        {
+            report.AppendLine($"  [제거] 쓰지 않는 캡슐 {t.name}");
+            UnityEngine.Object.DestroyImmediate(t.gameObject);
         }
 
         return result.ToArray();
