@@ -2569,9 +2569,11 @@ public static class BattleStageLayouts
 
             Platforms = System.Array.Empty<Platform>(),
 
-            // <b>실내의 바닥을 채우는 것은 석관이다</b>(<see cref="CoverKind.Tomb"/>).
-            // 스테이지 1·2 의 엄폐물이 짐·수레·담이었던 자리를 여기서는 관이 대신한다 —
-            // 성 안 무덤방에 나무 궤짝이 굴러다니면 실외 야적장으로 되돌아간다.
+            // <b>실내의 바닥을 채우는 것은 석관과 잔해다.</b> 관(<see cref="CoverKind.Tomb"/>)이
+            // <b>방</b>의 어휘라면 잔해(<see cref="CoverKind.Debris"/>)는 <b>동선</b>의 어휘다 —
+            // 아래 "잔해 띠" 절이 그것이고, 이 맵의 길 찾기가 거기 걸려 있다. 스테이지 1·2 의
+            // 엄폐물이 짐·수레·담이었던 자리를 여기서는 이 둘이 대신한다 — 성 안 무덤방에
+            // 나무 궤짝이 굴러다니면 실외 야적장으로 되돌아간다.
             //
             // <b>전부 방 가장자리에 붙어 있다.</b> 방이 18×18m 뿐이라 가운데에 두면 배치
             // 지점(규칙 ③ — 여유 1.2m)이나 통로 입구를 막는다. 가장자리에 붙이면 벽을
@@ -2580,15 +2582,22 @@ public static class BattleStageLayouts
             {
                 // ① 문지기 홀 — 관이 아니라 짐이다. 성문 안쪽은 아직 무덤방이 아니고,
                 //    "여기까지는 사람이 드나든다"가 읽혀야 다음 방의 관이 무겁게 온다.
-                new Cover("Cover_GateCrates", new Vector2(25f, -18f), new Vector2(3f, 3f)),
+                //
+                //    <b>짐더미가 성문 옆으로 물러났다</b>(예전 (25, −18)). 거기가 하필
+                //    <b>서쪽 문으로 가는 접근선 한가운데</b>였다 — 문이 x 22 · z −20~−14 이고
+                //    시작점이 (31, −25) 이라, 둘을 잇는 선이 옛 자리의 3×3 상자를 정면으로
+                //    통과했다. 이 맵에서 유일하게 "여기로 나간다"를 말해야 하는 자리 앞에
+                //    장애물이 서 있으면 아래 잔해 띠가 하는 일이 통째로 무의미해진다.
+                new Cover("Cover_GateCrates", new Vector2(27f, -27f), new Vector2(3f, 3f)),
                 new Cover("Cover_GateArms", new Vector2(39f, -18f), new Vector2(3f, 3f)),
 
-                // ② 대회랑 — 벽을 따라 관 셋. 회랑의 긴 축(동서)과 나란히 눕힌다.
+                // ② 대회랑 — 벽을 따라 관 둘. 회랑의 긴 축(동서)과 나란히 눕힌다.
+                //    <b>셋째(0, −24)는 남쪽 잔해 띠가 대신한다</b> — 띠가 남벽 18m 를 통짜로
+                //    지나가는데 그 자리에 관이 서 있으면 박스가 이중으로 겹친다. 관이 사라진
+                //    것이 아니라 <b>부서진 것</b>이고, 띠의 어휘에 석재가 이미 들어 있다.
                 new Cover("Cover_CloisterTomb1", new Vector2(0f, -13f), new Vector2(2.4f, 1.2f),
                     kind: CoverKind.Tomb),
                 new Cover("Cover_CloisterTomb2", new Vector2(13f, -13f), new Vector2(2.4f, 1.2f),
-                    kind: CoverKind.Tomb),
-                new Cover("Cover_CloisterTomb3", new Vector2(0f, -24f), new Vector2(2.4f, 1.2f),
                     kind: CoverKind.Tomb),
 
                 // ③ 모서리 방 — 동선이 꺾이는 자리라 관을 남북으로 세워 <b>도는 축</b>을 만든다.
@@ -2607,13 +2616,13 @@ public static class BattleStageLayouts
                 new Cover("Cover_TombD", new Vector2(-11f, 1f), new Vector2(1.2f, 2.4f),
                     kind: CoverKind.Tomb),
 
-                // ⑤ 예배당 — 북벽 앞의 제단 하나와 관 둘. 제단도 <b>같은 돌</b>이다
+                // ⑤ 예배당 — 북벽 앞의 제단 하나. 제단도 <b>같은 돌</b>이다
                 //    (4×2m 라 관보다 넓을 뿐) — 그 위에 동상이 선다.
+                //
+                //    <b>관 둘(−25, 24)·(−11, 24)은 남쪽 잔해 띠가 대신한다.</b> 둘 다 남벽에서
+                //    방 안으로 z 25.2 까지 뻗어 있어 어떤 두께의 남벽 띠와도 겹쳤다. 이 방은
+                //    제단·동상이 이미 실루엣을 갖고 있어 관이 빠져도 <b>어느 방인지</b>는 남는다.
                 new Cover("Cover_ChapelAltar", new Vector2(-18f, 38f), new Vector2(4f, 2f),
-                    kind: CoverKind.Tomb),
-                new Cover("Cover_ChapelTomb1", new Vector2(-25f, 24f), new Vector2(1.2f, 2.4f),
-                    kind: CoverKind.Tomb),
-                new Cover("Cover_ChapelTomb2", new Vector2(-11f, 24f), new Vector2(1.2f, 2.4f),
                     kind: CoverKind.Tomb),
 
                 // ⑥ 보스 홀 — <b>네 모서리에만</b> 둔다. 가운데를 20m 넘게 비워야 돌진을
@@ -2630,6 +2639,132 @@ public static class BattleStageLayouts
                     kind: CoverKind.Tomb),
                 new Cover("Cover_BossTombNE", new Vector2(20f, 41f), new Vector2(1.2f, 2.4f),
                     kind: CoverKind.Tomb),
+
+                // ---- 잔해 띠 — <b>벽 밑동을 두르다가 문 앞에서만 끊긴다</b> --------------
+                //
+                // <b>이것이 이 맵의 길 찾기 장치다.</b> 방이 벽으로 닫혀 있어 다음 방이 보이지
+                // 않는데, 실내는 태양광 밖이라(<c>BattleStageDressing</c> 의 rendering layer)
+                // 화면에 남는 것이 불빛 웅덩이 두셋뿐이다 — <b>벽도 문도 어둠에 있다.</b>
+                // 게임 카메라로 찍어 보면 그중 가장 밝은 것이 하필 <b>방금 나온 통로</b>라
+                // 시선이 뒤로 끌리고, 18×18m 짜리 ③④⑤ 는 서로 <b>같은 그림</b>이 된다
+                // (실측 2026-08-06 — 화로 하나 + 벽 횃불 둘 + 통로 등불 짝이 방 어휘의 전부였다).
+                //
+                // 그래서 <b>바닥의 밀도로 길을 말한다.</b> 벽을 따라 두께 1.5~3m 로 잔해를 두르고
+                // <b>문 앞에서만 끊으면</b>, 플레이어의 hero light 웅덩이(반경 약 8m)가 걷는 동안
+                // "치워진 바닥 ↔ 잔해 밭" 경계선을 계속 비춘다 — <b>그 선이 끊기는 자리가 문이다.</b>
+                // 스테이지 1 의 깔때기와 2 의 폭 대비가 쓴 것과 <b>같은 기계</b>이고(밀도 대비),
+                // 벽으로 닫힌 실내에서 쓸 수 있는 형태로 옮긴 것뿐이다.
+                //
+                // <b>가운데는 비운다.</b> 띠를 두르고 남는 것이 방마다 약 14×14m 이고 그것이
+                // 전투 공간이다. 두께를 여기서 더 키우지 말 것 — 규칙 ③(배치 지점 여유 1.2m)에
+                // 걸리기 전에 <b>돌진형의 직선 9m</b> 가 먼저 사라진다.
+                //
+                // <b>어휘는 스테이지 2 의 안뜰 것을 그대로 쓴다</b>(<see cref="CoverKind.Debris"/> —
+                // 넘어진 성벽 조각·버팀기둥·석주·석책, 잡초 없음). 성 <b>안</b>에서 무너진 것이라
+                // 부재가 돌이고, 그래서 실내에 그대로 맞는다 — <b>새 프리팹도 새 코드 경로도
+                // 들이지 않는다.</b> 막는 일은 <c>Cover</c> 박스가 하므로(드레싱에는 콜라이더가
+                // 없다) "막힌 것처럼 보이는데 지나간다"가 생기지 않는다.
+                //
+                // <b>방향은 이 띠가 말하지 않는다</b> — 띠는 문이 <b>어디</b> 있는지만 말하고,
+                // 둘 중 어느 쪽이 앞인지는 불이 말한다(<c>BattleStageDressingLayouts</c> 의
+                // <c>AddGateLanterns</c> — 등불 짝을 나갈 문 입구로 당겨 앞뒤를 비대칭으로 만든다).
+
+                // ① 문지기 홀 — 출구가 서벽이라 <b>남·동을 닫는다.</b> 북벽은 무리가 z −14~−11 에
+                //    붙어 서 있어(규칙 ③) 동쪽 끝만 놓을 수 있고, 서벽도 문 <b>남쪽</b>만 닫힌다.
+                //    비대칭이지만 시작 화면에서 보이는 것은 남·동이라 그쪽이 값을 낸다.
+                new Cover("Cover_GateRuinSW", new Vector2(23.5f, -30f), new Vector2(3f, 4f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_GateRuinSE", new Vector2(38f, -30f), new Vector2(8f, 4f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_GateRuinE", new Vector2(40.5f, -22.75f), new Vector2(3f, 5.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_GateRuinNE", new Vector2(40.25f, -9.5f), new Vector2(3.5f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_GateRuinW", new Vector2(23.5f, -23.25f), new Vector2(3f, 5.5f),
+                    kind: CoverKind.Debris),
+
+                // ② 대회랑 — 동에서 서로 지나가는 방이라 <b>북·남을 18m 통짜로</b> 닫는다.
+                //    남는 것이 z −20~−14 의 6m 띠, 곧 <b>통로 폭 그대로</b>다 — 방이 복도로
+                //    이어지는 것이 바닥에서 읽힌다(스테이지 2 가 폭으로 한 것과 같은 판단).
+                new Cover("Cover_CloisterRuinN", new Vector2(6f, -9.5f), new Vector2(18f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CloisterRuinS", new Vector2(6f, -24.5f), new Vector2(18f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CloisterRuinSW", new Vector2(-1.5f, -21.5f), new Vector2(3f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CloisterRuinSE", new Vector2(13.5f, -21.5f), new Vector2(3f, 3f),
+                    kind: CoverKind.Debris),
+
+                // ③ 모서리 방 — <b>꺾이는 방이고, 북벽의 서쪽 절반만 뚫려 있다.</b> 동쪽에서
+                //    들어와 벽을 따라가면 막히므로, 북벽의 <b>막힌 두 구간</b>(x −27~−21 ·
+                //    −15~−9)을 닫아 가운데 6m 만 남긴다 — 이 방에서 가장 중요한 두 장이다.
+                new Cover("Cover_CornerRuinNW", new Vector2(-24f, -9.25f), new Vector2(6f, 2.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinNE", new Vector2(-12f, -9.5f), new Vector2(6f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinE", new Vector2(-11f, -12.5f), new Vector2(4f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinSE", new Vector2(-11f, -21.5f), new Vector2(4f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinS", new Vector2(-16.5f, -24.5f), new Vector2(7f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinSW", new Vector2(-25f, -24.25f), new Vector2(4f, 3.5f),
+                    kind: CoverKind.Debris),
+
+                // ④ 석관실 — 남에서 북으로 곧게 지나간다. 좌우 띠가 기존 관 넷을 <b>이어</b>
+                //    한 줄이 되고, 북·남 벽은 문 좌우 밑동만 닫아 x −21~−15 를 남긴다.
+                //    띠의 어휘에 넘어진 석주가 들어 있어 <b>관 복도</b>의 그림이 여기서 나온다.
+                new Cover("Cover_TombRuinSW", new Vector2(-24f, -1f), new Vector2(6f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinSE", new Vector2(-12f, -1.2f), new Vector2(6f, 1.6f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinW", new Vector2(-25.5f, 3f), new Vector2(3f, 6f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinW2", new Vector2(-25.5f, 10.5f), new Vector2(3f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinE", new Vector2(-10.5f, 7f), new Vector2(3f, 8f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinNW", new Vector2(-24f, 15.2f), new Vector2(6f, 1.6f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinNE", new Vector2(-12f, 15.2f), new Vector2(6f, 1.6f),
+                    kind: CoverKind.Debris),
+
+                // ⑤ 예배당 — <b>출구가 동벽인데 유일한 큰 물건(동상·제단)이 북벽에 있다.</b>
+                //    잘못된 방향을 가리키던 것을 띠로 뒤집는다: 북벽 띠를 제단 <b>양옆</b>에만
+                //    두어 제단이 액자에 들어가 "막힌 끝"으로 읽히게 하고, 동벽은 문(z 28~34)
+                //    <b>위·아래만</b> 닫아 거기만 뚫려 있게 한다.
+                new Cover("Cover_ChapelRuinSW", new Vector2(-24f, 23f), new Vector2(6f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinSE", new Vector2(-12f, 23f), new Vector2(6f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinW", new Vector2(-25.5f, 31f), new Vector2(3f, 10f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinNW", new Vector2(-24f, 38.5f), new Vector2(6f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinNE", new Vector2(-12f, 38.5f), new Vector2(6f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinES", new Vector2(-10.5f, 26f), new Vector2(3f, 4f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinEN", new Vector2(-10.5f, 35.5f), new Vector2(3f, 3f),
+                    kind: CoverKind.Debris),
+
+                // ⑥ 보스 홀 — 26×26m 라 가장 비어 보이던 방이다. 둘레만 두르고 <b>가운데
+                //    20m 는 그대로 비운다</b> — 돌진을 옆으로 피할 자리가 이 방의 설계다.
+                //    서벽은 문(z 28~34) 위·아래를 닫고, 북벽은 포탈·성문 자리(x 5~15)를 비운다.
+                new Cover("Cover_BossRuinS", new Vector2(10f, 19.25f), new Vector2(17f, 2.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinSW", new Vector2(-1.5f, 18.75f), new Vector2(3f, 1.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinE", new Vector2(21.5f, 31f), new Vector2(3f, 16f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinNW", new Vector2(2f, 43.25f), new Vector2(10f, 1.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinNE", new Vector2(18.5f, 43.25f), new Vector2(9f, 1.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinWS", new Vector2(-1.5f, 25.25f), new Vector2(3f, 5.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinWN", new Vector2(-1.5f, 36.5f), new Vector2(3f, 5f),
+                    kind: CoverKind.Debris),
             },
 
             Ramps = System.Array.Empty<Ramp>(),
@@ -2647,8 +2782,14 @@ public static class BattleStageLayouts
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 성문을 등진 방향
 
             // 보스 홀 북벽 앞. 북쪽은 카메라 반대편이라 문을 크게 세울 수 있다.
-            Portal = new Vector3(10f, 0f, 42f),
-            PortalYaw = CameraFacingYaw,
+            //
+            // <b>씬에서 손으로 잡아 되먹인 자리다</b>(2026-08-06). 북으로 1m 더 붙여 마지막
+            // 성문(<c>Gate_Keep</c>, z 44) 바로 앞에 세우고, yaw 를 <see cref="CameraFacingYaw"/>
+            // (315°)에서 <b>0°(정북)</b> 로 돌렸다 — 포탈이 문과 같은 축에 서서 "이 문으로
+            // 나간다"가 한 덩어리로 읽힌다. 대신 포탈 면이 카메라를 정면으로 보지 않으므로
+            // 겉모습이 비스듬해지는데, 문과 나란한 쪽을 택한 것이다.
+            Portal = new Vector3(10f, 0f, 43f),
+            PortalYaw = 0f,
             LootDropCount = 4,
             // 예배당에서 보스 홀로 들어가는 좁은 목. 마지막 큰 전투 직전 확정 보급이다.
             HealthPotionPickups = new[] { new Vector3(-6f, 0f, 31f) },

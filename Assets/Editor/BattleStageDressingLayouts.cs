@@ -89,6 +89,12 @@ public static class BattleStageDressingLayouts
         if (layout.Index == 2)
             ApplyStage2HandPlaced(plan);
 
+        // 스테이지 3 도 같은 이유로 <b>여기서</b>다 — 걷어낼 잔해 띠(<c>Debris_*</c>)를
+        // 만드는 것이 <see cref="AddInteriorBlockers"/> 라 <see cref="BuildStage3"/> 끝에서는
+        // 아직 존재하지 않는다.
+        if (layout.Index == 3)
+            ApplyStage3HandRemoved(plan);
+
         return plan;
     }
 
@@ -3315,6 +3321,63 @@ public static class BattleStageDressingLayouts
             plan.Props.RemoveAll(prop => prop.Name == name);
     }
 
+    /// <summary>
+    /// 스테이지 3 에서 사람이 씬에서 <b>지운</b> 잔해 조각(2026-08-06 백포트). 잔해 띠는
+    /// <see cref="AddGroundBand"/> 가 매번 다시 만들므로 여기서 이름으로 걷어낸다 —
+    /// 지우는 것도 백포트 대상이다(리포트의 "데이터에는 있으나 씬에 없습니다").
+    ///
+    /// <para><b>31개가 거의 전부 경계벽에서 1m 안쪽에 있었다</b>(대회랑 북띠 z −8.5~−9.2 ·
+    /// 벽은 z −8, 보스 홀 북띠 z 43.4~43.8 · 벽은 z 44, 석관실 동띠 x −9.2~−10.1 · 벽은
+    /// x −9). 눕힌 조각이 2.5m 안팎이라 벽면을 뚫고 나오는 것들이다. <b>상자 밖으로 나간
+    /// 것은 6개뿐이라</b>(최대 0.99m) 띠 자체의 결함은 아니고, 띠를 벽에서 띄우면 이번엔
+    /// 벽 밑동이 비어 "두른 선"이 끊긴다 — 그래서 자리를 고치지 않고 이 목록으로 뺀다.</para>
+    ///
+    /// <para><b>프리팹을 함께 적어 두는 이유</b>는 이 목록이 <b>생성 순번</b>에 걸려 있기
+    /// 때문이다. 띠의 크기·자리를 고치면 같은 이름에 다른 조각이 오는데, 그때 이름만 보고
+    /// 지우면 <b>엉뚱한 조각이 조용히 사라진다.</b> 프리팹이 다르면 목록이 낡은 것이므로
+    /// 건너뛴다 — <see cref="ApplyStage2HandPlaced"/> 의 덮어쓰기 표가 쓰는 것과 같은 가드다.</para>
+    /// </summary>
+    static readonly (string Name, string Prefab)[] Stage3HandRemoved =
+    {
+        ("Debris_GateRuinW_Fill_00", "SM_CastleWallSupport"),
+        ("Debris_GateRuinW_Fill_02", "SM_StoneBridgeColumns"),
+        ("Debris_CloisterRuinN_Edge_19", "SM_StoneBridgeColumns"),
+        ("Debris_CloisterRuinN_Fill_01", "SM_StoneBridgeColumns"),
+        ("Debris_CloisterRuinN_Fill_07", "SM_CastleWallSupport"),
+        ("Debris_CloisterRuinS_Edge_01", "SM_StoneBridgeColumns"),
+        ("Debris_CloisterRuinS_Fill_19", "SM_StoneBridgeColumns"),
+        ("Debris_CloisterRuinS_Fill_23", "SM_CastleWallSupport2"),
+        ("Debris_CloisterRuinSE_Fill_03", "SM_FenceStoneSingleS"),
+        ("Debris_CornerRuinNW_Fill_04", "SM_StoneBridgeColumns"),
+        ("Debris_CornerRuinNE_Edge_04", "SM_CastleWall"),
+        ("Debris_TombRuinSW_Fill_01", "SM_StoneBridgeColumns"),
+        ("Debris_TombRuinSW_Fill_02", "SM_BridgeCol"),
+        ("Debris_TombRuinSE_Edge_00", "SM_CastleWallSupport3"),
+        ("Debris_TombRuinE_Edge_05", "SM_CastleWallSupport"),
+        ("Debris_TombRuinE_Fill_02", "SM_CastleWallSupport4"),
+        ("Debris_TombRuinE_Fill_03", "SM_CastleWall"),
+        ("Debris_TombRuinNE_Edge_05", "SM_StoneBridgeColumns"),
+        ("Debris_ChapelRuinSE_Fill_01", "SM_CastleWall"),
+        ("Debris_ChapelRuinSE_Fill_03", "SM_CastleWallSupport"),
+        ("Debris_ChapelRuinNE_Fill_07", "SM_CastleWallSupport4"),
+        ("Debris_BossRuinS_Edge_04", "SM_CastleWallSupport"),
+        ("Debris_BossRuinS_Edge_14", "SM_CastleWallSupport3"),
+        ("Debris_BossRuinS_Fill_02", "SM_CastleWall"),
+        ("Debris_BossRuinSW_Edge_00", "SM_CastleWallSupport4"),
+        ("Debris_BossRuinSW_Fill_01", "SM_CastleWall"),
+        ("Debris_BossRuinE_Fill_13", "SM_CastleWall"),
+        ("Debris_BossRuinE_Fill_21", "SM_CastleWall"),
+        ("Debris_BossRuinNW_Edge_05", "SM_CastleWallSupport3"),
+        ("Debris_BossRuinNW_Fill_01", "SM_CastleWallSupport2"),
+        ("Debris_BossRuinNE_Edge_09", "SM_FenceStoneS"),
+    };
+
+    static void ApplyStage3HandRemoved(DressingPlan plan)
+    {
+        foreach ((string name, string prefab) in Stage3HandRemoved)
+            plan.Props.RemoveAll(prop => prop.Name == name && prop.Prefab == prefab);
+    }
+
     // ---- 스테이지 3 — 본성 내부 -----------------------------------------------
 
     /// <summary>
@@ -3418,30 +3481,69 @@ public static class BattleStageDressingLayouts
         AddWallTorches(plan, "Torch_BossW", false, -2.4f, new[] { 20f, 25f, 37f, 42f });
         AddWallTorches(plan, "Torch_GateW", false, 22.6f, new[] { -26f });
 
-        // ⑦ 화로 — 방마다 하나씩, <b>가운데</b>다. 벽 횃불이 가장자리를 밝히므로 방 한복판이
-        //    어둠으로 남는데, 전투가 벌어지는 자리가 바로 거기다. 0.64m 라 어디에 놓아도
-        //    가리지 않는 유일한 높이대다.
+        // ⑦ 화로 — 방마다 하나씩. 벽 횃불이 가장자리를 밝히므로 방 한복판이 어둠으로 남는데,
+        //    전투가 벌어지는 자리가 바로 거기다. 0.64m 라 어디에 놓아도 가리지 않는 유일한
+        //    높이대다.
+        //
+        //    <b>"가운데"에서 "출구 쪽으로 가장 멀리, 그러나 아직 화면 안"으로 옮겼다.</b>
+        //    이 방들은 지나가는 곳이기도 한데 방 한복판의 불은 <b>어느 쪽으로 지나가는지</b>를
+        //    말하지 않는다. 출구 쪽으로 밀면 같은 광원 하나가 전투 조명과 <b>디딤돌</b>을 겸한다.
+        //
+        //    <b>자리는 눈이 아니라 투영으로 잡았다.</b> 방마다 ① 진입 지점과 ② 방 중앙 두 곳
+        //    모두에서 <c>WorldToViewportPoint</c> 가 화면 안(여유 0.04~0.93)이면서, 출구를 향한
+        //    전진 거리가 최대인 격자점이다. 엄폐물에서 0.6m·배치 지점에서 2.0m 를 띄운다.
+        //    <b>눈으로 고르면 반드시 너무 멀리 민다</b> — 처음에 ③ 을 북쪽 문 앞 (−20, −12) 로
+        //    잡았는데, 진입 지점에서 재 보니 뷰포트 y 가 1.14 라 <b>화면 위로 벗어나 있었다.</b>
+        //    (실측 2026-08-06). 방이 18m 인데 진행 방향으로 화면에 담기는 것은 그 절반뿐이다.
+        //
+        //    <b>⑤ 의 동상(북벽)을 밝히지 않는 이유가 이것의 뒷면이다</b> — 출구가 동쪽인 방에서
+        //    가장 밝은 것이 북쪽이면 불이 <b>출구와 반대</b>를 가리킨다.
+        //
+        //    <b>⑥ 만 방 한복판(10, 31)이다.</b> 마지막 방은 길이 아니라 <b>싸우는 자리</b>이고,
+        //    나갈 곳은 포탈 광원과 성문이 이미 말하고 있다. 예전 (10, 24) 는 중심에서 남으로
+        //    7m 밀려 26×26m 방의 북쪽 절반이 어두웠다.
         plan.Props.Add(new PropPlacement("Brazier_Gate", "SM_bowlwfire",
-            new Vector3(32f, 0f, -22f)));
+            new Vector3(26f, 0f, -22.5f)));
         plan.Props.Add(new PropPlacement("Brazier_Cloister", "SM_bowlwfire",
-            new Vector3(6f, 0f, -22f)));
+            new Vector3(3.5f, 0f, -19f)));
         plan.Props.Add(new PropPlacement("Brazier_Corner", "SM_bowlwfire",
-            new Vector3(-18f, 0f, -22f)));
+            new Vector3(-14f, 0f, -12.5f)));
         plan.Props.Add(new PropPlacement("Brazier_Tomb", "SM_bowlwfire",
-            new Vector3(-18f, 0f, 2f)));
+            new Vector3(-17f, 0f, 8.5f)));
         plan.Props.Add(new PropPlacement("Brazier_Chapel", "SM_bowlwfire",
-            new Vector3(-18f, 0f, 26f)));
+            new Vector3(-12.5f, 0f, 31.5f)));
         plan.Props.Add(new PropPlacement("Brazier_Boss", "SM_bowlwfire",
-            new Vector3(10f, 0f, 24f)));
+            new Vector3(10f, 0f, 31f)));
 
         // ⑧ 통로의 문설주 — 등불을 통로 <b>양옆</b>에 짝으로 세워 "지나갈 자리"를 가리킨다.
         //    방이 벽으로 닫혀 있어 다음 방이 안 보이므로, 어디가 문인지는 불이 말해야 한다.
         //    2.17m 라 통로를 지나는 동안에도 시선 아래다.
-        AddGateLanterns(plan, "Lantern_GateCloister", new Vector2(18.5f, -19.5f), new Vector2(18.5f, -14.5f));
-        AddGateLanterns(plan, "Lantern_CloisterCorner", new Vector2(-6f, -19.5f), new Vector2(-6f, -14.5f));
-        AddGateLanterns(plan, "Lantern_CornerTomb", new Vector2(-20.5f, -5f), new Vector2(-15.5f, -5f));
-        AddGateLanterns(plan, "Lantern_TombChapel", new Vector2(-20.5f, 19f), new Vector2(-15.5f, 19f));
-        AddGateLanterns(plan, "Lantern_ChapelBoss", new Vector2(-6f, 28.5f), new Vector2(-6f, 33.5f));
+        //
+        //    <b>짝을 통로 한가운데에서 "들어가는 쪽 입구"로 당겼다.</b> 예전에는 다섯 짝이 전부
+        //    통로 중앙에 섰는데, 그러면 <b>들어온 문과 나갈 문이 똑같이 생기고</b> 방금 지나온
+        //    쪽이 더 가까워 밝으므로 시선이 뒤로 끌린다(실측 2026-08-06 — ③ 모서리 방 화면에서
+        //    가장 밝은 것이 ② 로 <b>돌아가는</b> 통로였다). 진행 방향 기준 <b>뒤 방 쪽</b> 입구에
+        //    세워야 그 방에 서 있는 동안 나갈 문이 밝고 들어온 문의 불은 통로 안쪽으로 물러난다.
+        //    광원 수는 그대로이고 좌표만 바뀐다.
+        //
+        //    <b>다만 이 등불이 방 안에서 하는 일을 과장하지 말 것 — 등불 자체는 방에서 안 보인다.</b>
+        //    방 중앙에서 문까지 9m 이고 등불이 2.17m 라, 뷰포트 y 가 옮기기 전 1.13 · 옮긴 뒤에도
+        //    1.04 다(실측). <b>화면 위로 벗어난다.</b> 2.5m 를 당겨도 프레임 안으로 못 들어온다 —
+        //    <b>높이가 있는 것은 멀수록 화면 위로 밀리기 때문</b>이고, 이건 자리로 못 고친다.
+        //
+        //    <b>그래도 옮긴 값은 바닥에서 나온다.</b> 문 앞 <b>지면</b>은 방 중앙에서 뷰포트
+        //    y ≈ 0.95 로 아슬하게 화면 안이고(②③④ 실측), 입구로 당긴 등불의 불빛 웅덩이가
+        //    거기 깔린다. 화면에 남는 것은 등불이 아니라 <b>문턱에 깔린 빛</b>이다.
+        //
+        //    그래서 역할이 셋으로 갈린다: 잔해 띠가 문이 <b>어디</b> 있는지를 말하고
+        //    (<c>BattleStageLayouts</c> 의 <c>CoverKind.Debris</c> 절), <b>화로</b>가 둘 중
+        //    어느 쪽이 앞인지를 말하며(⑦ — 방에서 실제로 보이는 유일한 광원이다), 이 등불은
+        //    <b>다가갔을 때</b> 문턱을 확인해 준다.
+        AddGateLanterns(plan, "Lantern_GateCloister", new Vector2(21f, -19.5f), new Vector2(21f, -14.5f));
+        AddGateLanterns(plan, "Lantern_CloisterCorner", new Vector2(-3.5f, -19.5f), new Vector2(-3.5f, -14.5f));
+        AddGateLanterns(plan, "Lantern_CornerTomb", new Vector2(-20.5f, -7.5f), new Vector2(-15.5f, -7.5f));
+        AddGateLanterns(plan, "Lantern_TombChapel", new Vector2(-20.5f, 16.5f), new Vector2(-15.5f, 16.5f));
+        AddGateLanterns(plan, "Lantern_ChapelBoss", new Vector2(-8.5f, 28.5f), new Vector2(-8.5f, 33.5f));
 
         // ⑨ 배너 — 벽면의 위쪽 절반이 비므로 세로 요소를 걸어 리듬을 준다. 북벽은 yaw 0,
         //    서벽은 90 이다(프리팹이 X 로 넓고 Z 로 얇다).
