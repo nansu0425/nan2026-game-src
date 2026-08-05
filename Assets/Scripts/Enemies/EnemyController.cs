@@ -1119,6 +1119,13 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     void OnDamaged(EnemyHealth _, DamageInfo info)
     {
+        if (temporaryTargetOwner != null &&
+            IsDamageFromPrimaryTarget(info.Instigator))
+        {
+            UnityEngine.Object consumedTargetOwner = temporaryTargetOwner;
+            ClearTemporaryTarget(consumedTargetOwner);
+        }
+
         // 어그로 범위 밖이어도 맞으면 즉시 추격을 건다 — 원거리·기습으로 때렸는데
         // 적이 가만히 서 있으면 이상하다. 대기 상태에서만 (이미 교전 중이면 무의미).
         // 경직 판정보다 먼저 — 경직이 쿨다운이거나 CC 중이어도 어그로는 걸려야 한다.
@@ -1159,6 +1166,17 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         nextAttackAt = Mathf.Max(nextAttackAt, hitStunUntil);
 
         mover?.StopMoving();
+    }
+
+    bool IsDamageFromPrimaryTarget(GameObject instigator)
+    {
+        if (instigator == null || primaryTarget == null)
+            return false;
+
+        Transform instigatorTransform = instigator.transform;
+        return instigatorTransform == primaryTarget ||
+               instigatorTransform.IsChildOf(primaryTarget) ||
+               primaryTarget.IsChildOf(instigatorTransform);
     }
 
     void OnDied(EnemyHealth _, DamageInfo info)

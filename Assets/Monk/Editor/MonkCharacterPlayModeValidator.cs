@@ -841,7 +841,6 @@ public static class MonkCharacterPlayModeValidator
             iceAura.ActivationCount != 1 ||
             iceAura.FrostShellRendererCount <= 0 ||
             iceAura.VisibleFrostShellCount <= 0 ||
-            iceAura.MistParticleCount <= 0 ||
             iceAura.MoteParticleCount <= 0 ||
             targetRush.IsDirectionalRush ||
             targetRush.ActiveTarget != rushTarget ||
@@ -863,7 +862,6 @@ public static class MonkCharacterPlayModeValidator
                 $"lightningAura={lightningAura?.IsAuraActive}, " +
                 $"iceAura={iceAura?.IsAuraActive}, " +
                 $"iceVisuals={iceAura?.VisibleFrostShellCount}/" +
-                $"{iceAura?.MistParticleCount}/" +
                 $"{iceAura?.MoteParticleCount}.");
         }
 
@@ -1055,7 +1053,7 @@ public static class MonkCharacterPlayModeValidator
             "showing cyan body lightning and emitting trajectory-aligned " +
             "cyan lightning along the slash ribbon's upper edge during " +
             "Lightning LMB or " +
-            "partial body frost, foot mist, and frost motes while Ice is " +
+            "partial body frost and frost motes while Ice is " +
             "selected / " +
             "E raises the Ice Magic IceSpike frost chain and endpoint " +
             "cluster, then deals 28 damage and freezes on wave contact / " +

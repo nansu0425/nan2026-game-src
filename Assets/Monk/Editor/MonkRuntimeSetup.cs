@@ -88,7 +88,8 @@ public static class MonkRuntimeSetup
     public static readonly Color RightClickHologramColor =
         new(0.12f, 0.72f, 1f, 0.6f);
     public static readonly Color LightningAuraColor = Color.cyan;
-    public static readonly Color LightningSlashColor = Color.cyan;
+    public static readonly Color LightningSlashColor =
+        new(0.08f, 0.82f, 1f, 1f);
     public static readonly Vector2Int BasicAttackSourceFrames =
         new(-1, -1);
     public static readonly Vector2Int BasicAttackFollowUpSourceFrames =
@@ -544,7 +545,7 @@ public static class MonkRuntimeSetup
             "enemy within 7m with pose-baked body/staff hologram echoes, " +
             "alternates Lightning/Ice, and uses a cyan body-lightning aura " +
             "plus slash-ribbon lightning for Lightning LMB or partial " +
-            "body frost, foot mist, and frost motes for Ice / " +
+            "body frost and frost motes for Ice / " +
             "E plays PrimaryMeleeCSlow frames 0-15; frame 9 emits only the " +
             "triangular SubUV smoke for None, three atlas-driven cyan beams " +
             "built from independent arc emitters with curvature-driven " +

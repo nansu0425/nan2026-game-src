@@ -442,7 +442,7 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
 
             EnemyController enemy =
                 candidate.GetComponentInParent<EnemyController>();
-            if (enemy == null)
+            if (enemy == null || tauntedEnemies.Contains(enemy))
                 continue;
 
             Vector3 sampleOrigin = origin;

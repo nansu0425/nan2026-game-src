@@ -35,7 +35,6 @@ public static class MonkTempleBellRadialSmoke
     static Material roundSmokeMaterial;
     static Material noiseSmokeMaterial;
     static Material iceWispSmokeMaterial;
-    static Material iceRoundSmokeMaterial;
     static Material iceNoiseSmokeMaterial;
 
     public static void PreloadAssets()
@@ -199,25 +198,28 @@ public static class MonkTempleBellRadialSmoke
             0.18f,
             iceVariant,
             0x5A17);
-        CreateEmitter(
-            root,
-            "BellSmoke_InnerVolume_SubUV",
-            iceVariant ? iceRoundSmokeMaterial : roundSmokeMaterial,
-            roundCount,
-            0.7f / BellSmokeSpeedMultiplier,
-            1.3f / BellSmokeSpeedMultiplier,
-            0.45f * visualScale * BellSmokeSizeMultiplier,
-            1.25f * visualScale * BellSmokeSizeMultiplier,
-            5.8f * movementScale * RadialSpreadMultiplier,
-            6.8f * movementScale * RadialSpreadMultiplier,
-            0.08f * visualScale,
-            0.45f * visualScale,
-            safeRadius * 0.55f,
-            true,
-            false,
-            0.12f,
-            iceVariant,
-            0x41D3);
+        if (!iceVariant)
+        {
+            CreateEmitter(
+                root,
+                "BellSmoke_InnerVolume_SubUV",
+                roundSmokeMaterial,
+                roundCount,
+                0.7f / BellSmokeSpeedMultiplier,
+                1.3f / BellSmokeSpeedMultiplier,
+                0.45f * visualScale * BellSmokeSizeMultiplier,
+                1.25f * visualScale * BellSmokeSizeMultiplier,
+                5.8f * movementScale * RadialSpreadMultiplier,
+                6.8f * movementScale * RadialSpreadMultiplier,
+                0.08f * visualScale,
+                0.45f * visualScale,
+                safeRadius * 0.55f,
+                true,
+                false,
+                0.12f,
+                false,
+                0x41D3);
+        }
         CreateEmitter(
             root,
             "BellSmoke_Detail",
@@ -251,7 +253,6 @@ public static class MonkTempleBellRadialSmoke
                    roundSmokeMaterial != null &&
                    noiseSmokeMaterial != null &&
                    iceWispSmokeMaterial != null &&
-                   iceRoundSmokeMaterial != null &&
                    iceNoiseSmokeMaterial != null;
         }
 
@@ -319,16 +320,6 @@ public static class MonkTempleBellRadialSmoke
             8,
             8,
             3005);
-        iceRoundSmokeMaterial = CreateMaterial(
-            "M_MonkTempleBellIceSmoke_InnerVolume_Runtime",
-            roundSmokeTexture,
-            new Color(0.96f, 0.98f, 1f, 1f),
-            0.48f,
-            0.22f,
-            1.25f,
-            8,
-            8,
-            3004);
         iceNoiseSmokeMaterial = CreateMaterial(
             "M_MonkTempleBellIceSmoke_Detail_Runtime",
             noiseSmokeTexture,

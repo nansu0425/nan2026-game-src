@@ -5,8 +5,8 @@ using UnityEngine.Rendering;
 
 /// <summary>
 /// Persistent visual indicator for the Monk's Ice element. A thin copy of
-/// each body skinned mesh reveals irregular sky-blue frost patches while foot
-/// mist and suspended motes keep the element readable at gameplay distance.
+/// each body skinned mesh reveals irregular sky-blue frost patches while
+/// suspended motes keep the element readable at gameplay distance.
 /// Weapon renderers are deliberately excluded.
 /// </summary>
 [DisallowMultipleComponent]
@@ -31,7 +31,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
     Color moteColor = new(0.72f, 0.94f, 1.2f, 1f);
 
     const string FrostShellPrefix = "VFX_MonkIceElementFrostShell_";
-    const string MistObjectName = "VFX_MonkIceElementFootMist";
     const string MoteObjectName = "VFX_MonkIceElementFrostMotes";
 
     static readonly int PulseId = Shader.PropertyToID("_Pulse");
@@ -40,13 +39,8 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
 
     MonkElementSelection elementSelection;
     Animator characterAnimator;
-    Transform hips;
-    Transform leftFoot;
-    Transform rightFoot;
     Material frostMaterial;
-    Material mistMaterial;
     Material moteMaterial;
-    ParticleSystem mistParticles;
     ParticleSystem moteParticles;
     bool auraActive;
     bool subscribed;
@@ -80,8 +74,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
             return count;
         }
     }
-    public int MistParticleCount =>
-        mistParticles != null ? mistParticles.particleCount : 0;
     public int MoteParticleCount =>
         moteParticles != null ? moteParticles.particleCount : 0;
     public bool HasValidAssets =>
@@ -94,7 +86,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
         elementSelection != null &&
         characterAnimator != null &&
         frostShells.Count > 0 &&
-        mistParticles != null &&
         moteParticles != null;
 
     public void Configure(
@@ -133,7 +124,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
     {
         DestroyFrostShells();
         DestroyRuntimeObject(frostMaterial);
-        DestroyRuntimeObject(mistMaterial);
         DestroyRuntimeObject(moteMaterial);
     }
 
@@ -143,7 +133,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
             return;
 
         UpdateFrostShells();
-        UpdateFootMistPosition();
     }
 
     void ResolveReferences()
@@ -152,18 +141,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
             elementSelection = GetComponent<MonkElementSelection>();
         if (characterAnimator == null)
             characterAnimator = GetComponentInChildren<Animator>();
-        if (characterAnimator == null)
-            return;
-
-        hips ??= ResolveBone(
-            HumanBodyBones.Hips,
-            "mixamorig:Hips");
-        leftFoot ??= ResolveBone(
-            HumanBodyBones.LeftFoot,
-            "mixamorig:LeftFoot");
-        rightFoot ??= ResolveBone(
-            HumanBodyBones.RightFoot,
-            "mixamorig:RightFoot");
     }
 
     void Subscribe()
@@ -213,7 +190,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
 
         BuildMaterials();
         BuildFrostShells();
-        BuildMistParticles();
         BuildMoteParticles();
     }
 
@@ -238,19 +214,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
             frostMaterial.SetFloat("_PatchThreshold", 0.51f);
             frostMaterial.SetFloat("_PatchSoftness", 0.09f);
             frostMaterial.SetFloat("_ShellOffset", 0.0035f);
-        }
-
-        if (mistMaterial == null)
-        {
-            mistMaterial = new Material(mistShader)
-            {
-                name = "MI_Monk_IceElement_Mist_Runtime",
-                hideFlags = HideFlags.DontSave,
-            };
-            mistMaterial.SetTexture("_NoiseMap", noiseTexture);
-            mistMaterial.SetColor("_TintColor", mistColor);
-            mistMaterial.SetFloat("_Intensity", 1.25f);
-            mistMaterial.SetFloat("_Opacity", 0.46f);
         }
 
         if (moteMaterial == null)
@@ -372,79 +335,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
         }
     }
 
-    void BuildMistParticles()
-    {
-        if (mistParticles != null)
-            return;
-
-        GameObject particleObject = new(MistObjectName);
-        particleObject.transform.SetParent(transform, false);
-        mistParticles = particleObject.AddComponent<ParticleSystem>();
-        mistParticles.Stop(
-            true,
-            ParticleSystemStopBehavior.StopEmittingAndClear);
-
-        ParticleSystem.MainModule main = mistParticles.main;
-        main.loop = true;
-        main.playOnAwake = false;
-        main.duration = 1.5f;
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.scalingMode = ParticleSystemScalingMode.Local;
-        main.maxParticles = 48;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(1.1f, 1.8f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.03f, 0.11f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.28f, 0.62f);
-        main.startRotation = new ParticleSystem.MinMaxCurve(
-            -Mathf.PI,
-            Mathf.PI);
-        main.startColor = Color.white;
-
-        ParticleSystem.EmissionModule emission = mistParticles.emission;
-        emission.enabled = true;
-        emission.rateOverTime = 14f;
-
-        ParticleSystem.ShapeModule shape = mistParticles.shape;
-        shape.enabled = true;
-        shape.shapeType = ParticleSystemShapeType.Circle;
-        shape.radius = 0.36f;
-        shape.radiusThickness = 0.72f;
-        shape.rotation = new Vector3(90f, 0f, 0f);
-
-        ParticleSystem.ColorOverLifetimeModule color =
-            mistParticles.colorOverLifetime;
-        color.enabled = true;
-        color.color = BuildMistGradient();
-
-        ParticleSystem.SizeOverLifetimeModule size =
-            mistParticles.sizeOverLifetime;
-        size.enabled = true;
-        size.size = new ParticleSystem.MinMaxCurve(
-            1f,
-            new AnimationCurve(
-                new Keyframe(0f, 0.35f),
-                new Keyframe(0.25f, 1f),
-                new Keyframe(1f, 1.45f)));
-
-        ParticleSystem.NoiseModule noise = mistParticles.noise;
-        noise.enabled = true;
-        noise.strength = new ParticleSystem.MinMaxCurve(0.05f, 0.14f);
-        noise.frequency = 0.38f;
-        noise.scrollSpeed = 0.08f;
-        noise.damping = true;
-
-        ParticleSystemRenderer renderer =
-            particleObject.GetComponent<ParticleSystemRenderer>();
-        renderer.sharedMaterial = mistMaterial;
-        renderer.renderMode = ParticleSystemRenderMode.Billboard;
-        renderer.alignment = ParticleSystemRenderSpace.View;
-        renderer.sortingOrder = 3;
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.lightProbeUsage = LightProbeUsage.Off;
-        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-        particleObject.SetActive(true);
-    }
-
     void BuildMoteParticles()
     {
         if (moteParticles != null)
@@ -521,8 +411,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
 
         auraActive = true;
         UpdateFrostShells();
-        UpdateFootMistPosition();
-        mistParticles.Play(true);
         moteParticles.Play(true);
         ActivationCount++;
     }
@@ -531,7 +419,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
     {
         auraActive = false;
         SetFrostShellsEnabled(false);
-        StopParticles(mistParticles, clearParticles);
         StopParticles(moteParticles, clearParticles);
     }
 
@@ -549,34 +436,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
         for (int index = 0; index < frostShells.Count; index++)
             DestroyRuntimeObject(frostShells[index].GameObject);
         frostShells.Clear();
-    }
-
-    void UpdateFootMistPosition()
-    {
-        if (mistParticles == null)
-            return;
-
-        Vector3 position;
-        if (leftFoot != null && rightFoot != null)
-            position = (leftFoot.position + rightFoot.position) * 0.5f;
-        else if (hips != null)
-            position = hips.position - Vector3.up * 0.85f;
-        else
-            position = transform.position;
-        mistParticles.transform.position = position + Vector3.up * 0.045f;
-    }
-
-    Transform ResolveBone(HumanBodyBones boneId, string fallbackName)
-    {
-        if (characterAnimator == null)
-            return null;
-
-        Transform bone = characterAnimator.isHuman
-            ? characterAnimator.GetBoneTransform(boneId)
-            : null;
-        return bone != null
-            ? bone
-            : FindDescendantByName(characterAnimator.transform, fallbackName);
     }
 
     static Material[] CreateMaterialArray(Material material, int count)
@@ -599,25 +458,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
     static bool ContainsIgnoreCase(string value, string search)
     {
         return value.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
-    }
-
-    static Gradient BuildMistGradient()
-    {
-        Gradient gradient = new();
-        gradient.SetKeys(
-            new[]
-            {
-                new GradientColorKey(new Color(0.76f, 0.95f, 1f), 0f),
-                new GradientColorKey(new Color(0.36f, 0.7f, 0.9f), 1f),
-            },
-            new[]
-            {
-                new GradientAlphaKey(0f, 0f),
-                new GradientAlphaKey(0.62f, 0.18f),
-                new GradientAlphaKey(0.34f, 0.72f),
-                new GradientAlphaKey(0f, 1f),
-            });
-        return gradient;
     }
 
     static Gradient BuildMoteGradient()
@@ -650,22 +490,6 @@ public sealed class MonkElementIceAuraVfx : MonoBehaviour
             clearParticles
                 ? ParticleSystemStopBehavior.StopEmittingAndClear
                 : ParticleSystemStopBehavior.StopEmitting);
-    }
-
-    static Transform FindDescendantByName(
-        Transform root,
-        string objectName)
-    {
-        if (root == null)
-            return null;
-        Transform[] descendants =
-            root.GetComponentsInChildren<Transform>(true);
-        for (int index = 0; index < descendants.Length; index++)
-        {
-            if (descendants[index].name == objectName)
-                return descendants[index];
-        }
-        return null;
     }
 
     static void DestroyRuntimeObject(UnityEngine.Object runtimeObject)

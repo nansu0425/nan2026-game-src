@@ -99,7 +99,7 @@ public sealed class MonkTempleBellShockwave : MonoBehaviour
             enemy.TakeDamage(
                 scaledDamage,
                 new DamageInfo(
-                    owner != null ? owner.gameObject : gameObject,
+                    gameObject,
                     origin,
                     contact,
                     offset));
