@@ -1072,12 +1072,30 @@ public static class BattleStageLayouts
     /// 들어가 버렸다(실측 0.00m). 프롭은 콜라이더가 없어 검증기·NavMesh 는 통과하므로
     /// <b>눈으로만 드러나는 문제</b>다 — 그래서 자리는 씬의 실제 프롭 형상을 재서 골랐다
     /// (프롭 여유 2.0m 이상). 야영지 북쪽, 다리 목을 지키는 자리다.
+    ///
+    /// <para><b>깔때기가 생기면서 자리를 목 앞으로 올렸다</b>(<c>CampBay</c> 참조). 예전
+    /// 자리(z −22.1 ~ −25.5, 축에서 ±2.34m)는 야영지가 폭 30m 통짜이던 때 <b>넓은 마당
+    /// 한가운데</b>였고, 그래서 무리가 "어디로 가라"를 아무것도 말하지 않았다. 지금은
+    /// <b>셋 다 다리 목(z −21, 폭 9m) 바로 앞</b>이라 <b>무리가 서 있는 자리가 곧 문의
+    /// 표지</b>다 — 스테이지 1 의 나머지 두 구역이 병목 출구에 서는 것
+    /// (<see cref="Stage1YardSpawns"/>)과 같은 수법을 진입 구역에도 쓴 것이다.</para>
+    ///
+    /// <para><b>무리가 야영지를 떠나 다리 목 위로 올라갔다.</b> 시작점이 다리 목
+    /// (<c>z −21</c>)에서 8m 인 <c>(0, −29)</c> 로 오면서, 목 앞을 지키던 예전 자리
+    /// (<c>z −21.8 ~ −23.5</c>)가 전부 <see cref="PlayerStartClearance"/>(10m) 안으로
+    /// 들어왔기 때문이다. 목 <b>남쪽</b>에서 10m 를 벌 방법은 없다 — 목이 8m 앞이므로
+    /// 그 사이의 어떤 자리도 10m 가 안 된다.</para>
+    ///
+    /// <para><b>그래서 목 북쪽, 다리 위로 옮겼다.</b> 셋 다 시작점에서 10.7 ~ 11.4m 라
+    /// 규칙 ⑪ 을 지키고, 폭 9m 다리 위에 서므로 <b>일렬로 밀려 들어온다</b>는 이 맵의
+    /// 의도(<see cref="Stage1YardSpawns"/> 의 병목 논리)가 오히려 더 선명해진다.
+    /// 대가는 첫 전투가 야영지 안이 아니라 <b>다리 목</b>에서 벌어진다는 것이다.</para>
     /// </remarks>
     static readonly Vector2[] Stage1EntrySpawns =
     {
-        new(0.00f, 0.33f),     // 10.50m
-        new(0.09f, 0.42f),     // 10.54m
-        new(-0.09f, 0.18f),    // 10.59m
+        new(-0.07692308f, 0.42857143f),   // (−2.0, −18.5) — 10.69m
+        new(0.07692308f, 0.42857143f),    // ( 2.0, −18.5) — 10.69m
+        new(0.00f, 0.49285714f),          // ( 0.0, −17.6) — 11.40m
     };
 
     /// <summary>
@@ -1165,6 +1183,27 @@ public static class BattleStageLayouts
         new(0.125f, -0.09375f),     // ( 2, −1.5)
         new(0f, 0.03125f),          // ( 0,  0.5)
         new(0f, 0.21875f),          // ( 0,  3.5) — 사격형, 무리 뒤
+    };
+
+    /// <summary>
+    /// ① 성문 마당 전용. <see cref="Stage2NorthboundSquad"/> 를 <b>북으로 3m</b> 민 것이다.
+    ///
+    /// <para>시작점이 성문 축 위로 올라오면서(<c>PlayerStart</c> 주석) 앞줄이 어그로 8m 안에
+    /// 들어와 규칙 ⑪(시작점에서 최소 10m)을 어겼다 — 가장 가까운 자리가 7.5m 였다.</para>
+    ///
+    /// <para><b>구역 중심이 아니라 자리를 민다.</b> 중심을 북으로 옮기면 ② 와의 이격이
+    /// 무너진다 — 24.2m 에 여유가 0.2m 뿐이라 1m 만 올려도 23.4m 로 규칙 ① 밖이다. 자리만
+    /// 옮기면 이격은 중심 기준이라 그대로다. 검증 경고가 권하는 방법이기도 하다.</para>
+    ///
+    /// <para>앞줄이 시작점 북쪽 10.5m 에 서고, 사격형은 z −12.5 로 구역 상자(z −27~−11)
+    /// 안에 남는다. 앞 3자리 순서는 그대로다(규칙상 고정).</para>
+    /// </summary>
+    static readonly Vector2[] Stage2GateYardSquad =
+    {
+        new(-0.125f, 0.09375f),     // (−2,  1.5) 남쪽 면 — 먼저 만난다
+        new(0.125f, 0.09375f),      // ( 2,  1.5)
+        new(0f, 0.21875f),          // ( 0,  3.5)
+        new(0f, 0.40625f),          // ( 0,  6.5) — 사격형, 무리 뒤
     };
 
     /// <summary>동진하는 다리용. <see cref="Stage2NorthboundSquad"/> 를 90° 돌린 것이다.</summary>
@@ -1422,6 +1461,60 @@ public static class BattleStageLayouts
         const float ravineTo = -7f;
         const float bridgeHalfWidth = 4.5f;
 
+        // ---- 야영지 깔때기 — <b>첫 화면이 다리 목을 가리키게 한다</b> ----------
+        //
+        // <b>여기가 플레이어가 이 게임에서 처음 보는 화면이고, 거기서 길을 잃고 있었다.</b>
+        // 예전 야영지는 폭 30m 통짜였고 덤불이 좌우에 <b>서로 다른 크기로</b> 세 덩이
+        // 붙어 있었다(<c>Cover_CampStoreWest</c> 7m · <c>East_0</c> 5.75m · <c>East_1</c> 5m).
+        // 시작점이 <c>(6, −32)</c> 였으므로 화면에 들어오는 지면
+        // (<see cref="CameraGroundReach"/> — 서·북 16.5m / 동·남 12.2m)은 <c>x −10.5 ~ 18.2</c>
+        // 인데, <b>서쪽 덤불선(x −8)이 그 왼쪽 끝에 겨우 걸치고 서쪽 절반은 화면 밖</b>이었다.
+        // 오른쪽만 막히고 왼쪽은 열린 바닥이면 그것은 깔때기가 아니라 <b>벽 하나</b>다 —
+        // 어디로 가야 하는지를 알려면 실제로 걸어 다녀 봐야 했다(플레이 확인 2026-08-05).
+        //
+        // 지금은 <b>다리 목과 같은 축(x=0)에 대해 좌우 대칭인 네 칸</b>이다. 열린 폭이
+        // <b>18 → 15 → 12 → 9m</b> 로 죄어들고 <b>마지막 칸이 다리 목 폭 그대로</b>라
+        // (아래에서 <see cref="bridgeHalfWidth"/> 를 그대로 읽는다) 야영지가 다리로
+        // 끊김 없이 이어진다.
+        //
+        // ---- <b>칸 경계는 야영지 길이가 아니라 화면이 정한다</b> ----
+        //
+        // 처음에는 네 칸을 야영지 전체 길이(15m)에 고르게 폈다(경계 −36/−30/−26/−23,
+        // 반폭 10/8/6.5/4.5). 세워 놓고 보니 <b>시작 화면이 여전히 빈터였다</b>(실측
+        // 2026-08-05 렌더) — 이유는 하나다: <b>진행 방향으로 화면에 들어오는 것은 10m 뿐</b>인데
+        // (아래 PlayerStart 주석의 실측), 좁아지는 구간이 대부분 그 너머라 화면 안에서는
+        // 20 → 16m 로 <b>한 단계</b>밖에 안 죄었다. 20m 짜리 완만한 깔때기는 길이 아니라 빈터다.
+        //
+        // 그래서 <b>좁아지는 구간을 앞으로 당겼다.</b> 지금 경계로는 시작점에서 보이는
+        // z −22 까지에 <b>15 → 12 → 9m 세 단계가 전부</b> 들어온다. 첫 칸(z −36~−33)은
+        // 시작점 뒤라 화면에 거의 안 나오므로 넓어도 값을 치르지 않는다.
+        //
+        // <b>이 대비를 실제로 그리는 것은 엄폐물이 아니라 드레싱이다</b> —
+        // <c>BattleStageDressingLayouts</c> 의 <c>AddUndergrowth</c> 가 이 칸들의 <b>열린 폭
+        // 안쪽에는 수풀을 깔지 않는다.</b> 그래야 좌우는 수풀, 가운데는 맨 흙이 되어
+        // 밟아 다져진 길이 보인다. 여기 반폭을 고치면 그 회랑도 따라 움직인다.
+        //
+        // <b>새 어휘가 아니다.</b> 마당 어귀(<c>YardMouth</c> 22→18→13)와 무너진 방어선
+        // (<c>BreachBay</c>)이 쓰던 "좌우를 부호 하나로 갈라 대칭을 데이터에서 보장한다"를
+        // 그대로 야영지까지 앞당긴 것이라, 맵 전체가 <b>같은 리듬으로 한 번 더</b> 죈다.
+        //
+        // 칸 경계와 반폭만 적는다 — <b>폭·중심·크기는 전부 여기서 유도</b>하므로 한 줄을
+        // 고치면 좌우가 함께 움직이고, 손으로 맞춘 두 벌이 어긋날 자리가 없다.
+        const float campOuterHalf = 15f;   // 야영지 경계벽 x (Wall_00 · 01 · 15)
+        float[] campBandZ = { -36f, -33f, -29f, -25f, ravineFrom };
+        float[] campBandHalf = { 9f, 7.5f, 6f, bridgeHalfWidth };
+
+        Cover CampBay(string side, int band, float sign) => new Cover(
+            $"Cover_CampBay{side}_{band}",
+            new Vector2(
+                sign * (campBandHalf[band] + campOuterHalf) * 0.5f,
+                (campBandZ[band] + campBandZ[band + 1]) * 0.5f),
+            new Vector2(
+                campOuterHalf - campBandHalf[band],
+                campBandZ[band + 1] - campBandZ[band]),
+            0f,
+            CoverKind.Thicket);
+
         // 성문 문턱이 서는 z. 좌우 담이 여기서 마당을 끊는다.
         const float gateThresholdZ = 17f;
 
@@ -1449,7 +1542,7 @@ public static class BattleStageLayouts
         // 손 타지 않은 숲이면, 싸움은 성벽 안에서만 있었던 것이 된다.
         //
         // 그래서 <b>숲을 남으로 내리고 이 구간을 전장으로 바꿨다.</b> 숲이 하던 일
-        // (시작 화면의 성 바깥 연출)은 야영지가 맡고(<c>Cover_CampStore*</c> 의 Thicket 과
+        // (시작 화면의 성 바깥 연출)은 야영지가 맡고(<c>Cover_CampBay*</c> 의 Thicket 과
         // <c>CampBackdrop*</c>), 여기서는 <b>같은 박스를 잔해가 덮는다</b>.
         //
         // <b>좌표는 한 글자도 바뀌지 않았다.</b> 죄는 리듬(22 → 18 → 13 → 7m)도, 매복 넷이
@@ -1799,7 +1892,9 @@ public static class BattleStageLayouts
             // 지키고 서 있고, 그래서 남에서 북으로 가는 길에 세 번 막힌다.
             Zones = new[]
             {
-                new Zone("Zone1_Camp", new Vector2(0f, -28f), new Vector2(26f, 14f),
+                // 중심이 다리 목을 물고 있다 — 배치 셋이 목 <b>북쪽</b>(다리 위)이라
+                // 상자가 거기까지 닿아야 한다. Zone2 와 24.5m 라 규칙 ① 을 지킨다.
+                new Zone("Zone1_Camp", new Vector2(0f, -24.5f), new Vector2(26f, 14f),
                     pattern: Stage1EntrySpawns),
                 // 다리 목 3 + 숲길 매복 4. 매복이 이 구역에 붙는 이유는 <b>붙일 데가 여기뿐</b>
                 // 이어서다 — 매복 자리(z 5.25·11.25)는 구역 2 와 3 사이의 길이고, 그 사이에
@@ -1830,43 +1925,37 @@ public static class BattleStageLayouts
             // <b>숲</b>이 대신한다.
             Covers = new[]
             {
-                new Cover("Cover_CampWagon", new Vector2(-12f, -31f), new Vector2(4f, 2.5f)),
-                new Cover("Cover_CampWood", new Vector2(8f, -24f), new Vector2(2.5f, 5f)),
+                // 진영이라는 말은 이 두 자리가 맡는다 — 그 위에 수레·장작·천막이 서 있고,
+                // 숲에 둘러싸인 짐수레가 곧 <b>숲 속 야영지</b>다. 둘 다 <b>덤불선에 딱 붙여</b>
+                // 두는 것이 중요하다: 사이에 1~2m 틈을 남기면 <b>어디로도 이어지지 않는
+                // 슬롯</b>이 생겨 NavMesh 가 거기까지 깔린다.
+                // 수레는 <b>첫 칸</b>(시작점 뒤), 장작은 <b>셋째 칸</b>(허리) 담 선에 붙인다 —
+                // 칸 경계를 당기면서 둘 다 새 담 선에 걸쳤다.
+                new Cover("Cover_CampWagon", new Vector2(-7f, -34.25f), new Vector2(4f, 2.5f)),
+                new Cover("Cover_CampWood", new Vector2(4.75f, -27f), new Vector2(2.5f, 4f)),
 
-                // ---- 야영지의 남는 구석 — <b>숲이 야영지를 감싼다</b> ----
+                // ---- 야영지의 남는 구석 — <b>숲이 야영지를 다리 목으로 몬다</b> ----
                 //
-                // 세 자리 다 <b>동선이 닿지 않는 구석</b>이다. 시작점(6, −32)에서 다리 목
-                // (x −4.5~4.5, z −21)으로 가는 길은 가운데를 지나므로 좌우 끝에 갈 일이 없다.
+                // 예전에는 <b>구석을 메우는</b> 덩이 셋이었다(<c>Cover_CampStore*</c>). 뜻은
+                // 맞았다 — 동선이 닿지 않는 땅을 없앤다. 그런데 셋의 크기가 제각각이라
+                // <b>좌우가 대칭이 아니었고</b>, 그게 첫 화면에서 그대로 드러났다: 화면에
+                // 들어오는 범위가 <c>x −10.5 ~ 18.2</c> 인데 서쪽 덤불선은 <c>x −8</c> 이라
+                // <b>왼쪽 끝에 겨우 걸치고</b>, 동쪽은 <c>x 9.25</c> 부터 두껍게 막혀 있었다.
+                // 한쪽만 보이는 벽은 깔때기로 읽히지 않는다.
                 //
-                // <b>동쪽 남단(<c>_1</c>)은 위험 지대를 지우면서 새로 죽은 땅이다.</b>
-                // 거기는 빨간 발판(11, −32)으로 걸어가려고 열어 둔 자리였다(아래 Hazard 주석).
-                // x=10 에서 시작하는 것은 시작점에서 4m 를 띄우기 위해서다 — 출발하자마자
-                // 옆구리가 막혀 있으면 첫 30초의 조작 연습이 답답해진다.
+                // 지금은 <c>CampBay</c> 가 <b>축 하나·부호 하나</b>로 여덟 칸을 만든다 —
+                // 죄는 리듬이 <b>20 → 16 → 13 → 9m</b> 이고 마지막이 다리 목 폭 그대로다.
+                // 구석을 메우는 일은 그대로 하면서(오히려 더 많이 메운다) <b>메우는 모양이
+                // 방향을 갖게</b> 된 것이 바뀐 전부다. 자세한 사정은 <c>CampBay</c> 위 주석.
                 //
-                // ---- 짐더미였다가 덤불이 됐다 ----
-                //
-                // 예전에는 종류를 적지 않아 <see cref="CoverKind.Auto"/> 가 뭉툭함을 보고
-                // <c>AddCoverPile</c> 로 보냈고, 그래서 세 구석이 궤짝·통·자루로 채워졌다.
-                // 뜻은 맞았다 — 진영에 물자가 쌓여 있는 것은 설명이 필요 없다. 그런데
-                // <b>시작 화면에 초록이 한 점도 없었다</b>(실측 — 시작점 렌더에 나무 0그루,
-                // 바닥은 BrownMud, 좌우가 궤짝·각재·통이라 진영이 아니라 <b>채석장</b>으로 읽혔다).
-                //
-                // 이 맵은 제목부터 <b>성 바깥</b>이고, 플레이어가 처음 보는 화면이 여기다.
-                // 그러니 이 세 구석이 말해야 하는 것은 "물자가 쌓여 있다"가 아니라
-                // <b>"여기는 숲이다"</b>다. 종류만 <see cref="CoverKind.Thicket"/> 로 바꾸면
-                // 같은 박스를 <c>AddThicket</c> 이 덤불·삭정이·풀로 덮는다 —
-                // <b>좌표·크기는 한 글자도 안 바뀌므로</b> 이미 서 있는 죄는 리듬
-                // (25m → 14.75m → 다리 목 9m)이 그대로 <b>숲이 죄는 길</b>이 된다.
-                //
-                // 진영이라는 말은 <c>Cover_CampWagon</c>·<c>Cover_CampWood</c> 두 자리가
-                // 계속 맡는다 — 그 위에 수레·장작·천막이 서 있고, 숲에 둘러싸인 짐수레가
-                // 곧 <b>숲 속 야영지</b>다.
-                new Cover("Cover_CampStoreWest", new Vector2(-11.5f, -24f), new Vector2(7f, 5f),
-                    0f, CoverKind.Thicket),
-                new Cover("Cover_CampStoreEast_0", new Vector2(12.125f, -24f), new Vector2(5.75f, 5f),
-                    0f, CoverKind.Thicket),
-                new Cover("Cover_CampStoreEast_1", new Vector2(12.5f, -31.25f), new Vector2(5f, 9.5f),
-                    0f, CoverKind.Thicket),
+                // <b>종류는 그대로 <see cref="CoverKind.Thicket"/> 이다.</b> 이 맵은 제목부터
+                // 성 <b>바깥</b>이고 플레이어가 처음 보는 화면이 여기다 — 좌우가 궤짝·통이면
+                // 진영이 아니라 채석장으로 읽힌다(실측). 같은 박스를 <c>AddThicket</c> 이
+                // 덤불·삭정이·풀로 덮고, 그 위에 <c>Tree_Camp*</c> 다섯 그루가 이미 서 있다.
+                CampBay("West", 0, -1f), CampBay("East", 0, 1f),
+                CampBay("West", 1, -1f), CampBay("East", 1, 1f),
+                CampBay("West", 2, -1f), CampBay("East", 2, 1f),
+                CampBay("West", 3, -1f), CampBay("East", 3, 1f),
 
                 // ---- 마당 어귀 — 22 → 18 → 13m 로 죄어드는 숲 ----
                 // 좌우가 부호 하나로 갈리므로 대칭이 데이터에서 보장된다(숲길과 같은 식).
@@ -1940,7 +2029,27 @@ public static class BattleStageLayouts
 
             Paths = new[] { (0, 1), (1, 2) },
 
-            PlayerStart = new Vector3(6f, 0f, -32f),
+            // ---- <b>목이 화면에 들어오는 자리다. 그것이 이 좌표의 전부다.</b> ----
+            //
+            // 이 맵의 요구는 하나였다 — <b>시작하는 순간 어디로 갈지 보여야 한다.</b>
+            // 그런데 <c>(6, −32)</c> 도 <c>(4, −32)</c> 도 그걸 못 했고, 깔때기를 세우고
+            // 수풀을 치워도 못 했다. 이유는 배치가 아니라 <b>거리</b>였다.
+            //
+            // <b>실측(2026-08-05)</b>: 카메라를 실제로 세우고 축 위를 짚어 보면 진행
+            // 방향으로 화면에 들어오는 것은 <b>10m 뿐</b>이다. <see cref="CameraGroundReach"/>
+            // 가 주는 "서·북 16.5m" 는 <b>바운딩 사각형</b>이라 모서리에서만 닿는 값이고,
+            // 정면으로는 그 절반을 조금 넘는다. 다리 목은 <c>z −21</c> 이므로 <c>z −32</c>
+            // 에서는 <b>11m — 딱 1m 밖</b>이었다. 화면 맨 위에서 잘리고 있었던 것이다.
+            //
+            // 그래서 <b>목이 8m 앞이 되는 자리</b>로 옮겼다. 축(x=0) 위에 두어 목이 정면에
+            // 오고, 좌우 덤불선도 대칭으로 들어온다. 등 뒤 4m 는 야영지(천막·수레·짐)가
+            // 남아 <b>떠나온 곳</b>으로 읽힌다 — 시작 화면의 아래쪽은 원래 그 몫이다.
+            //
+            // <b>이 자리는 규칙 ⑪ 과 정면으로 부딪혔고, 그래서 무리를 옮겼다.</b>
+            // 목을 화면에 넣으면 목을 지키던 무리가 10m 안으로 들어온다 — 둘 다 같은
+            // 8~11m 띠에 있기 때문이다. 무리를 목 <b>북쪽</b>(다리 위)으로 넘겨 풀었다
+            // (<see cref="Stage1EntrySpawns"/>).
+            PlayerStart = new Vector3(0f, 0f, -29f),
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 화면 안쪽
             // 씬에서 눈으로 잡은 자리를 그대로 받아쓴 값이다(백포트, 2026-08-03).
             // yaw 가 <see cref="CameraFacingYaw"/>(315°) 가 아니라 거의 정남(0°)인 것은
@@ -1953,16 +2062,17 @@ public static class BattleStageLayouts
             // 게임 오버 화면을 걸어서 확인하려고 (11, −32) 에 빨간 발판을 뒀는데, 그건
             // 개발용 임시였고 두 값을 치렀다 — 성 밖 진입로 한복판에 <b>설명할 수 없는
             // 빨간 사각형</b>이 있었고, 거기로 걸어가려고 <b>야영지 동쪽 구석을 열어 둬야</b>
-            // 했다. 지금 그 자리는 짐더미다(<c>Cover_CampStoreEast_1</c>).
+            // 했다. 지금 그 자리는 깔때기 첫 칸의 덤불이다(<c>Cover_CampBayEast_0</c>).
             //
             // 대가는 <b>게임 오버를 걸어서 확인할 수 없다</b>는 것 — 실제로 죽어야 본다.
             // 되살리려면 여기 좌표 한 줄을 다시 적으면 되고, <c>BuildInteractions</c> 가
             // <c>PruneChildren</c> 으로 씬 오브젝트를 붙였다 뗀다(스테이지 2·3 이 이미
             // null 로 돈다).
             LootDropCount = 3,
-            // 첫 야영지 전투 뒤 다리 위 — 진행하면서 반드시 보되 전투 시작점에서는
-            // 바로 집을 수 없는 거리다.
-            HealthPotionPickups = new[] { new Vector3(0f, 0f, -18f) },
+            // <b>첫 전투 뒤 다리 위.</b> 예전에는 <c>z −18</c> 이었는데, 무리가 다리 목
+            // (<c>z −18.5</c>)으로 올라오면서 <b>적 발밑</b>이 됐다. 다리 한가운데로 옮겨
+            // "싸움이 끝난 뒤 건너면서 줍는다"는 원래 뜻을 지킨다.
+            HealthPotionPickups = new[] { new Vector3(0f, 0f, -13f) },
         };
     }
 
@@ -1993,9 +2103,32 @@ public static class BattleStageLayouts
     {
         // 내성이 차지하는 두 마당의 경계. 이 넷이 이 맵의 <b>동선 그 자체</b>라
         // 상수로 둔다 — 담(Covers)과 구역 좌표가 전부 여기서 나온다.
-        const float storeYardWestX = -14f;    // 창고 마당(남동)의 서쪽 면
+        // ---- <b>이 넷이 다리 셋의 폭을 정한다</b> ----
+        //
+        // 예전 값(−14 · 14)에서는 서쪽 다리가 14m, 동쪽이 15m 였다. 그런데 <b>전투 구역
+        // 상자가 16×16m</b> 이라 길과 방의 폭이 사실상 같았고, 그래서 "여기는 지나가는 곳"
+        // 이라는 신호가 아예 없었다 — 넓은 안뜰에 무리가 흩어져 있는 것으로만 보인다.
+        //
+        // <b>담을 안으로 밀어 셋 다 10m 로 맞춘다.</b> 가운데 띠가 이미 10m 이므로
+        // (잔해 띠 두 줄이 14 → 10m 로 죄고 있다) 이제 <b>동선 전체가 한 폭</b>이 된다.
+        //
+        // <b>10m 의 근거는 카메라다.</b> 실측(2026-08-05)한 가시 조건은 "북서 성분 ≤ 7m ·
+        // 북동 성분 ≤ 9m" 인데, 폭 14m 이면 좌우 담이 축에서 7m 라 북서 성분이 4.95m 로
+        // 한계에 가깝다. 10m 면 5m → 3.54m 라 <b>좌우 담이 둘 다 넉넉히 화면에 들어온다.</b>
+        // 남북으로 가는 다리 둘이 특히 그렇다 — 그 방향은 9.9m 밖에 못 본다(동진은 12.7m).
+        //
+        // 대가는 <b>마당이 그만큼 커진다</b>는 것인데, 마당은 담으로 닫혀 있어 갈 수 없는
+        // 땅이다. 즉 <b>걸을 수 있는 면적이 곧 동선</b>이 되는 쪽으로 움직인다.
+        // <b>창고 담은 한 직선이다.</b> 한때 <c>z −21.5</c> 에서 꺾어 성문 마당만 넓게
+        // 두려 했는데(광장 → 문 → 복도), 씬에서 보니 <b>꺾인 자리가 그냥 어긋난 담</b>으로
+        // 보였다 — 폐허의 담이 직각으로 한 번 접히면 무너진 것이 아니라 <b>잘못 지은 것</b>
+        // 처럼 읽힌다. 좁은 쪽(−18)에 맞춰 전 구간을 한 선으로 편다.
+        //
+        // 그래서 성문 마당도 복도와 같은 10m 다. 시작 지점이 광장이 아니게 되는 대신
+        // <b>맵 전체가 한 폭</b>이 되고, 그것이 이 개편의 목적이다.
+        const float storeYardWestX = -18f;    // 창고 마당(남동)의 서쪽 면
         const float storeYardNorthZ = -7f;    // 〃 북쪽 면
-        const float stableYardEastX = 14f;    // 마구간 마당(북서)의 동쪽 면
+        const float stableYardEastX = 19f;    // 마구간 마당(북서)의 동쪽 면
         const float stableYardSouthZ = 7f;    // 〃 남쪽 면
 
         // 담 두께. 스테이지 1·3 의 칸막이와 같은 값이라 안뜰의 담이 같은 물건으로 읽힌다.
@@ -2059,23 +2192,26 @@ public static class BattleStageLayouts
 
             // <b>넷이 동선 위에 차례로 선다</b> — 구역 번호가 곧 만나는 순서다. 자리는
             // 각 다리(마당)의 <b>폭 한가운데</b>이고, 무리가 4×5m 로 뭉쳐 있어 어그로 8m 의
-            // 합집합이 폭 20m 를 덮는다. 다리 폭이 17.5m(마당)·14m(띠)이므로 <b>어느 쪽
+            // 합집합이 폭 20m 를 덮는다. 다리 폭이 10m(마당)·8.8m(띠)이므로 <b>어느 쪽
             // 가장자리로 지나가도 걸린다</b> — 이 맵이 "적을 찾아다니지 않는다"를 지키는 방법.
+            // 다리를 10m 로 죄면서 이 여유는 오히려 두 배로 늘었다.
             //
-            // 인접 쌍 이격은 24.2 / 25.5 / 24.9m 로 규칙 ① 을 지킨다. 여유가 1m 안팎뿐인
-            // 것은 우연이 아니라 <b>이 맵 크기가 그 하한</b>이어서다(TerrainMin 주석 참조) —
-            // 자리를 옮길 때는 셋을 함께 옮겨야 한다.
+            // 인접 쌍 이격은 24.2 / 31.0 / 25.0m 로 규칙 ① 을 지킨다. <b>①-② 의 여유가
+            // 0.2m 뿐</b>인 것은 우연이 아니라 <b>이 맵 크기가 그 하한</b>이어서다
+            // (TerrainMin 주석 참조) — 그 둘을 옮길 때는 함께 옮겨야 한다. ②-③ 만 31m 로
+            // 넉넉한데, ③ 이 동쪽 복도 축(x 23)으로 물러난 몫이다.
             //
             // <b>사격형이 등장하는 맵이다</b>(§7-1). 추격형 3 을 그대로 두고 그 뒤에 얹는다 —
             // 난이도를 "적의 수와 종류 조합"으로 올리라는 §7-1 의 지시가 곧 이 형태다.
             Zones = new[]
             {
                 // ① 성문 마당 — 시작점이 이 구역 안이라 자리를 따로 갖는다(규칙 ⑪).
-                //    무리가 시작점 북쪽 11m 에 뭉쳐 서쪽 마당을 가로막으므로, 성문을 지나
-                //    북으로 가려면 상대해야 한다.
+                //    무리가 시작점 북쪽 10.5m 에 뭉쳐 서쪽 마당을 가로막으므로, 성문을 지나
+                //    북으로 가려면 상대해야 한다. 시작점이 문 축으로 올라온 뒤로는 전용
+                //    패턴을 쓴다 — <see cref="Stage2GateYardSquad"/> 참조.
                 new Zone("Zone1_GateYard", new Vector2(-23f, -19f), new Vector2(16f, 16f),
                     squad: new[] { Chaser, Chaser, Chaser, Shooter },
-                    pattern: Stage2NorthboundSquad),
+                    pattern: Stage2GateYardSquad),
 
                 // ② 우물 광장 — 서쪽 마당이 가운데 띠로 꺾이는 자리. 여기서 진행 방향이
                 //    북에서 동으로 바뀌므로 무리도 동진용 배치다.
@@ -2084,15 +2220,19 @@ public static class BattleStageLayouts
                     pattern: Stage2EastboundSquad),
 
                 // ③ 마구간 앞 — 띠를 건너 동쪽 마당으로 드는 목. <b>여기만 사격형이 둘이다.</b>
-                //    띠(폭 14m · 길이 28m)는 이 맵에서 가장 트인 자리라, 건너는 동안 계속
+                //    띠(폭 8.8m · 길이 37m)는 이 맵에서 가장 <b>긴</b> 자리라, 건너는 동안 계속
                 //    맞게 두면 "먼저 붙어 정리할 것인가, 물량부터 칠 것인가"가 생긴다(§7-3).
-                new Zone("Zone3_StableGate", new Vector2(17.5f, 1f), new Vector2(16f, 16f),
+                //    다리가 10m 로 죄면서 중심을 <b>새 복도 축</b>(x 19~29 의 한가운데)으로
+                //    옮겼다 — 옛 자리(17.5)는 마구간 담 속이 된다.
+                new Zone("Zone3_StableGate", new Vector2(23f, 1f), new Vector2(16f, 16f),
                     squad: new[] { Chaser, Chaser, Chaser, Shooter, Shooter },
                     pattern: Stage2EastboundSquad),
 
                 // ④ 본성 앞 — 내성 문(포탈) 앞 마지막 무리. 포탈이 전멸 전까지 잠기므로
                 //    (§4-3) 여기가 이 스테이지의 마지막 관문이다.
-                new Zone("Zone4_KeepYard", new Vector2(24f, 25f), new Vector2(16f, 16f),
+                //    ③ 이 북동으로 옮겨 오면서 이격이 24.02m 로 아슬해져 1m 북으로 뺐다.
+                //    지금 25.02m 다.
+                new Zone("Zone4_KeepYard", new Vector2(24f, 26f), new Vector2(16f, 16f),
                     squad: new[] { Chaser, Chaser, Chaser, Shooter },
                     pattern: Stage2NorthboundSquad),
             },
@@ -2138,15 +2278,23 @@ public static class BattleStageLayouts
                 new Cover("Cover_StablePenA", new Vector2(-2f, 22f), new Vector2(2.5f, 20f)),
                 new Cover("Cover_StablePenB", new Vector2(-18f, 22f), new Vector2(2.5f, 20f)),
 
-                // ---- 동선 위의 덩어리 — 각 다리에 하나씩 ----
-                // 다리를 두 갈래로 갈라 <b>몰렸을 때 돌아 나갈 고리</b>를 만든다
-                // (§7-3 "막다른 길 금지"). 양쪽 모두 6.5m 이상이라 어느 쪽으로도 지나간다.
-                new Cover("Cover_WestYardBlock", new Vector2(-23f, -8f), new Vector2(4f, 4f)),
-                new Cover("Cover_WellTrough", new Vector2(4f, 0f), new Vector2(5f, 2.5f)),
-                new Cover("Cover_EastYardBlock", new Vector2(23f, 12f), new Vector2(4f, 4f)),
+                // ---- 동선 위의 덩어리 — <b>걷어냈다</b> ----
+                //
+                // <c>Cover_WestYardBlock</c>(−23,−8)·<c>Cover_EastYardBlock</c>(23,12) 은 다리를
+                // 두 갈래로 갈라 <b>몰렸을 때 돌아 나갈 고리</b>를 만들던 4×4 덩어리였고,
+                // 그 근거는 "양쪽 모두 6.5m 이상"이었다. 다리가 10m 가 된 지금 같은 덩어리를
+                // 두면 <b>양쪽이 3m</b> 라 그 근거가 사라진다 — 지나갈 수는 있지만 화면에서는
+                // <b>막힌 것으로 보인다</b>. 고리를 포기하는 대신 다리가 꺾이는 두 모서리
+                // (각각 10×15m)가 회피 공간을 맡는다.
+                //
+                // 우물만 남긴다 — 이 맵의 이름값(우물 광장)이라 없앨 수 없다. 대신 띠
+                // 한복판(4,0)에서 <b>북쪽 가장자리</b>로 붙이고 크기를 줄여, 지나갈 폭이
+                // z −4.0~3.0 의 7m 로 남는다(띠 자체는 8.8m).
+                new Cover("Cover_WellTrough", new Vector2(4f, 4f), new Vector2(3f, 2f)),
 
                 // 성문 안쪽 짐 — 시작 지점이 비면 "아직 아무 일도 없는 곳"으로 읽힌다.
-                new Cover("Cover_GateBarrels", new Vector2(-17f, -33f), new Vector2(3f, 3f)),
+                // 옛 자리(−17,−33)는 창고 담이 서쪽으로 오면서 <b>담 속</b>이 됐다.
+                new Cover("Cover_GateBarrels", new Vector2(-26.2f, -35.5f), new Vector2(2f, 2f)),
 
                 // ---- 성벽 안쪽 잔해 띠 — <b>다리가 너무 넓다</b> ----
                 //
@@ -2163,9 +2311,15 @@ public static class BattleStageLayouts
                 // <b>규칙 ③ 은 손으로 검산했다</b>(가장 가까운 배치 지점까지의 여유):
                 //   서쪽 띠 x −32~−28 ↔ Zone1 최서단 (−25, −20.5) = 3.0m > 1.2m
                 //   동쪽 띠 x 29~32   ↔ Zone4 최동단 (26, 23.5)   = 3.0m > 1.2m
-                // 다리는 18 → 14m(서) · 15m(동) 로 좁아진다. 구역 상자가 16×16m 이므로
-                // 전투 자리는 그대로 남는다.
-                new Cover("Cover_WestWallDebris", new Vector2(-30f, -11.5f), new Vector2(4f, 35f),
+                // <b>지금은 이 띠가 폭을 정하지 않는다</b> — 담이 정한다. 서쪽 다리는 이 띠
+                // (x −32~−28)와 창고 담(x −18) 사이의 10m, 동쪽은 마구간 담(x 19)과 동쪽 띠
+                // (x 29~32) 사이의 10m 다. 구역 상자가 16×16m 이라 상자는 담·띠를 넘지만,
+                // 배치 지점은 규칙 ③ 이 걸러 낸다(Validate Layout Data 통과 확인).
+                // <b>남쪽 끝까지 내린다</b>(z −29 → −37.5). 예전에는 성문 앞이 이 띠 밖이라
+                // 거기만 13m 로 벌어져 있었는데, 담을 −18 로 편 뒤에는 <b>그 구간만 넓은</b>
+                // 것이 더 눈에 띈다. 남서 모서리가 대각으로 잘려 들어오므로 z −33 아래에서는
+                // 이 띠가 폴리곤 밖이 되지만, 막는 일은 경계벽이 이미 하므로 해가 없다.
+                new Cover("Cover_WestWallDebris", new Vector2(-30f, -15.75f), new Vector2(4f, 43.5f),
                     0f, CoverKind.Debris),
                 // 동쪽 띠는 z 30 까지 간다 — 내성 문 앞(z 30~36)만 비운다. 거기가 마지막
                 // 무리와 포탈이 서는 자리다.
@@ -2175,23 +2329,21 @@ public static class BattleStageLayouts
                 // 남서 모서리 — <b>시작 화면의 왼쪽</b>이다. 서쪽 띠는 남서 모서리 벽이
                 // 대각으로 잘려 들어와 z −29 아래로 못 내려가므로, 그 삼각형 안에 들어가는
                 // 가장 큰 사각형을 따로 놓는다(네 꼭짓점이 전부 <c>x + z &gt; −62</c> 안이다).
-                new Cover("Cover_GateCornerDebris", new Vector2(-26.5f, -31f), new Vector2(4f, 4f),
-                    0f, CoverKind.Debris),
+                // <c>Cover_GateCornerDebris</c>(−26.5,−31)는 <b>걷어냈다</b> — 서쪽 띠가
+                // 남쪽 끝까지 내려오면서 그 삼각형을 이미 덮는다. 남겨 두면 폭 10m 복도
+                // 한복판에 3m 덩어리가 서서 지나갈 자리를 7m 로 깎는다.
 
-                // 내성 문 앞 서쪽 — <b>이 맵의 마지막 화면</b>이다. 마지막 무리와 포탈이 서는
-                // 자리라 동쪽 띠를 z 30 에서 끊었는데, 그러면 서쪽 절반이 통째로 빈 바닥으로
-                // 남는다(렌더 확인). 여기를 막으면 마지막 접근이 <b>포탈로 좁아지는 목</b>이
-                // 되어 오히려 뜻에 맞는다 — 지나갈 폭은 x 19~29 로 10m 남는다.
-                new Cover("Cover_KeepGateDebris", new Vector2(16.5f, 32.5f), new Vector2(5f, 5f),
-                    0f, CoverKind.Debris),
+                // <c>Cover_KeepGateDebris</c>(16.5, 32.5)는 <b>걷어냈다</b> — 마구간 담이
+                // x 19 로 오면서 그 자리가 통째로 <b>담 안 마당</b>이 됐다. "포탈로 좁아지는
+                // 목"이라는 그 띠의 일은 이제 담이 직접 한다.
 
                 // 가운데 띠도 좁힌다 — 폭 14m 에 우물 하나뿐이라 <b>이 맵에서 가장 넓은
                 // 빈 바닥</b>이었다(렌더 확인). 담 두 장 사이로 잔해가 흘러내린 꼴이 되므로
-                // 마당이 넘쳐 나온 것으로 읽힌다. 폭 14 → 10m.
+                // 마당이 넘쳐 나온 것으로 읽힌다. <b>폭 14 → 8.8m</b>(z −4.0~4.8).
                 //
-                // <b>남북 폭이 다른 것은 규칙 ③ 때문이다.</b> Zone3 의 배치 지점이 z=3.5 까지
-                // 올라오므로 북쪽 띠는 1.5m 만 둘 수 있고(띠 남단 5.5 − 3.5 = 2.0m > 1.2m),
-                // 남쪽은 가장 가까운 지점이 Zone2 의 z=−2 라 2.5m 를 둔다(−4.5 − (−2) = 2.5m).
+                // <b>두 줄의 두께가 다른 것은 규칙 ③ 때문이다</b> — 북 2.2m · 남 3.0m 다.
+                // 통로를 남북 어느 쪽으로 넓히느냐가 아니라, 각 줄이 <b>가장 가까운 배치
+                // 지점에 1.2m 를 남기고 어디까지 뻗을 수 있는가</b>가 두께를 정한다(아래).
                 //
                 // <b>양 끝을 어디서 끊느냐가 이 두 줄의 전부다.</b> 처음에 남쪽 띠를 x −27
                 // 까지 늘였다가 <b>서쪽 다리에서 띠로 나가는 목을 통째로 막았다</b> — 창고
@@ -2200,12 +2352,26 @@ public static class BattleStageLayouts
                 // 에서 스테이지 2 의 배치 지점 13개가 통째로 닿지 않았다 — 정확히 Zone2·3·4
                 // 전부다).
                 //
-                // 그래서 남쪽 띠는 <b>창고 담이 있는 데까지만</b>(x ≥ −14) 간다 — 담이 없는
-                // 구간에 띠를 두면 그 띠가 곧 <b>새 벽</b>이 되기 때문이다. 북쪽 띠도 같은
-                // 이유로 마구간 담이 끝나는 x 14 앞에서 멈춰 동쪽 다리로 도는 목을 비운다.
-                new Cover("Cover_BandSouthDebris", new Vector2(7f, -5.75f), new Vector2(42f, 2.5f),
+                // 그래서 남쪽 띠는 <b>창고 담이 있는 데까지만</b> 간다 — 담이 없는 구간에
+                // 띠를 두면 그 띠가 곧 <b>새 벽</b>이 되기 때문이다. 북쪽 띠도 같은 이유로
+                // 마구간 담이 끝나는 데서 멈춰 동쪽 다리로 도는 목을 비운다.
+                //
+                // <b>끝점을 숫자로 적지 않고 담에서 읽는다.</b> 예전에는 −14 · 14 를 손으로
+                // 적어 두었는데, 그 값은 곧 <c>storeYardWestX</c>·<c>stableYardEastX</c> 였다 —
+                // 담을 밀 때 같이 안 고치면 그 순간 목이 막히거나 새 벽이 생긴다.
+                //
+                // <b>10 → 8.8m 로 한 번 더 죈다.</b> 다리 둘이 10m 가 된 뒤에도 띠가 유독
+                // 넓어 보였다(씬 확인) — 띠는 <b>가로로 37m</b> 라 같은 폭이어도 훨씬 넓게
+                // 읽힌다. 더 못 죄는 것은 규칙 ③ 때문이다: Zone3 의 배치가 <c>z 3.5</c> 까지
+                // 올라오므로 북쪽 띠는 <c>z 4.8</c> 아래로 못 내려오고(여유 1.3m > 1.2m),
+                // 남쪽은 Zone2 의 <c>z −2</c> 가 <c>z −4.0</c> 을 막는다(여유 2.0m).
+                new Cover("Cover_BandSouthDebris",
+                    new Vector2((storeYardWestX + 32f - inner) * 0.5f, -5.5f),
+                    new Vector2(32f - inner - storeYardWestX, 3f),
                     0f, CoverKind.Debris),
-                new Cover("Cover_BandNorthDebris", new Vector2(-7f, 6.25f), new Vector2(40f, 1.5f),
+                new Cover("Cover_BandNorthDebris",
+                    new Vector2((-28f + stableYardEastX) * 0.5f, 5.9f),
+                    new Vector2(stableYardEastX + 28f, 2.2f),
                     0f, CoverKind.Debris),
             },
 
@@ -2215,7 +2381,7 @@ public static class BattleStageLayouts
             // 그 고리가 곧 "동선 밖 구역을 찾아다니는" 원인이었다.
             Paths = new[] { (0, 1), (1, 2), (2, 3) },
 
-            // 성문(남벽 x=−20)에서 <b>북동으로 7m</b> 지점. 문을 등지고 북을 보는 자리다.
+            // 성문(남벽 x=−20) <b>축 위로 10m</b> 지점. 문을 등지고 북을 보는 자리다.
             //
             // <b>이 자리는 렌더로 정했다.</b> 카메라가 플레이어 남동 9m 라, 성문루처럼 큰
             // 것이 곁에 있으면 화면에서 차지하는 넓이가 한두 걸음에 크게 변한다. 후보를
@@ -2224,8 +2390,25 @@ public static class BattleStageLayouts
             //     절반</b>을 먹었다. 문제는 남벽이 아니라 <b>모서리에 붙은 것</b>이었다.
             //   · (−20,−31) — 성문루가 왼쪽 45%. 안뜰은 보이지만 아직 답답하다.
             //   · (−18,−31) — 성문루가 왼쪽 30%. 안뜰 · 앞 무리 · 등불이 다 들어온다. 채택.
-            // 남서 모서리에서 9.2m, 남벽에서 7m 다. <b>모서리에서 8m 이상</b>을 지킨다.
-            PlayerStart = new Vector3(-18f, 0f, -31f),
+            // <b>모서리에서 8m 이상</b>을 지킨다.
+            //
+            // <b>담이 −18 로 오면서 옛 자리(−18,−31)는 담 면 위가 됐다.</b> 새 복도
+            // (x −28~−18)의 한가운데인 (−22,−31) 로 한 번 옮겼다가 물렀다 — 그 자리가
+            // 모서리에서 7.3m 라 위에서 <b>기각한 (−23,−31) 의 증상이 그대로 재현</b>됐다
+            // (렌더 확인, 2026-08-06). 폭을 좁히면 복도 한가운데가 모서리로 끌려온다.
+            //
+            // <b>그래서 기준을 "성문에서 막 나온 것으로 보이는가"로 바꿔 다시 찍었다.</b>
+            // 거기서 나온 것이 직관과 반대다 — <b>문에 가까이 갈수록 문이 안 보인다.</b>
+            // 카메라가 남동에서 북서를 보므로 남쪽의 성문은 화면 <b>왼쪽 가장자리</b>에만
+            // 걸리는데, 문에 붙으면 하필 그 자리를 <b>성벽 상판</b>이 차지해 화면 절반이
+            // 돌바닥이 된다((−21,−33) · (−22,−32) 에서 확인). 문을 담고 싶으면 문에서
+            // 멀어져야 한다.
+            //
+            // 그래서 <b>문 축(x −20) 위로 북진</b>한다. (−21,−28) 이면 성문 배너가 화면
+            // 왼쪽에 걸려 <b>문에서 이어진 길</b>이 읽히고, 성벽 모서리는 왼쪽 아래로
+            // 비키며, 오른쪽 창고 담이 사선으로 복도를 그린다. 모서리에서 10.4m 이고
+            // 좌우가 서쪽 띠 7m · 담 3m 라 복도 안에 선다.
+            PlayerStart = new Vector3(-21f, 0f, -28f),
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 스테이지 1 에서 성문을 나선 방향 그대로
             // 내성 문 앞. 문 프리팹이 <b>포탈 북쪽</b>에 서고, 북쪽은 카메라 반대편이므로
             // 아무리 높아도 플레이어를 가리지 않는다 — 스테이지 2 의 출구가 크게 서 있을
@@ -2386,9 +2569,11 @@ public static class BattleStageLayouts
 
             Platforms = System.Array.Empty<Platform>(),
 
-            // <b>실내의 바닥을 채우는 것은 석관이다</b>(<see cref="CoverKind.Tomb"/>).
-            // 스테이지 1·2 의 엄폐물이 짐·수레·담이었던 자리를 여기서는 관이 대신한다 —
-            // 성 안 무덤방에 나무 궤짝이 굴러다니면 실외 야적장으로 되돌아간다.
+            // <b>실내의 바닥을 채우는 것은 석관과 잔해다.</b> 관(<see cref="CoverKind.Tomb"/>)이
+            // <b>방</b>의 어휘라면 잔해(<see cref="CoverKind.Debris"/>)는 <b>동선</b>의 어휘다 —
+            // 아래 "잔해 띠" 절이 그것이고, 이 맵의 길 찾기가 거기 걸려 있다. 스테이지 1·2 의
+            // 엄폐물이 짐·수레·담이었던 자리를 여기서는 이 둘이 대신한다 — 성 안 무덤방에
+            // 나무 궤짝이 굴러다니면 실외 야적장으로 되돌아간다.
             //
             // <b>전부 방 가장자리에 붙어 있다.</b> 방이 18×18m 뿐이라 가운데에 두면 배치
             // 지점(규칙 ③ — 여유 1.2m)이나 통로 입구를 막는다. 가장자리에 붙이면 벽을
@@ -2397,15 +2582,22 @@ public static class BattleStageLayouts
             {
                 // ① 문지기 홀 — 관이 아니라 짐이다. 성문 안쪽은 아직 무덤방이 아니고,
                 //    "여기까지는 사람이 드나든다"가 읽혀야 다음 방의 관이 무겁게 온다.
-                new Cover("Cover_GateCrates", new Vector2(25f, -18f), new Vector2(3f, 3f)),
+                //
+                //    <b>짐더미가 성문 옆으로 물러났다</b>(예전 (25, −18)). 거기가 하필
+                //    <b>서쪽 문으로 가는 접근선 한가운데</b>였다 — 문이 x 22 · z −20~−14 이고
+                //    시작점이 (31, −25) 이라, 둘을 잇는 선이 옛 자리의 3×3 상자를 정면으로
+                //    통과했다. 이 맵에서 유일하게 "여기로 나간다"를 말해야 하는 자리 앞에
+                //    장애물이 서 있으면 아래 잔해 띠가 하는 일이 통째로 무의미해진다.
+                new Cover("Cover_GateCrates", new Vector2(27f, -27f), new Vector2(3f, 3f)),
                 new Cover("Cover_GateArms", new Vector2(39f, -18f), new Vector2(3f, 3f)),
 
-                // ② 대회랑 — 벽을 따라 관 셋. 회랑의 긴 축(동서)과 나란히 눕힌다.
+                // ② 대회랑 — 벽을 따라 관 둘. 회랑의 긴 축(동서)과 나란히 눕힌다.
+                //    <b>셋째(0, −24)는 남쪽 잔해 띠가 대신한다</b> — 띠가 남벽 18m 를 통짜로
+                //    지나가는데 그 자리에 관이 서 있으면 박스가 이중으로 겹친다. 관이 사라진
+                //    것이 아니라 <b>부서진 것</b>이고, 띠의 어휘에 석재가 이미 들어 있다.
                 new Cover("Cover_CloisterTomb1", new Vector2(0f, -13f), new Vector2(2.4f, 1.2f),
                     kind: CoverKind.Tomb),
                 new Cover("Cover_CloisterTomb2", new Vector2(13f, -13f), new Vector2(2.4f, 1.2f),
-                    kind: CoverKind.Tomb),
-                new Cover("Cover_CloisterTomb3", new Vector2(0f, -24f), new Vector2(2.4f, 1.2f),
                     kind: CoverKind.Tomb),
 
                 // ③ 모서리 방 — 동선이 꺾이는 자리라 관을 남북으로 세워 <b>도는 축</b>을 만든다.
@@ -2424,13 +2616,13 @@ public static class BattleStageLayouts
                 new Cover("Cover_TombD", new Vector2(-11f, 1f), new Vector2(1.2f, 2.4f),
                     kind: CoverKind.Tomb),
 
-                // ⑤ 예배당 — 북벽 앞의 제단 하나와 관 둘. 제단도 <b>같은 돌</b>이다
+                // ⑤ 예배당 — 북벽 앞의 제단 하나. 제단도 <b>같은 돌</b>이다
                 //    (4×2m 라 관보다 넓을 뿐) — 그 위에 동상이 선다.
+                //
+                //    <b>관 둘(−25, 24)·(−11, 24)은 남쪽 잔해 띠가 대신한다.</b> 둘 다 남벽에서
+                //    방 안으로 z 25.2 까지 뻗어 있어 어떤 두께의 남벽 띠와도 겹쳤다. 이 방은
+                //    제단·동상이 이미 실루엣을 갖고 있어 관이 빠져도 <b>어느 방인지</b>는 남는다.
                 new Cover("Cover_ChapelAltar", new Vector2(-18f, 38f), new Vector2(4f, 2f),
-                    kind: CoverKind.Tomb),
-                new Cover("Cover_ChapelTomb1", new Vector2(-25f, 24f), new Vector2(1.2f, 2.4f),
-                    kind: CoverKind.Tomb),
-                new Cover("Cover_ChapelTomb2", new Vector2(-11f, 24f), new Vector2(1.2f, 2.4f),
                     kind: CoverKind.Tomb),
 
                 // ⑥ 보스 홀 — <b>네 모서리에만</b> 둔다. 가운데를 20m 넘게 비워야 돌진을
@@ -2447,6 +2639,132 @@ public static class BattleStageLayouts
                     kind: CoverKind.Tomb),
                 new Cover("Cover_BossTombNE", new Vector2(20f, 41f), new Vector2(1.2f, 2.4f),
                     kind: CoverKind.Tomb),
+
+                // ---- 잔해 띠 — <b>벽 밑동을 두르다가 문 앞에서만 끊긴다</b> --------------
+                //
+                // <b>이것이 이 맵의 길 찾기 장치다.</b> 방이 벽으로 닫혀 있어 다음 방이 보이지
+                // 않는데, 실내는 태양광 밖이라(<c>BattleStageDressing</c> 의 rendering layer)
+                // 화면에 남는 것이 불빛 웅덩이 두셋뿐이다 — <b>벽도 문도 어둠에 있다.</b>
+                // 게임 카메라로 찍어 보면 그중 가장 밝은 것이 하필 <b>방금 나온 통로</b>라
+                // 시선이 뒤로 끌리고, 18×18m 짜리 ③④⑤ 는 서로 <b>같은 그림</b>이 된다
+                // (실측 2026-08-06 — 화로 하나 + 벽 횃불 둘 + 통로 등불 짝이 방 어휘의 전부였다).
+                //
+                // 그래서 <b>바닥의 밀도로 길을 말한다.</b> 벽을 따라 두께 1.5~3m 로 잔해를 두르고
+                // <b>문 앞에서만 끊으면</b>, 플레이어의 hero light 웅덩이(반경 약 8m)가 걷는 동안
+                // "치워진 바닥 ↔ 잔해 밭" 경계선을 계속 비춘다 — <b>그 선이 끊기는 자리가 문이다.</b>
+                // 스테이지 1 의 깔때기와 2 의 폭 대비가 쓴 것과 <b>같은 기계</b>이고(밀도 대비),
+                // 벽으로 닫힌 실내에서 쓸 수 있는 형태로 옮긴 것뿐이다.
+                //
+                // <b>가운데는 비운다.</b> 띠를 두르고 남는 것이 방마다 약 14×14m 이고 그것이
+                // 전투 공간이다. 두께를 여기서 더 키우지 말 것 — 규칙 ③(배치 지점 여유 1.2m)에
+                // 걸리기 전에 <b>돌진형의 직선 9m</b> 가 먼저 사라진다.
+                //
+                // <b>어휘는 스테이지 2 의 안뜰 것을 그대로 쓴다</b>(<see cref="CoverKind.Debris"/> —
+                // 넘어진 성벽 조각·버팀기둥·석주·석책, 잡초 없음). 성 <b>안</b>에서 무너진 것이라
+                // 부재가 돌이고, 그래서 실내에 그대로 맞는다 — <b>새 프리팹도 새 코드 경로도
+                // 들이지 않는다.</b> 막는 일은 <c>Cover</c> 박스가 하므로(드레싱에는 콜라이더가
+                // 없다) "막힌 것처럼 보이는데 지나간다"가 생기지 않는다.
+                //
+                // <b>방향은 이 띠가 말하지 않는다</b> — 띠는 문이 <b>어디</b> 있는지만 말하고,
+                // 둘 중 어느 쪽이 앞인지는 불이 말한다(<c>BattleStageDressingLayouts</c> 의
+                // <c>AddGateLanterns</c> — 등불 짝을 나갈 문 입구로 당겨 앞뒤를 비대칭으로 만든다).
+
+                // ① 문지기 홀 — 출구가 서벽이라 <b>남·동을 닫는다.</b> 북벽은 무리가 z −14~−11 에
+                //    붙어 서 있어(규칙 ③) 동쪽 끝만 놓을 수 있고, 서벽도 문 <b>남쪽</b>만 닫힌다.
+                //    비대칭이지만 시작 화면에서 보이는 것은 남·동이라 그쪽이 값을 낸다.
+                new Cover("Cover_GateRuinSW", new Vector2(23.5f, -30f), new Vector2(3f, 4f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_GateRuinSE", new Vector2(38f, -30f), new Vector2(8f, 4f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_GateRuinE", new Vector2(40.5f, -22.75f), new Vector2(3f, 5.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_GateRuinNE", new Vector2(40.25f, -9.5f), new Vector2(3.5f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_GateRuinW", new Vector2(23.5f, -23.25f), new Vector2(3f, 5.5f),
+                    kind: CoverKind.Debris),
+
+                // ② 대회랑 — 동에서 서로 지나가는 방이라 <b>북·남을 18m 통짜로</b> 닫는다.
+                //    남는 것이 z −20~−14 의 6m 띠, 곧 <b>통로 폭 그대로</b>다 — 방이 복도로
+                //    이어지는 것이 바닥에서 읽힌다(스테이지 2 가 폭으로 한 것과 같은 판단).
+                new Cover("Cover_CloisterRuinN", new Vector2(6f, -9.5f), new Vector2(18f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CloisterRuinS", new Vector2(6f, -24.5f), new Vector2(18f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CloisterRuinSW", new Vector2(-1.5f, -21.5f), new Vector2(3f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CloisterRuinSE", new Vector2(13.5f, -21.5f), new Vector2(3f, 3f),
+                    kind: CoverKind.Debris),
+
+                // ③ 모서리 방 — <b>꺾이는 방이고, 북벽의 서쪽 절반만 뚫려 있다.</b> 동쪽에서
+                //    들어와 벽을 따라가면 막히므로, 북벽의 <b>막힌 두 구간</b>(x −27~−21 ·
+                //    −15~−9)을 닫아 가운데 6m 만 남긴다 — 이 방에서 가장 중요한 두 장이다.
+                new Cover("Cover_CornerRuinNW", new Vector2(-24f, -9.25f), new Vector2(6f, 2.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinNE", new Vector2(-12f, -9.5f), new Vector2(6f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinE", new Vector2(-11f, -12.5f), new Vector2(4f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinSE", new Vector2(-11f, -21.5f), new Vector2(4f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinS", new Vector2(-16.5f, -24.5f), new Vector2(7f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_CornerRuinSW", new Vector2(-25f, -24.25f), new Vector2(4f, 3.5f),
+                    kind: CoverKind.Debris),
+
+                // ④ 석관실 — 남에서 북으로 곧게 지나간다. 좌우 띠가 기존 관 넷을 <b>이어</b>
+                //    한 줄이 되고, 북·남 벽은 문 좌우 밑동만 닫아 x −21~−15 를 남긴다.
+                //    띠의 어휘에 넘어진 석주가 들어 있어 <b>관 복도</b>의 그림이 여기서 나온다.
+                new Cover("Cover_TombRuinSW", new Vector2(-24f, -1f), new Vector2(6f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinSE", new Vector2(-12f, -1.2f), new Vector2(6f, 1.6f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinW", new Vector2(-25.5f, 3f), new Vector2(3f, 6f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinW2", new Vector2(-25.5f, 10.5f), new Vector2(3f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinE", new Vector2(-10.5f, 7f), new Vector2(3f, 8f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinNW", new Vector2(-24f, 15.2f), new Vector2(6f, 1.6f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_TombRuinNE", new Vector2(-12f, 15.2f), new Vector2(6f, 1.6f),
+                    kind: CoverKind.Debris),
+
+                // ⑤ 예배당 — <b>출구가 동벽인데 유일한 큰 물건(동상·제단)이 북벽에 있다.</b>
+                //    잘못된 방향을 가리키던 것을 띠로 뒤집는다: 북벽 띠를 제단 <b>양옆</b>에만
+                //    두어 제단이 액자에 들어가 "막힌 끝"으로 읽히게 하고, 동벽은 문(z 28~34)
+                //    <b>위·아래만</b> 닫아 거기만 뚫려 있게 한다.
+                new Cover("Cover_ChapelRuinSW", new Vector2(-24f, 23f), new Vector2(6f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinSE", new Vector2(-12f, 23f), new Vector2(6f, 2f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinW", new Vector2(-25.5f, 31f), new Vector2(3f, 10f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinNW", new Vector2(-24f, 38.5f), new Vector2(6f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinNE", new Vector2(-12f, 38.5f), new Vector2(6f, 3f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinES", new Vector2(-10.5f, 26f), new Vector2(3f, 4f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_ChapelRuinEN", new Vector2(-10.5f, 35.5f), new Vector2(3f, 3f),
+                    kind: CoverKind.Debris),
+
+                // ⑥ 보스 홀 — 26×26m 라 가장 비어 보이던 방이다. 둘레만 두르고 <b>가운데
+                //    20m 는 그대로 비운다</b> — 돌진을 옆으로 피할 자리가 이 방의 설계다.
+                //    서벽은 문(z 28~34) 위·아래를 닫고, 북벽은 포탈·성문 자리(x 5~15)를 비운다.
+                new Cover("Cover_BossRuinS", new Vector2(10f, 19.25f), new Vector2(17f, 2.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinSW", new Vector2(-1.5f, 18.75f), new Vector2(3f, 1.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinE", new Vector2(21.5f, 31f), new Vector2(3f, 16f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinNW", new Vector2(2f, 43.25f), new Vector2(10f, 1.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinNE", new Vector2(18.5f, 43.25f), new Vector2(9f, 1.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinWS", new Vector2(-1.5f, 25.25f), new Vector2(3f, 5.5f),
+                    kind: CoverKind.Debris),
+                new Cover("Cover_BossRuinWN", new Vector2(-1.5f, 36.5f), new Vector2(3f, 5f),
+                    kind: CoverKind.Debris),
             },
 
             Ramps = System.Array.Empty<Ramp>(),
@@ -2464,8 +2782,14 @@ public static class BattleStageLayouts
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 성문을 등진 방향
 
             // 보스 홀 북벽 앞. 북쪽은 카메라 반대편이라 문을 크게 세울 수 있다.
-            Portal = new Vector3(10f, 0f, 42f),
-            PortalYaw = CameraFacingYaw,
+            //
+            // <b>씬에서 손으로 잡아 되먹인 자리다</b>(2026-08-06). 북으로 1m 더 붙여 마지막
+            // 성문(<c>Gate_Keep</c>, z 44) 바로 앞에 세우고, yaw 를 <see cref="CameraFacingYaw"/>
+            // (315°)에서 <b>0°(정북)</b> 로 돌렸다 — 포탈이 문과 같은 축에 서서 "이 문으로
+            // 나간다"가 한 덩어리로 읽힌다. 대신 포탈 면이 카메라를 정면으로 보지 않으므로
+            // 겉모습이 비스듬해지는데, 문과 나란한 쪽을 택한 것이다.
+            Portal = new Vector3(10f, 0f, 43f),
+            PortalYaw = 0f,
             LootDropCount = 4,
             // 예배당에서 보스 홀로 들어가는 좁은 목. 마지막 큰 전투 직전 확정 보급이다.
             HealthPotionPickups = new[] { new Vector3(-6f, 0f, 31f) },
