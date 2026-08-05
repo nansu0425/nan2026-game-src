@@ -38,9 +38,16 @@ public static class SevarogMaterialBuilder
     /// <summary>
     /// 베이크가 내는 슬롯 이름. <c>paragon_bake.py</c> 의 <c>SLOTS</c> 와 순서가 같아야
     /// 하며, 그 순서가 곧 <c>SkinnedMeshRenderer</c> 의 슬롯 순서다. M06_Black
-    /// (<c>M_invis</c>)은 의도적으로 보이지 않는 슬롯이라 굽지 않는다.
+    /// (<c>M_invis</c>)은 의도적으로 보이지 않는 슬롯이라 굽지 않는다 — 대신
+    /// <see cref="BuildInvisMaterial"/> 가 만드는 빈 머티리얼을 물린다.
     /// </summary>
     static readonly string[] Slots = { "Torso", "Shoulders", "Arms", "Dress", "Hammer" };
+
+    /// <summary>
+    /// 슬롯 6(<c>M_invis</c>)에 물릴 머티리얼 이름. 굽는 슬롯이 아니라서 <see cref="Slots"/>
+    /// 에 넣지 않는다.
+    /// </summary>
+    const string InvisSlot = "Invis";
 
     [MenuItem("Tools/NAN2026/Sevarog/Build Materials From Bake")]
     public static void Build()
@@ -332,6 +339,53 @@ public static class SevarogMaterialBuilder
         return mat;
     }
 
+    /// <summary>
+    /// UE 의 <c>M_invis</c> 를 재현하는 머티리얼 — 아무것도 그리지 않는다.
+    ///
+    /// <para><b>왜 빈 슬롯으로 두면 안 되는가</b> — FBX 는 <c>materialImportMode: None</c>
+    /// 으로 들어와 슬롯 6이 비어 있는데, <b>Unity 는 빈 슬롯을 안 그리는 게 아니라 URP 기본
+    /// <c>Lit.mat</c>(BaseColor 0.5 회색 · smoothness 0.5)으로 그린다.</b> 그 슬롯은 후드
+    /// 구멍 안 얼굴 자리(삼각형 289개)라, 원본의 검은 그림자여야 할 곳이 회색 판으로 막혔다
+    /// (2026-08-05 실측·수정).</para>
+    ///
+    /// <para><b>왜 transparent 가 아니라 alpha clip 인가</b> — <c>_ALPHATEST_ON</c> 은
+    /// ShadowCaster 패스에서도 픽셀을 버려서 보이지 않는 판이 그림자를 남기지 않고, 불투명
+    /// 큐에 머물러 정렬 문제도 없다. 슬롯을 5개로 줄이는 방법(UE 의 LOD4 가 그렇다)과
+    /// <b>렌더 결과가 픽셀 단위로 같다는 것을 확인했다</b>(700×700 3각도, maxDiff 0). 그런데도
+    /// 6슬롯을 유지하는 이유는, 배열을 줄여 두면 FBX 를 다시 임포트할 때 슬롯이 도로 늘어나
+    /// 회색 판이 조용히 돌아오기 때문이다.</para>
+    /// </summary>
+    static Material BuildInvisMaterial()
+    {
+        Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null)
+        {
+            Debug.LogError("[Sevarog] URP Unlit 셰이더를 찾지 못했다.");
+            return null;
+        }
+
+        string path = $"{MaterialDir}M_Sevarog_{InvisSlot}.mat";
+        Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat == null)
+        {
+            mat = new Material(shader);
+            AssetDatabase.CreateAsset(mat, path);
+        }
+        else
+        {
+            mat.shader = shader;
+        }
+
+        mat.SetColor("_BaseColor", new Color(0f, 0f, 0f, 0f));
+        mat.SetFloat("_AlphaClip", 1f);
+        mat.SetFloat("_Cutoff", 0.5f);
+        mat.EnableKeyword("_ALPHATEST_ON");
+        mat.SetOverrideTag("RenderType", "TransparentCutout");
+
+        EditorUtility.SetDirty(mat);
+        return mat;
+    }
+
     static bool Assign(Material mat, string property, Dictionary<string, string> maps,
                        string suffix)
     {
@@ -361,15 +415,20 @@ public static class SevarogMaterialBuilder
             return;
         }
 
-        var mats = new List<Material>();
-        foreach (string slot in Slots)
+        // 슬롯은 위치가 곧 의미다 — 없는 것을 건너뛰고 당겨 담으면 그 뒤가 전부 한 칸씩
+        // 밀려 엉뚱한 머티리얼이 물린다. 그래서 빈 자리를 null 로 남긴 채 자리를 지킨다.
+        var bySlot = new Material[Slots.Length + 1];
+        int found = 0;
+        for (int i = 0; i < Slots.Length; i++)
         {
-            var m = AssetDatabase.LoadAssetAtPath<Material>(
-                $"{MaterialDir}M_Sevarog_{slot}.mat");
-            if (m != null)
-                mats.Add(m);
+            bySlot[i] = AssetDatabase.LoadAssetAtPath<Material>(
+                $"{MaterialDir}M_Sevarog_{Slots[i]}.mat");
+            if (bySlot[i] != null)
+                found++;
         }
-        if (mats.Count == 0)
+        bySlot[Slots.Length] = BuildInvisMaterial();
+
+        if (found == 0)
         {
             Debug.LogWarning("[Sevarog] 머티리얼이 없어 프리팹 조립을 건너뛴다.");
             return;
@@ -386,10 +445,26 @@ public static class SevarogMaterialBuilder
                 return;
             }
 
-            // 슬롯 6개 중 마지막(M_invis)은 굽지 않았으므로 기존 값을 그대로 둔다.
+            // 6개 슬롯을 전부 명시적으로 채운다. 하나라도 비워 두면 Unity 가 기본
+            // Lit.mat(회색)으로 그린다 — BuildInvisMaterial 주석 참조.
             Material[] assigned = smr.sharedMaterials;
-            for (int i = 0; i < assigned.Length && i < mats.Count; i++)
-                assigned[i] = mats[i];
+            if (assigned.Length != bySlot.Length)
+            {
+                Debug.LogWarning($"[Sevarog] 슬롯 수가 어긋난다: 메시 {assigned.Length} · " +
+                                 $"데이터 {bySlot.Length}. paragon_bake.py 의 SLOT_COUNT 와 " +
+                                 "Slots 를 맞춘다.");
+            }
+            for (int i = 0; i < assigned.Length; i++)
+            {
+                Material m = i < bySlot.Length ? bySlot[i] : null;
+                if (m == null)
+                {
+                    Debug.LogWarning($"[Sevarog] 슬롯 {i} 에 물릴 머티리얼이 없다 — " +
+                                     "Unity 기본 회색으로 그려진다.");
+                    continue;
+                }
+                assigned[i] = m;
+            }
             smr.sharedMaterials = assigned;
 
             if (instance.GetComponent<Animator>() == null)
@@ -398,7 +473,7 @@ public static class SevarogMaterialBuilder
             string path = $"{PrefabDir}SevarogBossVisual.prefab";
             PrefabUtility.SaveAsPrefabAsset(instance, path, out bool ok);
             Debug.Log(ok
-                ? $"[Sevarog] 비주얼 프리팹 저장: {path} (머티리얼 {mats.Count}개)"
+                ? $"[Sevarog] 비주얼 프리팹 저장: {path} (머티리얼 {found}개 + M_invis 자리)"
                 : $"[Sevarog] 프리팹 저장 실패: {path}");
         }
         finally
