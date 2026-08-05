@@ -38,8 +38,16 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
     Material smokeParticleMaterial;
     SorceressSfxSet sfx;
     Transform travellingParticlesRoot;
+    GameObject fireHead;
+    SorceressFireBoltBillboard fireHeadBillboard;
+    ParticleSystem[] travellingParticleSystems;
+    TrailRenderer[] travellingTrails;
+    Action<SorceressFireBoltProjectile> releaseCallback;
     float travelledDistance;
+    float returnToPoolAt;
     bool initialized;
+    bool visualsBuilt;
+    bool returningToPool;
 
     static AudioClip previousImpactClip;
 
@@ -65,7 +73,8 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         Material fireGlowParticleMaterial,
         Material fireEmberParticleMaterial,
         Material fireSmokeParticleMaterial,
-        SorceressSfxSet sorceressSfx)
+        SorceressSfxSet sorceressSfx,
+        Action<SorceressFireBoltProjectile> onRelease = null)
     {
         instigator = source;
         direction = worldDirection.normalized;
@@ -77,6 +86,37 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         splashRadius = Mathf.Max(0f, areaRadius);
         collisionLayers = projectileCollisionLayers;
         enemyLayers = damageableLayers;
+        PrepareVisuals(
+            fireCoreMaterial,
+            fireShellMaterial,
+            fireTrailMaterial,
+            fireBurningHitPrefab,
+            fireFlameParticleMaterial,
+            fireGlowParticleMaterial,
+            fireEmberParticleMaterial,
+            fireSmokeParticleMaterial,
+            sorceressSfx,
+            onRelease);
+
+        travelledDistance = 0f;
+        HasImpacted = false;
+        returningToPool = false;
+        initialized = true;
+        ResetTravellingVisuals();
+    }
+
+    public void PrepareVisuals(
+        Material fireCoreMaterial,
+        Material fireShellMaterial,
+        Material fireTrailMaterial,
+        GameObject fireBurningHitPrefab,
+        Material fireFlameParticleMaterial,
+        Material fireGlowParticleMaterial,
+        Material fireEmberParticleMaterial,
+        Material fireSmokeParticleMaterial,
+        SorceressSfxSet sorceressSfx,
+        Action<SorceressFireBoltProjectile> onRelease)
+    {
         coreMaterial = fireCoreMaterial;
         shellMaterial = fireShellMaterial;
         trailMaterial = fireTrailMaterial;
@@ -86,11 +126,23 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         emberParticleMaterial = fireEmberParticleMaterial;
         smokeParticleMaterial = fireSmokeParticleMaterial;
         sfx = sorceressSfx;
+        releaseCallback = onRelease;
 
-        initialized = true;
+        if (visualsBuilt)
+            return;
         try
         {
             BuildVisuals();
+            travellingParticleSystems =
+                travellingParticlesRoot != null
+                    ? travellingParticlesRoot.GetComponentsInChildren<ParticleSystem>(true)
+                    : Array.Empty<ParticleSystem>();
+            travellingTrails =
+                travellingParticlesRoot != null
+                    ? travellingParticlesRoot.GetComponentsInChildren<TrailRenderer>(true)
+                    : Array.Empty<TrailRenderer>();
+            visualsBuilt = true;
+            StopTravellingVisualsImmediately();
         }
         catch (Exception exception)
         {
@@ -100,6 +152,13 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
 
     void Update()
     {
+        if (returningToPool)
+        {
+            if (Time.time + 0.0001f >= returnToPoolAt)
+                CompletePoolReturn();
+            return;
+        }
+
         if (!initialized || HasImpacted)
             return;
 
@@ -225,7 +284,6 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
 
         SorceressFireBoltSubUvImpact.Spawn(point, direction);
         ReleaseTravellingParticles();
-        Destroy(gameObject);
     }
 
     void CreateAttachedBurningVisual(
@@ -240,73 +298,13 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
             target,
             fallbackAnchor,
             worldHitPoint);
-        GameObject burning = Instantiate(
+        SorceressAttachedBurningVfx.Spawn(
             burningHitPrefab,
-            worldHitPoint - direction * 0.025f + Vector3.up * 0.025f,
-            Quaternion.identity);
-        burning.name = "SorceressFireBoltAttachedBurn";
-        burning.transform.localScale = Vector3.one * 0.68f;
-        if (anchor != null)
-            burning.transform.SetParent(anchor, true);
-
-        Transform[] descendants =
-            burning.GetComponentsInChildren<Transform>(true);
-        foreach (Transform descendant in descendants)
-        {
-            string lowerName = descendant.name.ToLowerInvariant();
-            if (lowerName.Contains("distortion") ||
-                lowerName == "light" ||
-                lowerName == "lights")
-            {
-                descendant.gameObject.SetActive(false);
-            }
-        }
-
-        foreach (Light light in burning.GetComponentsInChildren<Light>(true))
-            light.enabled = false;
-        foreach (AudioSource audioSource in
-                 burning.GetComponentsInChildren<AudioSource>(true))
-        {
-            audioSource.enabled = false;
-        }
-
-        ParticleSystem[] systems =
-            burning.GetComponentsInChildren<ParticleSystem>(true);
-        foreach (ParticleSystem system in systems)
-        {
-            if (!system.gameObject.activeInHierarchy)
-                continue;
-
-            system.Stop(
-                false,
-                ParticleSystemStopBehavior.StopEmittingAndClear);
-            ParticleSystem.MainModule main = system.main;
-            main.loop = false;
-            main.playOnAwake = false;
-            main.duration = 3.65f;
-            main.startLifetime =
-                new ParticleSystem.MinMaxCurve(0.74f, 1.35f);
-            main.simulationSpace = ParticleSystemSimulationSpace.Local;
-            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
-            main.stopAction = ParticleSystemStopAction.None;
-
-            ParticleSystemRenderer renderer =
-                system.GetComponent<ParticleSystemRenderer>();
-            if (renderer != null)
-            {
-                renderer.shadowCastingMode = ShadowCastingMode.Off;
-                renderer.receiveShadows = false;
-            }
-
-            system.Play(false);
-        }
-
-        SorceressAttachedBurningVfx lifetime =
-            burning.AddComponent<SorceressAttachedBurningVfx>();
-        lifetime.Initialize(
             target,
             instigator,
             direction,
+            anchor,
+            worldHitPoint - direction * 0.025f + Vector3.up * 0.025f,
             BurnDuration,
             BurnDamagePerTick,
             BurnTickInterval);
@@ -380,7 +378,6 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
         HasImpacted = true;
         CreateImpactVisual(point, fullImpact: false);
         ReleaseTravellingParticles();
-        Destroy(gameObject);
     }
 
     void BuildVisuals()
@@ -392,6 +389,7 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
     void CreateTexturedFireHead()
     {
         GameObject head = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        fireHead = head;
         head.name = "FireBoltTexturedHead";
         head.transform.SetParent(transform, false);
         head.transform.localScale = new Vector3(0.3f, 0.19f, 1f);
@@ -424,6 +422,7 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
 
         SorceressFireBoltBillboard billboard =
             head.AddComponent<SorceressFireBoltBillboard>();
+        fireHeadBillboard = billboard;
         billboard.Initialize(direction);
     }
 
@@ -658,26 +657,105 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
 
     void ReleaseTravellingParticles()
     {
-        if (travellingParticlesRoot == null)
-            return;
+        initialized = false;
+        if (fireHead != null)
+            fireHead.SetActive(false);
 
-        travellingParticlesRoot.SetParent(null, true);
-        ParticleSystem[] systems =
-            travellingParticlesRoot.GetComponentsInChildren<ParticleSystem>();
-        foreach (ParticleSystem system in systems)
+        travellingParticleSystems ??= Array.Empty<ParticleSystem>();
+        foreach (ParticleSystem system in travellingParticleSystems)
         {
+            if (system == null)
+                continue;
             system.Stop(
                 true,
                 ParticleSystemStopBehavior.StopEmitting);
         }
 
-        TrailRenderer[] trails =
-            travellingParticlesRoot.GetComponentsInChildren<TrailRenderer>();
-        foreach (TrailRenderer trail in trails)
-            trail.emitting = false;
+        travellingTrails ??= Array.Empty<TrailRenderer>();
+        foreach (TrailRenderer trail in travellingTrails)
+        {
+            if (trail != null)
+                trail.emitting = false;
+        }
 
-        Destroy(travellingParticlesRoot.gameObject, 0.75f);
-        travellingParticlesRoot = null;
+        if (releaseCallback == null)
+        {
+            Destroy(gameObject, 0.75f);
+            return;
+        }
+
+        returningToPool = true;
+        returnToPoolAt = Time.time + 0.75f;
+    }
+
+    public void StopImmediately()
+    {
+        initialized = false;
+        HasImpacted = true;
+        returningToPool = false;
+        StopTravellingVisualsImmediately();
+        if (releaseCallback != null)
+            releaseCallback(this);
+        else
+            Destroy(gameObject);
+    }
+
+    void ResetTravellingVisuals()
+    {
+        if (fireHead != null)
+            fireHead.SetActive(true);
+        fireHeadBillboard?.Initialize(direction);
+
+        travellingParticleSystems ??= Array.Empty<ParticleSystem>();
+        foreach (ParticleSystem system in travellingParticleSystems)
+        {
+            if (system == null || !system.gameObject.activeInHierarchy)
+                continue;
+            system.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            system.Play(true);
+        }
+
+        travellingTrails ??= Array.Empty<TrailRenderer>();
+        foreach (TrailRenderer trail in travellingTrails)
+        {
+            if (trail == null)
+                continue;
+            trail.Clear();
+            trail.emitting = true;
+        }
+    }
+
+    void StopTravellingVisualsImmediately()
+    {
+        if (fireHead != null)
+            fireHead.SetActive(false);
+        travellingParticleSystems ??= Array.Empty<ParticleSystem>();
+        foreach (ParticleSystem system in travellingParticleSystems)
+        {
+            if (system != null)
+            {
+                system.Stop(
+                    true,
+                    ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+        }
+        travellingTrails ??= Array.Empty<TrailRenderer>();
+        foreach (TrailRenderer trail in travellingTrails)
+        {
+            if (trail == null)
+                continue;
+            trail.emitting = false;
+            trail.Clear();
+        }
+    }
+
+    void CompletePoolReturn()
+    {
+        returningToPool = false;
+        StopTravellingVisualsImmediately();
+        releaseCallback?.Invoke(this);
     }
 
     void CreateImpactVisual(Vector3 point, bool fullImpact)
@@ -756,13 +834,147 @@ sealed class SorceressFireBoltBillboard : MonoBehaviour
 /// </summary>
 sealed class SorceressAttachedBurningVfx : MonoBehaviour
 {
+    const int MaximumPoolSize = 16;
+
+    static readonly Queue<SorceressAttachedBurningVfx> pool = new();
+    static Transform poolRoot;
+
     EnemyHealth target;
     GameObject instigator;
     Vector3 hitDirection;
     float damagePerTick;
     float tickInterval;
     float nextTickAt;
+    float expiresAt;
     int remainingTicks;
+    ParticleSystem[] particleSystems;
+    bool playing;
+    bool inPool;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetPoolState()
+    {
+        pool.Clear();
+        poolRoot = null;
+    }
+
+    public static void Prewarm(GameObject prefab, int count)
+    {
+        if (prefab == null)
+            return;
+        int targetCount = Mathf.Clamp(count, 0, MaximumPoolSize);
+        while (CountValidPoolEntries() < targetCount)
+        {
+            SorceressAttachedBurningVfx instance = CreateInstance(prefab);
+            if (instance == null)
+                break;
+            ReturnToPool(instance);
+        }
+    }
+
+    public static SorceressAttachedBurningVfx Spawn(
+        GameObject prefab,
+        EnemyHealth burnTarget,
+        GameObject damageInstigator,
+        Vector3 damageDirection,
+        Transform anchor,
+        Vector3 worldPosition,
+        float lifetime,
+        float tickDamage,
+        float damageInterval)
+    {
+        if (prefab == null || burnTarget == null)
+            return null;
+
+        SorceressAttachedBurningVfx instance = Acquire(prefab);
+        if (instance == null)
+            return null;
+        instance.inPool = false;
+        Transform effectTransform = instance.transform;
+        effectTransform.SetParent(null, false);
+        effectTransform.localScale = Vector3.one * 0.68f;
+        effectTransform.SetPositionAndRotation(worldPosition, Quaternion.identity);
+        if (anchor != null)
+            effectTransform.SetParent(anchor, true);
+        instance.gameObject.SetActive(true);
+        instance.Initialize(
+            burnTarget,
+            damageInstigator,
+            damageDirection,
+            lifetime,
+            tickDamage,
+            damageInterval);
+        return instance;
+    }
+
+    static SorceressAttachedBurningVfx Acquire(GameObject prefab)
+    {
+        while (pool.Count > 0)
+        {
+            SorceressAttachedBurningVfx candidate = pool.Dequeue();
+            if (candidate != null)
+                return candidate;
+        }
+        return CreateInstance(prefab);
+    }
+
+    static SorceressAttachedBurningVfx CreateInstance(GameObject prefab)
+    {
+        EnsurePoolRoot();
+        GameObject burning = Instantiate(prefab, poolRoot, false);
+        burning.name = "SorceressFireBoltAttachedBurn_Pooled";
+
+        foreach (Transform descendant in
+                 burning.GetComponentsInChildren<Transform>(true))
+        {
+            string lowerName = descendant.name.ToLowerInvariant();
+            if (lowerName.Contains("distortion") ||
+                lowerName == "light" ||
+                lowerName == "lights")
+            {
+                descendant.gameObject.SetActive(false);
+            }
+        }
+
+        foreach (Light light in burning.GetComponentsInChildren<Light>(true))
+            light.enabled = false;
+        foreach (AudioSource audioSource in
+                 burning.GetComponentsInChildren<AudioSource>(true))
+        {
+            audioSource.enabled = false;
+        }
+
+        SorceressAttachedBurningVfx lifetime =
+            burning.GetComponent<SorceressAttachedBurningVfx>() ??
+            burning.AddComponent<SorceressAttachedBurningVfx>();
+        lifetime.particleSystems =
+            burning.GetComponentsInChildren<ParticleSystem>(true);
+        foreach (ParticleSystem system in lifetime.particleSystems)
+        {
+            system.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            ParticleSystem.MainModule main = system.main;
+            main.loop = false;
+            main.playOnAwake = false;
+            main.duration = 3.65f;
+            main.startLifetime =
+                new ParticleSystem.MinMaxCurve(0.74f, 1.35f);
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            main.stopAction = ParticleSystemStopAction.None;
+
+            ParticleSystemRenderer renderer =
+                system.GetComponent<ParticleSystemRenderer>();
+            if (renderer != null)
+            {
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+        }
+        burning.SetActive(false);
+        return lifetime;
+    }
 
     public void Initialize(
         EnemyHealth burnTarget,
@@ -781,15 +993,28 @@ sealed class SorceressAttachedBurningVfx : MonoBehaviour
             1,
             Mathf.FloorToInt(Mathf.Max(0.1f, lifetime) / tickInterval));
         nextTickAt = Time.time + tickInterval;
+        expiresAt = Time.time + Mathf.Max(0.1f, lifetime) + 0.1f;
         transform.rotation = Quaternion.identity;
-        Destroy(gameObject, Mathf.Max(0.1f, lifetime) + 0.1f);
+        playing = true;
+        particleSystems ??= GetComponentsInChildren<ParticleSystem>(true);
+        foreach (ParticleSystem system in particleSystems)
+        {
+            if (system == null || !system.gameObject.activeInHierarchy)
+                continue;
+            system.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            system.Play(false);
+        }
     }
 
     void Update()
     {
-        if (target == null || target.IsDead)
+        if (!playing)
+            return;
+        if (target == null || target.IsDead || Time.time >= expiresAt)
         {
-            Destroy(gameObject);
+            ReturnToPool(this);
             return;
         }
 
@@ -812,7 +1037,7 @@ sealed class SorceressAttachedBurningVfx : MonoBehaviour
 
             if (target.IsDead || remainingTicks <= 0)
             {
-                Destroy(gameObject);
+                ReturnToPool(this);
                 return;
             }
         }
@@ -820,7 +1045,61 @@ sealed class SorceressAttachedBurningVfx : MonoBehaviour
 
     void LateUpdate()
     {
-        transform.rotation = Quaternion.identity;
+        if (playing)
+            transform.rotation = Quaternion.identity;
+    }
+
+    static void ReturnToPool(SorceressAttachedBurningVfx instance)
+    {
+        if (instance == null || instance.inPool)
+            return;
+
+        instance.inPool = true;
+        instance.playing = false;
+        instance.target = null;
+        if (instance.particleSystems != null)
+        {
+            foreach (ParticleSystem system in instance.particleSystems)
+            {
+                if (system != null)
+                {
+                    system.Stop(
+                        true,
+                        ParticleSystemStopBehavior.StopEmittingAndClear);
+                }
+            }
+        }
+
+        if (pool.Count >= MaximumPoolSize)
+        {
+            Destroy(instance.gameObject);
+            return;
+        }
+        EnsurePoolRoot();
+        instance.gameObject.SetActive(false);
+        instance.transform.SetParent(poolRoot, false);
+        pool.Enqueue(instance);
+    }
+
+    static int CountValidPoolEntries()
+    {
+        int count = 0;
+        foreach (SorceressAttachedBurningVfx instance in pool)
+        {
+            if (instance != null)
+                count++;
+        }
+        return count;
+    }
+
+    static void EnsurePoolRoot()
+    {
+        if (poolRoot != null)
+            return;
+        GameObject root = new("SorceressAttachedBurnPool");
+        root.hideFlags = HideFlags.DontSave;
+        root.SetActive(false);
+        poolRoot = root.transform;
     }
 }
 

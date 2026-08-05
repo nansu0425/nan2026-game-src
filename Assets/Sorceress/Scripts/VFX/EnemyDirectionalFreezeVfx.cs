@@ -13,6 +13,10 @@ using UnityEngine.Rendering;
 public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
 {
     const int GroundLayer = 6;
+    const int MaximumIciclesPerTarget = 24;
+    const int MaximumSurfaceSamplesPerRenderer = 256;
+    const int InitialSurfacePointCapacity = 4096;
+    public const int DefaultConcurrentPoolCapacity = 4;
     const string FreezeShellMaterialPath =
         "VFX/Freeze/M_Sorceress_DirectionalFreezeShell";
     const string IcicleMaterialPath =
@@ -48,19 +52,41 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
 
     readonly List<ShellBinding> shells = new();
     readonly List<SkinnedMeshRenderer> skinnedSources = new();
+    static Stack<IcicleBinding> availableIcicles = new();
+    static List<IcicleBinding> pooledIcicles = new();
+    static Stack<ParticleSystem> availableFrostParticles = new();
+    static List<ParticleSystem> pooledFrostParticles = new();
+    static Transform sharedPoolRoot;
+    static Material freezeShellMaterial;
+    static Material icicleMaterial;
+    static Material frostParticleMaterial;
+    static Material frozenShatterMaterial;
+    static Mesh icicleMesh;
+    static Mesh shatterDebrisMesh;
+
     readonly List<IcicleBinding> icicles = new();
     readonly List<DroppedIcicleBinding> droppedIcicles = new();
-    readonly List<SurfacePoint> surfacePoints = new();
+    readonly List<SurfacePoint> surfacePoints =
+        new(InitialSurfacePointCapacity);
+    readonly List<SurfacePoint> icicleAnchors =
+        new(MaximumIciclesPerTarget);
+    readonly List<SurfacePoint> selectedSurfacePoints =
+        new(MaximumIciclesPerTarget);
+    readonly List<Vector3> sampledVertices = new();
+    readonly List<Vector3> sampledNormals = new();
+    readonly HashSet<int> selectedSurfacePointIndices =
+        new(MaximumIciclesPerTarget);
+    readonly int[] bestSurfacePointIndexByAnchor =
+        new int[MaximumIciclesPerTarget];
+    readonly float[] bestSurfacePointCostByAnchor =
+        new float[MaximumIciclesPerTarget];
+    readonly bool[] filledIcicleAnchors =
+        new bool[MaximumIciclesPerTarget];
     readonly List<Renderer> hiddenDeathRenderers = new();
 
     EnemyHealth health;
-    Material freezeShellMaterial;
-    Material icicleMaterial;
-    Material frostParticleMaterial;
-    Material frozenShatterMaterial;
-    Mesh icicleMesh;
-    Mesh shatterDebrisMesh;
     ParticleSystem frostParticles;
+    Mesh freezeSurfaceSampleMesh;
     bool healthSubscribed;
     bool playing;
     bool deathShattered;
@@ -81,6 +107,12 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     public int PlayCount { get; private set; }
     public int ShellRendererCount => shells.Count;
     public int ActiveIcicleCount => icicles.Count;
+    public bool IsPoolPrepared { get; private set; }
+    public static int ConcurrentPoolCapacity => Mathf.Min(
+        pooledIcicles.Count / MaximumIciclesPerTarget,
+        Mathf.Min(
+            pooledFrostParticles.Count,
+            EnemyFrozenShatterVfx.PoolSize));
 
     void Awake()
     {
@@ -98,7 +130,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     {
         UnsubscribeHealth();
         StopVisual();
-        DestroyDroppedIcicles();
+        ReturnDroppedIciclesToPool();
         RestoreHiddenDeathRenderers();
     }
 
@@ -106,12 +138,107 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     {
         UnsubscribeHealth();
         DestroyShells();
-        DestroyIcicles();
-        DestroyDroppedIcicles();
-        DestroyFrostParticles();
-        DestroyUnityObject(icicleMesh);
+        ReturnActiveIciclesToPool();
+        ReturnDroppedIciclesToPool();
+        ReturnFrostParticlesToPool();
+        DestroyUnityObject(freezeSurfaceSampleMesh);
+        freezeSurfaceSampleMesh = null;
+    }
+
+    /// <summary>
+    /// Creates enough reusable icicles, frost systems, and frozen-death
+    /// shatter systems for the requested number of simultaneous targets.
+    /// When that capacity is exceeded the pools grow on demand.
+    /// </summary>
+    public static void PrewarmPool(
+        int concurrentTargets = DefaultConcurrentPoolCapacity)
+    {
+        int safeTargetCount = Mathf.Max(0, concurrentTargets);
+        ResolveSharedResources();
+        EnsureSharedPoolRoot();
+
+        int requiredIcicles = safeTargetCount * MaximumIciclesPerTarget;
+        while (pooledIcicles.Count < requiredIcicles)
+            CreatePooledIcicle();
+        while (pooledFrostParticles.Count < safeTargetCount)
+            CreatePooledFrostParticles();
+
+        EnemyFrozenShatterVfx.Prewarm(
+            safeTargetCount,
+            shatterDebrisMesh,
+            frozenShatterMaterial != null
+                ? frozenShatterMaterial
+                : icicleMaterial);
+    }
+
+    /// <summary>
+    /// Prepares the target-bound shell renderers for up to the requested
+    /// number of enemies already present in the stage. Generic pooled pieces
+    /// are prepared even if fewer enemies currently exist.
+    /// </summary>
+    public static int PrewarmActiveEnemies(
+        int concurrentTargets = DefaultConcurrentPoolCapacity)
+    {
+        int safeTargetCount = Mathf.Max(0, concurrentTargets);
+        PrewarmPool(safeTargetCount);
+        if (safeTargetCount == 0)
+            return 0;
+
+        EnemyController[] enemies =
+            FindObjectsByType<EnemyController>(
+                FindObjectsInactive.Exclude,
+                FindObjectsSortMode.None);
+        int preparedCount = 0;
+        foreach (EnemyController enemy in enemies)
+        {
+            if (enemy == null ||
+                !enemy.gameObject.activeInHierarchy ||
+                enemy.Health == null ||
+                enemy.Health.IsDead)
+            {
+                continue;
+            }
+
+            EnemyDirectionalFreezeVfx effect =
+                enemy.GetComponent<EnemyDirectionalFreezeVfx>();
+            if (effect == null)
+            {
+                effect = enemy.gameObject.AddComponent<
+                    EnemyDirectionalFreezeVfx>();
+            }
+            effect.PrepareForPool();
+            preparedCount++;
+            if (preparedCount >= safeTargetCount)
+                break;
+        }
+        return preparedCount;
+    }
+
+    public void PrepareForPool()
+    {
+        ResolveResources();
+        BuildShellsIfNeeded();
+        freezeSurfaceSampleMesh ??= new Mesh
+        {
+            name = "FreezeSurfaceSample_Pooled",
+            hideFlags = HideFlags.DontSave
+        };
+        IsPoolPrepared = freezeShellMaterial != null && shells.Count > 0;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetPoolStatics()
+    {
+        availableIcicles = new Stack<IcicleBinding>();
+        pooledIcicles = new List<IcicleBinding>();
+        availableFrostParticles = new Stack<ParticleSystem>();
+        pooledFrostParticles = new List<ParticleSystem>();
+        sharedPoolRoot = null;
+        freezeShellMaterial = null;
+        icicleMaterial = null;
+        frostParticleMaterial = null;
+        frozenShatterMaterial = null;
         icicleMesh = null;
-        DestroyUnityObject(shatterDebrisMesh);
         shatterDebrisMesh = null;
     }
 
@@ -162,8 +289,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     {
         RestoreHiddenDeathRenderers();
         deathShattered = false;
-        ResolveResources();
-        BuildShellsIfNeeded();
+        PrepareForPool();
         if (freezeShellMaterial == null || shells.Count == 0)
         {
             Debug.LogWarning(
@@ -199,8 +325,8 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         playing = true;
         PlayCount++;
 
-        DestroyIcicles();
-        DestroyFrostParticles();
+        ReturnActiveIciclesToPool();
+        ReturnFrostParticlesToPool();
         BuildIcicles();
         BuildFrostParticles();
         SetShellsEnabled(true);
@@ -211,6 +337,11 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
 
     void ResolveResources()
     {
+        ResolveSharedResources();
+    }
+
+    static void ResolveSharedResources()
+    {
         freezeShellMaterial ??=
             Resources.Load<Material>(FreezeShellMaterialPath);
         icicleMaterial ??= Resources.Load<Material>(IcicleMaterialPath);
@@ -220,6 +351,16 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             Resources.Load<Material>(FrozenShatterMaterialPath);
         icicleMesh ??= CreateStraightIcicleMesh();
         shatterDebrisMesh ??= CreateIceDebrisMesh();
+
+        if (icicleMaterial != null)
+            icicleMaterial.enableInstancing = true;
+        if (frozenShatterMaterial != null)
+            frozenShatterMaterial.enableInstancing = true;
+        SorceressVfxShaderWarmup.WarmMaterials(
+            freezeShellMaterial,
+            icicleMaterial,
+            frostParticleMaterial,
+            frozenShatterMaterial);
     }
 
     void BuildShellsIfNeeded()
@@ -261,6 +402,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
 
             skinnedSources.Add(source);
             shells.Add(new ShellBinding(source, shell, shellObject));
+            EnsureSamplingBufferCapacity(source.sharedMesh.vertexCount);
         }
 
         if (shells.Count == 0)
@@ -300,7 +442,18 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
                 sourceFilter.sharedMesh.subMeshCount);
             shell.enabled = false;
             shells.Add(new ShellBinding(source, shell, shellObject));
+            EnsureSamplingBufferCapacity(
+                sourceFilter.sharedMesh.vertexCount);
         }
+    }
+
+    void EnsureSamplingBufferCapacity(int vertexCount)
+    {
+        int safeVertexCount = Mathf.Max(0, vertexCount);
+        if (sampledVertices.Capacity < safeVertexCount)
+            sampledVertices.Capacity = safeVertexCount;
+        if (sampledNormals.Capacity < safeVertexCount)
+            sampledNormals.Capacity = safeVertexCount;
     }
 
     static bool IsEligibleSource(Renderer source)
@@ -358,28 +511,27 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             return;
 
         Bounds bodyBounds = CalculateIcicleBounds();
-        List<SurfacePoint> anchors = new(icicleCount);
+        icicleAnchors.Clear();
         AddDirectionalFarSideAnchors(
             bodyBounds,
             icicleCount,
-            anchors);
-        List<SurfacePoint> selectedPoints = new(icicleCount);
+            icicleAnchors);
+        selectedSurfacePoints.Clear();
         SnapAnchorsToBodySurface(
             bodyBounds,
-            anchors,
-            selectedPoints);
+            icicleAnchors,
+            selectedSurfacePoints);
         System.Random random = new(
             gameObject.GetInstanceID() ^ (PlayCount * 486187739));
 
-        selectedPoints.Sort((left, right) =>
-            left.Projection.CompareTo(right.Projection));
-        for (int index = 0; index < selectedPoints.Count; index++)
+        selectedSurfacePoints.Sort(CompareSurfacePointProjection);
+        for (int index = 0; index < selectedSurfacePoints.Count; index++)
         {
-            SurfacePoint point = selectedPoints[index];
+            SurfacePoint point = selectedSurfacePoints[index];
             float sequence =
-                selectedPoints.Count <= 1
+                selectedSurfacePoints.Count <= 1
                     ? 0f
-                    : (float)index / (selectedPoints.Count - 1);
+                    : (float)index / (selectedSurfacePoints.Count - 1);
             CreateIcicle(
                 point,
                 0.48f + sequence * 0.34f,
@@ -388,6 +540,13 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         }
 
         surfacePoints.Clear();
+    }
+
+    static int CompareSurfacePointProjection(
+        SurfacePoint left,
+        SurfacePoint right)
+    {
+        return left.Projection.CompareTo(right.Projection);
     }
 
     void SampleBodySurfacePoints()
@@ -407,10 +566,15 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             {
                 if (skinnedSource.sharedMesh == null)
                     continue;
-                Mesh bakedMesh = new() { name = "FreezeSurfaceSample" };
-                skinnedSource.BakeMesh(bakedMesh);
-                AddMeshSurfacePoints(bakedMesh, skinnedSource.transform);
-                DestroyUnityObject(bakedMesh);
+                freezeSurfaceSampleMesh ??= new Mesh
+                {
+                    name = "FreezeSurfaceSample_Pooled",
+                    hideFlags = HideFlags.DontSave
+                };
+                skinnedSource.BakeMesh(freezeSurfaceSampleMesh);
+                AddMeshSurfacePoints(
+                    freezeSurfaceSampleMesh,
+                    skinnedSource.transform);
                 continue;
             }
 
@@ -426,17 +590,23 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
 
     void AddMeshSurfacePoints(Mesh mesh, Transform meshTransform)
     {
-        Vector3[] vertices = mesh.vertices;
-        Vector3[] normals = mesh.normals;
-        int stride = Mathf.Max(1, vertices.Length / 256);
-        for (int index = 0; index < vertices.Length; index += stride)
+        sampledVertices.Clear();
+        sampledNormals.Clear();
+        mesh.GetVertices(sampledVertices);
+        mesh.GetNormals(sampledNormals);
+        int vertexCount = sampledVertices.Count;
+        int stride = Mathf.Max(
+            1,
+            vertexCount / MaximumSurfaceSamplesPerRenderer);
+        Bounds meshBounds = mesh.bounds;
+        for (int index = 0; index < vertexCount; index += stride)
         {
             Vector3 localNormal =
-                normals.Length == vertices.Length
-                    ? normals[index]
-                    : (vertices[index] - mesh.bounds.center).normalized;
+                sampledNormals.Count == vertexCount
+                    ? sampledNormals[index]
+                    : (sampledVertices[index] - meshBounds.center).normalized;
             AddSurfacePoint(
-                meshTransform.TransformPoint(vertices[index]),
+                meshTransform.TransformPoint(sampledVertices[index]),
                 meshTransform.TransformDirection(localNormal).normalized);
         }
     }
@@ -516,7 +686,23 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         List<SurfacePoint> anchors,
         List<SurfacePoint> selectedPoints)
     {
-        HashSet<int> usedIndices = new();
+        int anchorCount = Mathf.Min(
+            anchors.Count,
+            MaximumIciclesPerTarget);
+        if (anchorCount <= 0)
+            return;
+
+        selectedSurfacePointIndices.Clear();
+        for (int anchorIndex = 0;
+             anchorIndex < anchorCount;
+             anchorIndex++)
+        {
+            bestSurfacePointIndexByAnchor[anchorIndex] = -1;
+            bestSurfacePointCostByAnchor[anchorIndex] =
+                float.PositiveInfinity;
+            filledIcicleAnchors[anchorIndex] = false;
+        }
+
         float centerProjection = Vector3.Dot(
             bodyBounds.center - freezeOrigin,
             freezeDirection);
@@ -526,58 +712,141 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         float minimumSpacingSqr =
             Mathf.Pow(bodyWidth * 0.075f, 2f);
 
-        foreach (SurfacePoint anchor in anchors)
+        // Assign every current-pose surface sample to its nearest authored
+        // anchor in one pass. The previous implementation scanned every
+        // sample up to three times per anchor and ran a nested spacing scan
+        // inside that loop, which made a repeated Q cost scale sharply with
+        // the number of renderers on the enemy.
+        for (int surfaceIndex = 0;
+             surfaceIndex < surfacePoints.Count;
+             surfaceIndex++)
         {
-            int bestIndex = -1;
-            float bestCost = float.PositiveInfinity;
+            SurfacePoint candidate = surfacePoints[surfaceIndex];
+            if (candidate.Projection < centerProjection)
+                continue;
 
-            // Pass 0 keeps spacing, pass 1 relaxes spacing, and the last pass
-            // relaxes the far-half preference. A real mesh vertex is always
-            // selected, so an icicle can never remain floating on the bounds.
-            for (int pass = 0; pass < 3 && bestIndex < 0; pass++)
+            int nearestAnchorIndex = -1;
+            float nearestAnchorDistance = float.PositiveInfinity;
+            for (int anchorIndex = 0;
+                 anchorIndex < anchorCount;
+                 anchorIndex++)
             {
-                bool enforceSpacing = pass == 0;
-                bool requireFarHalf = pass < 2;
-                for (int index = 0; index < surfacePoints.Count; index++)
+                float distance =
+                    (candidate.WorldPosition -
+                     anchors[anchorIndex].WorldPosition).sqrMagnitude;
+                if (distance < nearestAnchorDistance)
                 {
-                    if (usedIndices.Contains(index))
-                        continue;
-
-                    SurfacePoint candidate = surfacePoints[index];
-                    if (requireFarHalf &&
-                        candidate.Projection < centerProjection)
-                    {
-                        continue;
-                    }
-
-                    if (enforceSpacing &&
-                        IsTooClose(
-                            candidate.WorldPosition,
-                            selectedPoints,
-                            minimumSpacingSqr))
-                    {
-                        continue;
-                    }
-
-                    float cost = (candidate.WorldPosition -
-                        anchor.WorldPosition).sqrMagnitude;
-                    float normalAlignment = Mathf.Clamp01(
-                        (Vector3.Dot(
-                            candidate.WorldNormal,
-                            freezeDirection) + 1f) * 0.5f);
-                    cost += (1f - normalAlignment) * 0.02f;
-                    if (cost >= bestCost)
-                        continue;
-                    bestCost = cost;
-                    bestIndex = index;
+                    nearestAnchorDistance = distance;
+                    nearestAnchorIndex = anchorIndex;
                 }
             }
 
-            if (bestIndex < 0)
+            if (nearestAnchorIndex < 0)
                 continue;
-            usedIndices.Add(bestIndex);
-            selectedPoints.Add(surfacePoints[bestIndex]);
+
+            float normalAlignment = Mathf.Clamp01(
+                (Vector3.Dot(
+                    candidate.WorldNormal,
+                    freezeDirection) + 1f) * 0.5f);
+            float cost = nearestAnchorDistance +
+                (1f - normalAlignment) * 0.02f;
+            if (cost >=
+                bestSurfacePointCostByAnchor[nearestAnchorIndex])
+            {
+                continue;
+            }
+
+            bestSurfacePointCostByAnchor[nearestAnchorIndex] = cost;
+            bestSurfacePointIndexByAnchor[nearestAnchorIndex] =
+                surfaceIndex;
         }
+
+        for (int anchorIndex = 0;
+             anchorIndex < anchorCount;
+             anchorIndex++)
+        {
+            int surfaceIndex =
+                bestSurfacePointIndexByAnchor[anchorIndex];
+            if (surfaceIndex < 0)
+                continue;
+
+            SurfacePoint candidate = surfacePoints[surfaceIndex];
+            if (IsTooClose(
+                    candidate.WorldPosition,
+                    selectedPoints,
+                    minimumSpacingSqr))
+            {
+                continue;
+            }
+
+            selectedSurfacePointIndices.Add(surfaceIndex);
+            selectedPoints.Add(candidate);
+            filledIcicleAnchors[anchorIndex] = true;
+        }
+
+        // Thin meshes or seams can leave a Voronoi region empty. Fill only
+        // those rare gaps with a bounded fallback scan, first preferring the
+        // far half and then relaxing that preference. No candidate is reused.
+        for (int anchorIndex = 0;
+             anchorIndex < anchorCount;
+             anchorIndex++)
+        {
+            if (filledIcicleAnchors[anchorIndex])
+                continue;
+
+            int surfaceIndex = FindNearestUnusedSurfacePoint(
+                anchors[anchorIndex],
+                centerProjection,
+                true);
+            if (surfaceIndex < 0)
+            {
+                surfaceIndex = FindNearestUnusedSurfacePoint(
+                    anchors[anchorIndex],
+                    centerProjection,
+                    false);
+            }
+            if (surfaceIndex < 0)
+                continue;
+
+            selectedSurfacePointIndices.Add(surfaceIndex);
+            selectedPoints.Add(surfacePoints[surfaceIndex]);
+            filledIcicleAnchors[anchorIndex] = true;
+        }
+    }
+
+    int FindNearestUnusedSurfacePoint(
+        SurfacePoint anchor,
+        float centerProjection,
+        bool requireFarHalf)
+    {
+        int bestIndex = -1;
+        float bestCost = float.PositiveInfinity;
+        for (int index = 0; index < surfacePoints.Count; index++)
+        {
+            if (selectedSurfacePointIndices.Contains(index))
+                continue;
+
+            SurfacePoint candidate = surfacePoints[index];
+            if (requireFarHalf &&
+                candidate.Projection < centerProjection)
+            {
+                continue;
+            }
+
+            float cost = (candidate.WorldPosition -
+                anchor.WorldPosition).sqrMagnitude;
+            float normalAlignment = Mathf.Clamp01(
+                (Vector3.Dot(
+                    candidate.WorldNormal,
+                    freezeDirection) + 1f) * 0.5f);
+            cost += (1f - normalAlignment) * 0.02f;
+            if (cost >= bestCost)
+                continue;
+
+            bestCost = cost;
+            bestIndex = index;
+        }
+        return bestIndex;
     }
 
     static bool IsTooClose(
@@ -602,10 +871,11 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         System.Random random,
         int index)
     {
-        GameObject icicleObject = new("FreezeIcicle_" + index.ToString("00"));
-        icicleObject.hideFlags = HideFlags.DontSave;
+        IcicleBinding icicle = TakeIcicleFromPool();
+        GameObject icicleObject = icicle.GameObject;
+        icicleObject.name = "FreezeIcicle_" + index.ToString("00");
         icicleObject.layer = gameObject.layer;
-        Transform icicleTransform = icicleObject.transform;
+        Transform icicleTransform = icicle.Transform;
         icicleTransform.SetParent(transform, false);
 
         // Every shard follows the single cast-to-enemy vector. Surface
@@ -623,15 +893,10 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
                 growthDirection);
         icicleTransform.rotation = surfaceRoll * alignToSurface;
 
-        MeshFilter filter = icicleObject.AddComponent<MeshFilter>();
+        MeshRenderer renderer = icicle.Renderer;
+        MeshFilter filter = icicle.Filter;
         filter.sharedMesh = icicleMesh;
-        MeshRenderer renderer = icicleObject.AddComponent<MeshRenderer>();
         renderer.sharedMaterial = icicleMaterial;
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.lightProbeUsage = LightProbeUsage.Off;
-        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-        renderer.sortingOrder = 14;
 
         float meshHeight = Mathf.Max(
             0.001f,
@@ -650,12 +915,80 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             uniformScale * Range(random, 0.9f, 1.16f),
             uniformScale * Range(random, 0.58f, 0.78f));
         icicleTransform.localScale = Vector3.zero;
-        icicles.Add(new IcicleBinding(
+        icicle.ResetForUse(targetScale, startProgress);
+        icicleObject.SetActive(true);
+        icicles.Add(icicle);
+    }
+
+    static IcicleBinding TakeIcicleFromPool()
+    {
+        ResolveSharedResources();
+        EnsureSharedPoolRoot();
+        while (availableIcicles.Count > 0)
+        {
+            IcicleBinding candidate = availableIcicles.Pop();
+            if (candidate != null && candidate.GameObject != null)
+                return candidate;
+        }
+        CreatePooledIcicle();
+        return availableIcicles.Pop();
+    }
+
+    static IcicleBinding CreatePooledIcicle()
+    {
+        ResolveSharedResources();
+        EnsureSharedPoolRoot();
+
+        GameObject icicleObject = new("FreezeIcicle_Pooled");
+        icicleObject.hideFlags = HideFlags.DontSave;
+        Transform icicleTransform = icicleObject.transform;
+        icicleTransform.SetParent(sharedPoolRoot, false);
+        MeshFilter filter = icicleObject.AddComponent<MeshFilter>();
+        filter.sharedMesh = icicleMesh;
+        MeshRenderer renderer = icicleObject.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = icicleMaterial;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        renderer.sortingOrder = 14;
+
+        IcicleBinding binding = new(
             icicleObject,
             icicleTransform,
-            renderer,
-            targetScale,
-            startProgress));
+            filter,
+            renderer);
+        pooledIcicles.Add(binding);
+        icicleObject.SetActive(false);
+        availableIcicles.Push(binding);
+        return binding;
+    }
+
+    static void ReturnIcicleToPool(IcicleBinding icicle)
+    {
+        if (icicle == null || icicle.GameObject == null)
+            return;
+
+        EnsureSharedPoolRoot();
+        icicle.Renderer.SetPropertyBlock(null);
+        icicle.GameObject.SetActive(false);
+        icicle.Transform.SetParent(sharedPoolRoot, false);
+        icicle.Transform.localPosition = Vector3.zero;
+        icicle.Transform.localRotation = Quaternion.identity;
+        icicle.Transform.localScale = Vector3.zero;
+        icicle.GameObject.name = "FreezeIcicle_Pooled";
+        availableIcicles.Push(icicle);
+    }
+
+    static void EnsureSharedPoolRoot()
+    {
+        if (sharedPoolRoot != null)
+            return;
+
+        GameObject rootObject = new("EnemyDirectionalFreezeVfxPool");
+        rootObject.hideFlags = HideFlags.DontSave;
+        DontDestroyOnLoad(rootObject);
+        sharedPoolRoot = rootObject.transform;
     }
 
     static bool IsWeaponRenderer(Renderer renderer)
@@ -750,8 +1083,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             icicle.Transform.SetParent(null, true);
             icicle.GameObject.name += "_Dropped";
             droppedIcicles.Add(new DroppedIcicleBinding(
-                icicle.GameObject,
-                icicle.Transform,
+                icicle,
                 velocity,
                 new Vector3(
                     Range(random, -220f, 220f),
@@ -771,37 +1103,12 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         if (frostParticleMaterial == null)
             return;
 
-        GameObject particleObject = new("DirectionalFreezeFrost");
+        frostParticles = TakeFrostParticlesFromPool();
+        GameObject particleObject = frostParticles.gameObject;
+        particleObject.layer = gameObject.layer;
         particleObject.transform.SetParent(transform, false);
-        frostParticles = particleObject.AddComponent<ParticleSystem>();
-        frostParticles.Stop(
-            true,
-            ParticleSystemStopBehavior.StopEmittingAndClear);
-
-        ParticleSystem.MainModule main = frostParticles.main;
-        main.duration = 0.7f;
-        main.loop = false;
-        main.playOnAwake = false;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 0.95f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.18f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.3f);
-        main.startRotation = new ParticleSystem.MinMaxCurve(
-            -Mathf.PI,
-            Mathf.PI);
-        main.startColor = new ParticleSystem.MinMaxGradient(
-            new Color(0.65f, 0.9f, 1f, 0.28f),
-            new Color(0.92f, 0.98f, 1f, 0.56f));
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.maxParticles = 28;
-
-        ParticleSystem.EmissionModule emission = frostParticles.emission;
-        emission.enabled = true;
-        emission.rateOverTime = 0f;
-        emission.SetBursts(new[]
-        {
-            new ParticleSystem.Burst(0.05f, (short)18)
-        });
-
+        particleObject.SetActive(true);
+        frostParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         ParticleSystem.ShapeModule shape = frostParticles.shape;
         shape.enabled = true;
         SkinnedMeshRenderer source = FindLargestSkinnedSource();
@@ -818,9 +1125,63 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             shape.scale = bounds.size;
             particleObject.transform.position = bounds.center;
         }
+        ParticleSystemRenderer renderer =
+            particleObject.GetComponent<ParticleSystemRenderer>();
+        renderer.sharedMaterial = frostParticleMaterial;
+        frostParticles.Play(true);
+    }
 
-        ParticleSystem.SizeOverLifetimeModule size =
-            frostParticles.sizeOverLifetime;
+    static ParticleSystem TakeFrostParticlesFromPool()
+    {
+        ResolveSharedResources();
+        EnsureSharedPoolRoot();
+        while (availableFrostParticles.Count > 0)
+        {
+            ParticleSystem candidate = availableFrostParticles.Pop();
+            if (candidate != null)
+                return candidate;
+        }
+        CreatePooledFrostParticles();
+        return availableFrostParticles.Pop();
+    }
+
+    static ParticleSystem CreatePooledFrostParticles()
+    {
+        ResolveSharedResources();
+        EnsureSharedPoolRoot();
+
+        GameObject particleObject = new("DirectionalFreezeFrost_Pooled");
+        particleObject.hideFlags = HideFlags.DontSave;
+        particleObject.transform.SetParent(sharedPoolRoot, false);
+        ParticleSystem particles = particleObject.AddComponent<ParticleSystem>();
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = 0.7f;
+        main.loop = false;
+        main.playOnAwake = false;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 0.95f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.18f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.12f, 0.3f);
+        main.startRotation = new ParticleSystem.MinMaxCurve(
+            -Mathf.PI,
+            Mathf.PI);
+        main.startColor = new ParticleSystem.MinMaxGradient(
+            new Color(0.65f, 0.9f, 1f, 0.28f),
+            new Color(0.92f, 0.98f, 1f, 0.56f));
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 28;
+        main.stopAction = ParticleSystemStopAction.None;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.enabled = true;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[]
+        {
+            new ParticleSystem.Burst(0.05f, (short)18)
+        });
+
+        ParticleSystem.SizeOverLifetimeModule size = particles.sizeOverLifetime;
         size.enabled = true;
         size.size = new ParticleSystem.MinMaxCurve(
             1f,
@@ -829,26 +1190,13 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
                 new Keyframe(0.22f, 1f),
                 new Keyframe(1f, 0.35f)));
 
-        ParticleSystem.ColorOverLifetimeModule color =
-            frostParticles.colorOverLifetime;
+        ParticleSystem.ColorOverLifetimeModule color = particles.colorOverLifetime;
         color.enabled = true;
-        Gradient fade = new();
-        fade.SetKeys(
-            new[]
-            {
-                new GradientColorKey(Color.white, 0f),
-                new GradientColorKey(new Color(0.52f, 0.84f, 1f), 1f)
-            },
-            new[]
-            {
-                new GradientAlphaKey(0f, 0f),
-                new GradientAlphaKey(0.72f, 0.16f),
-                new GradientAlphaKey(0f, 1f)
-            });
-        color.color = new ParticleSystem.MinMaxGradient(fade);
+        color.color = new ParticleSystem.MinMaxGradient(
+            CreateFrostAlphaGradient());
 
         ParticleSystem.TextureSheetAnimationModule sheet =
-            frostParticles.textureSheetAnimation;
+            particles.textureSheetAnimation;
         sheet.enabled = true;
         sheet.mode = ParticleSystemAnimationMode.Grid;
         sheet.numTilesX = 4;
@@ -864,8 +1212,32 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         renderer.renderMode = ParticleSystemRenderMode.Billboard;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
         renderer.receiveShadows = false;
+        renderer.lightProbeUsage = LightProbeUsage.Off;
+        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
         renderer.sortingOrder = 15;
-        frostParticles.Play(true);
+
+        pooledFrostParticles.Add(particles);
+        particleObject.SetActive(false);
+        availableFrostParticles.Push(particles);
+        return particles;
+    }
+
+    static Gradient CreateFrostAlphaGradient()
+    {
+        Gradient fade = new();
+        fade.SetKeys(
+            new[]
+            {
+                new GradientColorKey(Color.white, 0f),
+                new GradientColorKey(new Color(0.52f, 0.84f, 1f), 1f)
+            },
+            new[]
+            {
+                new GradientAlphaKey(0f, 0f),
+                new GradientAlphaKey(0.72f, 0.16f),
+                new GradientAlphaKey(0f, 1f)
+            });
+        return fade;
     }
 
     float CalculateFreezeDistance(Vector3 origin, Vector3 direction)
@@ -951,8 +1323,8 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         FreezeProgress = 0f;
         ThawProgress = 0f;
         SetShellsEnabled(false);
-        DestroyIcicles();
-        DestroyFrostParticles();
+        ReturnActiveIciclesToPool();
+        ReturnFrostParticlesToPool();
     }
 
     void SetShellsEnabled(bool enabled)
@@ -972,16 +1344,10 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         skinnedSources.Clear();
     }
 
-    void DestroyIcicles()
+    void ReturnActiveIciclesToPool()
     {
         foreach (IcicleBinding icicle in icicles)
-        {
-            if (icicle.GameObject != null)
-            {
-                icicle.GameObject.SetActive(false);
-                DestroyUnityObject(icicle.GameObject);
-            }
-        }
+            ReturnIcicleToPool(icicle);
         icicles.Clear();
     }
 
@@ -1003,7 +1369,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             dropped.RemainingLifetime -= deltaTime;
             if (dropped.RemainingLifetime <= 0f)
             {
-                DestroyUnityObject(dropped.GameObject);
+                ReturnIcicleToPool(dropped.Icicle);
                 droppedIcicles.RemoveAt(index);
                 continue;
             }
@@ -1051,25 +1417,28 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         }
     }
 
-    void DestroyDroppedIcicles()
+    void ReturnDroppedIciclesToPool()
     {
         foreach (DroppedIcicleBinding dropped in droppedIcicles)
-        {
-            if (dropped.GameObject != null)
-                DestroyUnityObject(dropped.GameObject);
-        }
+            ReturnIcicleToPool(dropped.Icicle);
         droppedIcicles.Clear();
     }
 
-    void DestroyFrostParticles()
+    void ReturnFrostParticlesToPool()
     {
         if (frostParticles == null)
             return;
-        GameObject particleObject = frostParticles.gameObject;
         frostParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        ParticleSystem.ShapeModule shape = frostParticles.shape;
+        shape.skinnedMeshRenderer = null;
+        Transform particleTransform = frostParticles.transform;
+        EnsureSharedPoolRoot();
+        frostParticles.gameObject.SetActive(false);
+        particleTransform.SetParent(sharedPoolRoot, false);
+        particleTransform.localPosition = Vector3.zero;
+        particleTransform.localRotation = Quaternion.identity;
+        availableFrostParticles.Push(frostParticles);
         frostParticles = null;
-        particleObject.SetActive(false);
-        DestroyUnityObject(particleObject);
     }
 
     void SubscribeHealth()
@@ -1160,72 +1529,13 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         if (shatterDebrisMesh == null || shatterMaterial == null)
             return;
 
-        GameObject shatterObject = new("FrozenEnemyShatter");
-        shatterObject.hideFlags = HideFlags.DontSave;
-        shatterObject.layer = gameObject.layer;
-        ParticleSystem particles =
-            shatterObject.AddComponent<ParticleSystem>();
-        particles.Stop(
-            true,
-            ParticleSystemStopBehavior.StopEmittingAndClear);
-
-        ParticleSystem.MainModule main = particles.main;
-        main.duration = 0.12f;
-        main.loop = false;
-        main.playOnAwake = false;
-        main.startSpeed = 0f;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.9f, 1.45f);
-        main.startSize3D = true;
-        main.startSize = 1f;
-        main.startColor = Color.white;
-        main.gravityModifier = new ParticleSystem.MinMaxCurve(0.85f, 1.3f);
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-        main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
-        main.maxParticles = 56;
-        main.stopAction = ParticleSystemStopAction.Destroy;
-
-        ParticleSystem.EmissionModule emission = particles.emission;
-        emission.enabled = false;
-        ParticleSystem.ShapeModule shape = particles.shape;
-        shape.enabled = false;
-
-        ParticleSystem.ColorOverLifetimeModule color =
-            particles.colorOverLifetime;
-        color.enabled = true;
-        color.color = new ParticleSystem.MinMaxGradient(
-            CreateShatterAlphaGradient());
-
-        ParticleSystem.SizeOverLifetimeModule size =
-            particles.sizeOverLifetime;
-        size.enabled = true;
-        size.size = new ParticleSystem.MinMaxCurve(
-            1f,
-            new AnimationCurve(
-                new Keyframe(0f, 0.72f),
-                new Keyframe(0.12f, 1f),
-                new Keyframe(0.72f, 0.88f),
-                new Keyframe(1f, 0f)));
-
-        ParticleSystem.RotationOverLifetimeModule rotation =
-            particles.rotationOverLifetime;
-        rotation.enabled = true;
-        rotation.separateAxes = true;
-        rotation.x = new ParticleSystem.MinMaxCurve(-3f, 3f);
-        rotation.y = new ParticleSystem.MinMaxCurve(-4f, 4f);
-        rotation.z = new ParticleSystem.MinMaxCurve(-3f, 3f);
-
-        ParticleSystemRenderer particleRenderer =
-            shatterObject.GetComponent<ParticleSystemRenderer>();
-        particleRenderer.renderMode = ParticleSystemRenderMode.Mesh;
-        particleRenderer.alignment = ParticleSystemRenderSpace.World;
-        particleRenderer.mesh = shatterDebrisMesh;
-        particleRenderer.sharedMaterial = shatterMaterial;
-        particleRenderer.enableGPUInstancing = true;
-        particleRenderer.sortingOrder = 12;
-        particleRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        particleRenderer.receiveShadows = false;
-        particleRenderer.lightProbeUsage = LightProbeUsage.Off;
-        particleRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        ParticleSystem particles = EnemyFrozenShatterVfx.Play(
+            gameObject.layer,
+            shatterDebrisMesh,
+            shatterMaterial,
+            1.9f);
+        if (particles == null)
+            return;
         Vector3 hitDirection = info.HitDirection;
         if (hitDirection.sqrMagnitude <= 0.0001f)
             hitDirection = freezeDirection;
@@ -1283,10 +1593,6 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             };
             particles.Emit(emit, 1);
         }
-
-        // StopAction.Destroy normally removes this object after the last
-        // shard dies. This is a fallback for an interrupted simulation.
-        Destroy(shatterObject, 1.9f);
     }
 
     void HideFrozenBody()
@@ -1311,26 +1617,6 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         }
         hiddenDeathRenderers.Clear();
         deathShattered = false;
-    }
-
-    static Gradient CreateShatterAlphaGradient()
-    {
-        Gradient gradient = new();
-        gradient.SetKeys(
-            new[]
-            {
-                new GradientColorKey(Color.white, 0f),
-                new GradientColorKey(
-                    new Color(0.56f, 0.9f, 1f),
-                    1f)
-            },
-            new[]
-            {
-                new GradientAlphaKey(1f, 0f),
-                new GradientAlphaKey(1f, 0.72f),
-                new GradientAlphaKey(0f, 1f)
-            });
-        return gradient;
     }
 
     static Material[] CreateMaterialArray(Material material, int count)
@@ -1406,6 +1692,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         mesh.RecalculateNormals();
         mesh.RecalculateTangents();
         mesh.RecalculateBounds();
+        mesh.UploadMeshData(true);
         return mesh;
     }
 
@@ -1504,7 +1791,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         mesh.RecalculateNormals();
         mesh.RecalculateTangents();
         mesh.RecalculateBounds();
-        mesh.UploadMeshData(false);
+        mesh.UploadMeshData(true);
         return mesh;
     }
 
@@ -1614,44 +1901,50 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         public IcicleBinding(
             GameObject gameObject,
             Transform transform,
-            MeshRenderer renderer,
-            Vector3 targetScale,
-            float startProgress)
+            MeshFilter filter,
+            MeshRenderer renderer)
         {
             GameObject = gameObject;
             Transform = transform;
+            Filter = filter;
             Renderer = renderer;
-            TargetScale = targetScale;
-            StartProgress = startProgress;
             PropertyBlock = new MaterialPropertyBlock();
         }
 
         public GameObject GameObject { get; }
         public Transform Transform { get; }
+        public MeshFilter Filter { get; }
         public MeshRenderer Renderer { get; }
-        public Vector3 TargetScale { get; }
-        public float StartProgress { get; }
+        public Vector3 TargetScale { get; private set; }
+        public float StartProgress { get; private set; }
         public MaterialPropertyBlock PropertyBlock { get; }
+
+        public void ResetForUse(Vector3 targetScale, float startProgress)
+        {
+            TargetScale = targetScale;
+            StartProgress = startProgress;
+            PropertyBlock.Clear();
+            Renderer.SetPropertyBlock(null);
+        }
     }
 
     sealed class DroppedIcicleBinding
     {
         public DroppedIcicleBinding(
-            GameObject gameObject,
-            Transform transform,
+            IcicleBinding icicle,
             Vector3 velocity,
             Vector3 angularVelocity,
             float remainingLifetime)
         {
-            GameObject = gameObject;
-            Transform = transform;
+            Icicle = icicle;
             Velocity = velocity;
             AngularVelocity = angularVelocity;
             RemainingLifetime = remainingLifetime;
         }
 
-        public GameObject GameObject { get; }
-        public Transform Transform { get; }
+        public IcicleBinding Icicle { get; }
+        public GameObject GameObject => Icicle?.GameObject;
+        public Transform Transform => Icicle?.Transform;
         public Vector3 Velocity { get; set; }
         public Vector3 AngularVelocity { get; set; }
         public float RemainingLifetime { get; set; }

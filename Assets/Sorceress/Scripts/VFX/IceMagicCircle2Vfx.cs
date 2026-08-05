@@ -12,12 +12,15 @@ using UnityEngine.Rendering;
 [DisallowMultipleComponent]
 public sealed class IceMagicCircle2Vfx : MonoBehaviour
 {
+    const int MaximumPoolSize = 3;
     const float AuthoredLifetime = 4.05f;
     const string ResourceRoot = "VFX/IceMagic/Circle2/";
     const string PrefabResourcePath =
         ResourceRoot + "NS_Ice_Magic_Circle2_Unity";
 
     static readonly int OpacityId = Shader.PropertyToID("_Opacity");
+    static readonly Queue<IceMagicCircle2Vfx> pool = new();
+    static Transform poolRoot;
 
     [Header("Playback")]
     [SerializeField] bool playOnStart = true;
@@ -44,6 +47,7 @@ public sealed class IceMagicCircle2Vfx : MonoBehaviour
     float elapsed;
     float playbackSpeed = 1f;
     bool isPlaying;
+    bool pooledInstance;
 
     public bool IsPlaying => isPlaying;
     public bool HasValidAssets =>
@@ -81,13 +85,19 @@ public sealed class IceMagicCircle2Vfx : MonoBehaviour
             return;
 
         isPlaying = false;
+        if (pooledInstance)
+        {
+            ReturnToPool(this);
+            return;
+        }
         if (destroyAfterPlay)
         {
             Destroy(gameObject);
         }
         else
         {
-            ClearRuntime();
+            if (runtimeRoot != null)
+                runtimeRoot.gameObject.SetActive(false);
         }
     }
 
@@ -115,19 +125,18 @@ public sealed class IceMagicCircle2Vfx : MonoBehaviour
             return;
         }
 
-        ClearRuntime();
         elapsed = 0f;
         playbackSpeed =
             AuthoredLifetime / Mathf.Max(0.5f, lifetime);
         isPlaying = true;
         PlaybackCount++;
 
-        runtimeRoot = new GameObject("Circle2_Runtime").transform;
-        runtimeRoot.SetParent(transform, false);
+        EnsureRuntime();
+        if (runtimeRoot == null)
+            return;
 
-        BuildGroundLayers();
-        BuildGroundFrost();
-        BuildMistBurst();
+        runtimeRoot.gameObject.SetActive(true);
+        ResetRuntimePlayback();
     }
 
     /// <summary>
@@ -139,13 +148,9 @@ public sealed class IceMagicCircle2Vfx : MonoBehaviour
         Vector3 worldPosition,
         Vector3 worldForward)
     {
-        IceMagicCircle2Vfx prefab =
-            Resources.Load<IceMagicCircle2Vfx>(PrefabResourcePath);
-        if (prefab == null)
+        IceMagicCircle2Vfx effect = Acquire();
+        if (effect == null)
         {
-            Debug.LogError(
-                "[IceMagicCircle2Vfx] Prefab was not found at Resources/" +
-                PrefabResourcePath + ".");
             return null;
         }
 
@@ -156,7 +161,30 @@ public sealed class IceMagicCircle2Vfx : MonoBehaviour
             flatForward.sqrMagnitude > 0.0001f
                 ? Quaternion.LookRotation(flatForward.normalized, Vector3.up)
                 : Quaternion.identity;
-        return Instantiate(prefab, worldPosition, rotation);
+        effect.transform.SetParent(null, true);
+        effect.transform.SetPositionAndRotation(worldPosition, rotation);
+        effect.gameObject.SetActive(true);
+        effect.Play();
+        return effect;
+    }
+
+    public static void Prewarm(int count = 1)
+    {
+        int targetCount = Mathf.Clamp(count, 0, MaximumPoolSize);
+        while (CountValidPooledInstances() < targetCount)
+        {
+            IceMagicCircle2Vfx effect = CreatePooledInstance();
+            if (effect == null)
+                break;
+            ReturnToPool(effect);
+        }
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetPoolState()
+    {
+        pool.Clear();
+        poolRoot = null;
     }
 
     public void Configure(
@@ -344,7 +372,117 @@ public sealed class IceMagicCircle2Vfx : MonoBehaviour
 
         smokeRandom = new System.Random(0x534D4F4B);
         smokeSpawnAccumulator = 0f;
+    }
+
+    void EnsureRuntime()
+    {
+        if (runtimeRoot != null)
+            return;
+
+        runtimeRoot = new GameObject("Circle2_Runtime").transform;
+        runtimeRoot.SetParent(transform, false);
+        BuildGroundLayers();
+        BuildGroundFrost();
+        BuildMistBurst();
+    }
+
+    void ResetRuntimePlayback()
+    {
+        foreach (GroundLayer layer in groundLayers)
+        {
+            if (layer?.Transform == null || layer.Renderer == null)
+                continue;
+            layer.Transform.localScale = Vector3.zero;
+            SetOpacity(layer.Renderer, 0f);
+        }
+
+        smokeRandom = new System.Random(0x534D4F4B);
+        smokeSpawnAccumulator = 0f;
+        if (mistParticles == null)
+            return;
+        mistParticles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        ParticleSystem.MainModule main = mistParticles.main;
+        main.simulationSpeed = playbackSpeed;
         mistParticles.Play(false);
+    }
+
+    static IceMagicCircle2Vfx Acquire()
+    {
+        while (pool.Count > 0)
+        {
+            IceMagicCircle2Vfx candidate = pool.Dequeue();
+            if (candidate != null)
+                return candidate;
+        }
+        return CreatePooledInstance();
+    }
+
+    static IceMagicCircle2Vfx CreatePooledInstance()
+    {
+        IceMagicCircle2Vfx prefab =
+            Resources.Load<IceMagicCircle2Vfx>(PrefabResourcePath);
+        if (prefab == null)
+        {
+            Debug.LogError(
+                "[IceMagicCircle2Vfx] Prefab was not found at Resources/" +
+                PrefabResourcePath + ".");
+            return null;
+        }
+
+        EnsurePoolRoot();
+        IceMagicCircle2Vfx effect = Instantiate(prefab, poolRoot);
+        effect.name = "IceMagicCircle2Vfx_Pooled";
+        effect.playOnStart = false;
+        effect.destroyAfterPlay = false;
+        effect.pooledInstance = true;
+        effect.ResolveResources();
+        SorceressVfxShaderWarmup.WarmMaterials(
+            effect.runeMaterial,
+            effect.frostMaterial,
+            effect.mistMaterial);
+        if (effect.HasValidAssets)
+            effect.EnsureRuntime();
+        effect.gameObject.SetActive(false);
+        return effect;
+    }
+
+    static void ReturnToPool(IceMagicCircle2Vfx effect)
+    {
+        if (effect == null)
+            return;
+        if (pool.Count >= MaximumPoolSize)
+        {
+            Destroy(effect.gameObject);
+            return;
+        }
+
+        EnsurePoolRoot();
+        effect.isPlaying = false;
+        effect.gameObject.SetActive(false);
+        effect.transform.SetParent(poolRoot, false);
+        pool.Enqueue(effect);
+    }
+
+    static int CountValidPooledInstances()
+    {
+        int count = 0;
+        foreach (IceMagicCircle2Vfx effect in pool)
+        {
+            if (effect != null)
+                count++;
+        }
+        return count;
+    }
+
+    static void EnsurePoolRoot()
+    {
+        if (poolRoot != null)
+            return;
+        GameObject root = new("SorceressIceMagicCirclePool");
+        root.hideFlags = HideFlags.DontSave;
+        poolRoot = root.transform;
     }
 
     void EmitSourceSmoke(float deltaTime)
@@ -548,4 +686,82 @@ public sealed class IceMagicCircle2Vfx : MonoBehaviour
         public float MaximumOpacity;
     }
 
+}
+
+/// <summary>
+/// Warms the common URP passes for Sorceress-only VFX shaders while the
+/// selected character is being prepared, before a combat cast needs them.
+/// </summary>
+public static class SorceressVfxShaderWarmup
+{
+    static readonly HashSet<int> warmedShaderIds = new();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetState()
+    {
+        warmedShaderIds.Clear();
+    }
+
+    public static void WarmMaterials(params Material[] materials)
+    {
+        if (materials == null)
+            return;
+        foreach (Material material in materials)
+        {
+            if (material != null)
+                WarmShader(material.shader);
+        }
+    }
+
+    public static void WarmRendererMaterials(GameObject root)
+    {
+        if (root == null)
+            return;
+        foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+        {
+            if (renderer == null)
+                continue;
+            foreach (Material material in renderer.sharedMaterials)
+            {
+                if (material != null)
+                    WarmShader(material.shader);
+            }
+        }
+    }
+
+    public static void WarmShader(Shader shader)
+    {
+        if (shader == null || !warmedShaderIds.Add(shader.GetInstanceID()))
+            return;
+
+        ShaderVariantCollection variants = new();
+        TryAddVariant(
+            variants,
+            shader,
+            PassType.ScriptableRenderPipeline);
+        TryAddVariant(
+            variants,
+            shader,
+            PassType.ScriptableRenderPipelineDefaultUnlit);
+        if (variants.variantCount > 0)
+            variants.WarmUp();
+    }
+
+    static void TryAddVariant(
+        ShaderVariantCollection variants,
+        Shader shader,
+        PassType passType)
+    {
+        try
+        {
+            variants.Add(
+                new ShaderVariantCollection.ShaderVariant(
+                    shader,
+                    passType));
+        }
+        catch (ArgumentException)
+        {
+            // Some shaders do not expose both SRP pass types.
+        }
+    }
 }

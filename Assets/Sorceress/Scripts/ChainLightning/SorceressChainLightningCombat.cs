@@ -884,10 +884,18 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             name = "M_ChainLightning_Runtime",
             hideFlags = HideFlags.DontSave,
         };
+        SorceressVfxShaderWarmup.WarmShader(shader);
         sharedQuad = CreateQuadMesh();
 
         for (int index = 0; index < BoltPoolSize; index++)
-            boltSlots.Add(CreateBoltSlot(index));
+        {
+            BoltSlot slot = CreateBoltSlot(index);
+            // Wide traveling/strike bolts use companion currents. Creating
+            // them lazily caused the first chain cast to add several
+            // GameObjects and LineRenderers in combat.
+            EnsureCompanionCurrents(slot);
+            boltSlots.Add(slot);
+        }
         for (int index = 0; index < ImpactPoolSize; index++)
             impactSlots.Add(CreateImpactSlot(index));
         for (int index = 0; index < LightPoolSize; index++)

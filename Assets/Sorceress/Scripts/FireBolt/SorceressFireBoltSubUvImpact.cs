@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -8,6 +9,7 @@ using UnityEngine.Rendering;
 /// </summary>
 public static class SorceressFireBoltSubUvImpact
 {
+    const int MaximumPoolSize = 8;
     const string ResourceRoot =
         "VFX/FireBolt/Impact/NS_Sub_EXP_Mid_002_02";
 
@@ -21,23 +23,137 @@ public static class SorceressFireBoltSubUvImpact
     static Material debrisMaterial;
     static Material glowMaterial;
     static Material sparkMaterial;
+    static readonly Queue<SorceressFireBoltSubUvImpactLifetime> pool = new();
+    static Transform poolRoot;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetPoolState()
+    {
+        pool.Clear();
+        poolRoot = null;
+        loadAttempted = false;
+        impactShader = null;
+        explosionTexture = null;
+        debrisTexture = null;
+        glowTexture = null;
+        sparkTexture = null;
+        explosionMaterial = null;
+        debrisMaterial = null;
+        glowMaterial = null;
+        sparkMaterial = null;
+    }
+
+    public static void Prewarm(int count = 2)
+    {
+        if (!EnsureAssets())
+            return;
+
+        int targetCount = Mathf.Clamp(count, 0, MaximumPoolSize);
+        while (pool.Count < targetCount)
+        {
+            SorceressFireBoltSubUvImpactLifetime instance =
+                CreateInstance();
+            if (instance == null)
+                break;
+            ReturnToPool(instance);
+        }
+    }
 
     public static void Spawn(Vector3 worldPoint, Vector3 incomingDirection)
     {
         if (!EnsureAssets())
             return;
 
-        GameObject root = new("SorceressFireBoltSubUvImpact");
-        root.transform.position = worldPoint;
+        SorceressFireBoltSubUvImpactLifetime lifetime = Acquire();
+        if (lifetime == null)
+            return;
+
+        Transform root = lifetime.transform;
+        root.SetParent(null, true);
+        root.SetPositionAndRotation(worldPoint, Quaternion.identity);
+        ConfigureImpactDirection(root, incomingDirection);
+        lifetime.gameObject.SetActive(true);
+        lifetime.Play(2f);
+    }
+
+    static SorceressFireBoltSubUvImpactLifetime Acquire()
+    {
+        while (pool.Count > 0)
+        {
+            SorceressFireBoltSubUvImpactLifetime candidate = pool.Dequeue();
+            if (candidate != null)
+                return candidate;
+        }
+        return CreateInstance();
+    }
+
+    static SorceressFireBoltSubUvImpactLifetime CreateInstance()
+    {
+        EnsurePoolRoot();
+        GameObject root = new("SorceressFireBoltSubUvImpact_Pooled");
+        root.transform.SetParent(poolRoot, false);
+        root.SetActive(false);
 
         CreateExplosion(root.transform);
         CreateGlow(root.transform);
-        CreateDebris(root.transform, incomingDirection);
-        CreateSparks(root.transform, incomingDirection);
+        CreateDebris(root.transform, Vector3.forward);
+        CreateSparks(root.transform, Vector3.forward);
 
         SorceressFireBoltSubUvImpactLifetime lifetime =
             root.AddComponent<SorceressFireBoltSubUvImpactLifetime>();
-        lifetime.Initialize(2f);
+        lifetime.Prepare(ReturnToPool);
+        return lifetime;
+    }
+
+    static void ReturnToPool(SorceressFireBoltSubUvImpactLifetime instance)
+    {
+        if (instance == null)
+            return;
+        if (pool.Count >= MaximumPoolSize)
+        {
+            Object.Destroy(instance.gameObject);
+            return;
+        }
+
+        EnsurePoolRoot();
+        instance.gameObject.SetActive(false);
+        instance.transform.SetParent(poolRoot, false);
+        pool.Enqueue(instance);
+    }
+
+    static void EnsurePoolRoot()
+    {
+        if (poolRoot != null)
+            return;
+        GameObject root = new("SorceressFireBoltImpactPool");
+        root.hideFlags = HideFlags.DontSave;
+        poolRoot = root.transform;
+    }
+
+    static void ConfigureImpactDirection(
+        Transform root,
+        Vector3 incomingDirection)
+    {
+        ConfigureSystemDirection(root.Find("ExplosionDebris"), incomingDirection);
+        ConfigureSystemDirection(root.Find("ExplosionSparks"), incomingDirection);
+    }
+
+    static void ConfigureSystemDirection(
+        Transform systemTransform,
+        Vector3 incomingDirection)
+    {
+        if (systemTransform == null)
+            return;
+        ParticleSystem particles = systemTransform.GetComponent<ParticleSystem>();
+        if (particles == null)
+            return;
+        ParticleSystem.ShapeModule shape = particles.shape;
+        Vector3 planarDirection = Vector3.ProjectOnPlane(
+            incomingDirection,
+            Vector3.up);
+        shape.position = planarDirection.sqrMagnitude > 0.0001f
+            ? -planarDirection.normalized * shape.radius * 0.2f
+            : Vector3.zero;
     }
 
     static bool EnsureAssets()
@@ -102,6 +218,11 @@ public static class SorceressFireBoltSubUvImpact
             2.4f,
             1.4f,
             0.75f);
+        SorceressVfxShaderWarmup.WarmMaterials(
+            explosionMaterial,
+            debrisMaterial,
+            glowMaterial,
+            sparkMaterial);
         return true;
     }
 
@@ -153,7 +274,6 @@ public static class SorceressFireBoltSubUvImpact
         renderer.renderMode = ParticleSystemRenderMode.Billboard;
         renderer.alignment = ParticleSystemRenderSpace.View;
         renderer.sortingFudge = 2f;
-        particles.Play(true);
     }
 
     static void CreateGlow(Transform root)
@@ -190,7 +310,6 @@ public static class SorceressFireBoltSubUvImpact
         color.color = CreateFadeGradient(
             new Color(1f, 0.32f, 0.04f, 0.78f),
             new Color(1f, 0.04f, 0.005f, 0f));
-        particles.Play(true);
     }
 
     static void CreateDebris(
@@ -227,7 +346,6 @@ public static class SorceressFireBoltSubUvImpact
             particles.GetComponent<ParticleSystemRenderer>();
         renderer.renderMode = ParticleSystemRenderMode.Billboard;
         renderer.alignment = ParticleSystemRenderSpace.View;
-        particles.Play(true);
     }
 
     static void CreateSparks(
@@ -272,7 +390,6 @@ public static class SorceressFireBoltSubUvImpact
         renderer.velocityScale = 0.11f;
         renderer.cameraVelocityScale = 0f;
         renderer.alignment = ParticleSystemRenderSpace.View;
-        particles.Play(true);
     }
 
     static ParticleSystem CreateParticleSystem(
@@ -394,8 +511,42 @@ public static class SorceressFireBoltSubUvImpact
 
 sealed class SorceressFireBoltSubUvImpactLifetime : MonoBehaviour
 {
-    public void Initialize(float lifetime)
+    System.Action<SorceressFireBoltSubUvImpactLifetime> release;
+    ParticleSystem[] particleSystems;
+    float releaseAt;
+    bool playing;
+
+    public void Prepare(
+        System.Action<SorceressFireBoltSubUvImpactLifetime> onRelease)
     {
-        Destroy(gameObject, Mathf.Max(0.1f, lifetime));
+        release = onRelease;
+        particleSystems = GetComponentsInChildren<ParticleSystem>(true);
+    }
+
+    public void Play(float lifetime)
+    {
+        particleSystems ??= GetComponentsInChildren<ParticleSystem>(true);
+        foreach (ParticleSystem particles in particleSystems)
+        {
+            if (particles == null)
+                continue;
+            particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            particles.Play(true);
+        }
+        releaseAt = Time.time + Mathf.Max(0.1f, lifetime);
+        playing = true;
+    }
+
+    void Update()
+    {
+        if (!playing || Time.time < releaseAt)
+            return;
+        playing = false;
+        release?.Invoke(this);
+    }
+
+    void OnDisable()
+    {
+        playing = false;
     }
 }

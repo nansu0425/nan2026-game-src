@@ -20,6 +20,7 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
     float outerRuneAngle;
     float innerRuneAngle;
     bool impactCompleted;
+    Action<SorceressMeteorTelegraph> releaseCallback;
 
     public float Radius => radius;
 
@@ -27,12 +28,42 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
         float effectRadius,
         float duration,
         Material circleMaterial,
-        Material glowMaterial)
+        Material glowMaterial,
+        Action<SorceressMeteorTelegraph> onRelease = null)
+    {
+        Prepare(
+            effectRadius,
+            circleMaterial,
+            glowMaterial,
+            onRelease);
+        warningDuration = Mathf.Max(0.1f, duration);
+        elapsed = 0f;
+        fadeRemaining = 0f;
+        outerRuneAngle = 0f;
+        innerRuneAngle = 0f;
+        impactCompleted = false;
+        transform.localScale = Vector3.one;
+        UpdateMagicCircle(0f);
+    }
+
+    public void Prepare(
+        float effectRadius,
+        Material circleMaterial,
+        Material glowMaterial,
+        Action<SorceressMeteorTelegraph> onRelease)
     {
         radius = Mathf.Max(0.1f, effectRadius);
-        warningDuration = Mathf.Max(0.1f, duration);
-        CreateMagicCircle(circleMaterial);
-        UpdateMagicCircle(0f);
+        releaseCallback = onRelease;
+        if (circleRenderer == null)
+            CreateMagicCircle(circleMaterial);
+        else
+        {
+            circleRenderer.sharedMaterial = circleMaterial;
+            circleRenderer.transform.localScale =
+                Vector3.one * radius * 2.17f;
+        }
+        if (centerGlowRenderer != null)
+            centerGlowRenderer.sharedMaterial = glowMaterial;
     }
 
     void Update()
@@ -62,7 +93,7 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
         UpdateMagicCircle(fade);
         UpdateCenterGlow(1f, fade);
         if (fadeRemaining <= 0f)
-            Destroy(gameObject);
+            Release();
     }
 
     public void CompleteImpact()
@@ -74,6 +105,15 @@ public sealed class SorceressMeteorTelegraph : MonoBehaviour
     public void Cancel()
     {
         if (this != null)
+            Release();
+    }
+
+    void Release()
+    {
+        impactCompleted = false;
+        if (releaseCallback != null)
+            releaseCallback(this);
+        else
             Destroy(gameObject);
     }
 
@@ -572,6 +612,12 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
     float distanceUntilNextSmoke;
     int emittedSmokeGroups;
     bool active;
+    bool visualsBuilt;
+    bool retiring;
+    float returnToPoolAt;
+    Transform coreVisual;
+    Light meteorLight;
+    Action<SorceressMeteorProjectile> releaseCallback;
 
     public float NormalizedFallTime =>
         Mathf.Clamp01(elapsed / Mathf.Max(fallDuration, 0.01f));
@@ -589,19 +635,67 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         Material fireMaterial,
         Material emberMaterial,
         Camera effectCamera,
-        Action<Vector3> onImpact)
+        Action<Vector3> onImpact,
+        Action<SorceressMeteorProjectile> onRelease = null)
     {
+        Prepare(
+            diameter,
+            rockMesh,
+            rockMaterial,
+            coreMaterial,
+            shellMaterial,
+            smokeMaterial,
+            fireMaterial,
+            emberMaterial,
+            onRelease);
         startPoint = start;
         targetPoint = target;
         fallDuration = Mathf.Max(0.05f, duration);
         visualDiameter = Mathf.Max(0.1f, diameter);
         distortionCamera = effectCamera;
         impactCallback = onImpact;
+        elapsed = 0f;
+        retiring = false;
         spinAxis = new Vector3(0.73f, 1f, -0.38f).normalized;
         transform.position = startPoint;
         transform.rotation = Quaternion.LookRotation(
             (targetPoint - startPoint).normalized,
             Vector3.up);
+        smokeSpacing = Mathf.Max(0.32f, visualDiameter * 0.2f);
+        distanceUntilNextSmoke = 0f;
+        emittedSmokeGroups = 0;
+        if (body != null)
+        {
+            body.gameObject.SetActive(true);
+            body.localRotation = Quaternion.identity;
+            body.localScale = Vector3.one * bodyBaseScale * 0.86f;
+        }
+        if (coreVisual != null)
+            coreVisual.gameObject.SetActive(true);
+        if (meteorLight != null)
+            meteorLight.enabled = true;
+        RestartFallEffects();
+        active = true;
+        UpdateHeatHaze(0f);
+    }
+
+    public void Prepare(
+        float diameter,
+        Mesh rockMesh,
+        Material rockMaterial,
+        Material coreMaterial,
+        Material shellMaterial,
+        Material smokeMaterial,
+        Material fireMaterial,
+        Material emberMaterial,
+        Action<SorceressMeteorProjectile> onRelease)
+    {
+        if (onRelease != null)
+            releaseCallback = onRelease;
+        if (visualsBuilt)
+            return;
+
+        visualDiameter = Mathf.Max(0.1f, diameter);
         BuildBody(
             visualDiameter,
             rockMesh,
@@ -613,16 +707,26 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
             fireMaterial,
             emberMaterial,
             visualDiameter);
-        smokeSpacing = Mathf.Max(0.32f, visualDiameter * 0.2f);
-        distanceUntilNextSmoke = 0f;
-        emittedSmokeGroups = 0;
         BuildLight();
-        active = true;
-        UpdateHeatHaze(0f);
+        visualsBuilt = true;
+        StopFallEffectsImmediately();
+        if (body != null)
+            body.gameObject.SetActive(false);
+        if (coreVisual != null)
+            coreVisual.gameObject.SetActive(false);
+        if (meteorLight != null)
+            meteorLight.enabled = false;
     }
 
     void Update()
     {
+        if (retiring)
+        {
+            if (Time.time + 0.0001f >= returnToPoolAt)
+                CompletePoolReturn();
+            return;
+        }
+
         if (!active)
             return;
 
@@ -648,12 +752,17 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
 
     public void Cancel()
     {
-        if (!active)
+        if (!active && !retiring)
             return;
         active = false;
+        retiring = false;
         SorceressMeteorDistortionUtility.Clear(this);
         impactCallback = null;
-        Destroy(gameObject);
+        StopFallEffectsImmediately();
+        if (releaseCallback != null)
+            releaseCallback(this);
+        else
+            Destroy(gameObject);
     }
 
     void Impact()
@@ -664,10 +773,24 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         SorceressMeteorDistortionUtility.Clear(this);
         Vector3 point = targetPoint;
         ReleaseFallEffects();
+        if (body != null)
+            body.gameObject.SetActive(false);
+        if (coreVisual != null)
+            coreVisual.gameObject.SetActive(false);
+        if (meteorLight != null)
+            meteorLight.enabled = false;
         Action<Vector3> callback = impactCallback;
         impactCallback = null;
         callback?.Invoke(point);
-        Destroy(gameObject);
+        if (releaseCallback != null)
+        {
+            retiring = true;
+            returnToPoolAt = Time.time + 1.75f;
+        }
+        else
+        {
+            Destroy(gameObject, 1.75f);
+        }
     }
 
     void OnDisable()
@@ -1021,6 +1144,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
     {
         GameObject core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         core.name = "MeteorWhiteHotCore";
+        coreVisual = core.transform;
         core.transform.SetParent(transform, false);
         core.transform.localPosition = Vector3.forward * diameter * 0.23f;
         core.transform.localScale = Vector3.one * diameter * 0.32f;
@@ -1923,6 +2047,7 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
     void BuildLight()
     {
         Light light = gameObject.AddComponent<Light>();
+        meteorLight = light;
         light.type = LightType.Point;
         light.color = new Color(1f, 0.42f, 0.075f);
         light.intensity = 10f;
@@ -1936,26 +2061,62 @@ public sealed class SorceressMeteorProjectile : MonoBehaviour
         {
             if (particles == null)
                 continue;
-            ParticleSystem.MainModule main = particles.main;
-            float lifetime = main.startLifetime.constantMax;
             particles.Stop(true, ParticleSystemStopBehavior.StopEmitting);
-            particles.transform.SetParent(null, true);
-            Destroy(particles.gameObject, lifetime + 0.12f);
         }
-        fallParticles.Clear();
 
         foreach (TrailRenderer trail in smokeRibbons)
         {
             if (trail == null)
                 continue;
             trail.emitting = false;
-            trail.transform.SetParent(null, true);
-            Destroy(trail.gameObject, trail.time + 0.12f);
         }
-        smokeRibbons.Clear();
-        denseSmoke = null;
-        foregroundSmoke = null;
-        hotSmokeVariants.Clear();
+    }
+
+    void RestartFallEffects()
+    {
+        foreach (ParticleSystem particles in fallParticles)
+        {
+            if (particles == null || !particles.gameObject.activeInHierarchy)
+                continue;
+            particles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            particles.Play(true);
+        }
+        foreach (TrailRenderer trail in smokeRibbons)
+        {
+            if (trail == null)
+                continue;
+            trail.Clear();
+            trail.emitting = true;
+        }
+    }
+
+    void StopFallEffectsImmediately()
+    {
+        foreach (ParticleSystem particles in fallParticles)
+        {
+            if (particles != null)
+            {
+                particles.Stop(
+                    true,
+                    ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+        }
+        foreach (TrailRenderer trail in smokeRibbons)
+        {
+            if (trail == null)
+                continue;
+            trail.emitting = false;
+            trail.Clear();
+        }
+    }
+
+    void CompletePoolReturn()
+    {
+        retiring = false;
+        StopFallEffectsImmediately();
+        releaseCallback?.Invoke(this);
     }
 }
 
@@ -2456,11 +2617,27 @@ public sealed class SorceressBurningGround : MonoBehaviour
     float tickDamage;
     float startedAt;
     float nextTickAt;
+    float releaseAt;
     AudioSource emberAudioSource;
+    SorceressVefectsFireGroundVfx fireGroundVfx;
+    Action<SorceressBurningGround> releaseCallback;
+    bool active;
 
     public int DamageTickCount { get; private set; }
     public float Radius => radius;
     public float Duration => duration;
+
+    public void Prepare(
+        float effectRadius,
+        Action<SorceressBurningGround> onRelease)
+    {
+        releaseCallback = onRelease;
+        fireGroundVfx ??=
+            GetComponent<SorceressVefectsFireGroundVfx>() ??
+            gameObject.AddComponent<SorceressVefectsFireGroundVfx>();
+        fireGroundVfx.Prepare(effectRadius);
+        fireGroundVfx.StopImmediately();
+    }
 
     public void Initialize(
         GameObject source,
@@ -2469,8 +2646,11 @@ public sealed class SorceressBurningGround : MonoBehaviour
         float damageInterval,
         float damagePerTick,
         LayerMask damageableLayers,
-        SorceressSfxSet.Entry emberAudio = null)
+        SorceressSfxSet.Entry emberAudio = null,
+        Action<SorceressBurningGround> onRelease = null)
     {
+        if (onRelease != null)
+            releaseCallback = onRelease;
         instigator = source;
         radius = Mathf.Max(0.1f, effectRadius);
         duration = Mathf.Max(0.1f, effectDuration);
@@ -2479,24 +2659,30 @@ public sealed class SorceressBurningGround : MonoBehaviour
         enemyLayers = damageableLayers;
         startedAt = Time.time;
         nextTickAt = startedAt + tickInterval;
+        releaseAt = startedAt + duration +
+            SorceressVefectsFireGroundVfx.TailDuration + 0.05f;
+        DamageTickCount = 0;
+        active = true;
+        if (emberAudioSource != null)
+            emberAudioSource.Stop();
         emberAudioSource = SorceressSpatialAudio.PlayAttached(
             gameObject,
             emberAudio,
             null,
             loop: true,
             out _);
-        gameObject
-            .AddComponent<SorceressVefectsFireGroundVfx>()
-            .Initialize(radius, duration);
-        Destroy(
-            gameObject,
-            duration +
-            SorceressVefectsFireGroundVfx.TailDuration +
-            0.05f);
+        fireGroundVfx ??=
+            GetComponent<SorceressVefectsFireGroundVfx>() ??
+            gameObject.AddComponent<SorceressVefectsFireGroundVfx>();
+        fireGroundVfx.Prepare(radius);
+        fireGroundVfx.Play(duration);
     }
 
     void Update()
     {
+        if (!active)
+            return;
+
         if (emberAudioSource != null &&
             Time.time + 0.0001f >= startedAt + duration)
         {
@@ -2510,6 +2696,31 @@ public sealed class SorceressBurningGround : MonoBehaviour
             ApplyDamageTick();
             nextTickAt += tickInterval;
         }
+
+        if (Time.time + 0.0001f >= releaseAt)
+            Release();
+    }
+
+    public void StopImmediately()
+    {
+        if (!active && !gameObject.activeSelf)
+            return;
+        Release();
+    }
+
+    void Release()
+    {
+        active = false;
+        if (emberAudioSource != null)
+        {
+            emberAudioSource.Stop();
+            emberAudioSource = null;
+        }
+        fireGroundVfx?.StopImmediately();
+        if (releaseCallback != null)
+            releaseCallback(this);
+        else
+            Destroy(gameObject);
     }
 
     void ApplyDamageTick()
