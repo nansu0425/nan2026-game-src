@@ -64,3 +64,11 @@ git config --global mergetool.unityyamlmerge.cmd \
 ```
 
 설정하지 않아도 저장소는 정상 동작합니다(git 기본 merge로 처리됨).
+
+## 줄끝(line ending) 정책
+
+**작업본 줄끝은 그 파일을 쓰는 주체를 따릅니다 — UE가 쓰면 CRLF, 사람이 쓰면 LF. 저장소에 들어가는 내용은 예외 없이 LF입니다.**
+
+- 규칙은 `.gitattributes`가 강제하므로 각자의 `core.autocrlf` 설정과 무관하게 동일하게 동작합니다. 따로 설정할 것은 없습니다.
+- CRLF 대상은 `Tools/UnrealTools/` 안의 **UE 소유 파일**(`*.ini` · `*.uproject` · `*.uplugin` · `Source/**`)뿐입니다. UE는 이 파일들을 저장할 때마다 CRLF로 다시 쓰기 때문에, LF로 강제하면 내용이 완전히 같은데도 `git status`에 수정된 것으로 계속 남습니다(`git diff`는 빈 출력이라 원인이 잘 드러나지 않습니다).
+- 그 밖의 **모든** 파일은 LF입니다 — Unity 에셋, `Tools/UnrealTools/Pipeline/`의 `.py` · `.ps1` · `.md` 포함.
