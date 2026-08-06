@@ -16,6 +16,8 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
     const float WobbleImpulse = 72f;
     const float MaximumWobbleAngle = 7f;
     const float FlashDuration = 0.09f;
+    const float StrikeSfxPitch = 1f;
+    const float StrikeSfxPitchJitter = 0.02f;
     const float RadialSmokeLifetime = 2.2f;
     const float RadialSmokeRadius = 6f;
     const int LandingStunHitBufferSize = 64;
@@ -52,6 +54,11 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
     bool showCollisionDebug;
     bool summoning;
     bool aggroActive;
+    AudioClip strikeClip;
+    AudioClip lightningStrikeClip;
+    AudioClip iceStrikeClip;
+    float strikeVolume;
+    float elementalStrikeVolume;
     float nextAggroScanAt;
     Transform visualPivot;
     Transform aggroTarget;
@@ -117,7 +124,12 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
         float bellAggroRadius,
         LayerMask targetLayers,
         bool showDebug,
-        bool showColliderDebug)
+        bool showColliderDebug,
+        AudioClip bellStrikeClip,
+        float bellStrikeVolume,
+        AudioClip bellLightningStrikeClip,
+        AudioClip bellIceStrikeClip,
+        float bellElementalStrikeVolume)
     {
         ResetForReuse();
         owner = skillOwner;
@@ -138,6 +150,12 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
         enemyLayers = targetLayers;
         showShockwaveDebug = showDebug;
         showCollisionDebug = showColliderDebug;
+        strikeClip = bellStrikeClip;
+        strikeVolume = Mathf.Clamp(bellStrikeVolume, 0f, 2f);
+        lightningStrikeClip = bellLightningStrikeClip;
+        iceStrikeClip = bellIceStrikeClip;
+        elementalStrikeVolume = Mathf.Clamp01(
+            bellElementalStrikeVolume);
         MonkTempleBellElementImpactVfx.PreloadAssets();
         MonkTempleBellLightningBurstVfx.PreloadAssets();
         MonkTempleBellIceBurstVfx.PreloadAssets();
@@ -197,11 +215,12 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
         if (summoning)
             return;
 
+        MonkElement strikeElement = ResolveStrikeElement();
+        PlayStrikeSound(hitPoint, strikeElement);
         StrikeCount++;
         ApplyWobbleImpulse(hitDirection);
         flashRemaining = FlashDuration;
         UpdateBellFlash(0f);
-        MonkElement strikeElement = ResolveStrikeElement();
         if (strikeElement == MonkElement.None)
         {
             MonkTempleBellImpactVfx.Play(hitPoint, hitDirection);
@@ -234,6 +253,41 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
             showShockwaveDebug,
             ReturnShockwave);
         ShockwaveCount++;
+    }
+
+    void PlayStrikeSound(
+        Vector3 hitPoint,
+        MonkElement strikeElement)
+    {
+        if (strikeClip != null && strikeVolume > 0f)
+        {
+            SfxPlayer.Play(
+                strikeClip,
+                hitPoint,
+                SfxCategory.Impact,
+                strikeVolume,
+                StrikeSfxPitch,
+                StrikeSfxPitchJitter,
+                gameObject.GetInstanceID());
+        }
+
+        AudioClip elementalClip = strikeElement switch
+        {
+            MonkElement.Lightning => lightningStrikeClip,
+            MonkElement.Ice => iceStrikeClip,
+            _ => null,
+        };
+        if (elementalClip == null || elementalStrikeVolume <= 0f)
+            return;
+
+        SfxPlayer.Play(
+            elementalClip,
+            hitPoint,
+            SfxCategory.Impact,
+            elementalStrikeVolume,
+            1f,
+            0.01f,
+            gameObject.GetInstanceID());
     }
 
     public void PlayRadialSmoke()

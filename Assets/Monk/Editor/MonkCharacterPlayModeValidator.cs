@@ -223,6 +223,8 @@ public static class MonkCharacterPlayModeValidator
             host.ActiveVisual.GetComponent<MonkVfxPool>();
         MonkTempleBellSkill templeBellSkill =
             host.ActiveVisual.GetComponent<MonkTempleBellSkill>();
+        MonkDamageVoiceAudio damageVoiceAudio =
+            host.ActiveVisual.GetComponent<MonkDamageVoiceAudio>();
         TwoHandWeaponGrip grip =
             host.ActiveVisual.GetComponent<TwoHandWeaponGrip>();
         if (locomotion == null ||
@@ -271,6 +273,19 @@ public static class MonkCharacterPlayModeValidator
             locomotion.ProceduralSpineBoneCount != 3 ||
             combat == null ||
             !combat.HasStaff ||
+            !combat.HasValidPrimarySwingClips ||
+            AssetDatabase.GetAssetPath(combat.FirstSwingClip) !=
+                MonkRuntimeSetup.PrimaryFirstSwingSfxPath ||
+            AssetDatabase.GetAssetPath(combat.SecondSwingClip) !=
+                MonkRuntimeSetup.PrimarySecondSwingSfxPath ||
+            !combat.HasValidPrimaryImpactClips ||
+            AssetDatabase.GetAssetPath(combat.ImpactClip) !=
+                MonkRuntimeSetup.PrimaryFirstImpactSfxPath ||
+            AssetDatabase.GetAssetPath(combat.AlternateImpactClip) !=
+                MonkRuntimeSetup.PrimarySecondImpactSfxPath ||
+            !Mathf.Approximately(
+                combat.ImpactVolume,
+                MonkRuntimeSetup.PrimaryImpactSfxVolume) ||
             elementSelection == null ||
             elementSelection.CurrentElement != MonkElement.None ||
             elementSelection.SelectionCount != 0 ||
@@ -321,6 +336,9 @@ public static class MonkCharacterPlayModeValidator
             !targetRush.HasValidRushAnimation ||
             AssetDatabase.GetAssetPath(targetRush.RushAnimation) !=
                 MonkRuntimeSetup.RightClickAnimationPath ||
+            !targetRush.HasValidRushClip ||
+            AssetDatabase.GetAssetPath(targetRush.RushClip) !=
+                MonkRuntimeSetup.RightClickRushSfxPath ||
             !Mathf.Approximately(
                 targetRush.UntargetedTravelDistance,
                 MonkRuntimeSetup.RightClickUntargetedTravelDistance) ||
@@ -387,9 +405,30 @@ public static class MonkCharacterPlayModeValidator
             !Mathf.Approximately(
                 iceSpikeSkill.TravelDuration,
                 MonkRuntimeSetup.IceSpikeTravelDuration) ||
+            !iceSpikeSkill.HasValidElementAudio ||
+            AssetDatabase.GetAssetPath(
+                iceSpikeSkill.LightningCastClip) !=
+                MonkRuntimeSetup.LightningElementSkillSfxPath ||
+            AssetDatabase.GetAssetPath(iceSpikeSkill.IceCastClip) !=
+                MonkRuntimeSetup.IceElementSkillSfxPath ||
              templeBellSkill == null ||
              !templeBellSkill.HasValidBellPrefab ||
              !templeBellSkill.HasValidSummonAnimation ||
+             !templeBellSkill.HasValidBellStrikeClip ||
+             AssetDatabase.GetAssetPath(
+                 templeBellSkill.BellStrikeClip) !=
+                 MonkRuntimeSetup.TempleBellStrikeSfxPath ||
+             !templeBellSkill.HasValidElementalStrikeClips ||
+             AssetDatabase.GetAssetPath(
+                 templeBellSkill.BellLightningStrikeClip) !=
+                 MonkRuntimeSetup.TempleBellLightningStrikeSfxPath ||
+             AssetDatabase.GetAssetPath(
+                 templeBellSkill.BellIceStrikeClip) !=
+                 MonkRuntimeSetup.TempleBellIceStrikeSfxPath ||
+             !templeBellSkill.HasValidBellDropImpactClip ||
+             AssetDatabase.GetAssetPath(
+                 templeBellSkill.BellDropImpactClip) !=
+                 MonkRuntimeSetup.TempleBellDropImpactSfxPath ||
              templeBellSkill.BellPoolSize < 2 ||
              !templeBellSkill.HasPrewarmedBellEffects ||
              MonkTempleBellImpactVfx.PoolSize < 1 ||
@@ -407,6 +446,10 @@ public static class MonkCharacterPlayModeValidator
                 MonkRuntimeSetup.TempleBellSummonPlaybackSpeed) ||
             templeBellSkill.SummonFrame !=
                 MonkRuntimeSetup.TempleBellSummonFrame ||
+            damageVoiceAudio == null ||
+            damageVoiceAudio.Sfx == null ||
+            AssetDatabase.GetAssetPath(damageVoiceAudio.Sfx) !=
+                MonkRuntimeSetup.PlayerSfxPath ||
             grip == null ||
             grip.enabled ||
             host.ActiveVisual.GetComponent<SorceressFireBoltSkill>() != null ||
@@ -1052,6 +1095,10 @@ public static class MonkCharacterPlayModeValidator
             !templeBellSkill.LastSpawnedTarget.HasVisualWobblePivot ||
             summonVfx == null ||
             !summonVfx.HasLanded ||
+            !Mathf.Approximately(
+                summonVfx.DropAudioStartTime,
+                MonkRuntimeSetup.TempleBellDropImpactTime -
+                    MonkTempleBellSummonVfx.DropDuration) ||
             shatterVfx == null ||
             !shatterVfx.IsArmed ||
             !shatterVfx.HasFragmentPrefab ||
@@ -1097,11 +1144,13 @@ public static class MonkCharacterPlayModeValidator
             "E raises the Ice Magic IceSpike frost chain and endpoint " +
             "cluster, then deals 28 damage and freezes on wave contact / " +
             "Q plays HeavyWeaponSwing 43-86 with a gold staff-ground burst " +
-            "and drops a temple bell from overhead 2m forward with a 3m " +
+            "and drops a temple bell from overhead 2m forward with aligned " +
+            "fall-and-impact audio and a 3m " +
             "landing stun and an 8m enemy taunt, keeping it active for " +
             "10s before its mesh " +
             "breaks into physical fragments / " +
-            "staff hit triggers a visible expanding 3m / 14 damage shockwave.");
+            "staff hit plays the temple bell SFX and triggers a visible " +
+            "expanding 3m / 14 damage shockwave.");
         Finish(true);
     }
 
