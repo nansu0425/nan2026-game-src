@@ -1172,22 +1172,28 @@ public static class BattleStageGreyboxSetup
     const float BossSigilSourceFill = 0.895f;
 
     /// <summary>
-    /// 둘레 엄폐물 띠(<see cref="BattleStageLayouts"/> 의 <c>AddBossHallBand</c>) 안쪽으로
-    /// 물러나는 양(m). 띠는 벽에서 안쪽으로 ~1.5m 에 서므로 이만큼 비켜야 문양이 엄폐물
-    /// <b>밑에 깔리지 않는다.</b>
+    /// 문양이 방 반지름에서 차지하는 비율.
+    ///
+    /// <para><b>방을 꽉 채우면 안 된다</b> — 방이 15m 로 넓어진 뒤 문양을 13m 로 두었더니
+    /// 카메라에는 <b>가운데 빈 판만</b> 들어차고 룬 띠가 통째로 화면 밖으로 밀렸다
+    /// (2026-08-07 play mode 실측). 0.6 이면 방 15m 에서 9m 라 문양 전체가 한 화면에
+    /// 들어오고, 바깥에 판석이 남아 <b>"바닥에 놓인 원"</b>으로 읽힌다.</para>
+    ///
+    /// <para><b>흐림도 이걸로 풀렸다.</b> 텍셀 밀도는 지름에 반비례하므로 1024² 가
+    /// 지름 18m 에서 <b>57px/m</b> 다 — 화면 밀도(~52px/m, <see cref="KeepFloorBake"/> 주석)를
+    /// 넘는다. 13m 일 때는 39px/m 라 바로 옆 판석(128px/m)보다 3배 낮아 문양만 흐렸다.</para>
+    ///
+    /// <para>절대 거리가 아니라 비율인 이유는 이 값의 근거가 <b>화면 구도</b>이기 때문이다.
+    /// 방이 커지면 카메라가 담는 넓이도 함께 커지므로 문양도 비례해야 한다.</para>
     /// </summary>
-    const float BossSigilInset = 2f;
+    const float BossSigilRadiusRatio = 0.6f;
 
     /// <summary>
     /// 문양 반지름(m). <b>보스 홀 반지름에서 파생한다 — 좌표를 따로 적지 않는다.</b>
     /// 방 크기가 바뀌어도 <c>Generate</c> 만 다시 돌리면 따라온다.
-    ///
-    /// <para><b>대신 텍셀 밀도가 반비례로 떨어진다.</b> 1024² 를 지름 <c>2R</c> 에 깔므로
-    /// 반지름 11m 에서 46px/m 인데, 이 씬의 화면 밀도는 ~52px/m 다(<see cref="KeepFloorBake"/>
-    /// 주석). 방을 크게 키우면 룬이 뭉개지므로 그때는 소스를 다시 뽑는다.</para>
     /// </summary>
     static float BossSigilRadius =>
-        Mathf.Max(1f, BattleStageLayouts.BossHallRadius - BossSigilInset);
+        Mathf.Max(1f, BattleStageLayouts.BossHallRadius * BossSigilRadiusRatio);
 
     /// <summary>바닥 위로 띄우는 높이(m) — z-fighting 만 피하면 되는 최소값이다.</summary>
     const float BossSigilLift = 0.02f;
