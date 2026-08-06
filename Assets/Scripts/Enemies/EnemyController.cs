@@ -22,7 +22,8 @@ public enum EnemyCrowdControlMode
 /// 이 클래스가 알지 않는다 — 같은 GameObject 에 붙은 Mover 구현체를 Awake 에서 찾는다.</para>
 /// </summary>
 [RequireComponent(typeof(EnemyHealth))]
-public sealed class EnemyController : MonoBehaviour, IPoolable
+public sealed class EnemyController : MonoBehaviour, IPoolable,
+    ICrowdControlReceiver
 {
     enum State
     {
@@ -163,6 +164,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     public EnemyHealth Health { get; private set; }
     public bool IsCrowdControlStunned =>
         Time.time < crowdControlStunUntil;
+    public Transform CrowdControlTransform => transform;
     public float CrowdControlStunRemaining =>
         Mathf.Max(0f, crowdControlStunUntil - Time.time);
     public int CrowdControlStunAppliedCount =>

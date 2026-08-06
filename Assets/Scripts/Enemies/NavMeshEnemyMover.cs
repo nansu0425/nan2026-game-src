@@ -60,6 +60,13 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     bool charging;
     Vector3 chargeDirection;
     float chargeSpeed;
+    Vector3 chargeDestination;
+    bool chargeUsesDestination;
+    bool chargeDestinationReached;
+    const float ChargeArrivalDistance = 0.025f;
+
+    public bool HasReachedChargeDestination =>
+        chargeUsesDestination && chargeDestinationReached;
 
     /// <summary>이만큼(도) 넘게 각도가 바뀌어야 즉시 재탐색한다.</summary>
     const float RepathAngleThreshold = 12f;
@@ -295,6 +302,8 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         chargeDirection = flat.normalized;
         chargeSpeed = Mathf.Max(0f, speed);
         charging = true;
+        chargeUsesDestination = false;
+        chargeDestinationReached = false;
 
         // 조향이 우리 변위와 싸우지 않도록 완전히 끈다. moving 을 내리는 것은
         // Update 최상단 분기가 돌진을 먼저 처리하므로 형식적이지만, 돌진이 끝난 뒤
@@ -308,11 +317,63 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         agent.velocity = Vector3.zero;
     }
 
+    public void StartChargingTo(Vector3 worldDestination, float speed)
+    {
+        Vector3 flat = worldDestination - transform.position;
+        flat.y = 0f;
+        chargeDestination = worldDestination;
+        chargeDestination.y = transform.position.y;
+        chargeUsesDestination = true;
+        chargeDestinationReached = flat.sqrMagnitude <=
+            ChargeArrivalDistance * ChargeArrivalDistance;
+
+        if (chargeDestinationReached)
+        {
+            charging = true;
+            chargeSpeed = 0f;
+            moving = false;
+            if (agent.isOnNavMesh)
+            {
+                agent.isStopped = true;
+                agent.velocity = Vector3.zero;
+            }
+            return;
+        }
+
+        chargeDirection = flat.normalized;
+        chargeSpeed = Mathf.Max(0f, speed);
+        charging = true;
+        moving = false;
+        if (agent.isOnNavMesh)
+        {
+            agent.isStopped = true;
+            agent.velocity = Vector3.zero;
+        }
+    }
+
     void UpdateCharge()
     {
         if (!agent.isOnNavMesh)
         {
             WarnOffNavMeshOnce();
+            return;
+        }
+
+        if (chargeUsesDestination)
+        {
+            Vector3 remaining = chargeDestination - transform.position;
+            remaining.y = 0f;
+            float distance = remaining.magnitude;
+            if (distance <= ChargeArrivalDistance)
+            {
+                chargeDestinationReached = true;
+                chargeSpeed = 0f;
+                agent.velocity = Vector3.zero;
+                return;
+            }
+
+            float step = Mathf.Min(chargeSpeed * Time.deltaTime, distance);
+            agent.Move(remaining.normalized * step);
             return;
         }
 
@@ -326,6 +387,8 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
 
         charging = false;
         chargeSpeed = 0f;
+        chargeUsesDestination = false;
+        chargeDestinationReached = false;
 
         if (agent.isOnNavMesh)
             agent.velocity = Vector3.zero;

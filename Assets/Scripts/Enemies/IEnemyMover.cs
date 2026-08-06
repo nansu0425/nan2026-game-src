@@ -44,6 +44,15 @@ public interface IEnemyMover
     void StartCharging(Vector3 worldDirection, float speed);
 
     /// <summary>
+    /// Drives a straight charge until the supplied world-space destination is
+    /// actually reached. Unlike a timed charge, the final step is clamped so it
+    /// cannot overshoot a nearby target.
+    /// </summary>
+    void StartChargingTo(Vector3 worldDestination, float speed);
+
+    bool HasReachedChargeDestination { get; }
+
+    /// <summary>
     /// 돌진을 끝낸다. 멈추기만 하며 추격을 재개하지는 않는다 —
     /// 후딜(무방비)이 끝난 뒤 <see cref="ResumeMoving"/> 을 부르는 것은 호출자 몫이다.
     /// </summary>

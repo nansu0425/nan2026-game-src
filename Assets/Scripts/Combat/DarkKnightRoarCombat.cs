@@ -20,10 +20,12 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
     [SerializeField] LayerMask targetLayers = 1 << 8;
 
     readonly Collider[] hitBuffer = new Collider[HitBufferSize];
-    readonly HashSet<EnemyController> hitEnemies = new();
+    readonly HashSet<ICrowdControlReceiver> hitEnemies = new();
+    readonly HashSet<ICounterWindowReceiver> counterCandidates = new();
 
     DarkKnightRoarVfx roarVfx;
     DarkKnightGroundScorchVfx groundScorchVfx;
+    WebGLTestPlayerController playerController;
     PlayerAugmentStats augmentStats;
     bool subscribed;
     bool waveActive;
@@ -99,6 +101,8 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
         }
         if (augmentStats == null)
             augmentStats = FindFirstObjectByType<PlayerAugmentStats>();
+        if (playerController == null)
+            playerController = GetComponentInParent<WebGLTestPlayerController>();
     }
 
     void Subscribe()
@@ -107,6 +111,8 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
             return;
 
         roarVfx.EffectStarted += BeginWave;
+        if (playerController != null)
+            playerController.RoarStarted += ReserveOpenCounterWindow;
         subscribed = true;
     }
 
@@ -117,7 +123,39 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
 
         if (roarVfx != null)
             roarVfx.EffectStarted -= BeginWave;
+        if (playerController != null)
+            playerController.RoarStarted -= ReserveOpenCounterWindow;
         subscribed = false;
+    }
+
+    void ReserveOpenCounterWindow()
+    {
+        int overlapCount = Physics.OverlapSphereNonAlloc(
+            transform.position,
+            MaximumRadius + waveBandThickness,
+            hitBuffer,
+            targetLayers,
+            QueryTriggerInteraction.Ignore);
+        counterCandidates.Clear();
+        for (int index = 0; index < overlapCount; index++)
+        {
+            Collider candidate = hitBuffer[index];
+            hitBuffer[index] = null;
+            if (candidate == null)
+                continue;
+
+            ICounterWindowReceiver receiver =
+                candidate.GetComponentInParent<ICounterWindowReceiver>();
+            if (receiver == null || !counterCandidates.Add(receiver))
+                continue;
+            receiver.TryReserveCounter();
+        }
+        for (int index = overlapCount; index < hitBuffer.Length; index++)
+        {
+            if (hitBuffer[index] == null)
+                break;
+            hitBuffer[index] = null;
+        }
     }
 
     void BeginWave()
@@ -201,8 +239,8 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
             if (candidate == null)
                 continue;
 
-            EnemyController enemy =
-                candidate.GetComponentInParent<EnemyController>();
+            ICrowdControlReceiver enemy =
+                candidate.GetComponentInParent<ICrowdControlReceiver>();
             if (enemy == null || hitEnemies.Contains(enemy))
                 continue;
 
@@ -220,9 +258,12 @@ public sealed class DarkKnightRoarCombat : MonoBehaviour
                 continue;
 
             EnemyRoarStunVfx feedback =
-                enemy.GetComponent<EnemyRoarStunVfx>();
+                enemy.CrowdControlTransform.GetComponent<EnemyRoarStunVfx>();
             if (feedback == null)
-                feedback = enemy.gameObject.AddComponent<EnemyRoarStunVfx>();
+            {
+                feedback = enemy.CrowdControlTransform.gameObject.AddComponent<
+                    EnemyRoarStunVfx>();
+            }
             feedback.Play(StunDuration, waveOrigin);
 
             hitCount++;
