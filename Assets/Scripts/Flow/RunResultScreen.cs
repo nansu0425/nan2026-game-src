@@ -23,6 +23,8 @@ public sealed class RunResultScreen : MonoBehaviour
 
     [SerializeField] GameFlowController flow;
     [SerializeField] AugmentRunState runState;
+    [Header("Game Over")]
+    [SerializeField, Min(0f)] float gameOverRevealDelay = 3f;
     [Header("Artwork")]
     [SerializeField] Sprite panelFrame;
     [SerializeField] Sprite vitalityIcon;
@@ -51,32 +53,48 @@ public sealed class RunResultScreen : MonoBehaviour
     Font uiFont;
     bool subscribed;
     bool restorePlaceholder;
+    bool gameOverRevealPending;
+    float gameOverRevealAt;
     GameObject lastSelectedButton;
+
+    public float GameOverRevealDelay => gameOverRevealDelay;
+    public bool IsGameOverRevealPending => gameOverRevealPending;
+    public bool IsVisible => screenRoot != null && screenRoot.activeSelf;
+    public float GameOverRevealRemaining => gameOverRevealPending
+        ? Mathf.Max(0f, gameOverRevealAt - Time.unscaledTime)
+        : 0f;
 
     void Awake()
     {
         ResolveDependencies();
         BuildUi();
-        Refresh(flow != null ? flow.State : GameState.Title);
+        ApplyState(flow != null ? flow.State : GameState.Title);
     }
 
     void OnEnable()
     {
         ResolveDependencies();
         Subscribe();
-        Refresh(flow != null ? flow.State : GameState.Title);
+        ApplyState(flow != null ? flow.State : GameState.Title);
     }
 
     void OnDisable()
     {
         Unsubscribe();
+        gameOverRevealPending = false;
         RestorePlaceholder();
     }
 
     void Update()
     {
+        UpdateDelayedGameOverReveal();
         if (screenRoot != null && screenRoot.activeSelf)
             RefreshButtonFocus();
+    }
+
+    void OnValidate()
+    {
+        gameOverRevealDelay = Mathf.Max(0f, gameOverRevealDelay);
     }
 
     void ResolveDependencies()
@@ -106,7 +124,51 @@ public sealed class RunResultScreen : MonoBehaviour
         subscribed = false;
     }
 
-    void OnStateChanged(GameState state) => Refresh(state);
+    void OnStateChanged(GameState state) => ApplyState(state);
+
+    void ApplyState(GameState state)
+    {
+        if (state == GameState.GameOver && gameOverRevealDelay > 0f)
+        {
+            if (!gameOverRevealPending)
+            {
+                gameOverRevealPending = true;
+                gameOverRevealAt =
+                    Time.unscaledTime + gameOverRevealDelay;
+            }
+            HideForDelayedGameOver();
+            return;
+        }
+
+        gameOverRevealPending = false;
+        Refresh(state);
+    }
+
+    void UpdateDelayedGameOverReveal()
+    {
+        if (!gameOverRevealPending)
+            return;
+
+        if (flow == null || flow.State != GameState.GameOver)
+        {
+            gameOverRevealPending = false;
+            Refresh(flow != null ? flow.State : GameState.Title);
+            return;
+        }
+        if (Time.unscaledTime + 0.0001f < gameOverRevealAt)
+            return;
+
+        gameOverRevealPending = false;
+        Refresh(GameState.GameOver);
+    }
+
+    void HideForDelayedGameOver()
+    {
+        if (screenRoot != null)
+            screenRoot.SetActive(false);
+        lastSelectedButton = null;
+        SuppressPlaceholder();
+    }
 
     void Refresh(GameState state)
     {

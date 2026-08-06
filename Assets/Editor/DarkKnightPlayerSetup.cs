@@ -18,6 +18,8 @@ public static class DarkKnightPlayerSetup
         "Assets/Dark_Knight/Meshes/SM_DKM_Sword.fbx";
     const string SwordMaterialPath =
         "Assets/Dark_Knight/Materials/M_DKM_Sword.mat";
+    const string DeathClipPath =
+        "Assets/Dark_Knight/Animations/Male/Anim_DKM_Death.fbx";
     const string GroundImpactSourceAssetRoot =
         "Assets/Resources/VFX/GroundImpact/Dark/SourceAssets/";
     const string VefectsShockwaveMeshPath =
@@ -182,6 +184,7 @@ public static class DarkKnightPlayerSetup
             RuntimeAnimatorController controller =
                 AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(
                     MannyControllerPath);
+            AnimationClip deathClip = LoadAnimationClip(DeathClipPath);
 
             if (sourceModel == null)
                 throw new InvalidOperationException(
@@ -230,6 +233,10 @@ public static class DarkKnightPlayerSetup
             if (controller == null)
                 throw new InvalidOperationException(
                     "The current Manny locomotion controller was not found.");
+            if (deathClip == null)
+                throw new InvalidOperationException(
+                    "The Dark Knight death animation was not found at " +
+                    DeathClipPath + ".");
 
             MannyMarkerSyncedLocomotion sourceLocomotion =
                 mannyVisual.GetComponent<MannyMarkerSyncedLocomotion>();
@@ -254,7 +261,8 @@ public static class DarkKnightPlayerSetup
                 vefectsDistortionNoiseTexture,
                 vefectsDistortionOpacityMask,
                 sourceLocomotion,
-                controller);
+                controller,
+                deathClip);
 
             ValidateClothReadyVisual(darkKnightVisual, swordMaterial);
             ReplaceVisualInScene(darkKnightVisual, controller);
@@ -303,7 +311,8 @@ public static class DarkKnightPlayerSetup
         Texture2D vefectsDistortionNoiseTexture,
         Texture2D vefectsDistortionOpacityMask,
         MannyMarkerSyncedLocomotion sourceLocomotion,
-        RuntimeAnimatorController controller)
+        RuntimeAnimatorController controller,
+        AnimationClip deathClip)
     {
         Scene previewScene = EditorSceneManager.NewPreviewScene();
         try
@@ -352,6 +361,14 @@ public static class DarkKnightPlayerSetup
                 swordModel,
                 swordMaterial,
                 previewScene);
+            DarkKnightDeathPresentation deathPresentation =
+                instance.GetComponent<DarkKnightDeathPresentation>();
+            if (deathPresentation == null)
+            {
+                deathPresentation =
+                    instance.AddComponent<DarkKnightDeathPresentation>();
+            }
+            deathPresentation.Configure(deathClip);
             if (instance.GetComponent<DarkKnightDarkSlashVfx>() == null)
                 instance.AddComponent<DarkKnightDarkSlashVfx>();
             DarkKnightGroundScorchVfx groundImpactVfx =
@@ -762,6 +779,17 @@ public static class DarkKnightPlayerSetup
             }
         }
 
+        DarkKnightDeathPresentation deathPresentation =
+            visual.GetComponent<DarkKnightDeathPresentation>();
+        if (deathPresentation == null ||
+            !deathPresentation.HasValidDeathClip ||
+            deathPresentation.DeathClip == null)
+        {
+            throw new InvalidOperationException(
+                "The generated Dark Knight visual has no valid death " +
+                "animation presentation.");
+        }
+
         DarkKnightDarkSlashVfx[] darkSlashVfx =
             visual.GetComponents<DarkKnightDarkSlashVfx>();
         if (darkSlashVfx.Length != 1)
@@ -1125,5 +1153,21 @@ public static class DarkKnightPlayerSetup
                 AssetDatabase.CreateFolder(current, parts[index]);
             current = next;
         }
+    }
+
+    static AnimationClip LoadAnimationClip(string assetPath)
+    {
+        UnityEngine.Object[] assets =
+            AssetDatabase.LoadAllAssetsAtPath(assetPath);
+        for (int index = 0; index < assets.Length; index++)
+        {
+            if (assets[index] is AnimationClip clip &&
+                !clip.name.StartsWith("__preview__"))
+            {
+                return clip;
+            }
+        }
+
+        return null;
     }
 }

@@ -274,6 +274,7 @@ public static class AugmentAssetBuilder
 
         SerializedObject resultObject = new(result);
         resultObject.FindProperty("runState").objectReferenceValue = state;
+        resultObject.FindProperty("gameOverRevealDelay").floatValue = 3f;
         AssignSprite(resultObject, "panelFrame", PanelFramePath);
         AssignIcon(resultObject, "vitalityIcon", "augment-vitality.png");
         AssignIcon(resultObject, "damageIcon", "augment-damage.png");

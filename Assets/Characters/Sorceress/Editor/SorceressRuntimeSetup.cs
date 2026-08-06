@@ -265,6 +265,7 @@ public static class SorceressRuntimeSetup
             SorceressWorldMovementDistanceScale);
         locomotion.ConfigureDirectionalWorldMovementDistanceScales(
             DirectionalMovementDistanceScales);
+        MixamoPlayerDeathSetup.Configure(root);
         locomotion.ConfigureRoarPlayback(
             playbackEndFrame: 64,
             playbackDuration: 1.5f,

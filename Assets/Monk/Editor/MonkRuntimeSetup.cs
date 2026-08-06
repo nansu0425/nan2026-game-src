@@ -333,6 +333,7 @@ public static class MonkRuntimeSetup
                 WorldMovementDistanceScale);
             locomotion.ConfigureDirectionalWorldMovementDistanceScales(
                 DirectionalMovementDistanceScales);
+            MixamoPlayerDeathSetup.Configure(root);
             SerializedObject serializedLocomotion = new(locomotion);
             serializedLocomotion.FindProperty(
                 "combo3PlaybackEndNormalized").floatValue = 1f;
