@@ -3434,17 +3434,20 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement(
             "Lantern_EntryEast", "SM_MedievalLanternBase", new Vector3(34f, 0f, -29f)));
 
-        // ③ <b>본성 문 — 이 게임의 마지막 문.</b> 보스 홀 북벽에 서고 포탈이 그 앞 2m 다.
-        //    북쪽은 카메라 반대편이라 9.2m 짜리를 그대로 써도 아무것도 가리지 않는다 —
-        //    스테이지 2 가 출구를 북벽에 둔 이유와 같고, 그래서 마지막 문을 크게 세울 수 있다.
-        //    <b>배너 두 장은 원 안쪽으로 당겼다.</b> 예전 자리(x 4·16, z 43)는 사각형 벽 앞이라
-        //    맞았지만 원에서는 반지름 13.4m 로 <b>벽 밖</b>이 된다.
+        // ③ <b>본성 문 — 이 게임의 마지막 문.</b> 보스 홀 <b>서벽</b>에 서고 포탈이 그 앞
+        //    1m 다. 자리는 데이터가 정한다(<c>BattleStageLayouts.BossHallGateAngle</c> —
+        //    불기둥 틈 한가운데, 서벽인 이유는 <c>BossHallCenter</c> 주석). 서벽은 카메라
+        //    반대편이라 9.2m 문을 그대로 세워도 아무것도 가리지 않는다 — 스테이지 2 가
+        //    출구를 북벽에 둔 이유와 같다. yaw 0 은 통과 축이 동서인 값이다(북·남 벽의
+        //    90 에 대응).
+        //    <b>배너 두 장은 벽면 규약 그대로</b> — 경계선 안쪽 1.6m, 문 좌우 5.3m. 원의
+        //    중심에서 14.4m 라 반지름 15 안이다. 남북 벽이 아니므로 yaw 90 으로 눕힌다.
         plan.Props.Add(new PropPlacement(
-            "Gate_Keep", "SM_Gate", new Vector3(10f, 0f, 44f), 90f));
+            "Gate_Keep", "SM_Gate", new Vector3(-61f, 0f, 31f), 0f));
         plan.Props.Add(new PropPlacement(
-            "Gate_KeepBannerWest", "SM_Banner4", new Vector3(4.7f, 3.8f, 42.4f)));
+            "Gate_KeepBannerSouth", "SM_Banner4", new Vector3(-59.4f, 3.8f, 25.7f), 90f));
         plan.Props.Add(new PropPlacement(
-            "Gate_KeepBannerEast", "SM_Banner4", new Vector3(15.3f, 3.8f, 42.4f)));
+            "Gate_KeepBannerNorth", "SM_Banner4", new Vector3(-59.4f, 3.8f, 36.3f), 90f));
 
         // ④ 예배당의 동상 — <b>제단(Cover_ChapelAltar) 위에 선다.</b> 이 맵의 유일한 큰
         //    단품이고, 방 북쪽 끝이라 플레이어에게서 언제나 <b>북</b>이다(= 절대 안 가린다).
@@ -3475,7 +3478,8 @@ public static class BattleStageDressingLayouts
         AddWallTorches(plan, "Torch_Tomb", true, 15.4f, new[] { -24f, -12f });
         AddWallTorches(plan, "Torch_TombW", false, -26.4f, new[] { 3f, 11f });
         AddWallTorches(plan, "Torch_Chapel", true, 39.4f, new[] { -23f, -13f });
-        AddWallTorches(plan, "Torch_ChapelW", false, -26.4f, new[] { 26f, 34f });
+        // ⑤ 서벽은 문(z 28~34)이 뚫려 있어 남·북 벽 구간에만 붙인다.
+        AddWallTorches(plan, "Torch_ChapelW", false, -26.4f, new[] { 25f, 37f });
         // 보스 홀은 원이라 축에 나란한 벽이 없다 — 호를 따라 두른다.
         AddBossHallTorches(plan);
         AddWallTorches(plan, "Torch_GateW", false, 22.6f, new[] { -26f });
@@ -3495,12 +3499,8 @@ public static class BattleStageDressingLayouts
         //    잡았는데, 진입 지점에서 재 보니 뷰포트 y 가 1.14 라 <b>화면 위로 벗어나 있었다.</b>
         //    (실측 2026-08-06). 방이 18m 인데 진행 방향으로 화면에 담기는 것은 그 절반뿐이다.
         //
-        //    <b>⑤ 의 동상(북벽)을 밝히지 않는 이유가 이것의 뒷면이다</b> — 출구가 동쪽인 방에서
+        //    <b>⑤ 의 동상(북벽)을 밝히지 않는 이유가 이것의 뒷면이다</b> — 출구가 서쪽인 방에서
         //    가장 밝은 것이 북쪽이면 불이 <b>출구와 반대</b>를 가리킨다.
-        //
-        //    <b>⑥ 만 방 한복판(10, 31)이다.</b> 마지막 방은 길이 아니라 <b>싸우는 자리</b>이고,
-        //    나갈 곳은 포탈 광원과 성문이 이미 말하고 있다. 예전 (10, 24) 는 중심에서 남으로
-        //    7m 밀려 26×26m 방의 북쪽 절반이 어두웠다.
         plan.Props.Add(new PropPlacement("Brazier_Gate", "SM_bowlwfire",
             new Vector3(26f, 0f, -22.5f)));
         plan.Props.Add(new PropPlacement("Brazier_Cloister", "SM_bowlwfire",
@@ -3510,7 +3510,7 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("Brazier_Tomb", "SM_bowlwfire",
             new Vector3(-17f, 0f, 8.5f)));
         plan.Props.Add(new PropPlacement("Brazier_Chapel", "SM_bowlwfire",
-            new Vector3(-12.5f, 0f, 31.5f)));
+            new Vector3(-23.5f, 0f, 31.5f)));
 
         //    <b>⑥ 만 화로가 바닥에 없다.</b> 방 한복판은 보스가 서는 자리이고, 조명은
         //    아래 불기둥 여섯이 맡는다 — 이 방만 규칙이 다른 이유가 그것이다.
@@ -3544,16 +3544,18 @@ public static class BattleStageDressingLayouts
         AddGateLanterns(plan, "Lantern_CloisterCorner", new Vector2(-3.5f, -19.5f), new Vector2(-3.5f, -14.5f));
         AddGateLanterns(plan, "Lantern_CornerTomb", new Vector2(-20.5f, -7.5f), new Vector2(-15.5f, -7.5f));
         AddGateLanterns(plan, "Lantern_TombChapel", new Vector2(-20.5f, 16.5f), new Vector2(-15.5f, 16.5f));
-        AddGateLanterns(plan, "Lantern_ChapelBoss", new Vector2(-8.5f, 28.5f), new Vector2(-8.5f, 33.5f));
+        AddGateLanterns(plan, "Lantern_ChapelBoss", new Vector2(-27.5f, 28.5f), new Vector2(-27.5f, 33.5f));
 
         //    <b>보스 홀 쪽 문턱에도 한 짝을 더 세운다 — 여기만 짝이 둘이다.</b> 봉쇄가 일어나는
         //    자리이고, 봉쇄 뒤 방 안이 라임으로 넘어갈 때 <b>이 등불은 주황으로 남아</b>
         //    "문턱까지는 성, 그 안은 다른 것"을 만든다. 그래서 색이 바뀌는 목록에서 빠진다.
-        AddGateLanterns(plan, "Lantern_BossThreshold", new Vector2(-4f, 28.6f), new Vector2(-4f, 33.4f));
+        //    자리는 문 기준이다 — 문 중심 x −31.3(BossHallDoorCenter): 문턱 짝은 문
+        //    바깥(동) 1.3m, 안쪽 짝은 문 안(서) 2.7m.
+        AddGateLanterns(plan, "Lantern_BossThreshold", new Vector2(-30f, 28.6f), new Vector2(-30f, 33.4f));
         plan.Props.Add(new PropPlacement("Lantern_BossInnerS", "SM_MedievalLanternBase",
-            new Vector3(0f, 0f, 28.5f)));
+            new Vector3(-34f, 0f, 28.5f)));
         plan.Props.Add(new PropPlacement("Lantern_BossInnerN", "SM_MedievalLanternBase",
-            new Vector3(0f, 0f, 33.5f)));
+            new Vector3(-34f, 0f, 33.5f)));
 
         // ⑨ 배너 — 벽면의 위쪽 절반이 비므로 세로 요소를 걸어 리듬을 준다. 북벽은 yaw 0,
         //    서벽은 90 이다(프리팹이 X 로 넓고 Z 로 얇다).
@@ -3567,10 +3569,11 @@ public static class BattleStageDressingLayouts
             new Vector3(-22f, 3.8f, 39.5f)));
         plan.Props.Add(new PropPlacement("Banner_ChapelEast", "SM_Banner4",
             new Vector3(-14f, 3.8f, 39.5f)));
-        //    보스 홀 배너는 <b>원의 북서 벽면</b> 둘이다 — 예전 자리(x −2.5)는 이제 문이다.
-        //    yaw 는 벽면 접선에 맞춰 돌린다.
-        AddBossHallBanner(plan, "Banner_BossNW", 130f);
-        AddBossHallBanner(plan, "Banner_BossW", 165f);
+        //    보스 홀 배너는 <b>원의 북·북서 벽면</b> 둘이다. 서벽(180°±20°)은 성문
+        //    자리라 피했고, 90°·135° 는 횃불 자리(45°+22.5°k)의 정확히 사이라 겹치지
+        //    않는다. yaw 는 벽면 접선에 맞춰 돌린다.
+        AddBossHallBanner(plan, "Banner_BossN", 90f);
+        AddBossHallBanner(plan, "Banner_BossNW", 135f);
 
         // ⑩ 문지기 홀의 짐 — <b>여기까지는 사람이 드나든다.</b> 성문 안쪽이 비어 있으면
         //    첫 방부터 무덤이 되어, 뒤의 다섯 방이 쌓을 것이 없어진다. 엄폐물 둘
@@ -3592,7 +3595,9 @@ public static class BattleStageDressingLayouts
     /// 향하는 구간은 <c>sinθ &gt; cosθ</c> 인 곳, 즉 <b>45°~225°(북서쪽 절반)</b> 다.
     /// 그 밖(남동쪽 절반)에 붙이면 벽이 카메라를 등지고 있어 화면에 나오지 않는다.</para>
     ///
-    /// <para>정북 ±<see cref="BossHallGateGap"/>° 는 마지막 성문이 서는 자리라 비운다.</para>
+    /// <para>성문 자리(<see cref="BattleStageLayouts.BossHallGateAngle"/> ±
+    /// <see cref="BattleStageLayouts.BossHallGateHalfAngle"/>°)는 비운다 — 정서(180°)는
+    /// 이 호 안이라, 안 비우면 횃불이 성문 프리팹을 뚫고 선다.</para>
     /// </summary>
     static void AddBossHallTorches(DressingPlan plan)
     {
@@ -3603,7 +3608,8 @@ public static class BattleStageDressingLayouts
         for (int i = 0; i < count; i++)
         {
             float degrees = 45f + 180f * (i + 0.5f) / count;
-            if (Mathf.Abs(Mathf.DeltaAngle(degrees, 90f)) <= BossHallGateGap)
+            if (Mathf.Abs(Mathf.DeltaAngle(degrees, BattleStageLayouts.BossHallGateAngle))
+                <= BattleStageLayouts.BossHallGateHalfAngle)
                 continue;
 
             float radians = degrees * Mathf.Deg2Rad;
@@ -3618,9 +3624,6 @@ public static class BattleStageDressingLayouts
                 new Vector3(spot.x, WallTorchHeight, spot.y), yaw));
         }
     }
-
-    /// <summary>마지막 성문이 서는 자리(정북 ±). 횃불·배너가 여기를 피한다.</summary>
-    const float BossHallGateGap = 20f;
 
     /// <summary>
     /// ⑥ 보스 홀의 <b>불기둥 여섯</b> — 받침 위에 화로를 올린 것이다.

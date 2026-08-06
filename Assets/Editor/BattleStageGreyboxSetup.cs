@@ -2480,8 +2480,8 @@ public static class BattleStageGreyboxSetup
     const string BossSealName = "BossSeal";
 
     /// <summary>
-    /// ⑥ 보스 홀의 <b>봉쇄 장치</b> — 올라오는 돌문과 그 뒤의 검은 판, 그리고 방 전체를
-    /// 덮는 진입 트리거를 한 오브젝트에 담는다.
+    /// ⑥ 보스 홀의 <b>봉쇄 장치</b> — 올라오는 돌문과 방 전체를 덮는 진입 트리거를
+    /// 한 오브젝트에 담는다.
     ///
     /// <para><b>돌문은 내려간 상태로 만든다.</b> 이 씬에는 천장이 없으므로
     /// (<see cref="BuildWallShell"/> 은 변마다 바깥면과 벽선 위 좁은 뚜껑만 만든다)
@@ -2489,11 +2489,13 @@ public static class BattleStageGreyboxSetup
     /// 내려다보아 높이 있는 것은 멀수록 화면 위로 밀리므로, 하강 동작의 앞부분이
     /// 화면 밖이라 정작 "내려온다"가 안 보인다. 바닥에서 솟으면 전 구간이 프레임 안이다.</para>
     ///
-    /// <para><b>검은 판은 돌문보다 훨씬 높다 — 그래도 벽이 아니다.</b> 통로 6.4m 를
-    /// 시야에서 지우려면 문 높이로는 2.2m 밖에 못 가린다(사선 기울기 1.81). 이 판은
-    /// 둘레 벽이 아니라 <b>문 구멍을 덮는 가림막</b>이고, 서쪽에 서므로 — 카메라는 언제나
-    /// 남동이다 — 아무리 높아도 플레이어를 가리지 않는다. 둘레 벽 자체는 전 구간
-    /// 한 키 그대로다.</para>
+    /// <para><b>검은 판(Shade)은 두지 않는다 — 방이 서쪽에 있는 지금은 소용이 없다</b>
+    /// (2026-08-07). 예전(방이 동쪽·통로가 서쪽)에는 잠긴 뒤에도 통로 바닥이 카메라
+    /// 사선에 남아 문 뒤 16m 판이 그것을 막았다. 지금은 통로가 방의 <b>동쪽 = 카메라
+    /// 쪽</b>이라 판이 막을 사선 자체가 없고 — 통로 바닥은 바닥 교체
+    /// (<c>fullFloor</c>→<c>bossFloor</c>)가 이미 지운다 — 오히려 판이 카메라와
+    /// 봉쇄된 문 근처 플레이어 <b>사이</b>에 서서 플레이어를 가린다.
+    /// <c>BossHallLockdown.shade</c> 는 null 을 허용한다.</para>
     ///
     /// <para><b>트리거가 방 전체인 이유.</b> 조건이 "플레이어가 방 안에 있을 때"이므로
     /// 문턱만 보면 원거리로 밖에서 정리하고 걸어 들어온 경우를 놓친다.</para>
@@ -2505,7 +2507,6 @@ public static class BattleStageGreyboxSetup
 
         const float slabThickness = 1.2f;
         const float slabHeight = 4.4f;
-        const float shadeHeight = 16f;
 
         GameObject seal = EnsureChild(parent, BossSealName);
         seal.transform.localPosition = new Vector3(door.x, 0f, door.y);
@@ -2532,27 +2533,8 @@ public static class BattleStageGreyboxSetup
 
         EnsureSlabVisual(slab.transform);
 
-        // 검은 판 — 통로 쪽(서)에 서고, 잠길 때만 렌더러를 켠다. 콜라이더는 없다.
-        GameObject shade = EnsureChild(seal.transform, "Shade");
-        shade.transform.localPosition = new Vector3(-1.1f, shadeHeight * 0.5f, 0f);
-        shade.transform.localRotation = Quaternion.identity;
-        shade.transform.localScale = new Vector3(
-            0.2f, shadeHeight, BattleStageLayouts.BossHallDoorWidth + 2.4f);
-
-        MeshFilter shadeFilter = EnsureComponent<MeshFilter>(shade);
-        Mesh cube = GetPrimitiveMesh(PrimitiveType.Cube);
-        if (shadeFilter.sharedMesh != cube)
-            shadeFilter.sharedMesh = cube;
-
-        MeshRenderer shadeRenderer = EnsureComponent<MeshRenderer>(shade);
-        Material shadeMaterial = EnsureWallShellMaterial();
-        if (shadeRenderer.sharedMaterial != shadeMaterial)
-            shadeRenderer.sharedMaterial = shadeMaterial;
-        shadeRenderer.enabled = false;
-        shadeRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        shadeRenderer.receiveShadows = false;
-        shadeRenderer.lightProbeUsage = LightProbeUsage.Off;
-        shadeRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        // 예전 검은 판을 치운다 — 위 주석 참조. 남겨 두면 잠길 때 켜져 플레이어를 가린다.
+        DestroyChild(seal.transform, "Shade");
 
         Transform stageRoot = parent.parent;
         Transform fullGround = stageRoot != null ? stageRoot.Find(GroundObjectName) : null;
@@ -2562,7 +2544,7 @@ public static class BattleStageGreyboxSetup
         BossHallLockdown lockdown = EnsureComponent<BossHallLockdown>(seal);
         lockdown.EditorAssign(
             slab.transform,
-            shadeRenderer,
+            null,
             center,
             BattleStageLayouts.BossHallRadius,
             fullGround != null ? fullGround.GetComponent<MeshRenderer>() : null,
