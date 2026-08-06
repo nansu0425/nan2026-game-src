@@ -2,24 +2,29 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// Keeps the full-canvas title layers compact on WebGL. They are loaded as
+/// Keeps full-canvas animated UI layers compact on WebGL. They are loaded as
 /// Texture2D by RawImage, so sprite meshes and mip chains are unnecessary.
 /// </summary>
 public sealed class AnimatedTitleTextureImporter : AssetPostprocessor
 {
     const string AnimatedTitleFolder =
         "Assets/Resources/UI/TitleScreen/Animated/";
+    const string AnimatedSelectionFolder =
+        "Assets/Resources/UI/CharacterSelection/Animated/";
 
     // Run after the project's general Resources/UI sprite importer so these
     // full-canvas RawImage layers keep their lean, non-sprite settings.
     public override int GetPostprocessOrder() => 1000;
 
-    public override uint GetVersion() => 1;
+    public override uint GetVersion() => 2;
 
     void OnPreprocessTexture()
     {
-        if (!assetPath.StartsWith(AnimatedTitleFolder))
+        if (!assetPath.StartsWith(AnimatedTitleFolder) &&
+            !assetPath.StartsWith(AnimatedSelectionFolder))
+        {
             return;
+        }
 
         TextureImporter importer = (TextureImporter)assetImporter;
         importer.textureType = TextureImporterType.Default;
