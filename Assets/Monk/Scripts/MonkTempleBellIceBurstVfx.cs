@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -8,6 +9,7 @@ using UnityEngine.Rendering;
 [AddComponentMenu("")]
 public sealed class MonkTempleBellIceBurstVfx : MonoBehaviour
 {
+    const int PrewarmCount = 2;
     const string CrackShaderResourcePath =
         "VFX/TempleBell/Shaders/MonkBellIceCrackRing";
     const string IceHeightResourcePath =
@@ -25,20 +27,35 @@ public sealed class MonkTempleBellIceBurstVfx : MonoBehaviour
     static Shader crackShader;
     static Texture2D iceHeightTexture;
     static bool resourcesLoaded;
+    static Queue<MonkTempleBellIceBurstVfx> available = new();
+    static List<MonkTempleBellIceBurstVfx> all = new();
 
     Material crackMaterial;
     MaterialPropertyBlock propertyBlock;
     Mesh crackQuad;
     MeshRenderer crackRenderer;
+    Transform crackRing;
     float maximumRadius;
     float expansionDuration;
     float effectLifetime;
     float elapsed;
     float seed;
 
+    public static int PoolSize => all.Count;
+
     public static void PreloadAssets()
     {
         EnsureResources();
+        if (crackShader == null || iceHeightTexture == null)
+            return;
+        while (all.Count < PrewarmCount)
+        {
+            MonkTempleBellIceBurstVfx effect = CreatePooledEffect();
+            if (effect == null)
+                break;
+            effect.Prepare();
+            ReturnToPool(effect);
+        }
     }
 
     public static MonkTempleBellIceBurstVfx Play(
@@ -55,14 +72,11 @@ public sealed class MonkTempleBellIceBurstVfx : MonoBehaviour
             return null;
         }
 
-        GameObject effectObject = new("MonkTempleBellIceBurstVfx")
-        {
-            hideFlags = HideFlags.DontSave,
-        };
-        effectObject.transform.position = worldPosition;
-        MonkTempleBellIceBurstVfx effect =
-            effectObject.AddComponent<MonkTempleBellIceBurstVfx>();
-        effect.Initialize(radius, duration);
+        MonkTempleBellIceBurstVfx effect = Acquire();
+        if (effect == null)
+            return null;
+        effect.transform.position = worldPosition;
+        effect.Restart(radius, duration);
         return effect;
     }
 
@@ -77,14 +91,31 @@ public sealed class MonkTempleBellIceBurstVfx : MonoBehaviour
             IceHeightResourcePath);
     }
 
-    void Initialize(float radius, float duration)
+    void Prepare()
     {
+        if (crackRenderer != null)
+            return;
+        propertyBlock = new MaterialPropertyBlock();
+        CreateCrackRing();
+    }
+
+    void Restart(float radius, float duration)
+    {
+        Prepare();
         maximumRadius = Mathf.Max(0.1f, radius);
         expansionDuration = Mathf.Max(0.05f, duration);
         effectLifetime = expansionDuration;
+        elapsed = 0f;
         seed = Random.Range(0f, 100f);
-        propertyBlock = new MaterialPropertyBlock();
-        CreateCrackRing();
+        crackMaterial.SetFloat(
+            RingWidthId,
+            Mathf.Clamp(0.17f / maximumRadius, 0.035f, 0.1f));
+        crackMaterial.SetFloat(SeedId, seed);
+        crackRing.localScale = new Vector3(
+            maximumRadius * 2f,
+            1f,
+            maximumRadius * 2f);
+        crackRenderer.enabled = true;
         UpdateCrackRing(0f);
     }
 
@@ -103,10 +134,8 @@ public sealed class MonkTempleBellIceBurstVfx : MonoBehaviour
             CoreColorId,
             new Color(0.78f, 0.93f, 1f, 1f));
         crackMaterial.SetFloat(NoiseScaleId, 2.35f);
-        crackMaterial.SetFloat(
-            RingWidthId,
-            Mathf.Clamp(0.17f / maximumRadius, 0.035f, 0.1f));
-        crackMaterial.SetFloat(SeedId, seed);
+        crackMaterial.SetFloat(RingWidthId, 0.05f);
+        crackMaterial.SetFloat(SeedId, 0f);
 
         GameObject ringObject = new("IceCrackRing")
         {
@@ -114,10 +143,7 @@ public sealed class MonkTempleBellIceBurstVfx : MonoBehaviour
         };
         ringObject.transform.SetParent(transform, false);
         ringObject.transform.localPosition = Vector3.up * 0.012f;
-        ringObject.transform.localScale = new Vector3(
-            maximumRadius * 2f,
-            1f,
-            maximumRadius * 2f);
+        crackRing = ringObject.transform;
 
         crackQuad = CreateGroundQuad();
         MeshFilter filter = ringObject.AddComponent<MeshFilter>();
@@ -140,7 +166,7 @@ public sealed class MonkTempleBellIceBurstVfx : MonoBehaviour
         UpdateCrackRing(progress);
 
         if (elapsed >= effectLifetime)
-            Destroy(gameObject);
+            ReturnToPool(this);
     }
 
     void UpdateCrackRing(float progress)
@@ -187,6 +213,49 @@ public sealed class MonkTempleBellIceBurstVfx : MonoBehaviour
         return mesh;
     }
 
+    static MonkTempleBellIceBurstVfx Acquire()
+    {
+        while (available.Count > 0)
+        {
+            MonkTempleBellIceBurstVfx effect = available.Dequeue();
+            if (effect == null)
+                continue;
+            effect.gameObject.SetActive(true);
+            return effect;
+        }
+
+        MonkTempleBellIceBurstVfx created = CreatePooledEffect();
+        if (created != null)
+            created.gameObject.SetActive(true);
+        return created;
+    }
+
+    static MonkTempleBellIceBurstVfx CreatePooledEffect()
+    {
+        if (crackShader == null || iceHeightTexture == null)
+            return null;
+        GameObject effectObject = new("MonkTempleBellIceBurstVfx_Pooled")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        DontDestroyOnLoad(effectObject);
+        MonkTempleBellIceBurstVfx effect =
+            effectObject.AddComponent<MonkTempleBellIceBurstVfx>();
+        all.Add(effect);
+        return effect;
+    }
+
+    static void ReturnToPool(MonkTempleBellIceBurstVfx effect)
+    {
+        if (effect == null || !effect.gameObject.activeSelf)
+            return;
+        effect.elapsed = 0f;
+        if (effect.crackRenderer != null)
+            effect.crackRenderer.enabled = false;
+        effect.gameObject.SetActive(false);
+        available.Enqueue(effect);
+    }
+
     void OnDestroy()
     {
         DestroyRuntimeObject(crackMaterial);
@@ -205,5 +274,7 @@ public sealed class MonkTempleBellIceBurstVfx : MonoBehaviour
         crackShader = null;
         iceHeightTexture = null;
         resourcesLoaded = false;
+        available = new Queue<MonkTempleBellIceBurstVfx>();
+        all = new List<MonkTempleBellIceBurstVfx>();
     }
 }

@@ -5,10 +5,10 @@ using UnityEngine.UI;
 [RequireComponent(typeof(PlayerHealth))]
 public sealed class PlayerOverheadHealthBar : MonoBehaviour
 {
-    const float Width = 112f;
-    const float Height = 10f;
+    const float Width = 145.6f;
+    const float Height = 15f;
     const float WorldScale = 0.0065f;
-    const float HeadOffset = 0.08f;
+    const float HeadOffset = 0.145f;
 
     PlayerHealth health;
     Renderer[] renderers;

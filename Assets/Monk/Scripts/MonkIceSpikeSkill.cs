@@ -10,6 +10,18 @@ using UnityEngine;
 public sealed class MonkIceSpikeSkill : MonoBehaviour
 {
     public const int ReleaseFrame = 9;
+    const int LightningWallHitCapacity = 32;
+    const int LightningWallOverlapCapacity = 8;
+    const float LightningWallProbeHeight = 0.24f;
+    const float LightningWallProbeRadius = 0.09f;
+    const float LightningWallStopPadding = 0.08f;
+    const float LightningMinimumStoppedDistance = 0.12f;
+    const float LightningWallNormalUpLimit = 0.65f;
+
+    static readonly RaycastHit[] LightningWallHits =
+        new RaycastHit[LightningWallHitCapacity];
+    static readonly Collider[] LightningWallOverlaps =
+        new Collider[LightningWallOverlapCapacity];
 
     [Header("Cast")]
     [SerializeField, Min(1f)] float maximumRange = 7f;
@@ -38,9 +50,11 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     [SerializeField] Shader sparkShader;
 
     readonly List<ActiveWave> activeWaves = new();
+    readonly List<ActiveLightningStrike> activeLightningStrikes = new();
     PlayerCharacterHost characterHost;
     WebGLTestPlayerController playerController;
     MonkElementSelection elementSelection;
+    MonkVfxPool vfxPool;
 
     public int CastCount { get; private set; }
     public int EffectSpawnCount { get; private set; }
@@ -86,7 +100,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     void Awake()
     {
         ResolveOwner();
-        MonkLightningTripleSweepVfx.PreloadAssets();
+        EnsureVfxPool();
     }
 
     void OnEnable()
@@ -98,11 +112,13 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     {
         ResolveOwner();
         UpdateDamageWaves();
+        UpdateLightningDamage();
     }
 
     void OnDisable()
     {
         activeWaves.Clear();
+        activeLightningStrikes.Clear();
     }
 
     public void Configure(
@@ -140,6 +156,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         endpointHitRadius = Mathf.Max(0.1f, finalRadius);
         damage = Mathf.Max(0f, impactDamage);
         freezeDuration = Mathf.Max(0f, impactFreezeDuration);
+        EnsureVfxPool();
     }
 
     public bool TryCast(
@@ -167,12 +184,15 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             out Vector3 castOrigin,
             out float castDistance);
 
-        GameObject effectObject = new("MonkIceSpikeVfx");
-        effectObject.transform.SetPositionAndRotation(
-            castOrigin,
-            Quaternion.LookRotation(castDirection, Vector3.up));
-        MonkIceSpikeVfx effect =
-            effectObject.AddComponent<MonkIceSpikeVfx>();
+        EnsureVfxPool();
+        Quaternion effectRotation = Quaternion.LookRotation(
+            castDirection,
+            Vector3.up);
+        MonkIceSpikeVfx effect = vfxPool != null
+            ? vfxPool.AcquireIce(castOrigin, effectRotation)
+            : null;
+        if (effect == null)
+            return false;
         effect.Initialize(
             crystalModel,
             noiseTexture,
@@ -187,6 +207,12 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             endpointSpikeCount,
             groundLayers,
             groundOffset);
+        if (!effect.IsPlaying)
+        {
+            if (vfxPool != null)
+                vfxPool.Release(effect);
+            return false;
+        }
 
         LastEffect = effect;
         LastCastOrigin = castOrigin;
@@ -233,12 +259,15 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             out Vector3 castOrigin,
             out float castDistance);
 
-        GameObject effectObject = new("MonkElementNoneSmokeVfx");
-        effectObject.transform.SetPositionAndRotation(
-            castOrigin,
-            Quaternion.LookRotation(castDirection, Vector3.up));
-        MonkElementNoneSmokeVfx effect =
-            effectObject.AddComponent<MonkElementNoneSmokeVfx>();
+        EnsureVfxPool();
+        Quaternion effectRotation = Quaternion.LookRotation(
+            castDirection,
+            Vector3.up);
+        MonkElementNoneSmokeVfx effect = vfxPool != null
+            ? vfxPool.AcquireNone(castOrigin, effectRotation)
+            : null;
+        if (effect == null)
+            return false;
         if (!effect.Initialize(
                 castDirection,
                 castDistance,
@@ -248,7 +277,8 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
                 groundLayers,
                 groundOffset))
         {
-            Destroy(effectObject);
+            if (vfxPool != null)
+                vfxPool.Release(effect);
             return false;
         }
 
@@ -279,24 +309,41 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             out castDirection,
             out Vector3 castOrigin,
             out float castDistance);
-
-        GameObject effectObject = new("MonkLightningTripleSweepVfx");
-        effectObject.transform.SetPositionAndRotation(
+        castDistance = ResolveLightningCastDistance(
             castOrigin,
-            Quaternion.LookRotation(castDirection, Vector3.up));
-        MonkLightningTripleSweepVfx effect =
-            effectObject.AddComponent<MonkLightningTripleSweepVfx>();
+            castDirection,
+            castDistance);
+
+        EnsureVfxPool();
+        Quaternion effectRotation = Quaternion.LookRotation(
+            castDirection,
+            Vector3.up);
+        MonkLightningTripleSweepVfx effect = vfxPool != null
+            ? vfxPool.AcquireLightning(castOrigin, effectRotation)
+            : null;
+        if (effect == null)
+            return false;
         if (!effect.Initialize(
                 castDirection,
                 castDistance,
                 groundLayers,
                 groundOffset))
         {
-            Destroy(effectObject);
+            if (vfxPool != null)
+                vfxPool.Release(effect);
             return false;
         }
 
         LastLightningEffect = effect;
+        LastCastOrigin = castOrigin;
+        LastCastDirection = castDirection;
+        LastCastDistance = castDistance;
+        LastHitCount = 0;
+        activeLightningStrikes.Add(new ActiveLightningStrike(
+            playerController != null
+                ? playerController.gameObject
+                : gameObject,
+            effect));
         LightningCastCount++;
         return true;
     }
@@ -339,6 +386,58 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             ownerPosition + castDirection * 0.62f);
     }
 
+    float ResolveLightningCastDistance(
+        Vector3 castOrigin,
+        Vector3 castDirection,
+        float requestedDistance)
+    {
+        float safeDistance = Mathf.Max(
+            LightningMinimumStoppedDistance,
+            requestedDistance);
+        Vector3 probeOrigin = castOrigin +
+            Vector3.up * LightningWallProbeHeight;
+
+        int overlapCount = Physics.OverlapSphereNonAlloc(
+            probeOrigin,
+            LightningWallProbeRadius,
+            LightningWallOverlaps,
+            groundLayers,
+            QueryTriggerInteraction.Ignore);
+        if (overlapCount > 0)
+            return LightningMinimumStoppedDistance;
+
+        int hitCount = Physics.SphereCastNonAlloc(
+            probeOrigin,
+            LightningWallProbeRadius,
+            castDirection,
+            LightningWallHits,
+            safeDistance,
+            groundLayers,
+            QueryTriggerInteraction.Ignore);
+        float closestWallDistance = safeDistance;
+        for (int index = 0; index < hitCount; index++)
+        {
+            RaycastHit hit = LightningWallHits[index];
+            if (hit.collider == null)
+                continue;
+            if (Mathf.Abs(Vector3.Dot(hit.normal, Vector3.up)) >
+                LightningWallNormalUpLimit)
+            {
+                continue;
+            }
+
+            closestWallDistance = Mathf.Min(
+                closestWallDistance,
+                hit.distance);
+        }
+
+        if (closestWallDistance >= safeDistance)
+            return safeDistance;
+        return Mathf.Max(
+            LightningMinimumStoppedDistance,
+            closestWallDistance - LightningWallStopPadding);
+    }
+
     void UpdateDamageWaves()
     {
         for (int index = activeWaves.Count - 1; index >= 0; index--)
@@ -352,6 +451,92 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             if (progress >= 1f)
                 activeWaves.RemoveAt(index);
         }
+    }
+
+    void UpdateLightningDamage()
+    {
+        for (int index = activeLightningStrikes.Count - 1;
+             index >= 0;
+             index--)
+        {
+            ActiveLightningStrike strike = activeLightningStrikes[index];
+            MonkLightningTripleSweepVfx effect = strike.Effect;
+            if (effect == null)
+            {
+                activeLightningStrikes.RemoveAt(index);
+                continue;
+            }
+
+            ApplyLightningHits(strike);
+            if (effect.DamageWindowComplete)
+                activeLightningStrikes.RemoveAt(index);
+        }
+    }
+
+    void ApplyLightningHits(ActiveLightningStrike strike)
+    {
+        EnemyController[] enemies =
+            FindObjectsByType<EnemyController>(
+                FindObjectsInactive.Exclude,
+                FindObjectsSortMode.None);
+        foreach (EnemyController enemy in enemies)
+        {
+            if (enemy == null ||
+                strike.HitEnemies.Contains(enemy) ||
+                enemy.Health == null ||
+                enemy.Health.IsDead)
+            {
+                continue;
+            }
+
+            Vector3 targetCenter = ResolveEnemyCenter(enemy);
+            if (!strike.Effect.TryGetDamageContact(
+                    targetCenter,
+                    lineHitRadius,
+                    out Vector3 sourcePoint,
+                    out Vector3 hitDirection))
+            {
+                continue;
+            }
+
+            strike.HitEnemies.Add(enemy);
+            ApplyLightningHit(
+                strike.Instigator,
+                enemy,
+                sourcePoint,
+                hitDirection);
+        }
+    }
+
+    void ApplyLightningHit(
+        GameObject instigator,
+        EnemyController enemy,
+        Vector3 sourcePoint,
+        Vector3 direction)
+    {
+        Collider body = FindBodyCollider(enemy);
+        Vector3 targetCenter = ResolveEnemyCenter(enemy);
+        Vector3 sample = sourcePoint;
+        sample.y = targetCenter.y;
+        Vector3 hitPoint = body != null
+            ? body.ClosestPoint(sample)
+            : targetCenter;
+
+        if (damage > 0f && enemy.Health != null && !enemy.Health.IsDead)
+        {
+            float outgoingDamage = playerController != null
+                ? playerController.ScaleOutgoingDamage(damage)
+                : damage;
+            enemy.Health.TakeDamage(
+                outgoingDamage,
+                new DamageInfo(
+                    instigator,
+                    sourcePoint,
+                    hitPoint,
+                    direction,
+                    DamageType.Lightning));
+        }
+        LastHitCount++;
     }
 
     void ApplyWaveHits(
@@ -515,6 +700,28 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             elementSelection = GetComponent<MonkElementSelection>();
     }
 
+    void EnsureVfxPool()
+    {
+        if (vfxPool == null && !TryGetComponent(out vfxPool))
+            vfxPool = gameObject.AddComponent<MonkVfxPool>();
+        if (vfxPool == null)
+            return;
+
+        vfxPool.Configure(
+            crystalModel,
+            noiseTexture,
+            normalTexture,
+            crystalShader,
+            groundShader,
+            sparkShader,
+            maximumRange,
+            travelDuration,
+            primarySpikeSpacing,
+            endpointSpikeCount,
+            groundLayers,
+            groundOffset);
+    }
+
     bool IsActiveMonk()
     {
         if (characterHost == null)
@@ -549,6 +756,21 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         public float Distance { get; }
         public float StartedAt { get; }
         public MonkIceSpikeVfx Effect { get; }
+        public HashSet<EnemyController> HitEnemies { get; } = new();
+    }
+
+    sealed class ActiveLightningStrike
+    {
+        public ActiveLightningStrike(
+            GameObject instigator,
+            MonkLightningTripleSweepVfx effect)
+        {
+            Instigator = instigator;
+            Effect = effect;
+        }
+
+        public GameObject Instigator { get; }
+        public MonkLightningTripleSweepVfx Effect { get; }
         public HashSet<EnemyController> HitEnemies { get; } = new();
     }
 }

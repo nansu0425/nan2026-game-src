@@ -10,6 +10,7 @@ using UnityEngine.Rendering;
 [AddComponentMenu("")]
 public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
 {
+    const int PrewarmCount = 2;
     const string ArcShaderResourcePath =
         "VFX/ChainLightning/ChainLightningAdditive";
     const string ArcTextureResourcePath =
@@ -57,9 +58,9 @@ public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
     static readonly int NoiseOffsetId = Shader.PropertyToID("_NoiseOffset");
 
     static readonly Color ShellTint = new(0.12f, 1.18f, 1.85f, 1f);
-    static readonly Color ArcOuterTint = new(0.055f, 1.08f, 2.65f, 1f);
-    static readonly Color ArcMainTint = new(0.05f, 2.1f, 2.7f, 1f);
-    static readonly Color ArcCoreTint = new(3.25f, 3.5f, 3.9f, 1f);
+    static readonly Color ArcOuterTint = new(0.08f, 0.38f, 1.55f, 1f);
+    static readonly Color ArcMainTint = new(0.28f, 1.1f, 1.45f, 1f);
+    static readonly Color ArcCoreTint = new(2.05f, 2.18f, 2.4f, 1f);
 
     static Shader arcShader;
     static Shader shellShader;
@@ -67,6 +68,8 @@ public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
     static Texture2D noiseTexture;
     static Texture2D normalNoiseTexture;
     static bool resourcesLoaded;
+    static Queue<MonkTempleBellLightningBurstVfx> available = new();
+    static List<MonkTempleBellLightningBurstVfx> all = new();
 
     sealed class ArcLayer
     {
@@ -194,10 +197,25 @@ public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
     public int ArcSegmentCount => ringArcs.Count;
     public int RadialBoltCount => radialBolts.Count;
     public bool UsesBrokenRingTexture => false;
+    public static int PoolSize => all.Count;
 
     public static void PreloadAssets()
     {
         EnsureResources();
+    }
+
+    public static void Prewarm(float radius)
+    {
+        if (!EnsureResources())
+            return;
+        while (all.Count < PrewarmCount)
+        {
+            MonkTempleBellLightningBurstVfx effect = CreatePooledEffect();
+            if (effect == null)
+                break;
+            effect.Initialize(radius);
+            ReturnToPool(effect);
+        }
     }
 
     public static MonkTempleBellLightningBurstVfx Play(
@@ -213,17 +231,14 @@ public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
             return null;
         }
 
-        GameObject effectObject = new("VFX_MonkBellLightningShockwave")
-        {
-            hideFlags = HideFlags.DontSave,
-        };
-        effectObject.transform.SetPositionAndRotation(
-            worldOrigin,
-            planeRotation);
-
-        MonkTempleBellLightningBurstVfx effect =
-            effectObject.AddComponent<MonkTempleBellLightningBurstVfx>();
-        effect.Initialize(radius);
+        MonkTempleBellLightningBurstVfx effect = Acquire();
+        if (effect == null)
+            return null;
+        effect.transform.SetPositionAndRotation(worldOrigin, planeRotation);
+        if (effect.initialized)
+            effect.Restart(radius);
+        else
+            effect.Initialize(radius);
         return effect;
     }
 
@@ -277,6 +292,45 @@ public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
         UpdateVisuals();
     }
 
+    void Restart(float radius)
+    {
+        float safeRadius = Mathf.Max(0.8f, radius);
+        if (maximumRadius > 0.0001f &&
+            !Mathf.Approximately(safeRadius, maximumRadius))
+        {
+            float scale = safeRadius / maximumRadius;
+            for (int arcIndex = 0; arcIndex < ringArcs.Count; arcIndex++)
+                ringArcs[arcIndex].BaseWidth *= scale;
+            for (int boltIndex = 0; boltIndex < radialBolts.Count; boltIndex++)
+            {
+                RadialBolt bolt = radialBolts[boltIndex];
+                bolt.Length *= scale;
+                for (int chunkIndex = 0;
+                    chunkIndex < bolt.MainArcs.Count;
+                    chunkIndex++)
+                {
+                    bolt.MainArcs[chunkIndex].BaseWidth *= scale;
+                }
+                for (int branchIndex = 0;
+                    branchIndex < bolt.Branches.Count;
+                    branchIndex++)
+                {
+                    bolt.Branches[branchIndex].BaseWidth *= scale;
+                }
+            }
+        }
+
+        maximumRadius = safeRadius;
+        elapsed = 0f;
+        if (flashLight != null)
+        {
+            flashLight.range = maximumRadius * 2.6f;
+            flashLight.enabled = true;
+        }
+        ResetReplayState();
+        UpdateVisuals();
+    }
+
     void Update()
     {
         if (!initialized)
@@ -285,7 +339,7 @@ public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
         elapsed += Time.deltaTime;
         UpdateVisuals();
         if (elapsed >= TotalDuration)
-            Destroy(gameObject);
+            ReturnToPool(this);
     }
 
     void UpdateVisuals()
@@ -747,6 +801,39 @@ public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
         }
     }
 
+    void ResetReplayState()
+    {
+        for (int index = 0; index < ringArcs.Count; index++)
+        {
+            RingArc arc = ringArcs[index];
+            arc.NextNoiseAge = arc.BirthDelay;
+            SetArcVisible(arc, false);
+        }
+
+        for (int boltIndex = 0;
+             boltIndex < radialBolts.Count;
+             boltIndex++)
+        {
+            RadialBolt bolt = radialBolts[boltIndex];
+            bolt.NextRouteNoiseAge = bolt.BirthDelay;
+            for (int chunkIndex = 0;
+                 chunkIndex < bolt.MainArcs.Count;
+                 chunkIndex++)
+            {
+                BoltArcChunk chunk = bolt.MainArcs[chunkIndex];
+                chunk.NextNoiseAge = chunk.SpawnTime;
+            }
+            for (int branchIndex = 0;
+                 branchIndex < bolt.Branches.Count;
+                 branchIndex++)
+            {
+                BoltBranch branch = bolt.Branches[branchIndex];
+                branch.NextNoiseAge = branch.SpawnTime;
+            }
+            SetBoltLayersVisible(bolt, false);
+        }
+    }
+
     void GenerateRadialBoltRoute(RadialBolt bolt)
     {
         System.Random random = new(
@@ -1189,6 +1276,49 @@ public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
             SetLayersVisible(bolt.Branches[index].Layers, visible);
     }
 
+    static MonkTempleBellLightningBurstVfx Acquire()
+    {
+        while (available.Count > 0)
+        {
+            MonkTempleBellLightningBurstVfx effect = available.Dequeue();
+            if (effect == null)
+                continue;
+            effect.gameObject.SetActive(true);
+            return effect;
+        }
+
+        MonkTempleBellLightningBurstVfx created = CreatePooledEffect();
+        if (created != null)
+            created.gameObject.SetActive(true);
+        return created;
+    }
+
+    static MonkTempleBellLightningBurstVfx CreatePooledEffect()
+    {
+        if (!EnsureResources())
+            return null;
+        GameObject effectObject = new("VFX_MonkBellLightningShockwave_Pooled")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        DontDestroyOnLoad(effectObject);
+        MonkTempleBellLightningBurstVfx effect =
+            effectObject.AddComponent<MonkTempleBellLightningBurstVfx>();
+        all.Add(effect);
+        return effect;
+    }
+
+    static void ReturnToPool(MonkTempleBellLightningBurstVfx effect)
+    {
+        if (effect == null || !effect.gameObject.activeSelf)
+            return;
+        effect.elapsed = 0f;
+        if (effect.flashLight != null)
+            effect.flashLight.enabled = false;
+        effect.gameObject.SetActive(false);
+        available.Enqueue(effect);
+    }
+
     void OnDestroy()
     {
         if (arcMaterial != null)
@@ -1346,5 +1476,7 @@ public sealed class MonkTempleBellLightningBurstVfx : MonoBehaviour
         noiseTexture = null;
         normalNoiseTexture = null;
         resourcesLoaded = false;
+        available = new Queue<MonkTempleBellLightningBurstVfx>();
+        all = new List<MonkTempleBellLightningBurstVfx>();
     }
 }

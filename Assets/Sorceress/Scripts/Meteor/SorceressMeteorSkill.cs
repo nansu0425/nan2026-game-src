@@ -20,6 +20,9 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
     const int HitBufferSize = 96;
     const int ImpactPoolPrewarmCount = 3;
+    const int TelegraphPoolPrewarmCount = 1;
+    const int MeteorPoolPrewarmCount = 2;
+    const int BurningGroundPoolPrewarmCount = 1;
 
     [Header("Cast")]
     [SerializeField, Min(1f)] float maximumCastRange = 12f;
@@ -71,6 +74,12 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         new();
     readonly List<SorceressMeteorImpactEffect> allImpactEffects = new();
     readonly List<SorceressMeteorProjectile> activeMeteors = new();
+    readonly Queue<SorceressMeteorTelegraph> availableTelegraphs = new();
+    readonly List<SorceressMeteorTelegraph> allTelegraphs = new();
+    readonly Queue<SorceressMeteorProjectile> availableMeteors = new();
+    readonly List<SorceressMeteorProjectile> allMeteors = new();
+    readonly Queue<SorceressBurningGround> availableBurningGrounds = new();
+    readonly List<SorceressBurningGround> allBurningGrounds = new();
 
     Transform impactPoolRoot;
     PlayerCharacterHost characterHost;
@@ -141,6 +150,7 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     void Start()
     {
         WarmImpactPool();
+        WarmRuntimePools();
         RequestDistortionWarmup();
     }
 
@@ -177,6 +187,11 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             if (impactEffect != null && impactEffect.IsPlaying)
                 impactEffect.StopImmediately();
         }
+        foreach (SorceressMeteorProjectile meteor in allMeteors)
+        {
+            if (meteor != null && meteor.gameObject.activeSelf)
+                meteor.Cancel();
+        }
     }
 
     void OnDestroy()
@@ -206,7 +221,10 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         meteorFireMaterial = meteorFlameMaterial;
         meteorEmberMaterial = emberMaterial;
         if (Application.isPlaying)
+        {
             WarmImpactPool();
+            WarmRuntimePools();
+        }
     }
 
     public void ConfigureImpactRockMeshes(
@@ -215,6 +233,11 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
     {
         impactLargeRockMesh = largeRockMesh;
         impactFragmentRockMesh = fragmentRockMesh;
+        if (Application.isPlaying)
+        {
+            WarmImpactPool();
+            WarmRuntimePools();
+        }
     }
 
     public void ConfigureAudio(SorceressSfxSet sorceressSfx)
@@ -262,16 +285,23 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         if (locomotion != null && locomotion.CanPlayRoar)
             locomotion.TryPlayRoar(out _);
 
-        GameObject telegraphObject = new("SorceressMeteorTelegraph");
+        telegraph = AcquireTelegraph();
+        if (telegraph == null)
+        {
+            playerController.EndScriptedAction(this);
+            phase = CastPhase.Ready;
+            return false;
+        }
+        GameObject telegraphObject = telegraph.gameObject;
         telegraphObject.transform.position =
             targetPoint + Vector3.up * 0.035f;
-        telegraph =
-            telegraphObject.AddComponent<SorceressMeteorTelegraph>();
+        telegraphObject.SetActive(true);
         telegraph.Initialize(
             impactRadius,
             activeMeteorSpawnDelay + activeMeteorFallDuration,
             magicCircleMaterial,
-            coreMaterial);
+            coreMaterial,
+            ReturnTelegraph);
 
         CastCount++;
         return true;
@@ -359,9 +389,12 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
                   presentationCamera.transform.right *
                   cameraViewRightSpawnOffset
                 : impactPoint + Vector3.up * fallHeight;
-        GameObject meteorObject = new("SorceressMeteor");
-        SorceressMeteorProjectile meteor =
-            meteorObject.AddComponent<SorceressMeteorProjectile>();
+        SorceressMeteorProjectile meteor = AcquireMeteor();
+        if (meteor == null)
+            return;
+        GameObject meteorObject = meteor.gameObject;
+        meteorObject.name = "SorceressMeteor";
+        meteorObject.SetActive(true);
         activeMeteors.Add(meteor);
         if (createsBurningGround)
             activeMeteor = meteor;
@@ -381,7 +414,8 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
             point => OnMeteorImpact(
                 point,
                 damageMultiplier,
-                createsBurningGround));
+                createsBurningGround),
+            ReturnMeteor);
         AudioSource fallAudioSource = SorceressSpatialAudio.PlayAttached(
             meteorObject,
             sfx?.eMeteorFall,
@@ -427,31 +461,35 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
         if (createsBurningGround)
         {
-            GameObject burningGroundObject =
-                new("SorceressMeteorBurningGround");
-            burningGroundObject.transform.position = point;
-            LastBurningGround =
-                burningGroundObject.AddComponent<SorceressBurningGround>();
-            float radiusMultiplier = augmentStats != null
-                ? augmentStats.SorceressEBurningRadiusMultiplier
-                : 1f;
-            float durationMultiplier = augmentStats != null
-                ? augmentStats.SorceressEBurningDurationMultiplier
-                : 1f;
-            float tickDamage = playerController != null
-                ? playerController.ScaleOutgoingDamage(
-                    burningGroundTickDamage)
-                : burningGroundTickDamage;
-            LastBurningGround.Initialize(
-                playerController != null
-                    ? playerController.gameObject
-                    : gameObject,
-                burningGroundRadius * radiusMultiplier,
-                burningGroundDuration * durationMultiplier,
-                burningGroundTickInterval,
-                tickDamage,
-                enemyLayers,
-                sfx?.eEmberLoop);
+            LastBurningGround = AcquireBurningGround();
+            if (LastBurningGround != null)
+            {
+                GameObject burningGroundObject = LastBurningGround.gameObject;
+                burningGroundObject.name = "SorceressMeteorBurningGround";
+                burningGroundObject.transform.position = point;
+                burningGroundObject.SetActive(true);
+                float radiusMultiplier = augmentStats != null
+                    ? augmentStats.SorceressEBurningRadiusMultiplier
+                    : 1f;
+                float durationMultiplier = augmentStats != null
+                    ? augmentStats.SorceressEBurningDurationMultiplier
+                    : 1f;
+                float tickDamage = playerController != null
+                    ? playerController.ScaleOutgoingDamage(
+                        burningGroundTickDamage)
+                    : burningGroundTickDamage;
+                LastBurningGround.Initialize(
+                    playerController != null
+                        ? playerController.gameObject
+                        : gameObject,
+                    burningGroundRadius * radiusMultiplier,
+                    burningGroundDuration * durationMultiplier,
+                    burningGroundTickInterval,
+                    tickDamage,
+                    enemyLayers,
+                    sfx?.eEmberLoop,
+                    ReturnBurningGround);
+            }
         }
 
         if (createsBurningGround)
@@ -509,6 +547,152 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
 
         while (allImpactEffects.Count < ImpactPoolPrewarmCount)
             CreatePooledImpactEffect();
+    }
+
+    void WarmRuntimePools()
+    {
+        if (!HasValidVisuals)
+            return;
+        SorceressVfxShaderWarmup.WarmMaterials(
+            meteorRockMaterial,
+            impactRockMaterial,
+            coreMaterial,
+            shellMaterial,
+            magicCircleMaterial,
+            meteorSmokeMaterial,
+            meteorFireMaterial,
+            meteorEmberMaterial);
+        while (allTelegraphs.Count < TelegraphPoolPrewarmCount)
+            CreatePooledTelegraph();
+        while (allMeteors.Count < MeteorPoolPrewarmCount)
+            CreatePooledMeteor();
+        while (allBurningGrounds.Count < BurningGroundPoolPrewarmCount)
+            CreatePooledBurningGround();
+    }
+
+    SorceressMeteorTelegraph AcquireTelegraph()
+    {
+        WarmRuntimePools();
+        while (availableTelegraphs.Count > 0)
+        {
+            SorceressMeteorTelegraph candidate =
+                availableTelegraphs.Dequeue();
+            if (candidate != null)
+                return candidate;
+        }
+        return CreatePooledTelegraph();
+    }
+
+    SorceressMeteorTelegraph CreatePooledTelegraph()
+    {
+        EnsureImpactPoolRoot();
+        GameObject telegraphObject = new("SorceressMeteorTelegraph_Pooled");
+        telegraphObject.transform.SetParent(impactPoolRoot, false);
+        SorceressMeteorTelegraph pooledTelegraph =
+            telegraphObject.AddComponent<SorceressMeteorTelegraph>();
+        pooledTelegraph.Prepare(
+            impactRadius,
+            magicCircleMaterial,
+            coreMaterial,
+            ReturnTelegraph);
+        telegraphObject.SetActive(false);
+        allTelegraphs.Add(pooledTelegraph);
+        availableTelegraphs.Enqueue(pooledTelegraph);
+        return pooledTelegraph;
+    }
+
+    void ReturnTelegraph(SorceressMeteorTelegraph pooledTelegraph)
+    {
+        if (pooledTelegraph == null || impactPoolRoot == null)
+            return;
+        pooledTelegraph.gameObject.SetActive(false);
+        pooledTelegraph.transform.SetParent(impactPoolRoot, false);
+        availableTelegraphs.Enqueue(pooledTelegraph);
+    }
+
+    SorceressMeteorProjectile AcquireMeteor()
+    {
+        WarmRuntimePools();
+        while (availableMeteors.Count > 0)
+        {
+            SorceressMeteorProjectile candidate = availableMeteors.Dequeue();
+            if (candidate != null)
+                return candidate;
+        }
+        return CreatePooledMeteor();
+    }
+
+    SorceressMeteorProjectile CreatePooledMeteor()
+    {
+        EnsureImpactPoolRoot();
+        GameObject meteorObject = new("SorceressMeteor_Pooled");
+        meteorObject.transform.SetParent(impactPoolRoot, false);
+        meteorObject.transform.position = Vector3.down * 1000f;
+        SorceressMeteorProjectile meteor =
+            meteorObject.AddComponent<SorceressMeteorProjectile>();
+        meteor.Prepare(
+            meteorDiameter,
+            meteorMesh,
+            meteorRockMaterial,
+            coreMaterial,
+            shellMaterial,
+            meteorSmokeMaterial,
+            meteorFireMaterial,
+            meteorEmberMaterial,
+            ReturnMeteor);
+        meteorObject.SetActive(false);
+        allMeteors.Add(meteor);
+        availableMeteors.Enqueue(meteor);
+        return meteor;
+    }
+
+    void ReturnMeteor(SorceressMeteorProjectile meteor)
+    {
+        if (meteor == null || impactPoolRoot == null)
+            return;
+        activeMeteors.Remove(meteor);
+        foreach (AudioSource source in meteor.GetComponents<AudioSource>())
+            source.Stop();
+        meteor.gameObject.SetActive(false);
+        meteor.transform.SetParent(impactPoolRoot, false);
+        availableMeteors.Enqueue(meteor);
+    }
+
+    SorceressBurningGround AcquireBurningGround()
+    {
+        WarmRuntimePools();
+        while (availableBurningGrounds.Count > 0)
+        {
+            SorceressBurningGround candidate =
+                availableBurningGrounds.Dequeue();
+            if (candidate != null)
+                return candidate;
+        }
+        return CreatePooledBurningGround();
+    }
+
+    SorceressBurningGround CreatePooledBurningGround()
+    {
+        EnsureImpactPoolRoot();
+        GameObject groundObject = new("SorceressMeteorBurningGround_Pooled");
+        groundObject.transform.SetParent(impactPoolRoot, false);
+        groundObject.transform.position = Vector3.down * 1000f;
+        SorceressBurningGround ground =
+            groundObject.AddComponent<SorceressBurningGround>();
+        ground.Prepare(burningGroundRadius, ReturnBurningGround);
+        groundObject.SetActive(false);
+        allBurningGrounds.Add(ground);
+        availableBurningGrounds.Enqueue(ground);
+        return ground;
+    }
+
+    void ReturnBurningGround(SorceressBurningGround ground)
+    {
+        if (ground == null || impactPoolRoot == null)
+            return;
+        ground.gameObject.SetActive(false);
+        ground.transform.SetParent(impactPoolRoot, false);
+        availableBurningGrounds.Enqueue(ground);
     }
 
     SorceressMeteorImpactEffect AcquireImpactEffect()
@@ -738,8 +922,9 @@ public sealed class SorceressMeteorSkill : MonoBehaviour
         activeMeteor?.Cancel();
         activeMeteor = null;
         secondaryMeteorPending = false;
-        foreach (SorceressMeteorProjectile meteor in activeMeteors)
+        for (int index = activeMeteors.Count - 1; index >= 0; index--)
         {
+            SorceressMeteorProjectile meteor = activeMeteors[index];
             if (meteor != null)
                 meteor.Cancel();
         }

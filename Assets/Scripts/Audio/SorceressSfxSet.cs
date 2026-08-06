@@ -130,7 +130,17 @@ public static class SorceressSpatialAudio
         if (host == null || selectedClip == null || entry.volume <= 0f)
             return null;
 
-        AudioSource source = host.AddComponent<AudioSource>();
+        AudioSource source = null;
+        AudioSource[] existingSources = host.GetComponents<AudioSource>();
+        foreach (AudioSource existingSource in existingSources)
+        {
+            if (existingSource != null && !existingSource.isPlaying)
+            {
+                source = existingSource;
+                break;
+            }
+        }
+        source ??= host.AddComponent<AudioSource>();
         source.playOnAwake = false;
         source.clip = selectedClip;
         source.volume = entry.volume;

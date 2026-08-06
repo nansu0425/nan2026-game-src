@@ -4,54 +4,66 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// Visual-only reconstruction of NS_Ice_Magic_IceSpike. Its timing follows
-/// the source Niagara emitters: short-lived frost planes, four-second crystal
-/// meshes with a very fast Z growth, velocity-aligned sparks, and a random
-/// terminal crystal burst.
+/// Visual-only reconstruction of NS_Ice_Magic_IceSpike. All crystals are
+/// packed into one runtime mesh, while per-crystal growth and visibility are
+/// evaluated in the vertex shader. Terminal crystal bursts stay CPU-driven.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class MonkIceSpikeVfx : MonoBehaviour
 {
     const float CrystalLifetime = 2f;
     const float ShatterParticleMaximumLifetime = 1.05f;
-    const float GroundMinimumLifetime = 1.5f;
-    const float GroundMaximumLifetime = 2.5f;
     const float EndpointStagger = 0.12f;
     const float MinimumCrystalLength = 0.4f;
     const float MaximumCrystalLength = 1f;
     const float EndpointOuterHalfWidth = 1.225f;
     const float SmokeExtraFullConeAngle = 20f;
-    const float GroundPatchVisualScale = 0.5f;
 
     static readonly int VisibilityId =
         Shader.PropertyToID("_Visibility");
     static readonly int OpacityId = Shader.PropertyToID("_Opacity");
     static readonly int SeedId = Shader.PropertyToID("_Seed");
+    static readonly int EffectTimeId = Shader.PropertyToID("_EffectTime");
+    static readonly int CrystalLifetimeId =
+        Shader.PropertyToID("_CrystalLifetime");
+    static readonly int CombinedAnimationId =
+        Shader.PropertyToID("_UseCombinedAnimation");
 
     readonly List<SpikeVisual> spikes = new();
-    readonly List<GroundVisual> groundPatches = new();
     readonly List<BurstSheetVisual> burstSheets = new();
+    readonly List<Vector3> combinedVertices = new();
+    readonly List<Vector3> combinedNormals = new();
+    readonly List<Vector4> combinedTangents = new();
+    readonly List<Vector2> combinedUvs = new();
+    readonly List<Vector4> combinedAnimationData0 = new();
+    readonly List<Vector4> combinedAnimationData1 = new();
+    readonly List<int> combinedTriangles = new();
     MaterialPropertyBlock propertyBlock;
     Material crystalMaterial;
     Material shatterMaterial;
-    Material groundMaterial;
     Material sheetMaterial;
     Material sparkMaterial;
-    Mesh groundMesh;
+    Mesh combinedCrystalMesh;
     Mesh burstSheetMesh;
     Mesh shatterDebrisMesh;
     ParticleSystem sparkParticles;
     ParticleSystem shatterParticles;
     ParticleSystem directionalSmokeParticles;
+    MeshRenderer combinedCrystalRenderer;
+    CrystalSourceGeometry crystalSourceGeometry;
+    Action<MonkIceSpikeVfx> releaseToPool;
     float directionalSmokeHalfAngle;
     float elapsed;
     float effectLifetime;
+    int activeSpikeVisualCount;
+    bool prepared;
     bool initialized;
+    bool shatterRendererPrewarming;
 
     public int PrimarySpikeCount { get; private set; }
     public int EndpointSpikeCount { get; private set; }
     public int ActivatedSpikeCount { get; private set; }
-    public int GroundPatchCount => groundPatches.Count;
+    public int GroundPatchCount => 0;
     public int BurstSheetCount => burstSheets.Count;
     public int CrystalRendererCount { get; private set; }
     public int EnabledRendererCount
@@ -59,26 +71,11 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         get
         {
             int count = 0;
-            foreach (SpikeVisual spike in spikes)
+            if (combinedCrystalRenderer != null &&
+                combinedCrystalRenderer.enabled &&
+                combinedCrystalRenderer.gameObject.activeInHierarchy)
             {
-                foreach (Renderer renderer in spike.Renderers)
-                {
-                    if (renderer != null &&
-                        renderer.enabled &&
-                        renderer.gameObject.activeInHierarchy)
-                    {
-                        count++;
-                    }
-                }
-            }
-            foreach (GroundVisual patch in groundPatches)
-            {
-                if (patch.Renderer != null &&
-                    patch.Renderer.enabled &&
-                    patch.Renderer.gameObject.activeInHierarchy)
-                {
-                    count++;
-                }
+                count++;
             }
             foreach (BurstSheetVisual sheet in burstSheets)
             {
@@ -96,34 +93,164 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         ? sparkParticles.particleCount
         : 0;
     public bool IsPlaying => initialized;
+    public bool IsPrepared => prepared;
     public bool HasValidAssets { get; private set; }
+    public bool IsShatterRendererPrewarming =>
+        shatterRendererPrewarming;
+    public int ShatterParticleCapacity => shatterParticles != null
+        ? shatterParticles.main.maxParticles
+        : 0;
+
+    public void SetPoolRelease(Action<MonkIceSpikeVfx> releaseAction)
+    {
+        releaseToPool = releaseAction;
+    }
+
+    public void StopForPool()
+    {
+        initialized = false;
+        if (sparkParticles != null)
+        {
+            sparkParticles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        if (shatterParticles != null)
+        {
+            shatterParticles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        RestoreShatterRendererAfterPrewarm();
+        if (directionalSmokeParticles != null)
+        {
+            directionalSmokeParticles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        if (combinedCrystalRenderer != null)
+            combinedCrystalRenderer.enabled = false;
+    }
+
+    /// <summary>
+    /// Submits the shatter renderer at its maximum particle capacity for one
+    /// rendered frame. Object pooling prepares the ParticleSystem object, but
+    /// D3D/WebGL geometry buffers are not grown until particles actually reach
+    /// the camera render path. The material clips every warmup fragment, so
+    /// the allocation happens without flashing the effect on screen.
+    /// </summary>
+    public bool BeginShatterRendererPrewarm()
+    {
+        if (!prepared ||
+            shatterParticles == null ||
+            shatterMaterial == null)
+        {
+            return false;
+        }
+
+        StopForPool();
+        shatterRendererPrewarming = true;
+        shatterMaterial.SetFloat(VisibilityId, 0f);
+
+        ParticleSystem.MainModule main = shatterParticles.main;
+        int particleCapacity = Mathf.Max(1, main.maxParticles);
+        ParticleSystem.EmitParams warmupParticle = new()
+        {
+            position = transform.position,
+            velocity = Vector3.zero,
+            rotation3D = Vector3.zero,
+            startLifetime = 1f,
+            startSize3D = Vector3.one * 0.01f,
+            startColor = Color.white,
+            randomSeed = 1u,
+        };
+        shatterParticles.Play(false);
+        shatterParticles.Emit(warmupParticle, particleCapacity);
+        return shatterParticles.particleCount >= particleCapacity;
+    }
+
+    public void CompleteShatterRendererPrewarm()
+    {
+        if (shatterParticles != null)
+        {
+            shatterParticles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        RestoreShatterRendererAfterPrewarm();
+    }
+
+    void RestoreShatterRendererAfterPrewarm()
+    {
+        if (shatterMaterial != null)
+            shatterMaterial.SetFloat(VisibilityId, 1f);
+        shatterRendererPrewarming = false;
+    }
+
+    public bool Prepare(
+        GameObject crystalModel,
+        Texture2D noiseTexture,
+        Texture2D normalTexture,
+        Shader crystalShader,
+        Shader groundShader,
+        Shader sparkShader)
+    {
+        if (prepared)
+            return HasValidAssets;
+
+        HasValidAssets =
+            crystalModel != null &&
+            noiseTexture != null &&
+            normalTexture != null &&
+            crystalShader != null &&
+            groundShader != null &&
+            sparkShader != null;
+        if (!HasValidAssets)
+            return false;
+
+        if (!TryBuildCrystalSourceGeometry(
+                crystalModel,
+                out crystalSourceGeometry))
+        {
+            Debug.LogError(
+                "[MonkIceSpikeVfx] The crystal model has no readable mesh " +
+                "geometry.",
+                this);
+            HasValidAssets = false;
+            return false;
+        }
+
+        propertyBlock = new MaterialPropertyBlock();
+        BuildMaterials(
+            noiseTexture,
+            normalTexture,
+            crystalShader,
+            groundShader,
+            sparkShader);
+        burstSheetMesh = BuildBurstSheetMesh();
+        shatterDebrisMesh = BuildShatterDebrisMesh();
+        BuildSparkParticles();
+        BuildShatterParticles();
+        directionalSmokeParticles =
+            MonkTempleBellRadialSmoke.CreateDirectionalEmitter(transform);
+        EnsureCombinedCrystalRenderer();
+        prepared = directionalSmokeParticles != null;
+        HasValidAssets = prepared;
+        return prepared;
+    }
 
     public bool TryGetRuntimeBounds(out Bounds bounds)
     {
-        bounds = default;
-        bool found = false;
-        foreach (SpikeVisual spike in spikes)
+        if (combinedCrystalRenderer != null &&
+            combinedCrystalRenderer.enabled &&
+            combinedCrystalRenderer.gameObject.activeInHierarchy)
         {
-            foreach (Renderer renderer in spike.Renderers)
-            {
-                if (renderer == null ||
-                    !renderer.enabled ||
-                    !renderer.gameObject.activeInHierarchy)
-                {
-                    continue;
-                }
-                if (!found)
-                {
-                    bounds = renderer.bounds;
-                    found = true;
-                }
-                else
-                {
-                    bounds.Encapsulate(renderer.bounds);
-                }
-            }
+            bounds = combinedCrystalRenderer.bounds;
+            return true;
         }
-        return found;
+
+        bounds = default;
+        return false;
     }
 
     public void Initialize(
@@ -141,36 +268,22 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         LayerMask groundLayers,
         float groundOffset)
     {
-        HasValidAssets =
-            crystalModel != null &&
-            noiseTexture != null &&
-            normalTexture != null &&
-            crystalShader != null &&
-            groundShader != null &&
-            sparkShader != null;
-        if (!HasValidAssets)
+        if (!Prepare(
+                crystalModel,
+                noiseTexture,
+                normalTexture,
+                crystalShader,
+                groundShader,
+                sparkShader))
         {
             Debug.LogError(
                 "[MonkIceSpikeVfx] Extracted IceSpike assets are missing.",
                 this);
-            Destroy(gameObject);
+            FinishEffect();
             return;
         }
 
-        propertyBlock = new MaterialPropertyBlock();
-        BuildMaterials(
-            noiseTexture,
-            normalTexture,
-            crystalShader,
-            groundShader,
-            sparkShader);
-        groundMesh = BuildGroundMesh();
-        burstSheetMesh = BuildBurstSheetMesh();
-        shatterDebrisMesh = BuildShatterDebrisMesh();
-        BuildSparkParticles();
-        BuildShatterParticles();
-        directionalSmokeParticles =
-            MonkTempleBellRadialSmoke.CreateDirectionalEmitter(transform);
+        ResetForPlay();
 
         Vector3 direction = Vector3.ProjectOnPlane(
             worldDirection,
@@ -198,7 +311,6 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         {
             float lineProgress =
                 (index + 1f) / (PrimarySpikeCount + 1f);
-            float growthProgress = lineProgress * lineProgress;
             float coneHalfWidth = Mathf.Lerp(
                 0.04f,
                 1.2f,
@@ -245,14 +357,8 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
                 RandomRange(random, -0.012f, 0.018f),
                 0.01f,
                 Mathf.Max(0.04f, travelDuration));
-            CreateGroundPatch(
-                worldPosition,
-                spawnTime,
-                random,
-                Mathf.Lerp(0.35f, 2.45f, growthProgress) *
-                    RandomRange(random, 0.9f, 1.08f));
-            CreateSpike(
-                crystalModel,
+            RegisterSpike(
+                crystalSourceGeometry.Bounds,
                 worldPosition,
                 spawnTime,
                 size,
@@ -285,9 +391,6 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
                     RandomRange(random, -0.12f, 0.04f),
                 0f,
                 safeDistance);
-            float endpointGrowth = Mathf.Pow(
-                Mathf.Clamp01(longitudinal / safeDistance),
-                2f);
             Vector3 worldPosition = ProjectToGround(
                 transform.TransformPoint(new Vector3(
                     lateral,
@@ -297,25 +400,21 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
                 groundOffset);
             float spawnTime = travelDuration +
                 RandomRange(random, 0f, EndpointStagger);
-            CreateGroundPatch(
-                worldPosition,
-                spawnTime,
-                random,
-                Mathf.Lerp(0.35f, 2.7f, endpointGrowth) *
-                    RandomRange(random, 0.94f, 1.06f));
             float endpointLength = Mathf.Clamp(
                 EvaluateSpikeSize(longitudinal, safeDistance) *
                     RandomRange(random, 0.78f, 1.06f),
                 MinimumCrystalLength,
                 MaximumCrystalLength);
-            CreateSpike(
-                crystalModel,
+            RegisterSpike(
+                crystalSourceGeometry.Bounds,
                 worldPosition,
                 spawnTime,
                 endpointLength,
                 true,
                 random);
         }
+
+        BuildCombinedCrystalMesh(crystalSourceGeometry);
 
         effectLifetime = travelDuration + EndpointStagger +
             CrystalLifetime + ShatterParticleMaximumLifetime + 0.1f;
@@ -329,23 +428,53 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
 
         elapsed += Time.deltaTime;
         AnimateSpikes();
-        AnimateGround();
         AnimateBurstSheets();
         if (elapsed >= effectLifetime)
+            FinishEffect();
+    }
+
+    void ResetForPlay()
+    {
+        RestoreShatterRendererAfterPrewarm();
+        initialized = false;
+        elapsed = 0f;
+        effectLifetime = 0f;
+        PrimarySpikeCount = 0;
+        EndpointSpikeCount = 0;
+        ActivatedSpikeCount = 0;
+        activeSpikeVisualCount = 0;
+        sparkParticles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        shatterParticles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        directionalSmokeParticles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        directionalSmokeParticles.Play(true);
+        combinedCrystalRenderer.enabled = true;
+    }
+
+    void FinishEffect()
+    {
+        initialized = false;
+        if (releaseToPool != null)
         {
-            initialized = false;
-            Destroy(gameObject);
+            releaseToPool(this);
+            return;
         }
+
+        Destroy(gameObject);
     }
 
     void OnDestroy()
     {
         DestroyUnityObject(crystalMaterial);
         DestroyUnityObject(shatterMaterial);
-        DestroyUnityObject(groundMaterial);
         DestroyUnityObject(sheetMaterial);
         DestroyUnityObject(sparkMaterial);
-        DestroyUnityObject(groundMesh);
+        DestroyUnityObject(combinedCrystalMesh);
         DestroyUnityObject(burstSheetMesh);
         DestroyUnityObject(shatterDebrisMesh);
     }
@@ -380,21 +509,14 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         crystalMaterial.SetFloat("_InteriorEmission", 0.5f);
         crystalMaterial.SetFloat("_EdgeEmission", 2f);
         crystalMaterial.SetFloat("_Visibility", 1f);
+        crystalMaterial.SetFloat(CombinedAnimationId, 1f);
+        crystalMaterial.SetFloat(CrystalLifetimeId, CrystalLifetime);
 
         shatterMaterial = new Material(crystalMaterial)
         {
             name = "MI_Monk_IceSpike_Shatter_Runtime",
         };
-
-        groundMaterial = new Material(groundShader)
-        {
-            name = "MI_Monk_IceSpike_Ground_Runtime",
-        };
-        groundMaterial.SetTexture("_NoiseMap", noiseTexture);
-        groundMaterial.SetColor(
-            "_TintColor",
-            new Color(0.12f, 0.68f, 1.2f, 1f));
-        groundMaterial.SetFloat("_Intensity", 2.8f);
+        shatterMaterial.SetFloat(CombinedAnimationId, 0f);
 
         sheetMaterial = new Material(groundShader)
         {
@@ -412,126 +534,302 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         };
     }
 
-    void CreateSpike(
-        GameObject crystalModel,
+    void RegisterSpike(
+        Bounds sourceBounds,
         Vector3 worldPosition,
         float spawnTime,
         float targetLength,
         bool endpoint,
         System.Random random)
     {
-        GameObject spikeObject = new(
-            endpoint ? "Stone2_Endpoint" : "Stone1_Line");
-        spikeObject.transform.SetParent(transform, true);
-        spikeObject.transform.position = worldPosition;
-        Quaternion attackFrame = Quaternion.LookRotation(
-            transform.forward,
-            Vector3.up);
         float horizontalAngle = endpoint
             ? RandomRange(random, -38f, 38f)
             : RandomRange(random, -30f, 30f);
-        spikeObject.transform.rotation =
-            Quaternion.AngleAxis(horizontalAngle, Vector3.up) *
-            attackFrame;
-
-        GameObject model = Instantiate(
-            crystalModel,
-            spikeObject.transform);
-        model.name = "SM_Ice_Magic_Crystal3";
-        model.transform.localPosition = Vector3.zero;
-        model.transform.localRotation =
-            model.transform.localRotation *
-            Quaternion.Euler(0f, 0f, 180f);
-        Renderer[] renderers =
-            model.GetComponentsInChildren<Renderer>(true);
-        foreach (Renderer renderer in renderers)
-        {
-            renderer.sharedMaterial = crystalMaterial;
-            renderer.shadowCastingMode = ShadowCastingMode.On;
-            renderer.receiveShadows = true;
-            renderer.lightProbeUsage = LightProbeUsage.BlendProbes;
-            renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-        }
-        CrystalRendererCount += renderers.Length;
-
-        float sourceLength = TryGetLocalMeshBounds(
-            spikeObject.transform,
-            out Bounds sourceBounds)
-            ? Mathf.Max(
-                sourceBounds.size.x,
-                sourceBounds.size.y,
-                sourceBounds.size.z)
-            : 1f;
+        Quaternion localRotation = Quaternion.AngleAxis(
+            horizontalAngle,
+            Vector3.up);
+        float sourceLength = Mathf.Max(
+            sourceBounds.size.x,
+            sourceBounds.size.y,
+            sourceBounds.size.z);
         float uniformScale = Mathf.Max(0.0001f, targetLength) /
             Mathf.Max(0.0001f, sourceLength);
-        Vector3 finalScale = Vector3.one * uniformScale;
-
-        // Keep SM_Ice_Magic_Crystal3's authored bent-spike silhouette. The
-        // previous per-axis scale turned it into a different crystal shape.
-        spikeObject.transform.localScale = finalScale;
-        if (TryGetBounds(renderers, out Bounds bounds))
+        Vector3 groundedWorldPosition = worldPosition +
+            Vector3.up * (-sourceBounds.min.y * uniformScale);
+        Vector3 localPosition = transform.InverseTransformPoint(
+            groundedWorldPosition);
+        Bounds localBounds = TransformBounds(
+            sourceBounds,
+            Matrix4x4.TRS(
+                localPosition,
+                localRotation,
+                Vector3.one * uniformScale));
+        Bounds worldBounds = TransformBounds(
+            localBounds,
+            transform.localToWorldMatrix);
+        SpikeVisual spike;
+        if (activeSpikeVisualCount < spikes.Count)
         {
-            spikeObject.transform.position +=
-                Vector3.up * (worldPosition.y - bounds.min.y);
+            spike = spikes[activeSpikeVisualCount];
         }
-        spikeObject.transform.localScale = finalScale * 0.025f;
-        spikeObject.SetActive(false);
-        spikes.Add(new SpikeVisual
+        else
         {
-            Root = spikeObject.transform,
-            Renderers = renderers,
-            SpawnTime = spawnTime,
-            FinalScale = finalScale,
-            SizeFactor = Mathf.Clamp01(
-                targetLength / MaximumCrystalLength),
-            GrowDuration = RandomRange(random, 0.14f, 0.25f),
-            Seed = RandomRange(random, 0f, 100f),
-            Endpoint = endpoint,
-        });
+            spike = new SpikeVisual();
+            spikes.Add(spike);
+        }
+        spike.Index = activeSpikeVisualCount;
+        spike.LocalPosition = localPosition;
+        spike.LocalRotation = localRotation;
+        spike.UniformScale = uniformScale;
+        spike.WorldBounds = worldBounds;
+        spike.SpawnTime = spawnTime;
+        spike.SizeFactor = Mathf.Clamp01(
+            targetLength / MaximumCrystalLength);
+        spike.GrowDuration = RandomRange(random, 0.14f, 0.25f);
+        spike.Seed = RandomRange(random, 0f, 100f);
+        spike.Endpoint = endpoint;
+        spike.Activated = false;
+        spike.Shattered = false;
+        activeSpikeVisualCount++;
     }
 
-    void CreateGroundPatch(
-        Vector3 worldPosition,
-        float spawnTime,
-        System.Random random,
-        float size)
+    void BuildCombinedCrystalMesh(CrystalSourceGeometry source)
     {
-        GameObject patchObject = new("Plane_Frost");
-        patchObject.transform.SetParent(transform, true);
-        patchObject.transform.position = worldPosition +
-            Vector3.up * 0.006f;
-        patchObject.transform.rotation = Quaternion.Euler(
-            0f,
-            RandomRange(random, 0f, 360f),
-            0f);
-        float visualSize = size * GroundPatchVisualScale;
-        patchObject.transform.localScale = new Vector3(
-            visualSize * RandomRange(random, 0.85f, 1.2f),
-            1f,
-            visualSize * RandomRange(random, 0.72f, 1.08f));
+        int sourceVertexCount = source.Vertices.Length;
+        int combinedVertexCount =
+            sourceVertexCount * activeSpikeVisualCount;
+        EnsureCapacity(combinedVertices, combinedVertexCount);
+        EnsureCapacity(combinedNormals, combinedVertexCount);
+        EnsureCapacity(combinedTangents, combinedVertexCount);
+        EnsureCapacity(combinedUvs, combinedVertexCount);
+        EnsureCapacity(combinedAnimationData0, combinedVertexCount);
+        EnsureCapacity(combinedAnimationData1, combinedVertexCount);
+        EnsureCapacity(
+            combinedTriangles,
+            source.Triangles.Length * activeSpikeVisualCount);
+        combinedVertices.Clear();
+        combinedNormals.Clear();
+        combinedTangents.Clear();
+        combinedUvs.Clear();
+        combinedAnimationData0.Clear();
+        combinedAnimationData1.Clear();
+        combinedTriangles.Clear();
 
-        MeshFilter filter = patchObject.AddComponent<MeshFilter>();
-        filter.sharedMesh = groundMesh;
-        MeshRenderer renderer = patchObject.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial = groundMaterial;
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.lightProbeUsage = LightProbeUsage.Off;
-        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-        renderer.sortingOrder = 1;
-        patchObject.SetActive(false);
-        groundPatches.Add(new GroundVisual
+        for (int spikeIndex = 0;
+             spikeIndex < activeSpikeVisualCount;
+             spikeIndex++)
         {
-            Root = patchObject.transform,
-            Renderer = renderer,
-            SpawnTime = spawnTime,
-            Lifetime = RandomRange(
-                random,
-                GroundMinimumLifetime,
-                GroundMaximumLifetime),
-            FinalScale = patchObject.transform.localScale,
-            Seed = RandomRange(random, 0f, 100f),
-        });
+            SpikeVisual spike = spikes[spikeIndex];
+            int vertexOffset = combinedVertices.Count;
+            Matrix4x4 crystalToEffect = Matrix4x4.TRS(
+                spike.LocalPosition,
+                spike.LocalRotation,
+                Vector3.one * spike.UniformScale);
+            Matrix4x4 normalMatrix = crystalToEffect.inverse.transpose;
+            float handedness = crystalToEffect.determinant < 0f ? -1f : 1f;
+            Vector4 packedData0 = new(
+                spike.LocalPosition.x,
+                spike.LocalPosition.y,
+                spike.LocalPosition.z,
+                spike.SpawnTime);
+            Vector4 packedData1 = new(
+                spike.GrowDuration,
+                spike.Seed,
+                0f,
+                0f);
+
+            for (int index = 0; index < sourceVertexCount; index++)
+            {
+                combinedVertices.Add(crystalToEffect.MultiplyPoint3x4(
+                    source.Vertices[index]));
+                combinedNormals.Add(normalMatrix.MultiplyVector(
+                    source.Normals[index]).normalized);
+                Vector4 sourceTangent = source.Tangents[index];
+                Vector3 tangent = crystalToEffect.MultiplyVector(
+                    new Vector3(
+                        sourceTangent.x,
+                        sourceTangent.y,
+                        sourceTangent.z)).normalized;
+                combinedTangents.Add(new Vector4(
+                    tangent.x,
+                    tangent.y,
+                    tangent.z,
+                    sourceTangent.w * handedness));
+                combinedUvs.Add(source.Uvs[index]);
+                combinedAnimationData0.Add(packedData0);
+                combinedAnimationData1.Add(packedData1);
+            }
+
+            foreach (int triangle in source.Triangles)
+                combinedTriangles.Add(vertexOffset + triangle);
+        }
+
+        IndexFormat requiredIndexFormat =
+            combinedVertexCount > ushort.MaxValue
+                ? IndexFormat.UInt32
+                : IndexFormat.UInt16;
+        if (combinedCrystalMesh.indexFormat != requiredIndexFormat)
+        {
+            combinedCrystalMesh.Clear(false);
+            combinedCrystalMesh.indexFormat = requiredIndexFormat;
+        }
+        else
+        {
+            combinedCrystalMesh.Clear(false);
+        }
+        combinedCrystalMesh.SetVertices(combinedVertices);
+        combinedCrystalMesh.SetNormals(combinedNormals);
+        combinedCrystalMesh.SetTangents(combinedTangents);
+        combinedCrystalMesh.SetUVs(0, combinedUvs);
+        combinedCrystalMesh.SetUVs(1, combinedAnimationData0);
+        combinedCrystalMesh.SetUVs(2, combinedAnimationData1);
+        combinedCrystalMesh.SetTriangles(combinedTriangles, 0, true);
+        Bounds animatedBounds = combinedCrystalMesh.bounds;
+        animatedBounds.Expand(animatedBounds.size * 0.04f);
+        combinedCrystalMesh.bounds = animatedBounds;
+
+        propertyBlock.Clear();
+        propertyBlock.SetFloat(VisibilityId, 1f);
+        propertyBlock.SetFloat(EffectTimeId, 0f);
+        combinedCrystalRenderer.SetPropertyBlock(propertyBlock);
+    }
+
+    void EnsureCombinedCrystalRenderer()
+    {
+        combinedCrystalMesh = new Mesh
+        {
+            name = "MonkIceSpikeCrystals_Combined_Runtime",
+        };
+        combinedCrystalMesh.MarkDynamic();
+        MeshFilter filter = gameObject.AddComponent<MeshFilter>();
+        filter.sharedMesh = combinedCrystalMesh;
+        combinedCrystalRenderer = gameObject.AddComponent<MeshRenderer>();
+        combinedCrystalRenderer.sharedMaterial = crystalMaterial;
+        combinedCrystalRenderer.shadowCastingMode = ShadowCastingMode.On;
+        combinedCrystalRenderer.receiveShadows = true;
+        combinedCrystalRenderer.lightProbeUsage =
+            LightProbeUsage.BlendProbes;
+        combinedCrystalRenderer.reflectionProbeUsage =
+            ReflectionProbeUsage.Off;
+        CrystalRendererCount = 1;
+    }
+
+    static void EnsureCapacity<T>(List<T> values, int capacity)
+    {
+        if (values.Capacity < capacity)
+            values.Capacity = capacity;
+    }
+
+    static bool TryBuildCrystalSourceGeometry(
+        GameObject crystalModel,
+        out CrystalSourceGeometry geometry)
+    {
+        List<Vector3> vertices = new();
+        List<Vector3> normals = new();
+        List<Vector4> tangents = new();
+        List<Vector2> uvs = new();
+        List<int> triangles = new();
+        bool foundBounds = false;
+        Bounds bounds = default;
+        Quaternion modelRotation = crystalModel.transform.localRotation *
+            Quaternion.Euler(0f, 0f, 180f);
+        Matrix4x4 modelToSpike = Matrix4x4.TRS(
+            Vector3.zero,
+            modelRotation,
+            crystalModel.transform.localScale);
+        Matrix4x4 worldToModel = crystalModel.transform.worldToLocalMatrix;
+
+        foreach (MeshFilter filter in
+                 crystalModel.GetComponentsInChildren<MeshFilter>(true))
+        {
+            Mesh mesh = filter.sharedMesh;
+            if (mesh == null)
+                continue;
+
+            int vertexOffset = vertices.Count;
+            Matrix4x4 meshToSpike = modelToSpike * worldToModel *
+                filter.transform.localToWorldMatrix;
+            Matrix4x4 normalMatrix = meshToSpike.inverse.transpose;
+            float handedness = meshToSpike.determinant < 0f ? -1f : 1f;
+            Vector3[] sourceVertices;
+            Vector3[] sourceNormals;
+            Vector4[] sourceTangents;
+            Vector2[] sourceUvs;
+            try
+            {
+                sourceVertices = mesh.vertices;
+                sourceNormals = mesh.normals;
+                sourceTangents = mesh.tangents;
+                sourceUvs = mesh.uv;
+            }
+            catch (UnityException)
+            {
+                geometry = null;
+                return false;
+            }
+
+            for (int index = 0; index < sourceVertices.Length; index++)
+            {
+                Vector3 position = meshToSpike.MultiplyPoint3x4(
+                    sourceVertices[index]);
+                vertices.Add(position);
+                if (!foundBounds)
+                {
+                    bounds = new Bounds(position, Vector3.zero);
+                    foundBounds = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(position);
+                }
+
+                Vector3 normal = index < sourceNormals.Length
+                    ? normalMatrix.MultiplyVector(
+                        sourceNormals[index]).normalized
+                    : Vector3.up;
+                normals.Add(normal);
+                Vector4 sourceTangent = index < sourceTangents.Length
+                    ? sourceTangents[index]
+                    : new Vector4(1f, 0f, 0f, 1f);
+                Vector3 tangent = meshToSpike.MultiplyVector(
+                    new Vector3(
+                        sourceTangent.x,
+                        sourceTangent.y,
+                        sourceTangent.z)).normalized;
+                tangents.Add(new Vector4(
+                    tangent.x,
+                    tangent.y,
+                    tangent.z,
+                    sourceTangent.w * handedness));
+                uvs.Add(index < sourceUvs.Length
+                    ? sourceUvs[index]
+                    : Vector2.zero);
+            }
+
+            for (int subMesh = 0; subMesh < mesh.subMeshCount; subMesh++)
+            {
+                int[] sourceTriangles = mesh.GetTriangles(subMesh);
+                foreach (int triangle in sourceTriangles)
+                    triangles.Add(vertexOffset + triangle);
+            }
+        }
+
+        if (!foundBounds || vertices.Count == 0 || triangles.Count == 0)
+        {
+            geometry = null;
+            return false;
+        }
+
+        geometry = new CrystalSourceGeometry
+        {
+            Vertices = vertices.ToArray(),
+            Normals = normals.ToArray(),
+            Tangents = tangents.ToArray(),
+            Uvs = uvs.ToArray(),
+            Triangles = triangles.ToArray(),
+            Bounds = bounds,
+        };
+        return true;
     }
 
     void CreateBurstSheet(
@@ -587,19 +885,29 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
 
     void AnimateSpikes()
     {
-        foreach (SpikeVisual spike in spikes)
+        if (combinedCrystalRenderer != null)
         {
+            propertyBlock.Clear();
+            propertyBlock.SetFloat(VisibilityId, 1f);
+            propertyBlock.SetFloat(EffectTimeId, elapsed);
+            combinedCrystalRenderer.SetPropertyBlock(propertyBlock);
+        }
+
+        for (int spikeIndex = 0;
+             spikeIndex < activeSpikeVisualCount;
+             spikeIndex++)
+        {
+            SpikeVisual spike = spikes[spikeIndex];
             float age = elapsed - spike.SpawnTime;
             if (age < 0f)
                 continue;
             if (!spike.Activated)
             {
                 spike.Activated = true;
-                spike.Root.gameObject.SetActive(true);
                 ActivatedSpikeCount++;
                 MonkTempleBellRadialSmoke.EmitDirectionalPuff(
                     directionalSmokeParticles,
-                    spike.Root.position,
+                    transform.TransformPoint(spike.LocalPosition),
                     transform.forward,
                     spike.SizeFactor,
                     spike.Endpoint,
@@ -613,46 +921,26 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
                 ShatterSpike(spike);
                 continue;
             }
-
-            float grow = Mathf.Clamp01(age / spike.GrowDuration);
-            grow = 1f - Mathf.Pow(1f - grow, 3f);
-            float settle = grow >= 1f
-                ? 1f + Mathf.Sin(
-                    Mathf.Clamp01((age - spike.GrowDuration) / 0.16f) *
-                    Mathf.PI) * 0.035f
-                : grow;
-            spike.Root.localScale = spike.FinalScale *
-                Mathf.Lerp(0.025f, settle, grow);
-
-            propertyBlock.Clear();
-            propertyBlock.SetFloat(VisibilityId, 1f);
-            propertyBlock.SetFloat(SeedId, spike.Seed);
-            foreach (Renderer renderer in spike.Renderers)
-            {
-                if (renderer != null)
-                    renderer.SetPropertyBlock(propertyBlock);
-            }
         }
     }
 
     void ShatterSpike(SpikeVisual spike)
     {
         spike.Shattered = true;
-        if (shatterParticles == null ||
-            !TryGetBounds(spike.Renderers, out Bounds bounds))
-        {
-            spike.Root.gameObject.SetActive(false);
+        if (shatterParticles == null)
             return;
-        }
+
+        Bounds bounds = spike.WorldBounds;
 
         float sizeFactor = spike.SizeFactor;
         int shardCount = spike.Endpoint
             ? Mathf.RoundToInt(Mathf.Lerp(3f, 5f, sizeFactor))
             : Mathf.RoundToInt(Mathf.Lerp(1f, 3f, sizeFactor));
         float fragmentScale = Mathf.Lerp(0.28f, 1f, sizeFactor);
-        Vector3 shardAxis = spike.Root.up;
-        Vector3 shardRight = spike.Root.right;
-        Vector3 shardDepth = spike.Root.forward;
+        Quaternion worldRotation = transform.rotation * spike.LocalRotation;
+        Vector3 shardAxis = worldRotation * Vector3.up;
+        Vector3 shardRight = worldRotation * Vector3.right;
+        Vector3 shardDepth = worldRotation * Vector3.forward;
         float axisLength =
             Mathf.Abs(shardAxis.x) * bounds.size.x +
             Mathf.Abs(shardAxis.y) * bounds.size.y +
@@ -667,7 +955,7 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         outward.Normalize();
 
         System.Random random = new(
-            unchecked(spike.Root.GetInstanceID() * 48611 ^
+            unchecked((spike.Index + 1) * 48611 ^
                       Mathf.RoundToInt(spike.Seed * 1000f)));
         shatterParticles.Play(false);
         for (int index = 0; index < shardCount; index++)
@@ -717,46 +1005,6 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
             shatterParticles.Emit(emit, 1);
         }
 
-        spike.Root.gameObject.SetActive(false);
-    }
-
-    void AnimateGround()
-    {
-        foreach (GroundVisual patch in groundPatches)
-        {
-            float age = elapsed - patch.SpawnTime;
-            if (age < 0f)
-                continue;
-            if (!patch.Activated)
-            {
-                patch.Activated = true;
-                patch.Root.gameObject.SetActive(true);
-            }
-
-            float grow = Mathf.SmoothStep(
-                0f,
-                1f,
-                Mathf.Clamp01(age / 0.2f));
-            patch.Root.localScale = Vector3.Scale(
-                patch.FinalScale,
-                new Vector3(
-                    Mathf.Lerp(0.15f, 1f, grow),
-                    1f,
-                    Mathf.Lerp(0.15f, 1f, grow)));
-            float fadeStart = Mathf.Max(0.25f, patch.Lifetime - 0.65f);
-            float opacity = age < fadeStart
-                ? grow * 0.82f
-                : Mathf.Lerp(
-                    0.82f,
-                    0f,
-                    Mathf.InverseLerp(fadeStart, patch.Lifetime, age));
-            propertyBlock.Clear();
-            propertyBlock.SetFloat(OpacityId, opacity);
-            propertyBlock.SetFloat(SeedId, patch.Seed);
-            patch.Renderer.SetPropertyBlock(propertyBlock);
-            if (age >= patch.Lifetime)
-                patch.Root.gameObject.SetActive(false);
-        }
     }
 
     void AnimateBurstSheets()
@@ -1156,38 +1404,6 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         return new Vector2(u, Mathf.Clamp01(position.y));
     }
 
-    static Mesh BuildGroundMesh()
-    {
-        Mesh mesh = new()
-        {
-            name = "MonkIceSpikeGroundQuad_Runtime",
-        };
-        mesh.vertices = new[]
-        {
-            new Vector3(-0.5f, 0f, -0.5f),
-            new Vector3(-0.5f, 0f, 0.5f),
-            new Vector3(0.5f, 0f, 0.5f),
-            new Vector3(0.5f, 0f, -0.5f),
-        };
-        mesh.normals = new[]
-        {
-            Vector3.up,
-            Vector3.up,
-            Vector3.up,
-            Vector3.up,
-        };
-        mesh.uv = new[]
-        {
-            new Vector2(0f, 0f),
-            new Vector2(0f, 1f),
-            new Vector2(1f, 1f),
-            new Vector2(1f, 0f),
-        };
-        mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-        mesh.RecalculateBounds();
-        return mesh;
-    }
-
     static Mesh BuildBurstSheetMesh()
     {
         Mesh mesh = new()
@@ -1426,70 +1642,35 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         return new Vector2(u, v);
     }
 
-    static bool TryGetBounds(Renderer[] renderers, out Bounds bounds)
+    static Bounds TransformBounds(Bounds source, Matrix4x4 matrix)
     {
-        bounds = default;
+        Vector3 center = source.center;
+        Vector3 extents = source.extents;
+        Bounds result = default;
         bool found = false;
-        foreach (Renderer renderer in renderers)
+        for (int x = -1; x <= 1; x += 2)
         {
-            if (renderer == null)
-                continue;
-            if (!found)
+            for (int y = -1; y <= 1; y += 2)
             {
-                bounds = renderer.bounds;
-                found = true;
-            }
-            else
-            {
-                bounds.Encapsulate(renderer.bounds);
-            }
-        }
-        return found;
-    }
-
-    static bool TryGetLocalMeshBounds(
-        Transform root,
-        out Bounds bounds)
-    {
-        bounds = default;
-        bool found = false;
-        Matrix4x4 worldToRoot = root.worldToLocalMatrix;
-        MeshFilter[] filters = root.GetComponentsInChildren<MeshFilter>(true);
-        foreach (MeshFilter filter in filters)
-        {
-            Mesh mesh = filter.sharedMesh;
-            if (mesh == null)
-                continue;
-
-            Bounds meshBounds = mesh.bounds;
-            Vector3 center = meshBounds.center;
-            Vector3 extents = meshBounds.extents;
-            Matrix4x4 meshToRoot =
-                worldToRoot * filter.transform.localToWorldMatrix;
-            for (int x = -1; x <= 1; x += 2)
-            {
-                for (int y = -1; y <= 1; y += 2)
+                for (int z = -1; z <= 1; z += 2)
                 {
-                    for (int z = -1; z <= 1; z += 2)
+                    Vector3 corner = center + Vector3.Scale(
+                        extents,
+                        new Vector3(x, y, z));
+                    Vector3 point = matrix.MultiplyPoint3x4(corner);
+                    if (!found)
                     {
-                        Vector3 corner = center + Vector3.Scale(
-                            extents,
-                            new Vector3(x, y, z));
-                        Vector3 point = meshToRoot.MultiplyPoint3x4(corner);
-                        if (!found)
-                        {
-                            bounds = new Bounds(point, Vector3.zero);
-                            found = true;
-                        }
-                        else
-                        {
-                            bounds.Encapsulate(point);
-                        }
+                        result = new Bounds(point, Vector3.zero);
+                        found = true;
+                    }
+                    else
+                    {
+                        result.Encapsulate(point);
                     }
                 }
             }
         }
-        return found;
+        return result;
     }
 
     static float EvaluateSpikeSize(
@@ -1528,10 +1709,12 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
 
     sealed class SpikeVisual
     {
-        public Transform Root;
-        public Renderer[] Renderers;
+        public int Index;
+        public Vector3 LocalPosition;
+        public Quaternion LocalRotation;
+        public float UniformScale;
+        public Bounds WorldBounds;
         public float SpawnTime;
-        public Vector3 FinalScale;
         public float SizeFactor;
         public float GrowDuration;
         public float Seed;
@@ -1540,15 +1723,14 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         public bool Shattered;
     }
 
-    sealed class GroundVisual
+    sealed class CrystalSourceGeometry
     {
-        public Transform Root;
-        public MeshRenderer Renderer;
-        public float SpawnTime;
-        public float Lifetime;
-        public Vector3 FinalScale;
-        public float Seed;
-        public bool Activated;
+        public Vector3[] Vertices;
+        public Vector3[] Normals;
+        public Vector4[] Tangents;
+        public Vector2[] Uvs;
+        public int[] Triangles;
+        public Bounds Bounds;
     }
 
     sealed class BurstSheetVisual

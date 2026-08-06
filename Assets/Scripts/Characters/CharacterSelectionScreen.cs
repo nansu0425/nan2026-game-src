@@ -252,7 +252,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
 
         card.AddComponent<RectMask2D>();
 
-        Image portrait = CreatePortrait(card.transform, definition);
+        Graphic portrait = CreatePortrait(card.transform, definition);
         Image cardFrame = card.GetComponent<Image>();
         cardFrame.color = Color.white;
         cardFrame.raycastTarget = true;
@@ -416,10 +416,63 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         characterButtons.Add(button);
     }
 
-    Image CreatePortrait(
+    Graphic CreatePortrait(
         Transform parent,
         CharacterDefinition definition)
     {
+        string animatedStem = GetAnimatedPortraitStem(definition.Id);
+        if (!string.IsNullOrEmpty(animatedStem))
+        {
+            Texture2D animatedBackground = Resources.Load<Texture2D>(
+                $"UI/CharacterSelection/Animated/{animatedStem}-background");
+            Texture2D animatedCharacter = Resources.Load<Texture2D>(
+                $"UI/CharacterSelection/Animated/{animatedStem}-character");
+
+            if (animatedBackground != null && animatedCharacter != null)
+            {
+                GameObject animatedPortrait = new(
+                    "AnimatedPortrait",
+                    typeof(RectTransform));
+                animatedPortrait.transform.SetParent(parent, false);
+                RectTransform animatedRect =
+                    animatedPortrait.GetComponent<RectTransform>();
+                Stretch(animatedRect);
+                animatedRect.offsetMin = new Vector2(8f, 8f);
+                animatedRect.offsetMax = new Vector2(-8f, -8f);
+
+                RawImage background = CreateRawImage(
+                    "Background",
+                    animatedPortrait.transform,
+                    animatedBackground,
+                    Color.white);
+                RawImage glow = CreateRawImage(
+                    "CharacterGlow",
+                    animatedPortrait.transform,
+                    animatedCharacter,
+                    new Color(
+                        definition.ThemeColor.r,
+                        definition.ThemeColor.g,
+                        definition.ThemeColor.b,
+                        0f));
+                RawImage character = CreateRawImage(
+                    "Character",
+                    animatedPortrait.transform,
+                    animatedCharacter,
+                    Color.white);
+
+                SelectionPortraitAnimator animator =
+                    parent.gameObject.AddComponent<
+                        SelectionPortraitAnimator>();
+                animator.Configure(
+                    definition.Id,
+                    background,
+                    glow,
+                    character,
+                    definition.ThemeColor);
+                return character;
+            }
+        }
+
         GameObject portraitObject =
             new(
                 "Portrait",
@@ -457,6 +510,17 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         }
 
         return image;
+    }
+
+    static string GetAnimatedPortraitStem(PlayerCharacterId id)
+    {
+        return id switch
+        {
+            PlayerCharacterId.Warrior => "portrait-warrior",
+            PlayerCharacterId.Sorceress => "portrait-sorceress",
+            PlayerCharacterId.Monk => "portrait-monk",
+            _ => null,
+        };
     }
 
     void CreateStatRow(
@@ -622,6 +686,27 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         panel.transform.SetParent(parent, false);
         panel.GetComponent<Image>().color = color;
         return panel;
+    }
+
+    static RawImage CreateRawImage(
+        string objectName,
+        Transform parent,
+        Texture texture,
+        Color color)
+    {
+        GameObject imageObject = new(
+            objectName,
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(RawImage));
+        imageObject.transform.SetParent(parent, false);
+
+        RawImage image = imageObject.GetComponent<RawImage>();
+        image.texture = texture;
+        image.color = color;
+        image.raycastTarget = false;
+        Stretch(image.rectTransform);
+        return image;
     }
 
     Text CreateText(

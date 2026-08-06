@@ -1054,6 +1054,12 @@ public sealed class DarkKnightEGroundSlashVfx : MonoBehaviour
         ApplyCrevasseProperties(instance, 0f, 0f);
         ApplySlashProperties(instance, 1f, 0f);
         UpdateSlashTransform(instance, 0f);
+        if (Mathf.Abs(angle) <= 0.001f && groundScorchVfx != null)
+        {
+            groundScorchVfx.ScheduleImpactRadialSmoke(
+                instance.Origin,
+                instance.SurfaceNormal);
+        }
         lastCastWaveCount++;
         return true;
     }

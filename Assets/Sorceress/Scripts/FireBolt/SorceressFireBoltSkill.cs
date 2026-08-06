@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -10,6 +11,7 @@ using UnityEngine.InputSystem;
 [DisallowMultipleComponent]
 public sealed class SorceressFireBoltSkill : MonoBehaviour
 {
+    const int ProjectilePoolPrewarmCount = 4;
     const float CastAnimationDuration = 1f;
     const float HandMuzzleForwardOffset = 0.08f;
     const string CastingHandBoneName = "mixamorig:RightHand";
@@ -50,6 +52,9 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     SorceressHandChargeVfx handChargeVfx;
     float nextCastTime;
     AudioClip previousCastClip;
+    readonly Queue<SorceressFireBoltProjectile> availableProjectiles = new();
+    readonly List<SorceressFireBoltProjectile> allProjectiles = new();
+    Transform projectilePoolRoot;
 
     public int FiredCount { get; private set; }
     public SorceressFireBoltProjectile LastProjectile { get; private set; }
@@ -88,10 +93,28 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         nextCastTime = Time.time + 0.1f;
     }
 
+    void Start()
+    {
+        WarmProjectilePool();
+        SorceressFireBoltSubUvImpact.Prewarm(2);
+        SorceressAttachedBurningVfx.Prewarm(burningHitPrefab, 4);
+    }
+
     void OnDisable()
     {
         StopAllCoroutines();
         handChargeVfx?.StopImmediately();
+        foreach (SorceressFireBoltProjectile projectile in allProjectiles)
+        {
+            if (projectile != null && projectile.gameObject.activeSelf)
+                projectile.StopImmediately();
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (projectilePoolRoot != null)
+            Destroy(projectilePoolRoot.gameObject);
     }
 
     void Update()
@@ -132,7 +155,12 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         emberParticleMaterial = fireEmberParticleMaterial;
         smokeParticleMaterial = fireSmokeParticleMaterial;
         if (Application.isPlaying)
+        {
             EnsureHandChargeVfx();
+            WarmProjectilePool();
+            SorceressFireBoltSubUvImpact.Prewarm(2);
+            SorceressAttachedBurningVfx.Prewarm(burningHitPrefab, 4);
+        }
     }
 
     public void ConfigureAudio(SorceressSfxSet sorceressSfx)
@@ -216,12 +244,16 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
                 worldDirection = targetDirection.normalized;
         }
 
-        GameObject projectileObject = new("SorceressFireBolt");
+        SorceressFireBoltProjectile projectile = AcquireProjectile();
+        if (projectile == null)
+            return null;
+
+        GameObject projectileObject = projectile.gameObject;
+        projectileObject.name = "SorceressFireBolt";
         projectileObject.transform.SetPositionAndRotation(
             origin,
             Quaternion.LookRotation(worldDirection, Vector3.up));
-        SorceressFireBoltProjectile projectile =
-            projectileObject.AddComponent<SorceressFireBoltProjectile>();
+        projectileObject.SetActive(true);
         float scaledDirectDamage = playerController != null
             ? playerController.ScaleOutgoingDamage(directDamage)
             : directDamage;
@@ -247,13 +279,88 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
             glowParticleMaterial,
             emberParticleMaterial,
             smokeParticleMaterial,
-            sfx);
+            sfx,
+            ReturnProjectile);
 
         PlayCastSound(origin);
 
         FiredCount++;
         LastProjectile = projectile;
         return projectile;
+    }
+
+    void WarmProjectilePool()
+    {
+        if (!HasValidVisuals)
+            return;
+
+        SorceressVfxShaderWarmup.WarmMaterials(
+            coreMaterial,
+            shellMaterial,
+            trailMaterial,
+            flameParticleMaterial,
+            glowParticleMaterial,
+            emberParticleMaterial,
+            smokeParticleMaterial);
+        SorceressVfxShaderWarmup.WarmRendererMaterials(burningHitPrefab);
+
+        while (allProjectiles.Count < ProjectilePoolPrewarmCount)
+            CreatePooledProjectile();
+    }
+
+    SorceressFireBoltProjectile AcquireProjectile()
+    {
+        WarmProjectilePool();
+        while (availableProjectiles.Count > 0)
+        {
+            SorceressFireBoltProjectile candidate =
+                availableProjectiles.Dequeue();
+            if (candidate != null)
+                return candidate;
+        }
+        return CreatePooledProjectile();
+    }
+
+    SorceressFireBoltProjectile CreatePooledProjectile()
+    {
+        EnsureProjectilePoolRoot();
+        GameObject projectileObject = new("SorceressFireBolt_Pooled");
+        projectileObject.transform.SetParent(projectilePoolRoot, false);
+        SorceressFireBoltProjectile projectile =
+            projectileObject.AddComponent<SorceressFireBoltProjectile>();
+        projectile.PrepareVisuals(
+            coreMaterial,
+            shellMaterial,
+            trailMaterial,
+            burningHitPrefab,
+            flameParticleMaterial,
+            glowParticleMaterial,
+            emberParticleMaterial,
+            smokeParticleMaterial,
+            sfx,
+            ReturnProjectile);
+        projectileObject.SetActive(false);
+        allProjectiles.Add(projectile);
+        availableProjectiles.Enqueue(projectile);
+        return projectile;
+    }
+
+    void ReturnProjectile(SorceressFireBoltProjectile projectile)
+    {
+        if (projectile == null || projectilePoolRoot == null)
+            return;
+        projectile.gameObject.SetActive(false);
+        projectile.transform.SetParent(projectilePoolRoot, false);
+        availableProjectiles.Enqueue(projectile);
+    }
+
+    void EnsureProjectilePoolRoot()
+    {
+        if (projectilePoolRoot != null)
+            return;
+        GameObject poolObject = new("SorceressFireBoltProjectilePool");
+        poolObject.hideFlags = HideFlags.DontSave;
+        projectilePoolRoot = poolObject.transform;
     }
 
     void PlayCastSound(Vector3 position)

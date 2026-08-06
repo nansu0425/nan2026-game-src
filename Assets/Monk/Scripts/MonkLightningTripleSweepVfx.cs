@@ -31,7 +31,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         "VFX/Meteor/Imported/P_Smoke_C/Shaders/" +
         "SorceressMeteorRadialSmoke";
     const string GroundTrenchSmokeTextureResourcePath =
-        "VFX/Meteor/Imported/P_Fire_Big/Textures/T_Smoke_A";
+        "VFX/Meteor/Imported/P_Fire_Big/Textures/T_Smoke_Wisp";
     const string GroundTrenchSmokeNoiseResourcePath =
         "VFX/Meteor/Imported/P_Smoke_C/Textures/T_Smoke_B";
     const int LaneCount = 3;
@@ -52,8 +52,10 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     const float GroundTrenchAfterglowDuration = 6f;
     const float GroundTrenchFinalFadeDuration = 0.65f;
     const float GroundTrenchInitialEmissionStrength = 3.2f;
-    const float GroundTrenchSmokeEmissionDuration = 4f;
-    const float GroundTrenchSmokeSpawnRatePerLane = 5.2f;
+    const int GroundTrenchMinimumInitialSmokeCount = 7;
+    const int GroundTrenchMaximumInitialSmokeCount = 9;
+    const float GroundTrenchSmokeMinimumSpawnInterval = 0.035f;
+    const float GroundTrenchSmokeMaximumSpawnInterval = 0.2f;
     const int GroundTrenchSurfaceColumnCount = 11;
     const int GroundTrenchCornerSegmentCount = 4;
     const int GroundTrenchInteriorColumnCount =
@@ -110,7 +112,15 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     float castDistance;
     LayerMask groundLayers;
     float groundOffset;
+    System.Action<MonkLightningTripleSweepVfx> releaseToPool;
     bool initialized;
+    bool groundTrenchSmokeBurstScheduled;
+    int groundTrenchSmokeBurstCount;
+    int groundTrenchSmokeEmittedCount;
+    readonly float[] groundTrenchSmokeSpawnTimes =
+        new float[GroundTrenchMaximumInitialSmokeCount];
+    readonly int[] groundTrenchSmokeLaneIndices =
+        new int[GroundTrenchMaximumInitialSmokeCount];
 
     public int LaneCountBuilt => lanes.Count;
     public int IndependentArcCount { get; private set; }
@@ -119,6 +129,8 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     public int ImpactCount { get; private set; }
     public int NoiseRegenerationCount { get; private set; }
     public bool IsPlaying => initialized;
+    public bool DamageWindowComplete =>
+        !initialized || elapsed > growthEndTime + HoldDuration;
     public bool UsesVolumetricTubeBeams => false;
     public bool UsesCrossRibbonBeams => false;
     public bool UsesAtlasLineBeams => true;
@@ -144,6 +156,92 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
 
     public static void PreloadAssets() => EnsureAssets();
 
+    public void SetPoolRelease(
+        System.Action<MonkLightningTripleSweepVfx> releaseAction)
+    {
+        releaseToPool = releaseAction;
+    }
+
+    public void StopForPool()
+    {
+        initialized = false;
+        foreach (BeamLane lane in lanes)
+        {
+            if (lane?.Impact?.Sparks != null)
+            {
+                lane.Impact.Sparks.Stop(
+                    true,
+                    ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+            if (lane?.GroundTrench?.SmokeParticles != null)
+            {
+                lane.GroundTrench.SmokeParticles.Stop(
+                    true,
+                    ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds the nearest point on the currently revealed main lightning lanes.
+    /// Gameplay damage uses the same paths as the visible strike, while branch
+    /// arcs remain cosmetic.
+    /// </summary>
+    public bool TryGetDamageContact(
+        Vector3 worldPoint,
+        float hitRadius,
+        out Vector3 sourcePoint,
+        out Vector3 hitDirection)
+    {
+        sourcePoint = Vector3.zero;
+        hitDirection = Vector3.zero;
+        if (!initialized || lanes.Count == 0)
+            return false;
+
+        float radiusSquared =
+            Mathf.Max(0.01f, hitRadius) * Mathf.Max(0.01f, hitRadius);
+        float closestDistanceSquared = float.PositiveInfinity;
+        foreach (BeamLane lane in lanes)
+        {
+            if (lane?.Path == null || lane.Path.Length < 2)
+                continue;
+
+            for (int index = 1; index < lane.Path.Length; index++)
+            {
+                Vector3 segmentStart =
+                    transform.TransformPoint(lane.Path[index - 1]);
+                Vector3 segmentEnd =
+                    transform.TransformPoint(lane.Path[index]);
+                Vector3 flatSegment = segmentEnd - segmentStart;
+                flatSegment.y = 0f;
+                float segmentLengthSquared = flatSegment.sqrMagnitude;
+                if (segmentLengthSquared <= 0.0001f)
+                    continue;
+
+                Vector3 toPoint = worldPoint - segmentStart;
+                toPoint.y = 0f;
+                float interpolation = Mathf.Clamp01(
+                    Vector3.Dot(toPoint, flatSegment) /
+                    segmentLengthSquared);
+                Vector3 candidate = Vector3.Lerp(
+                    segmentStart,
+                    segmentEnd,
+                    interpolation);
+                Vector3 separation = worldPoint - candidate;
+                separation.y = 0f;
+                float distanceSquared = separation.sqrMagnitude;
+                if (distanceSquared >= closestDistanceSquared)
+                    continue;
+
+                closestDistanceSquared = distanceSquared;
+                sourcePoint = candidate;
+                hitDirection = flatSegment.normalized;
+            }
+        }
+
+        return closestDistanceSquared <= radiusSquared;
+    }
+
     public bool Initialize(
         Vector3 worldDirection,
         float distance,
@@ -152,6 +250,17 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     {
         if (!EnsureAssets())
             return false;
+
+        initialized = false;
+        elapsed = 0f;
+        effectLifetime = 0f;
+        growthEndTime = 0f;
+        nextNoiseRefreshTime = 0f;
+        noiseGeneration = 0;
+        NoiseRegenerationCount = 0;
+        groundTrenchSmokeBurstScheduled = false;
+        groundTrenchSmokeBurstCount = 0;
+        groundTrenchSmokeEmittedCount = 0;
 
         Vector3 direction = Vector3.ProjectOnPlane(
             worldDirection,
@@ -163,7 +272,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         direction.Normalize();
         transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
 
-        castDistance = Mathf.Max(1f, distance);
+        castDistance = Mathf.Max(0.12f, distance);
         groundLayers = castGroundLayers;
         groundOffset = castGroundOffset;
         baseSeed = unchecked(
@@ -173,8 +282,15 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             MinimumPathPointCount,
             Mathf.CeilToInt(castDistance / PathPointSpacing) + 1);
 
-        for (int laneIndex = 0; laneIndex < LaneCount; laneIndex++)
-            lanes.Add(CreateLane(laneIndex, pointCount));
+        if (lanes.Count == 0)
+        {
+            for (int laneIndex = 0; laneIndex < LaneCount; laneIndex++)
+                lanes.Add(CreateLane(laneIndex, pointCount));
+        }
+        else
+        {
+            ResetForReplay(pointCount);
+        }
 
         growthEndTime = RevealDuration;
         foreach (BeamLane lane in lanes)
@@ -218,6 +334,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             return;
 
         float deltaTime = Time.deltaTime;
+        float previousElapsed = elapsed;
         elapsed += deltaTime;
         foreach (BeamLane lane in lanes)
         {
@@ -239,17 +356,79 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             while (elapsed + 0.0001f >= nextNoiseRefreshTime)
                 nextNoiseRefreshTime += NoiseRefreshInterval;
         }
-        if (elapsed <= growthEndTime || refreshNoise)
+        if (elapsed <= growthEndTime ||
+            previousElapsed <= growthEndTime ||
+            refreshNoise)
+        {
             RebuildBeamPaths(refreshNoise);
+        }
 
-        UpdateGroundTrenchSmoke(deltaTime);
+        UpdateGroundTrenchSmoke();
         UpdateIndependentBeams(elapsed, false);
         UpdateVisuals(elapsed);
         if (elapsed < effectLifetime)
             return;
 
         initialized = false;
-        Destroy(gameObject);
+        if (releaseToPool != null)
+            releaseToPool(this);
+        else
+            Destroy(gameObject);
+    }
+
+    void ResetForReplay(int pointCount)
+    {
+        foreach (BeamLane lane in lanes)
+        {
+            lane.CurrentReach = 0.012f;
+            if (lane.Path == null || lane.Path.Length != pointCount)
+            {
+                lane.Path = new Vector3[pointCount];
+                lane.WidthFactors = new float[pointCount];
+            }
+
+            foreach (IndependentArc arc in lane.MainArcs)
+            {
+                arc.NextNoiseTime = 0f;
+                arc.NoiseGeneration = 0;
+                arc.BaseSeed = baseSeed + lane.Index * 48611 +
+                    arc.Index * 12289;
+                SetLayersVisible(arc.Layers, false);
+            }
+            for (int branchIndex = 0;
+                 branchIndex < lane.Branches.Count;
+                 branchIndex++)
+            {
+                BranchBeam branch = lane.Branches[branchIndex];
+                branch.NextNoiseTime = 0f;
+                branch.NoiseGeneration = 0;
+                branch.BaseSeed = baseSeed + lane.Index * 3571 +
+                    branchIndex * 1223;
+                SetLayersVisible(branch.Layers, false);
+            }
+
+            lane.MidpointLight.intensity = 0f;
+            lane.Impact.SparksTriggered = false;
+            lane.Impact.SparkSeed = baseSeed + lane.Index * 3571;
+            lane.Impact.Sparks.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            GroundTrenchVisual trench = lane.GroundTrench;
+            int trenchSeed = baseSeed + lane.Index * 65537;
+            trench.Seed = trenchSeed;
+            trench.TextureOffset = new Vector2(
+                PositiveModulo(trenchSeed, 1009) / 1009f,
+                PositiveModulo(trenchSeed, 1013) / 1013f);
+            trench.Random = new System.Random(trenchSeed);
+            trench.SmokeRandom = new System.Random(
+                unchecked(trenchSeed ^ 0x4A51B7D));
+            trench.StablePoints.Clear();
+            trench.WidthFactors.Clear();
+            trench.SmokeParticles.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+            trench.SmokeParticles.Play(true);
+        }
     }
 
     void OnDestroy()
@@ -481,7 +660,9 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         interiorRenderer.SetPropertyBlock(interiorProperties);
         ParticleSystem smokeParticles = CreateGroundTrenchSmokeEmitter(
             trenchObject.transform,
-            laneIndex);
+            laneIndex,
+            "Wisp",
+            sharedGroundTrenchSmokeMaterial);
         System.Random smokeRandom = new(unchecked(seed ^ 0x4A51B7D));
 
         return new GroundTrenchVisual
@@ -503,8 +684,6 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             Random = new System.Random(seed),
             SmokeParticles = smokeParticles,
             SmokeRandom = smokeRandom,
-            SmokeSpawnAccumulator =
-                (float)smokeRandom.NextDouble() * 0.65f,
         };
     }
 
@@ -533,10 +712,12 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
 
     static ParticleSystem CreateGroundTrenchSmokeEmitter(
         Transform parent,
-        int laneIndex)
+        int laneIndex,
+        string variantName,
+        Material material)
     {
         GameObject smokeObject = new(
-            $"Lane{laneIndex}_GroundTrenchSmoke_SubUV");
+            $"Lane{laneIndex}_GroundTrenchSmoke_{variantName}_SubUV");
         smokeObject.transform.SetParent(parent, false);
         ParticleSystem particles =
             smokeObject.AddComponent<ParticleSystem>();
@@ -547,7 +728,9 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         ParticleSystem.MainModule main = particles.main;
         main.loop = false;
         main.playOnAwake = false;
-        main.duration = 0.05f;
+        main.duration =
+            GroundTrenchMaximumInitialSmokeCount *
+            GroundTrenchSmokeMaximumSpawnInterval;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.scalingMode = ParticleSystemScalingMode.Hierarchy;
         main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
@@ -636,7 +819,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         renderer.sortMode = ParticleSystemSortMode.Distance;
         renderer.sortingFudge = 0.12f;
         renderer.sortingOrder = 7;
-        renderer.sharedMaterial = sharedGroundTrenchSmokeMaterial;
+        renderer.sharedMaterial = material;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
         renderer.receiveShadows = false;
         renderer.lightProbeUsage = LightProbeUsage.Off;
@@ -897,49 +1080,71 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         RebuildGroundTrenchMesh(trench, endpointLocal);
     }
 
-    void UpdateGroundTrenchSmoke(float deltaTime)
+    void UpdateGroundTrenchSmoke()
     {
-        if (deltaTime <= 0f)
+        if (lanes.Count == 0)
             return;
-
-        foreach (BeamLane lane in lanes)
+        if (groundTrenchSmokeBurstScheduled &&
+            groundTrenchSmokeEmittedCount >=
+                groundTrenchSmokeBurstCount)
         {
-            GroundTrenchVisual trench = lane.GroundTrench;
-            float smokeAge = elapsed - lane.CompletionTime;
-            if (trench.SmokeParticles == null ||
-                trench.StablePoints.Count < 2 ||
-                smokeAge < 0f ||
-                smokeAge > GroundTrenchSmokeEmissionDuration)
-            {
-                continue;
-            }
-
-            if (!trench.SmokeStarted)
-            {
-                trench.SmokeStarted = true;
-                EmitGroundTrenchSmoke(trench, 3);
-            }
-
-            float smokeActivity = 1f - Mathf.SmoothStep(
-                0f,
-                1f,
-                Mathf.InverseLerp(
-                    0.35f,
-                    GroundTrenchSmokeEmissionDuration,
-                    smokeAge));
-            trench.SmokeSpawnAccumulator +=
-                deltaTime *
-                GroundTrenchSmokeSpawnRatePerLane *
-                smokeActivity;
-            int spawnCount = Mathf.Min(
-                6,
-                Mathf.FloorToInt(trench.SmokeSpawnAccumulator));
-            if (spawnCount <= 0)
-                continue;
-
-            trench.SmokeSpawnAccumulator -= spawnCount;
-            EmitGroundTrenchSmoke(trench, spawnCount);
+            return;
         }
+
+        if (!groundTrenchSmokeBurstScheduled)
+        {
+            foreach (BeamLane lane in lanes)
+            {
+                GroundTrenchVisual trench = lane.GroundTrench;
+                if (trench.SmokeParticles == null ||
+                    trench.StablePoints.Count < 2 ||
+                    elapsed < lane.CompletionTime)
+                {
+                    return;
+                }
+            }
+
+            ScheduleGroundTrenchSmokeBurst();
+        }
+
+        while (groundTrenchSmokeEmittedCount <
+                   groundTrenchSmokeBurstCount &&
+               elapsed + 0.0001f >= groundTrenchSmokeSpawnTimes[
+                   groundTrenchSmokeEmittedCount])
+        {
+            int laneIndex = groundTrenchSmokeLaneIndices[
+                groundTrenchSmokeEmittedCount];
+            EmitGroundTrenchSmoke(lanes[laneIndex].GroundTrench, 1);
+            groundTrenchSmokeEmittedCount++;
+        }
+    }
+
+    void ScheduleGroundTrenchSmokeBurst()
+    {
+        System.Random burstRandom = new(unchecked(baseSeed ^ 0x6B13A5D));
+        groundTrenchSmokeBurstCount = burstRandom.Next(
+            GroundTrenchMinimumInitialSmokeCount,
+            GroundTrenchMaximumInitialSmokeCount + 1);
+        float nextSpawnTime = elapsed + RandomRange(
+            burstRandom,
+            0f,
+            0.06f);
+        for (int index = 0;
+             index < groundTrenchSmokeBurstCount;
+             index++)
+        {
+            groundTrenchSmokeSpawnTimes[index] = nextSpawnTime;
+            groundTrenchSmokeLaneIndices[index] =
+                burstRandom.Next(0, lanes.Count);
+            if (index + 1 < groundTrenchSmokeBurstCount)
+            {
+                nextSpawnTime += RandomRange(
+                    burstRandom,
+                    GroundTrenchSmokeMinimumSpawnInterval,
+                    GroundTrenchSmokeMaximumSpawnInterval);
+            }
+        }
+        groundTrenchSmokeBurstScheduled = true;
     }
 
     static void EmitGroundTrenchSmoke(
@@ -953,6 +1158,20 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 trench.StablePoints.Count);
             Vector3 pathPosition = trench.Root.TransformPoint(
                 trench.StablePoints[pathIndex]);
+            int previousPathIndex = Mathf.Max(0, pathIndex - 1);
+            int nextPathIndex = Mathf.Min(
+                trench.StablePoints.Count - 1,
+                pathIndex + 1);
+            Vector3 pathDirection = trench.Root.TransformDirection(
+                trench.StablePoints[nextPathIndex] -
+                trench.StablePoints[previousPathIndex]);
+            pathDirection.y = 0f;
+            if (pathDirection.sqrMagnitude <= 0.0001f)
+                pathDirection = trench.Root.forward;
+            pathDirection.Normalize();
+            Vector3 pathSide = Vector3.Cross(
+                Vector3.up,
+                pathDirection).normalized;
             float angle = RandomRange(
                 trench.SmokeRandom,
                 0f,
@@ -965,10 +1184,14 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 trench.SmokeRandom,
                 0f,
                 trench.OpeningHalfWidth * 0.62f);
-            float lateralSpeed = RandomRange(
+            float forwardSpeed = RandomRange(
                 trench.SmokeRandom,
-                0.045f,
-                0.18f);
+                0.72f,
+                1.38f);
+            float sideSpeed = RandomRange(
+                trench.SmokeRandom,
+                -0.28f,
+                0.28f);
 
             ParticleSystem.EmitParams emit = new()
             {
@@ -982,9 +1205,10 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 velocity =
                     Vector3.up * RandomRange(
                         trench.SmokeRandom,
-                        0.42f,
-                        0.88f) +
-                    driftDirection * lateralSpeed,
+                        1.02f,
+                        1.68f) +
+                    pathDirection * forwardSpeed +
+                    pathSide * sideSpeed,
                 startLifetime = RandomRange(
                     trench.SmokeRandom,
                     1.15f,
@@ -1796,8 +2020,9 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         System.Random random = new(seed);
         int count = lane.Path.Length;
         float laneReach = lane.CurrentReach;
-        float reachedDistance =
-            castDistance * lane.DistanceScale * laneReach;
+        float reachedDistance = Mathf.Min(
+            castDistance,
+            castDistance * lane.DistanceScale) * laneReach;
         float reachedLaneWidth =
             MaximumLaneHalfWidth * lane.SpreadScale * laneReach;
         float reachedEndpointJitter =
@@ -2367,38 +2592,37 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             hideFlags = HideFlags.HideAndDontSave,
             renderQueue = 1999,
         };
-        sharedGroundTrenchSmokeMaterial = new Material(
-            groundTrenchSmokeShader)
+        sharedGroundTrenchSmokeMaterial = CreateGroundTrenchSmokeMaterial(
+            "M_MonkLightningGroundTrenchSmoke_Wisp_SubUV_Runtime",
+            groundTrenchSmokeTexture);
+        return true;
+    }
+
+    static Material CreateGroundTrenchSmokeMaterial(
+        string materialName,
+        Texture2D smokeTexture)
+    {
+        Material material = new(groundTrenchSmokeShader)
         {
-            name = "M_MonkLightningGroundTrenchSmoke_SubUV_Runtime",
+            name = materialName,
             hideFlags = HideFlags.HideAndDontSave,
             renderQueue = 3006,
         };
-        sharedGroundTrenchSmokeMaterial.SetTexture(
-            "_BaseMap",
-            groundTrenchSmokeTexture);
-        sharedGroundTrenchSmokeMaterial.SetTexture(
-            "_NoiseMap",
-            groundTrenchSmokeNoise);
-        sharedGroundTrenchSmokeMaterial.SetColor(
-            "_TintColor",
-            Color.white);
-        sharedGroundTrenchSmokeMaterial.SetFloat("_Opacity", 1.08f);
-        sharedGroundTrenchSmokeMaterial.SetFloat("_NoiseStrength", 0.38f);
-        sharedGroundTrenchSmokeMaterial.SetFloat("_NoiseTiling", 1.4f);
-        sharedGroundTrenchSmokeMaterial.SetVector(
+        material.SetTexture("_BaseMap", smokeTexture);
+        material.SetTexture("_NoiseMap", groundTrenchSmokeNoise);
+        material.SetColor("_TintColor", Color.white);
+        material.SetFloat("_Opacity", 1.08f);
+        material.SetFloat("_NoiseStrength", 0.38f);
+        material.SetFloat("_NoiseTiling", 1.4f);
+        material.SetVector(
             "_NoiseScroll",
             new Vector4(0.055f, -0.035f, 0f, 0f));
-        sharedGroundTrenchSmokeMaterial.SetFloat("_EdgeSoftness", 0.07f);
-        sharedGroundTrenchSmokeMaterial.SetFloat(
-            "_DepthFadeDistance",
-            0.32f);
-        sharedGroundTrenchSmokeMaterial.SetFloat("_SheetColumns", 8f);
-        sharedGroundTrenchSmokeMaterial.SetFloat("_SheetRows", 8f);
-        sharedGroundTrenchSmokeMaterial.SetFloat(
-            "_ZTest",
-            (float)CompareFunction.LessEqual);
-        return true;
+        material.SetFloat("_EdgeSoftness", 0.07f);
+        material.SetFloat("_DepthFadeDistance", 0.32f);
+        material.SetFloat("_SheetColumns", 8f);
+        material.SetFloat("_SheetRows", 8f);
+        material.SetFloat("_ZTest", (float)CompareFunction.LessEqual);
+        return material;
     }
 
     static float RandomRange(
@@ -2462,8 +2686,6 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         public System.Random Random;
         public ParticleSystem SmokeParticles;
         public System.Random SmokeRandom;
-        public float SmokeSpawnAccumulator;
-        public bool SmokeStarted;
         public readonly List<Vector3> StablePoints = new();
         public readonly List<float> WidthFactors = new();
     }

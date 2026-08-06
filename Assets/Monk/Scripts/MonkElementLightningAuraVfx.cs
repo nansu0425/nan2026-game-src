@@ -1577,7 +1577,7 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
         };
         sharedBodyArcMaterial.SetFloat(
             ZTestId,
-            (float)CompareFunction.Always);
+            (float)CompareFunction.LessEqual);
         return true;
     }
 

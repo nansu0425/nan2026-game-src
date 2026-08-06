@@ -61,6 +61,9 @@ public sealed class PlacedEnemyManager : MonoBehaviour
     [Tooltip("전멸했을 때 열 출구. 비우면 전멸 즉시 ClearStage 를 부른다(테스트 씬)")]
     [SerializeField] TempStageTrigger exitGate;
 
+    [Tooltip("전멸했을 때 무장할 보스 홀 봉쇄. 이 구역에 보스 홀이 없으면 비운다")]
+    [SerializeField] BossHallLockdown bossHallLockdown;
+
     readonly List<EnemyController> placed = new();
     readonly HashSet<EnemyController> alive = new();
 
@@ -379,6 +382,12 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         if (alive.Count > 0)
             return;
 
+        // 보스 홀 봉쇄는 <b>여기서 잠기지 않는다 — 무장만 한다.</b> 플레이어가 아직 통로에
+        // 있을 수 있고(원거리로 밖에서 정리한 경우), 그때 문이 닫히면 들어갈 수 없게 된다.
+        // 실제 봉쇄는 플레이어가 방에 들어서는 순간 <see cref="BossHallLockdown"/> 이 한다.
+        if (bossHallLockdown != null)
+            bossHallLockdown.Arm();
+
         if (exitGate != null)
         {
             exitGate.Unlock();
@@ -441,13 +450,15 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         GameFlowController flowController,
         int dropCount,
         TempStageTrigger dropPrefab,
-        TempStageTrigger gate)
+        TempStageTrigger gate,
+        BossHallLockdown lockdown)
     {
         target = chaseTarget;
         gameFlow = flowController;
         lootDropCount = dropCount;
         lootDropPrefab = dropPrefab;
         exitGate = gate;
+        bossHallLockdown = lockdown;
     }
 
     public void EditorAssignPotion(

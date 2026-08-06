@@ -15,6 +15,9 @@
       export  write the mesh, the boss clip set and (attempted) baked material
               textures to Pipeline/Output/Sevarog/, then convert the *mesh* FBX
               to Y-up for Unity (rule 17).
+      lod     write LOD1/2/3 mesh variants only (no clips, no bake) and convert
+              them to Y-up. For sizing the dress section against Unity's Cloth
+              budget without paying for a full export.
 
 .PARAMETER Stage
     Which paragon_<stage>.py to run. Default: probe.
@@ -36,8 +39,8 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet("probe", "export", "bakeprobe", "matprobe", "bake", "prepbake",
-                 "collectbake")]
+    [ValidateSet("probe", "export", "lod", "bakeprobe", "matprobe", "bake",
+                 "prepbake", "collectbake")]
     [string]$Stage = "probe",
 
     [switch]$SkipYup,
@@ -163,7 +166,7 @@ if (-not $r.ok) {
 # animation in it. The clips therefore stay exactly as UE wrote them, and whether
 # mesh and clips agree on bone rest orientation is settled by playing a clip in
 # Unity, not by reasoning about axes here.
-if ($Stage -eq "export" -and -not $SkipYup) {
+if ($Stage -in @("export", "lod") -and -not $SkipYup) {
     . (Join-Path $PipelineDir "BlenderPath.ps1")
     try {
         $blender = Resolve-BlenderExe -Explicit $BlenderExe

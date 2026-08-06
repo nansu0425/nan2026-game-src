@@ -44,6 +44,9 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
     float shockwaveDamage;
     float shockwaveExpansionDuration;
     float landingStunDuration;
+    float elementalCrowdControlChance;
+    float lightningStunDuration;
+    float iceFreezeDuration;
     float aggroRadius;
     bool showShockwaveDebug;
     bool showCollisionDebug;
@@ -59,6 +62,8 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
     readonly HashSet<EnemyController> landingStunEnemies = new();
     readonly Collider[] aggroHitBuffer = new Collider[AggroHitBufferSize];
     readonly HashSet<EnemyController> tauntedEnemies = new();
+    readonly Queue<MonkTempleBellShockwave> availableShockwaves = new();
+    readonly List<MonkTempleBellShockwave> allShockwaves = new();
     MaterialPropertyBlock flashProperties;
     Vector2 wobbleAngles;
     Vector2 wobbleVelocity;
@@ -72,6 +77,10 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
     public float ShockwaveDamage => shockwaveDamage;
     public float ShockwaveExpansionDuration => shockwaveExpansionDuration;
     public float LandingStunDuration => landingStunDuration;
+    public float ElementalCrowdControlChance =>
+        elementalCrowdControlChance;
+    public float LightningStunDuration => lightningStunDuration;
+    public float IceFreezeDuration => iceFreezeDuration;
     public bool LandingStunTriggered { get; private set; }
     public int LandingStunCount { get; private set; }
     public int EnemyAttackHitCount { get; private set; }
@@ -81,6 +90,7 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
     public bool HasVisualWobblePivot => visualPivot != null;
     public bool IsSummoning => summoning;
     public Transform VisualPivot => visualPivot;
+    public int ShockwavePoolSize => allShockwaves.Count;
     public bool HasSolidBodyCollider =>
         TryGetComponent(out CapsuleCollider body) && !body.isTrigger;
     public bool HasAttackReceiverCollider
@@ -101,17 +111,29 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
         float damage,
         float expansionDuration,
         float stunDuration,
+        float crowdControlChance,
+        float elementalLightningStunDuration,
+        float elementalIceFreezeDuration,
         float bellAggroRadius,
         LayerMask targetLayers,
         bool showDebug,
         bool showColliderDebug)
     {
+        ResetForReuse();
         owner = skillOwner;
         groundHeight = bellGroundHeight;
         shockwaveRadius = Mathf.Max(0.01f, radius);
         shockwaveDamage = Mathf.Max(0f, damage);
         shockwaveExpansionDuration = Mathf.Max(0.01f, expansionDuration);
         landingStunDuration = Mathf.Max(0.05f, stunDuration);
+        elementalCrowdControlChance = Mathf.Clamp01(
+            crowdControlChance);
+        lightningStunDuration = Mathf.Max(
+            0.05f,
+            elementalLightningStunDuration);
+        iceFreezeDuration = Mathf.Max(
+            0.5f,
+            elementalIceFreezeDuration);
         aggroRadius = Mathf.Max(0.1f, bellAggroRadius);
         enemyLayers = targetLayers;
         showShockwaveDebug = showDebug;
@@ -122,7 +144,52 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
         MonkTempleBellRadialSmoke.PreloadAssets();
         EnsureColliders();
         EnsureAggroTarget();
+        PrewarmShockwavePool();
+        float bellDiameter = ResolveBellDiameter();
+        float lightningBurstRadius = Mathf.Max(
+            bellDiameter * 1.35f,
+            shockwaveRadius * 0.68f) * 2f;
+        MonkTempleBellLightningBurstVfx.Prewarm(lightningBurstRadius);
+        MonkTempleBellRadialSmoke.Prewarm(
+            RadialSmokeRadius,
+            bellDiameter);
         UpdateCollisionDebug();
+    }
+
+    public void StopForPool()
+    {
+        ResetForReuse();
+        owner = null;
+        summoning = false;
+        SetSummoning(false);
+        bodyCollisionDebugRenderer?.Hide();
+        attackReceiverDebugRenderer?.Hide();
+    }
+
+    void ResetForReuse()
+    {
+        ReleaseAggroTargets();
+        landingStunEnemies.Clear();
+        for (int index = 0; index < landingStunHitBuffer.Length; index++)
+            landingStunHitBuffer[index] = null;
+        for (int index = 0; index < allShockwaves.Count; index++)
+        {
+            MonkTempleBellShockwave wave = allShockwaves[index];
+            if (wave != null && wave.gameObject.activeSelf)
+                ReturnShockwave(wave);
+        }
+        StrikeCount = 0;
+        ShockwaveCount = 0;
+        LandingStunTriggered = false;
+        LandingStunCount = 0;
+        EnemyAttackHitCount = 0;
+        nextAggroScanAt = 0f;
+        wobbleAngles = Vector2.zero;
+        wobbleVelocity = Vector2.zero;
+        flashRemaining = 0f;
+        if (visualPivot != null)
+            visualPivot.localRotation = visualRestLocalRotation;
+        ClearBellFlash();
     }
 
     public void Strike(Vector3 hitPoint, Vector3 hitDirection)
@@ -152,18 +219,20 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
         PlayIceElementBurst(strikeElement, shockwaveOrigin);
         PlayRadialSmoke(strikeElement == MonkElement.Ice);
 
-        GameObject waveObject = new("MonkTempleBellShockwave");
-        waveObject.transform.SetParent(transform, false);
-        waveObject.transform.position = shockwaveOrigin;
-        MonkTempleBellShockwave wave =
-            waveObject.AddComponent<MonkTempleBellShockwave>();
+        MonkTempleBellShockwave wave = AcquireShockwave();
+        wave.transform.position = shockwaveOrigin;
         wave.Configure(
             owner,
             shockwaveRadius,
             shockwaveDamage,
             shockwaveExpansionDuration,
+            strikeElement,
+            elementalCrowdControlChance,
+            lightningStunDuration,
+            iceFreezeDuration,
             enemyLayers,
-            showShockwaveDebug);
+            showShockwaveDebug,
+            ReturnShockwave);
         ShockwaveCount++;
     }
 
@@ -373,25 +442,19 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
 
     void SpawnRadialSmoke(Vector3 origin, bool iceVariant)
     {
-        GameObject smokeRoot = new(
-            iceVariant
-                ? "MonkTempleBellIceRadialSmoke"
-                : "MonkTempleBellRadialSmoke")
-        {
-            hideFlags = HideFlags.DontSave
-        };
-        smokeRoot.transform.position = origin;
-
-        float bellDiameter = 1f;
-        if (TryGetRendererBounds(out Bounds bounds))
-            bellDiameter = Mathf.Max(bounds.size.x, bounds.size.z);
-
-        MonkTempleBellRadialSmoke.Spawn(
-            smokeRoot.transform,
+        MonkTempleBellRadialSmoke.Play(
+            origin,
             RadialSmokeRadius,
-            bellDiameter,
-            iceVariant);
-        Destroy(smokeRoot, RadialSmokeLifetime);
+            ResolveBellDiameter(),
+            iceVariant,
+            RadialSmokeLifetime);
+    }
+
+    float ResolveBellDiameter()
+    {
+        if (TryGetRendererBounds(out Bounds bounds))
+            return Mathf.Max(0.1f, Mathf.Max(bounds.size.x, bounds.size.z));
+        return 1f;
     }
 
     void Update()
@@ -410,6 +473,48 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
         ClearBellFlash();
         bodyCollisionDebugRenderer?.Hide();
         attackReceiverDebugRenderer?.Hide();
+    }
+
+    void PrewarmShockwavePool()
+    {
+        if (allShockwaves.Count > 0)
+            return;
+        ReturnShockwave(CreateShockwave());
+    }
+
+    MonkTempleBellShockwave AcquireShockwave()
+    {
+        while (availableShockwaves.Count > 0)
+        {
+            MonkTempleBellShockwave candidate =
+                availableShockwaves.Dequeue();
+            if (candidate == null)
+                continue;
+            candidate.gameObject.SetActive(true);
+            return candidate;
+        }
+
+        MonkTempleBellShockwave created = CreateShockwave();
+        created.gameObject.SetActive(true);
+        return created;
+    }
+
+    MonkTempleBellShockwave CreateShockwave()
+    {
+        GameObject waveObject = new("MonkTempleBellShockwave_Pooled");
+        waveObject.transform.SetParent(transform, false);
+        MonkTempleBellShockwave wave =
+            waveObject.AddComponent<MonkTempleBellShockwave>();
+        allShockwaves.Add(wave);
+        return wave;
+    }
+
+    void ReturnShockwave(MonkTempleBellShockwave wave)
+    {
+        if (wave == null || !wave.gameObject.activeSelf)
+            return;
+        wave.gameObject.SetActive(false);
+        availableShockwaves.Enqueue(wave);
     }
 
     void UpdateAggro()

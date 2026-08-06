@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -7,57 +8,99 @@ using UnityEngine;
 public sealed class MonkTempleBellImpactVfx : MonoBehaviour
 {
     const float Lifetime = 0.45f;
+    const int PrewarmCount = 4;
 
-    Material runtimeMaterial;
-    Texture2D runtimeTexture;
+    static Queue<MonkTempleBellImpactVfx> available = new();
+    static List<MonkTempleBellImpactVfx> all = new();
+
+    public static int PoolSize => all.Count;
+    static Material sharedMaterial;
+    static Texture2D sharedTexture;
+
+    ParticleSystem flash;
+    ParticleSystem sparks;
+    float age;
+    bool playing;
+
+    public static void PreloadAssets()
+    {
+        if (!EnsureAssets())
+            return;
+        while (all.Count < PrewarmCount)
+        {
+            MonkTempleBellImpactVfx effect = CreatePooledEffect();
+            if (effect == null)
+                break;
+            ReturnToPool(effect);
+        }
+    }
 
     public static void Play(Vector3 position, Vector3 hitDirection)
     {
-        GameObject effectObject = new("MonkTempleBellImpactVfx")
-        {
-            hideFlags = HideFlags.DontSave
-        };
-        effectObject.transform.position = position;
-        MonkTempleBellImpactVfx effect =
-            effectObject.AddComponent<MonkTempleBellImpactVfx>();
-        effect.Initialize(hitDirection);
+        if (!EnsureAssets())
+            return;
+        MonkTempleBellImpactVfx effect = TakeFromPool();
+        if (effect == null)
+            return;
+        effect.transform.position = position;
+        effect.gameObject.SetActive(true);
+        effect.PlayInternal(hitDirection);
     }
 
-    void Initialize(Vector3 hitDirection)
+    static bool EnsureAssets()
     {
+        if (sharedMaterial != null && sharedTexture != null)
+            return true;
         Shader shader = Shader.Find("Sprites/Default");
         if (shader == null)
             shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
         if (shader == null)
-        {
-            Destroy(gameObject);
-            return;
-        }
+            return false;
 
-        runtimeMaterial = new Material(shader)
+        sharedMaterial = new Material(shader)
         {
             name = "MonkTempleBellImpact_Runtime",
             hideFlags = HideFlags.DontSave
         };
-        runtimeTexture = CreateSoftParticleTexture();
-        runtimeMaterial.mainTexture = runtimeTexture;
+        sharedTexture = CreateSoftParticleTexture();
+        sharedMaterial.mainTexture = sharedTexture;
+        return true;
+    }
 
+    void PlayInternal(Vector3 hitDirection)
+    {
+        age = 0f;
+        playing = true;
         CreateFlash();
         CreateSparks(hitDirection);
-        Destroy(gameObject, Lifetime);
+    }
+
+    void Update()
+    {
+        if (!playing)
+            return;
+        age += Time.deltaTime;
+        if (age >= Lifetime)
+            ReturnToPool(this);
     }
 
     void CreateFlash()
     {
-        ParticleSystem flash = CreateParticleSystem(
-            "BellContactFlash",
-            ParticleSystemRenderMode.Billboard);
-        ParticleSystem.MainModule main = flash.main;
-        main.startLifetime = 0.09f;
-        main.startSpeed = 0f;
-        main.startSize = 0.42f;
-        main.startColor = new Color(1f, 0.82f, 0.24f, 0.95f);
-        main.maxParticles = 2;
+        if (flash == null)
+        {
+            flash = CreateParticleSystem(
+                "BellContactFlash",
+                ParticleSystemRenderMode.Billboard);
+            ParticleSystem.MainModule main = flash.main;
+            main.startLifetime = 0.09f;
+            main.startSpeed = 0f;
+            main.startSize = 0.42f;
+            main.startColor = new Color(1f, 0.82f, 0.24f, 0.95f);
+            main.maxParticles = 2;
+        }
+        flash.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
 
         ParticleSystem.EmitParams emit = new()
         {
@@ -72,23 +115,29 @@ public sealed class MonkTempleBellImpactVfx : MonoBehaviour
 
     void CreateSparks(Vector3 hitDirection)
     {
-        ParticleSystem sparks = CreateParticleSystem(
-            "BellMetalSparks",
-            ParticleSystemRenderMode.Stretch);
-        ParticleSystem.MainModule main = sparks.main;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.14f, 0.28f);
-        main.startSpeed = 0f;
-        main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.065f);
-        main.startColor = new ParticleSystem.MinMaxGradient(
-            new Color(1f, 0.46f, 0.04f, 1f),
-            new Color(1f, 0.92f, 0.35f, 1f));
-        main.gravityModifier = 0.45f;
-        main.maxParticles = 24;
+        if (sparks == null)
+        {
+            sparks = CreateParticleSystem(
+                "BellMetalSparks",
+                ParticleSystemRenderMode.Stretch);
+            ParticleSystem.MainModule main = sparks.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.14f, 0.28f);
+            main.startSpeed = 0f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.065f);
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(1f, 0.46f, 0.04f, 1f),
+                new Color(1f, 0.92f, 0.35f, 1f));
+            main.gravityModifier = 0.45f;
+            main.maxParticles = 24;
 
-        ParticleSystemRenderer sparkRenderer =
-            sparks.GetComponent<ParticleSystemRenderer>();
-        sparkRenderer.lengthScale = 0.38f;
-        sparkRenderer.velocityScale = 0.12f;
+            ParticleSystemRenderer sparkRenderer =
+                sparks.GetComponent<ParticleSystemRenderer>();
+            sparkRenderer.lengthScale = 0.38f;
+            sparkRenderer.velocityScale = 0.12f;
+        }
+        sparks.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
 
         hitDirection.y = 0f;
         if (hitDirection.sqrMagnitude <= 0.0001f)
@@ -141,7 +190,7 @@ public sealed class MonkTempleBellImpactVfx : MonoBehaviour
         ParticleSystemRenderer particleRenderer =
             child.GetComponent<ParticleSystemRenderer>();
         particleRenderer.renderMode = renderMode;
-        particleRenderer.sharedMaterial = runtimeMaterial;
+        particleRenderer.sharedMaterial = sharedMaterial;
         particleRenderer.shadowCastingMode =
             UnityEngine.Rendering.ShadowCastingMode.Off;
         particleRenderer.receiveShadows = false;
@@ -149,12 +198,69 @@ public sealed class MonkTempleBellImpactVfx : MonoBehaviour
         return particles;
     }
 
-    void OnDestroy()
+    static MonkTempleBellImpactVfx TakeFromPool()
     {
-        if (runtimeMaterial != null)
-            Destroy(runtimeMaterial);
-        if (runtimeTexture != null)
-            Destroy(runtimeTexture);
+        while (available.Count > 0)
+        {
+            MonkTempleBellImpactVfx effect = available.Dequeue();
+            if (effect != null)
+                return effect;
+        }
+        return CreatePooledEffect();
+    }
+
+    static MonkTempleBellImpactVfx CreatePooledEffect()
+    {
+        if (!EnsureAssets())
+            return null;
+        GameObject effectObject = new("MonkTempleBellImpactVfx_Pooled")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        DontDestroyOnLoad(effectObject);
+        MonkTempleBellImpactVfx effect =
+            effectObject.AddComponent<MonkTempleBellImpactVfx>();
+        effect.CreateFlash();
+        effect.CreateSparks(Vector3.forward);
+        effect.flash.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        effect.sparks.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        effect.playing = false;
+        all.Add(effect);
+        return effect;
+    }
+
+    static void ReturnToPool(MonkTempleBellImpactVfx effect)
+    {
+        if (effect == null || !effect.gameObject.activeSelf)
+            return;
+        effect.playing = false;
+        if (effect.flash != null)
+        {
+            effect.flash.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        if (effect.sparks != null)
+        {
+            effect.sparks.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        effect.gameObject.SetActive(false);
+        available.Enqueue(effect);
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        available = new Queue<MonkTempleBellImpactVfx>();
+        all = new List<MonkTempleBellImpactVfx>();
+        sharedMaterial = null;
+        sharedTexture = null;
     }
 
     static Texture2D CreateSoftParticleTexture()

@@ -163,14 +163,37 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # deploy-pages 는 배포를 만든 뒤 Pages 가 끝낼 때까지 폴링한다(reporting_interval 기본
+      # 5초). 이 레포의 정상치는 14~17초인데 2026-08-06 run 31105709692 은 GitHub 쪽 인입이
+      # 느려져 **46분** 걸렸다(13:44:55 생성 → 14:30:52 성공). 빌드도 artifact(210 MB,
+      # 직전 성공분과 +1.7 MB 차이)도 멀쩡했고 배포는 결국 스스로 끝났는데, 기본 timeout
+      # 10분이 그 전에 job 을 red 로 만들었다. 그래서 60분까지 기다린다 — 이 job 은 폴링만
+      # 하므로 늘어난 시간은 러너 대기 비용뿐이고, 이런 지연은 드물다(첫 사례).
+      #
+      # 늘리는 것 말고 재시도·cancel 은 붙이지 않는다. 둘 다 이 상황에 무효인 걸 확인했다:
+      # Pages deployment id 가 커밋 sha 라서(로그: "Created deployment for <sha>, ID: <sha>")
+      # 같은 커밋으로 재실행하면 새 배포가 아니라 **진행 중인 그 배포에 다시 붙고**
+      # (재실행 job 92645983608 이 그렇게 또 10분 timeout), cancel API 는 200 을 받고도
+      # 상태를 못 바꿨다(수동 호출 2회 확인).
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          timeout: 3600000
 
-      # deploy-pages 는 Pages 가 배포를 끝낼 때까지 폴링하므로(reporting_interval 기본 5초,
-      # timeout 기본 10분), 이 스텝에 왔다면 artifact 는 이미 인입돼 더 필요 없다.
+      # 이 job 이 red 여도 배포가 실패한 것은 아니다 — 위 run 이 그랬듯 timeout 뒤에
+      # 완료될 수 있다. 그러니 재실행부터 하지 말고 배포 상태와 사이트를 먼저 본다.
+      - name: 배포 실패 안내
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::warning::Pages 배포가 60분 안에 끝나지 않았다. 아직 진행 중일 수 있으니 아래 상태와 사이트를 먼저 확인한다. 같은 커밋으로 재실행하면 이 배포에 다시 붙을 뿐이므로, 정말 다시 밀어야 하면 main 에 새 커밋을 올려 새 sha 로 배포한다."
+          gh api "repos/${GITHUB_REPOSITORY}/pages/deployments/${GITHUB_SHA}" || true
+
+      # 배포가 성공했다면 artifact 는 이미 인입돼 더 필요 없다.
       # 공개 레포에서는 Actions 저장 용량이 무료라 방치해도 무해했지만, 비공개로 전환하면
-      # 쿼터(Free 500 MB / Pro 1 GB)를 먹는다. 산출물이 약 190 MiB 라 1일 보존 ×
+      # 쿼터(Free 500 MB / Pro 1 GB)를 먹는다. 산출물이 약 200 MiB 라 1일 보존 ×
       # 하루 5~8 회 배포면 상시 1.9 GiB 가 남아 쿼터를 넘긴다.
       # 되돌리기: 이전 artifact 재배포는 불가능해지므로 워크플로를 다시 돌려야 한다.
       - name: 배포된 artifact 삭제

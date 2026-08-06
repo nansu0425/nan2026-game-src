@@ -24,7 +24,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     const int RollActionInputIndex = 1;
     const int AttackActionInputIndex = 2;
     const int RoarActionInputIndex = 3;
-    const int FullBodyMixerInputCount = 4;
+    const int DeathActionInputIndex = 4;
+    const int FullBodyMixerInputCount = 5;
     const int UpperBodyBasePoseInputIndex = 0;
     const int UpperBodyPelvisAccentInputIndex = 1;
     const int UpperBodyAttackInputIndex = 2;
@@ -32,7 +33,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     const int UpperBodyIdleBasePoseInputIndex = 0;
     const int UpperBodyIdleOverrideInputIndex = 1;
     const int UpperBodyIdleLayerMixerInputCount = 2;
-    const float WalkGroundSpeed = 300f;
+    const float WalkGroundSpeed = 400f;
     const float JogGroundSpeed = 600f;
     const float MaximumRunDirectionAngle = 67.5f;
     public const float UpperBodySkillReleaseTime = 0.33f;
@@ -95,6 +96,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     [SerializeField, Min(0.01f)] float worldMovementDistanceScale = 1f;
     [SerializeField] float[] directionalWorldMovementDistanceScales =
         Array.Empty<float>();
+    [SerializeField, Min(0.01f)] float walkCadenceMultiplier = 4f / 3f;
+    [SerializeField, Min(0.01f)] float runCadenceMultiplier = 1.2f;
 
     [Header("Directional stability")]
     [SerializeField] float directionSectorHysteresis = 6f;
@@ -168,6 +171,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     AnimationClipPlayable overrideRoarPlayable;
     AnimationClip overrideRoarClip;
     AnimationClip activeRoarClip;
+    AnimationClip deathClip;
+    AnimationClipPlayable deathPlayable;
     AnimationClipPlayable upperBodyAttackPlayable;
     AnimationClipPlayable upperBodyIdlePlayable;
     AnimationMixerPlayable upperBodyAttackSelectionMixer;
@@ -215,6 +220,9 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     float activeAttackDuration;
     float roarElapsed;
     float activeRoarDuration;
+    float deathElapsed;
+    float activeDeathDuration;
+    float deathBlendInDuration;
     float upperBodyAttackElapsed;
     float activeUpperBodyAttackDuration;
     float attackToRollBlendElapsed;
@@ -230,6 +238,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     bool roarPlaying;
     bool roarUsesOverride;
     bool roarUsesDefaultSourceTiming;
+    bool deathPlaying;
+    bool deathPoseHeld;
     bool upperBodyAttackPlaying;
     bool attackUsesUpperBodyLayer;
     bool attackFinalSamplePending;
@@ -288,6 +298,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public bool HasValidBasicAttackFollowUpClip =>
         basicAttackFollowUpClip != null;
     public bool HasValidRoarClip => roarClip != null;
+    public bool HasValidDeathClip => deathClip != null;
     public bool HasValidUpperBodyAttackClip => upperBodyAttackClip != null;
     public bool HasValidUpperBodyIdleClip => upperBodyIdleClip != null;
     public bool CanPlayRoll =>
@@ -309,6 +320,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         roarActionMixer.IsValid() &&
         fullBodyMixer.IsValid() &&
         !IsPlayingFullBodyAction;
+    public bool CanPlayDeath =>
+        graphReady &&
+        HasValidDeathClip &&
+        deathPlayable.IsValid() &&
+        fullBodyMixer.IsValid();
     public bool CanPlayUpperBodyAttack =>
         graphReady &&
         HasValidUpperBodyAttackClip &&
@@ -327,12 +343,14 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         attackActionMixer.IsValid() &&
         fullBodyMixer.IsValid();
     public bool IsPlayingFullBodyAction =>
-        rollPlaying || attackPlaying || roarPlaying;
+        rollPlaying || attackPlaying || roarPlaying || deathPlaying;
     public bool IsRolling => rollPlaying;
     public bool IsAttacking => attackPlaying;
     public bool IsCurrentAttackUpperBodyOnly =>
         attackPlaying && attackUsesUpperBodyLayer;
     public bool IsRoaring => roarPlaying;
+    public bool IsPlayingDeath => deathPlaying;
+    public bool IsDeathPoseHeld => deathPlaying && deathPoseHeld;
     public bool IsPlayingUpperBodyAttack => upperBodyAttackPlaying;
     public bool IsUpperBodySkillInputLocked =>
         upperBodyAttackPlaying &&
@@ -361,6 +379,8 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public float ActionSpeedMultiplier => actionSpeedMultiplier;
     public float CurrentRoarDuration =>
         roarPlaying ? activeRoarDuration : 0f;
+    public float CurrentDeathDuration =>
+        deathPlaying ? activeDeathDuration : 0f;
     public AnimationClip[] RollClips => rollClips;
     public AnimationClip[] AttackClips => attackClips;
     public AnimationClip BasicAttackFollowUpClip =>
@@ -374,6 +394,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public float PrimaryAttackPlaybackSpeedMultiplier =>
         Mathf.Max(0.1f, primaryAttackPlaybackSpeedMultiplier);
     public AnimationClip RoarClip => roarClip;
+    public AnimationClip DeathClip => deathClip;
     public AnimationClip UpperBodyAttackClip => upperBodyAttackClip;
     public AnimationClip UpperBodyIdleClip => upperBodyIdleClip;
     public float UpperBodyIdlePlaybackSpeed =>
@@ -431,6 +452,12 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
     public float RoarNormalizedTime =>
         roarPlaying
             ? GetActiveRoarNormalizedTime()
+            : 0f;
+    public float DeathNormalizedTime =>
+        deathPlaying
+            ? Mathf.Clamp01(
+                deathElapsed /
+                Mathf.Max(activeDeathDuration, 0.01f))
             : 0f;
 
     public static bool IsRunDirectionSupported(float directionDegrees)
@@ -526,6 +553,16 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             0,
             roarPlaybackEndFrame);
         roarEarlySpeedMultiplier = Mathf.Max(1f, earlySpeedMultiplier);
+    }
+
+    public void ConfigureDeathClip(AnimationClip clip)
+    {
+        if (deathClip == clip)
+            return;
+
+        deathClip = clip;
+        if (Application.isPlaying && isActiveAndEnabled)
+            RebuildGraph();
     }
 
     public void ConfigureBasicAttackFollowUp(AnimationClip followUpClip)
@@ -926,6 +963,53 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Interrupts the current action and plays the configured full-body death
+    /// clip once. The final frame remains held until <see cref="CancelDeath"/>
+    /// is called or the animation graph is rebuilt.
+    /// </summary>
+    public bool TryPlayDeath(
+        float blendInDuration,
+        out float duration)
+    {
+        duration = 0f;
+        if (!CanPlayDeath)
+            return false;
+
+        if (deathPlaying)
+        {
+            duration = activeDeathDuration;
+            return true;
+        }
+
+        CancelFullBodyAction();
+        StopUpperBodyAttack();
+        deathPlayable.SetTime(0d);
+        deathElapsed = 0f;
+        activeDeathDuration = Mathf.Max(deathClip.length, 0.01f);
+        deathBlendInDuration = Mathf.Max(0f, blendInDuration);
+        deathPoseHeld = false;
+        deathPlaying = true;
+        SetFullBodyActionWeight(0f);
+        duration = activeDeathDuration;
+        return true;
+    }
+
+    public void CancelDeath()
+    {
+        if (!deathPlaying && !deathPoseHeld)
+            return;
+
+        deathPlaying = false;
+        deathPoseHeld = false;
+        deathElapsed = 0f;
+        activeDeathDuration = 0f;
+        deathBlendInDuration = 0f;
+        if (deathPlayable.IsValid())
+            deathPlayable.SetTime(0d);
+        SetFullBodyActionWeight(0f);
+    }
+
     public bool TryPlayUpperBodyAttack(out float duration)
     {
         float clipDuration =
@@ -1100,6 +1184,12 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
     public void CancelFullBodyAction()
     {
+        // Death is terminal presentation state. Normal attack/roar cleanup
+        // may still arrive from the controller after health reached zero, so
+        // it must not clear the held death pose.
+        if (deathPlaying)
+            return;
+
         StopRoll();
         StopAttack();
         StopRoar();
@@ -1258,6 +1348,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         rollPlayables = CreateRollPlayables();
         attackPlayables = CreateAttackPlayables();
         roarPlayable = CreateRoarPlayable();
+        deathPlayable = CreateDeathPlayable();
 
         if (TryCreateProceduralBodyPipeline())
         {
@@ -1310,6 +1401,15 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 0,
                 fullBodyMixer,
                 RoarActionInputIndex);
+        }
+        if (deathPlayable.IsValid())
+        {
+            playableGraph.Connect(
+                deathPlayable,
+                0,
+                fullBodyMixer,
+                DeathActionInputIndex);
+            fullBodyMixer.SetInputWeight(DeathActionInputIndex, 0f);
         }
         SetFullBodyActionWeight(0f);
 
@@ -1364,6 +1464,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         activeRoarClip = null;
         roarUsesOverride = false;
         roarUsesDefaultSourceTiming = false;
+        deathElapsed = 0f;
+        activeDeathDuration = 0f;
+        deathBlendInDuration = 0f;
+        deathPlaying = false;
+        deathPoseHeld = false;
         upperBodyAttackElapsed = 0f;
         activeUpperBodyAttackDuration = 0f;
         attackToRollBlendElapsed = 0f;
@@ -1873,6 +1978,21 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         return playable;
     }
 
+    AnimationClipPlayable CreateDeathPlayable()
+    {
+        if (!HasValidDeathClip)
+            return default;
+
+        AnimationClipPlayable playable =
+            AnimationClipPlayable.Create(
+                playableGraph,
+                deathClip);
+        playable.SetApplyFootIK(false);
+        playable.SetApplyPlayableIK(false);
+        playable.SetSpeed(0d);
+        return playable;
+    }
+
     void DestroyGraph()
     {
         graphReady = false;
@@ -1885,12 +2005,18 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         attackInPlacePlayable = default;
         swordGripPlayable = default;
         roarPlayable = default;
+        deathPlayable = default;
         roarActionMixer = default;
         overrideRoarPlayable = default;
         overrideRoarClip = null;
         activeRoarClip = null;
         roarUsesOverride = false;
         roarUsesDefaultSourceTiming = false;
+        deathElapsed = 0f;
+        activeDeathDuration = 0f;
+        deathBlendInDuration = 0f;
+        deathPlaying = false;
+        deathPoseHeld = false;
         upperBodyLayerMixer = default;
         upperBodyIdleLayerMixer = default;
         upperBodyAttackPlayable = default;
@@ -2124,6 +2250,12 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
     public void UpdateFullBodyAction(float deltaTime)
     {
+        if (deathPlaying)
+        {
+            UpdateDeath(deltaTime);
+            return;
+        }
+
         UpdateUpperBodyAttack(deltaTime);
 
         if (attackToRollBlending)
@@ -2151,6 +2283,37 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         }
 
         SetFullBodyActionWeight(0f);
+    }
+
+    void UpdateDeath(float deltaTime)
+    {
+        if (!deathPlayable.IsValid() || deathClip == null)
+        {
+            CancelDeath();
+            return;
+        }
+
+        if (!deathPoseHeld)
+        {
+            deathElapsed = Mathf.Min(
+                deathElapsed + Mathf.Max(0f, deltaTime),
+                activeDeathDuration);
+            double sourceTime = Mathf.Min(
+                deathElapsed,
+                Mathf.Max(0f, deathClip.length - 0.0001f));
+            deathPlayable.SetTime(sourceTime);
+            if (deathElapsed >= activeDeathDuration)
+                deathPoseHeld = true;
+        }
+
+        float blendWeight = deathBlendInDuration <= 0f
+            ? 1f
+            : Mathf.SmoothStep(
+                0f,
+                1f,
+                Mathf.Clamp01(
+                    deathElapsed / deathBlendInDuration));
+        SetFullBodyActionWeight(blendWeight);
     }
 
     void UpdateUpperBodyAttack(float deltaTime)
@@ -2541,6 +2704,11 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                 roarPlaying
                     ? fullBodyActionWeight
                     : 0f);
+            fullBodyMixer.SetInputWeight(
+                DeathActionInputIndex,
+                deathPlaying
+                    ? fullBodyActionWeight
+                    : 0f);
         }
 
         UpdateProceduralBodyJobData();
@@ -2608,6 +2776,9 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
             fullBodyMixer.SetInputWeight(
                 RoarActionInputIndex,
                 0f);
+            fullBodyMixer.SetInputWeight(
+                DeathActionInputIndex,
+                0f);
         }
 
         UpdateProceduralBodyJobData();
@@ -2660,6 +2831,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
 
         float weightedHalfCycleDuration = 0f;
         float locomotionWeight = 0f;
+        float jogLocomotionWeight = 0f;
         for (int index = 0; index < WalkDirectionCount; index++)
         {
             float walkWeight =
@@ -2680,6 +2852,7 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
                     locomotionCycle) *
                 jogWeight;
             locomotionWeight += jogWeight;
+            jogLocomotionWeight += jogWeight;
         }
 
         if (locomotionWeight <= 0.0001f)
@@ -2689,6 +2862,12 @@ public sealed class MannyMarkerSyncedLocomotion : MonoBehaviour
         float cadence =
             0.5f /
             Mathf.Max(weightedHalfCycleDuration, 0.01f);
+        float normalizedJogWeight = Mathf.Clamp01(
+            jogLocomotionWeight / locomotionWeight);
+        cadence *= Mathf.Lerp(
+            Mathf.Max(walkCadenceMultiplier, 0.01f),
+            Mathf.Max(runCadenceMultiplier, 0.01f),
+            normalizedJogWeight);
         if (requestedGroundSpeed < WalkGroundSpeed)
         {
             cadence *= Mathf.Clamp01(

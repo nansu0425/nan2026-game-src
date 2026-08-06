@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -10,6 +11,7 @@ using UnityEngine.Rendering;
 public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
 {
     const float ContactVisualScale = 1f;
+    const int PrewarmCount = 2;
 
     const string AdditiveShaderResourcePath =
         "VFX/TempleBell/Shaders/MonkBellVfxAdditive";
@@ -49,6 +51,8 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
     static GameObject iceCrystalModel;
     static Mesh iceShardMesh;
     static bool resourcesLoaded;
+    static Queue<MonkTempleBellElementImpactVfx> available = new();
+    static List<MonkTempleBellElementImpactVfx> all = new();
 
     Material flashMaterial;
     Material lightningExplosionMaterial;
@@ -57,14 +61,31 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
     Material iceMistMaterial;
     Texture2D flashTexture;
     Light flashLight;
+    ParticleSystem contactFlash;
+    ParticleSystem lightningExplosion;
+    readonly List<ParticleSystem> particleSystems = new();
+    bool contactFlashConfigured;
+    bool lightningExplosionConfigured;
     float lightDuration;
     float initialLightIntensity;
     float effectLifetime;
     float elapsed;
 
+    public static int PoolSize => all.Count;
+
     public static void PreloadAssets()
     {
         EnsureResources();
+        if (additiveShader == null)
+            return;
+        while (all.Count < PrewarmCount)
+        {
+            MonkTempleBellElementImpactVfx effect = CreatePooledEffect();
+            if (effect == null)
+                break;
+            effect.Initialize(Vector3.forward, MonkElement.Lightning);
+            ReturnToPool(effect);
+        }
     }
 
     public static MonkTempleBellElementImpactVfx Play(
@@ -76,13 +97,10 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
             return null;
 
         EnsureResources();
-        GameObject effectObject = new("MonkTempleBellElementImpactVfx")
-        {
-            hideFlags = HideFlags.DontSave,
-        };
-        effectObject.transform.position = worldPosition;
-        MonkTempleBellElementImpactVfx effect =
-            effectObject.AddComponent<MonkTempleBellElementImpactVfx>();
+        MonkTempleBellElementImpactVfx effect = Acquire();
+        if (effect == null)
+            return null;
+        effect.transform.position = worldPosition;
         effect.Initialize(hitDirection, element);
         return effect;
     }
@@ -119,6 +137,7 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
 
     void Initialize(Vector3 hitDirection, MonkElement element)
     {
+        elapsed = 0f;
         hitDirection = ResolveHitDirection(hitDirection);
         CreateFlashMaterial();
 
@@ -167,12 +186,12 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
         }
 
         if (elapsed >= effectLifetime)
-            Destroy(gameObject);
+            ReturnToPool(this);
     }
 
     void CreateFlashMaterial()
     {
-        if (additiveShader == null)
+        if (additiveShader == null || flashMaterial != null)
             return;
 
         flashTexture = CreateSoftFlashTexture();
@@ -197,27 +216,38 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
         if (flashMaterial == null)
             return;
 
-        ParticleSystem particles = CreateParticleSystem(
-            "ElementContactFlash",
-            flashMaterial,
-            ParticleSystemRenderMode.Billboard,
-            ParticleSystemSimulationSpace.Local,
-            110);
-        ParticleSystem.MainModule main = particles.main;
-        main.startLifetime = lifetime;
-        main.startSize = size;
-        main.startColor = color;
-        main.maxParticles = 2;
+        if (contactFlash == null)
+        {
+            contactFlash = CreateParticleSystem(
+                "ElementContactFlash",
+                flashMaterial,
+                ParticleSystemRenderMode.Billboard,
+                ParticleSystemSimulationSpace.Local,
+                110);
+        }
+        ParticleSystem particles = contactFlash;
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        if (!contactFlashConfigured)
+        {
+            ParticleSystem.MainModule main = particles.main;
+            main.startLifetime = lifetime;
+            main.startSize = size;
+            main.startColor = color;
+            main.maxParticles = 2;
 
-        ParticleSystem.SizeOverLifetimeModule sizeOverLifetime =
-            particles.sizeOverLifetime;
-        sizeOverLifetime.enabled = true;
-        sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(
-            1f,
-            new AnimationCurve(
-                new Keyframe(0f, 0.42f),
-                new Keyframe(0.14f, 1f),
-                new Keyframe(1f, 1.22f)));
+            ParticleSystem.SizeOverLifetimeModule sizeOverLifetime =
+                particles.sizeOverLifetime;
+            sizeOverLifetime.enabled = true;
+            sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(
+                1f,
+                new AnimationCurve(
+                    new Keyframe(0f, 0.42f),
+                    new Keyframe(0.14f, 1f),
+                    new Keyframe(1f, 1.22f)));
+            contactFlashConfigured = true;
+        }
 
         particles.Emit(new ParticleSystem.EmitParams
         {
@@ -240,64 +270,78 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
             return;
         }
 
-        lightningExplosionMaterial = new Material(additiveShader)
+        if (lightningExplosionMaterial == null)
         {
-            name = "M_MonkBellLightningImpactExplosion_Runtime",
-            hideFlags = HideFlags.DontSave,
-        };
-        lightningExplosionMaterial.SetTexture(
-            MainTextureId,
-            lightningExplosionTexture);
-        lightningExplosionMaterial.SetColor(TintId, Color.cyan);
-        lightningExplosionMaterial.SetVector(
-            UvTransformId,
-            new Vector4(1f, 1f, 0f, 0f));
-        lightningExplosionMaterial.SetFloat(OpacityId, 1f);
-        lightningExplosionMaterial.SetFloat(BrightnessPowerId, 1.15f);
-        lightningExplosionMaterial.SetFloat(MonochromeTintId, 1f);
-        lightningExplosionMaterial.SetFloat(WhiteCoreStrengthId, 0.82f);
-
-        ParticleSystem particles = CreateParticleSystem(
-            "LightningContactExplosion",
-            lightningExplosionMaterial,
-            ParticleSystemRenderMode.Billboard,
-            ParticleSystemSimulationSpace.Local,
-            112);
-        ParticleSystem.MainModule main = particles.main;
-        main.startLifetime = 0.17f;
-        main.startSize = 1.45f * ContactVisualScale;
-        main.startColor = Color.white;
-        main.maxParticles = 2;
-
-        ParticleSystem.SizeOverLifetimeModule sizeOverLifetime =
-            particles.sizeOverLifetime;
-        sizeOverLifetime.enabled = true;
-        sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(
-            1f,
-            new AnimationCurve(
-                new Keyframe(0f, 0.3f),
-                new Keyframe(0.08f, 0.78f),
-                new Keyframe(0.28f, 1f),
-                new Keyframe(1f, 1.18f)));
-
-        ParticleSystem.ColorOverLifetimeModule colorOverLifetime =
-            particles.colorOverLifetime;
-        colorOverLifetime.enabled = true;
-        Gradient gradient = new();
-        gradient.SetKeys(
-            new[]
+            lightningExplosionMaterial = new Material(additiveShader)
             {
-                new GradientColorKey(Color.white, 0f),
-                new GradientColorKey(Color.white, 1f),
-            },
-            new[]
-            {
-                new GradientAlphaKey(0f, 0f),
-                new GradientAlphaKey(1f, 0.035f),
-                new GradientAlphaKey(0.82f, 0.34f),
-                new GradientAlphaKey(0f, 1f),
-            });
-        colorOverLifetime.color = gradient;
+                name = "M_MonkBellLightningImpactExplosion_Runtime",
+                hideFlags = HideFlags.DontSave,
+            };
+            lightningExplosionMaterial.SetTexture(
+                MainTextureId,
+                lightningExplosionTexture);
+            lightningExplosionMaterial.SetColor(TintId, Color.cyan);
+            lightningExplosionMaterial.SetVector(
+                UvTransformId,
+                new Vector4(1f, 1f, 0f, 0f));
+            lightningExplosionMaterial.SetFloat(OpacityId, 1f);
+            lightningExplosionMaterial.SetFloat(BrightnessPowerId, 1.15f);
+            lightningExplosionMaterial.SetFloat(MonochromeTintId, 1f);
+            lightningExplosionMaterial.SetFloat(WhiteCoreStrengthId, 0.82f);
+        }
+
+        if (lightningExplosion == null)
+        {
+            lightningExplosion = CreateParticleSystem(
+                "LightningContactExplosion",
+                lightningExplosionMaterial,
+                ParticleSystemRenderMode.Billboard,
+                ParticleSystemSimulationSpace.Local,
+                112);
+        }
+        ParticleSystem particles = lightningExplosion;
+        particles.Stop(
+            true,
+            ParticleSystemStopBehavior.StopEmittingAndClear);
+        if (!lightningExplosionConfigured)
+        {
+            ParticleSystem.MainModule main = particles.main;
+            main.startLifetime = 0.17f;
+            main.startSize = 1.45f * ContactVisualScale;
+            main.startColor = Color.white;
+            main.maxParticles = 2;
+
+            ParticleSystem.SizeOverLifetimeModule sizeOverLifetime =
+                particles.sizeOverLifetime;
+            sizeOverLifetime.enabled = true;
+            sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(
+                1f,
+                new AnimationCurve(
+                    new Keyframe(0f, 0.3f),
+                    new Keyframe(0.08f, 0.78f),
+                    new Keyframe(0.28f, 1f),
+                    new Keyframe(1f, 1.18f)));
+
+            ParticleSystem.ColorOverLifetimeModule colorOverLifetime =
+                particles.colorOverLifetime;
+            colorOverLifetime.enabled = true;
+            Gradient gradient = new();
+            gradient.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(Color.white, 0f),
+                    new GradientColorKey(Color.white, 1f),
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0f, 0f),
+                    new GradientAlphaKey(1f, 0.035f),
+                    new GradientAlphaKey(0.82f, 0.34f),
+                    new GradientAlphaKey(0f, 1f),
+                });
+            colorOverLifetime.color = gradient;
+            lightningExplosionConfigured = true;
+        }
 
         particles.Emit(new ParticleSystem.EmitParams
         {
@@ -576,12 +620,15 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
         float intensity,
         float duration)
     {
-        GameObject lightObject = new("ElementContactLight")
+        if (flashLight == null)
         {
-            hideFlags = HideFlags.DontSave,
-        };
-        lightObject.transform.SetParent(transform, false);
-        flashLight = lightObject.AddComponent<Light>();
+            GameObject lightObject = new("ElementContactLight")
+            {
+                hideFlags = HideFlags.DontSave,
+            };
+            lightObject.transform.SetParent(transform, false);
+            flashLight = lightObject.AddComponent<Light>();
+        }
         flashLight.type = LightType.Point;
         flashLight.color = color;
         flashLight.range = range;
@@ -636,7 +683,57 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
         renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
         renderer.motionVectorGenerationMode =
             MotionVectorGenerationMode.ForceNoMotion;
+        particleSystems.Add(particles);
         return particles;
+    }
+
+    static MonkTempleBellElementImpactVfx Acquire()
+    {
+        while (available.Count > 0)
+        {
+            MonkTempleBellElementImpactVfx effect = available.Dequeue();
+            if (effect == null)
+                continue;
+            effect.gameObject.SetActive(true);
+            return effect;
+        }
+
+        MonkTempleBellElementImpactVfx created = CreatePooledEffect();
+        if (created != null)
+            created.gameObject.SetActive(true);
+        return created;
+    }
+
+    static MonkTempleBellElementImpactVfx CreatePooledEffect()
+    {
+        if (additiveShader == null)
+            return null;
+        GameObject effectObject = new("MonkTempleBellElementImpactVfx_Pooled")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        DontDestroyOnLoad(effectObject);
+        MonkTempleBellElementImpactVfx effect =
+            effectObject.AddComponent<MonkTempleBellElementImpactVfx>();
+        all.Add(effect);
+        return effect;
+    }
+
+    static void ReturnToPool(MonkTempleBellElementImpactVfx effect)
+    {
+        if (effect == null || !effect.gameObject.activeSelf)
+            return;
+        for (int index = 0; index < effect.particleSystems.Count; index++)
+        {
+            effect.particleSystems[index]?.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        if (effect.flashLight != null)
+            effect.flashLight.enabled = false;
+        effect.elapsed = 0f;
+        effect.gameObject.SetActive(false);
+        available.Enqueue(effect);
     }
 
     void OnDestroy()
@@ -708,5 +805,7 @@ public sealed class MonkTempleBellElementImpactVfx : MonoBehaviour
         iceCrystalModel = null;
         iceShardMesh = null;
         resourcesLoaded = false;
+        available = new Queue<MonkTempleBellElementImpactVfx>();
+        all = new List<MonkTempleBellElementImpactVfx>();
     }
 }

@@ -9,9 +9,9 @@ using UnityEngine.UI;
 [RequireComponent(typeof(EnemyHealth))]
 public sealed class EnemyHealthBar : MonoBehaviour
 {
-    const float Width = 150f;
-    const float Height = 16f;
-    const float WorldScale = 0.008f;
+    const float Width = 109.2f;
+    const float Height = 15f;
+    const float WorldScale = 0.0065f;
     const float HeadOffset = 0.22f;
     const float DamagedVisibilitySeconds = 3f;
 

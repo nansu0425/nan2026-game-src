@@ -112,6 +112,9 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
         // safe at either point, and the cast handler verifies ownership.
         ResolveOwner();
         Subscribe();
+        IceMagicCircle2Vfx.Prewarm(1);
+        EnemyDirectionalFreezeVfx.PrewarmActiveEnemies(
+            EnemyDirectionalFreezeVfx.DefaultConcurrentPoolCapacity);
     }
 
     void LateUpdate()

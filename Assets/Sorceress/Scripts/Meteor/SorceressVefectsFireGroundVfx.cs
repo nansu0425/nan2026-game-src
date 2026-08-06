@@ -45,7 +45,9 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
     static GameObject firePrefab;
 
     readonly List<ParticleSystem> instanceRoots = new(InstanceCount);
+    readonly List<Transform> instanceTransforms = new(InstanceCount);
 
+    Transform fieldRoot;
     float duration;
     float startedAt;
     bool emissionStopped;
@@ -59,53 +61,76 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
 
     public void Initialize(float effectRadius, float effectDuration)
     {
+        Prepare(effectRadius);
+        Play(effectDuration);
+    }
+
+    public void Prepare(float effectRadius)
+    {
         float radius = Mathf.Max(0.1f, effectRadius);
-        duration = Mathf.Max(0.1f, effectDuration);
-        startedAt = Time.time;
+        if (fieldRoot != null)
+        {
+            ApplyLayout(radius);
+            return;
+        }
         if (!EnsurePrefab())
             return;
 
-        GameObject fieldRoot = new("VFX_Fire_01_Big_Smoke_Field");
-        fieldRoot.transform.SetParent(transform, false);
-        fieldRoot.transform.localPosition = Vector3.up * 0.055f;
-        // Keep every system inactive until prewarm and expensive duplicate
-        // layers have been disabled.
-        fieldRoot.SetActive(false);
+        fieldRoot = new GameObject("VFX_Fire_01_Big_Smoke_Field").transform;
+        fieldRoot.SetParent(transform, false);
+        fieldRoot.localPosition = Vector3.up * 0.055f;
+        fieldRoot.gameObject.SetActive(false);
 
-        float effectScale = Mathf.Max(0.45f, radius / 3.5f);
         for (int index = 0; index < InstanceCount; index++)
         {
             GameObject instance = Instantiate(
                 firePrefab,
-                fieldRoot.transform,
+                fieldRoot,
                 false);
             instance.name = $"VFX_Fire_01_Big_Smoke_Field_{index + 1:00}";
-            Vector2 offset = PlacementPattern[index] * radius;
-            instance.transform.localPosition = new Vector3(
-                offset.x,
-                0f,
-                offset.y);
-            instance.transform.localRotation = Quaternion.Euler(
-                0f,
-                19f + index * 57f,
-                0f);
-            float instanceScale =
-                ScalePattern[index] * effectScale * FieldFillScale;
-            instance.transform.localScale = Vector3.one * instanceScale;
+            instanceTransforms.Add(instance.transform);
             ParticleSystem instanceRoot = ConfigureInstance(instance, index);
             if (instanceRoot != null)
                 instanceRoots.Add(instanceRoot);
         }
+        ApplyLayout(radius);
+    }
 
-        fieldRoot.SetActive(true);
+    public void Play(float effectDuration)
+    {
+        duration = Mathf.Max(0.1f, effectDuration);
+        startedAt = Time.time;
+        emissionStopped = false;
+        if (fieldRoot == null)
+            return;
+
+        fieldRoot.gameObject.SetActive(true);
         foreach (ParticleSystem instanceRoot in instanceRoots)
         {
             if (instanceRoot != null &&
                 instanceRoot.gameObject.activeInHierarchy)
             {
+                instanceRoot.Stop(
+                    true,
+                    ParticleSystemStopBehavior.StopEmittingAndClear);
                 instanceRoot.Play(true);
             }
         }
+    }
+
+    public void StopImmediately()
+    {
+        emissionStopped = true;
+        foreach (ParticleSystem instanceRoot in instanceRoots)
+        {
+            if (instanceRoot == null)
+                continue;
+            instanceRoot.Stop(
+                true,
+                ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+        if (fieldRoot != null)
+            fieldRoot.gameObject.SetActive(false);
     }
 
     void Update()
@@ -121,6 +146,27 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
             instanceRoot.Stop(
                 true,
                 ParticleSystemStopBehavior.StopEmitting);
+        }
+    }
+
+    void ApplyLayout(float radius)
+    {
+        float effectScale = Mathf.Max(0.45f, radius / 3.5f);
+        int count = Mathf.Min(instanceTransforms.Count, InstanceCount);
+        for (int index = 0; index < count; index++)
+        {
+            Transform instance = instanceTransforms[index];
+            if (instance == null)
+                continue;
+            Vector2 offset = PlacementPattern[index] * radius;
+            instance.localPosition = new Vector3(offset.x, 0f, offset.y);
+            instance.localRotation = Quaternion.Euler(
+                0f,
+                19f + index * 57f,
+                0f);
+            float instanceScale =
+                ScalePattern[index] * effectScale * FieldFillScale;
+            instance.localScale = Vector3.one * instanceScale;
         }
     }
 
@@ -209,6 +255,7 @@ public sealed class SorceressVefectsFireGroundVfx : MonoBehaviour
         firePrefab = Resources.Load<GameObject>(PrefabResourcePath);
         if (firePrefab != null)
         {
+            SorceressVfxShaderWarmup.WarmRendererMaterials(firePrefab);
             missingPrefabLogged = false;
             return true;
         }

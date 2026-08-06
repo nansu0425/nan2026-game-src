@@ -48,6 +48,8 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable, IDamageImmunity
         playerController = GetComponent<WebGLTestPlayerController>();
         if (!TryGetComponent<PlayerOverheadHealthBar>(out _))
             gameObject.AddComponent<PlayerOverheadHealthBar>();
+        if (!TryGetComponent<PlayerLowHealthVignette>(out _))
+            gameObject.AddComponent<PlayerLowHealthVignette>();
         ResetHealth();
     }
 

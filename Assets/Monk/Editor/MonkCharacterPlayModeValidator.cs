@@ -219,6 +219,8 @@ public static class MonkCharacterPlayModeValidator
             host.ActiveVisual.GetComponent<DarkKnightDarkSlashVfx>();
         MonkIceSpikeSkill iceSpikeSkill =
             host.ActiveVisual.GetComponent<MonkIceSpikeSkill>();
+        MonkVfxPool vfxPool =
+            host.ActiveVisual.GetComponent<MonkVfxPool>();
         MonkTempleBellSkill templeBellSkill =
             host.ActiveVisual.GetComponent<MonkTempleBellSkill>();
         TwoHandWeaponGrip grip =
@@ -324,7 +326,12 @@ public static class MonkCharacterPlayModeValidator
                 MonkRuntimeSetup.RightClickUntargetedTravelDistance) ||
             rushAfterimageVfx == null ||
             !rushAfterimageVfx.IsRuntimeReady ||
+            rushAfterimageVfx.HologramPoolSize <
+                rushAfterimageVfx.MaximumEchoCount ||
             !rushAfterimageVfx.UsesPoseBakedHolograms ||
+            !rushAfterimageVfx.UsesLowPolyBakeProxies ||
+            rushAfterimageVfx.LowPolySkinnedVertexCount >=
+                rushAfterimageVfx.OriginalSkinnedVertexCount ||
             rushAfterimageVfx.HologramMaterial == null ||
             rushAfterimageVfx.HologramMaterial.shader == null ||
             rushAfterimageVfx.HologramMaterial.shader.name !=
@@ -364,16 +371,35 @@ public static class MonkCharacterPlayModeValidator
                 MonkRuntimeSetup.PrimarySlashRibbonTexturePath ||
             iceSpikeSkill == null ||
             !iceSpikeSkill.HasValidAssets ||
+            vfxPool == null ||
+            !vfxPool.IsReady ||
+            !vfxPool.HasPrewarmedIceShatterRenderer ||
+            vfxPool.IsIceShatterRendererPrewarming ||
+            vfxPool.IceShatterParticleCapacity < 720 ||
+            vfxPool.EnemyFreezePoolCapacity < 4 ||
+            vfxPool.IcePoolSize < 1 ||
+            vfxPool.NonePoolSize < 1 ||
+            vfxPool.LightningPoolSize < 1 ||
+            vfxPool.WarmedShaderCount < 1 ||
             !Mathf.Approximately(
                 iceSpikeSkill.MaximumRange,
                 MonkRuntimeSetup.IceSpikeMaximumRange) ||
             !Mathf.Approximately(
                 iceSpikeSkill.TravelDuration,
                 MonkRuntimeSetup.IceSpikeTravelDuration) ||
-            templeBellSkill == null ||
-            !templeBellSkill.HasValidBellPrefab ||
-            !templeBellSkill.HasValidSummonAnimation ||
-            AssetDatabase.GetAssetPath(
+             templeBellSkill == null ||
+             !templeBellSkill.HasValidBellPrefab ||
+             !templeBellSkill.HasValidSummonAnimation ||
+             templeBellSkill.BellPoolSize < 2 ||
+             !templeBellSkill.HasPrewarmedBellEffects ||
+             MonkTempleBellImpactVfx.PoolSize < 1 ||
+             MonkTempleBellElementImpactVfx.PoolSize < 2 ||
+             MonkTempleBellLightningBurstVfx.PoolSize < 2 ||
+             MonkTempleBellIceBurstVfx.PoolSize < 2 ||
+             MonkTempleBellRadialSmoke.PoolSize < 4 ||
+             MonkTempleBellShatterVfx.FragmentPoolSize < 1 ||
+             MonkTempleBellStaffGroundBurstVfx.PoolSize < 1 ||
+             AssetDatabase.GetAssetPath(
                 templeBellSkill.SummonAnimation) !=
                 MonkRuntimeSetup.BellSummonAnimationPath ||
             !Mathf.Approximately(
@@ -394,10 +420,11 @@ public static class MonkCharacterPlayModeValidator
                 $"slashParticles=" +
                 $"{lightningAura?.LiveSlashParticleCount}/" +
                 $"{lightningAura?.SlashParticleEmissionCount}, " +
-                $"slashConfig={lightningAura?.SlashLightningIntensity:F2}/" +
-                $"{lightningAura?.SlashParticlesPerSample}/" +
-                $"{lightningAura?.MaximumSlashParticles}, " +
-                $"slashTint={slashVfx?.RibbonTint}.");
+                 $"slashConfig={lightningAura?.SlashLightningIntensity:F2}/" +
+                 $"{lightningAura?.SlashParticlesPerSample}/" +
+                 $"{lightningAura?.MaximumSlashParticles}, " +
+                 $"slashTint={slashVfx?.RibbonTint}, " +
+                 $"enemyFreezePool={vfxPool?.EnemyFreezePoolCapacity}/4.");
         }
 
         movementStart = host.transform.position;
@@ -584,6 +611,7 @@ public static class MonkCharacterPlayModeValidator
             rushAfterimageVfx == null ||
             !rushAfterimageVfx.IsRushEffectActive ||
             !rushAfterimageVfx.UsesPoseBakedHolograms ||
+            !rushAfterimageVfx.UsesLowPolyBakeProxies ||
             rushAfterimageVfx.HologramSpawnCount <=
                 hologramSpawnCountBeforeRightClick ||
             rushAfterimageVfx.LastCapturedSkinnedMeshCount <= 0 ||
@@ -615,8 +643,11 @@ public static class MonkCharacterPlayModeValidator
                 $"{lightningAura?.MaximumBodyEmitterWorldScale:F2}, " +
                 $"directional={targetRush?.IsDirectionalRush}, " +
                 $"holograms={rushAfterimageVfx?.HologramSpawnCount}, " +
-                $"body/staff={rushAfterimageVfx?.LastCapturedSkinnedMeshCount}/" +
-                $"{rushAfterimageVfx?.LastCapturedStaffMeshCount}, " +
+                 $"body/staff={rushAfterimageVfx?.LastCapturedSkinnedMeshCount}/" +
+                 $"{rushAfterimageVfx?.LastCapturedStaffMeshCount}, " +
+                 $"lowPolyVertices=" +
+                 $"{rushAfterimageVfx?.LowPolySkinnedVertexCount}/" +
+                 $"{rushAfterimageVfx?.OriginalSkinnedVertexCount}, " +
                 $"starts={rushStartedCountBeforeRightClick}->" +
                 $"{targetRush?.RushStartedCount}, " +
                 $"travel={targetRush?.LastRushTravelDistance:F3}.");
@@ -947,10 +978,8 @@ public static class MonkCharacterPlayModeValidator
             effect == null ||
             !effect.HasValidAssets ||
             !effect.IsPlaying ||
-            effect.CrystalRendererCount <
-                effect.PrimarySpikeCount + effect.EndpointSpikeCount ||
-            effect.GroundPatchCount !=
-                effect.PrimarySpikeCount + effect.EndpointSpikeCount ||
+            effect.CrystalRendererCount != 1 ||
+            effect.GroundPatchCount != 0 ||
             effect.BurstSheetCount < effect.EndpointSpikeCount ||
             effect.ActivatedSpikeCount !=
                 effect.PrimarySpikeCount + effect.EndpointSpikeCount ||
@@ -971,7 +1000,7 @@ public static class MonkCharacterPlayModeValidator
                 $"spikes={effect?.ActivatedSpikeCount}/" +
                 $"{effect?.PrimarySpikeCount}+" +
                 $"{effect?.EndpointSpikeCount}, " +
-                $"renderers/ground={effect?.CrystalRendererCount}/" +
+                $"combinedRenderer/ground={effect?.CrystalRendererCount}/" +
                 $"{effect?.GroundPatchCount}, " +
                 $"sheets={effect?.BurstSheetCount}, " +
                 $"freezeVfx=" +
@@ -1036,6 +1065,16 @@ public static class MonkCharacterPlayModeValidator
                 templeBellSkill.LastSpawnedTarget
                     .ShockwaveExpansionDuration,
                 MonkRuntimeSetup.TempleBellShockwaveExpansionDuration) ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget
+                    .ElementalCrowdControlChance,
+                MonkRuntimeSetup.TempleBellElementCrowdControlChance) ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget.LightningStunDuration,
+                MonkRuntimeSetup.TempleBellLightningStunDuration) ||
+            !Mathf.Approximately(
+                templeBellSkill.LastSpawnedTarget.IceFreezeDuration,
+                MonkRuntimeSetup.TempleBellIceFreezeDuration) ||
             !controller.SkillCooldownsDisabled ||
             controller.QCooldownRemaining > 0f)
         {

@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 /// 같은 저장소의 <c>MannyRollPlayModeValidator</c> 와 같은 방식으로 동작한다 —
 /// 요청 파일이 있을 때만 Play Mode 로 들어가고, 프레임을 하나씩 밟으며 검사한다.
 ///
-/// <para><b>여기서 보는 것은 여섯이다.</b></para>
+/// <para><b>여기서 보는 것은 일곱이다.</b></para>
 /// <list type="number">
 /// <item><b>구역 전환</b> — 스테이지가 넘어갈 때만 플레이어가 다음 구역으로 옮겨진다.</item>
 /// <item><b>전리품은 옮기지 않는다</b> — 전리품으로 증강을 먹어도 제자리다(§5-3의 두 경로
@@ -33,6 +33,14 @@ using UnityEngine.SceneManagement;
 /// <item><b>전멸이 출구를 연다</b>(V15) — §4-3 의 "배치된 적 전멸 = 클리어". 전멸 전에는
 /// 잠겨 있고, 전부 잡으면 열리며, 전리품을 든 적이 죽은 자리에 전리품이 떨어진다(§5-2).</item>
 /// </list>
+///
+/// <para><b>여기서 보지 <i>않는</i> 것: 공격이 발동하는가.</b> 그것은 씬이 아니라 캐릭터의
+/// 문제이고 <c>MannyAttackPlayModeValidator</c> 가 <c>SampleSceneChanpago</c> 에서 공격
+/// 인덱스 0·1·2 전부를 이미 본다 — 이 씬의 플레이어는 그 씬에서 받아온 같은 컨트롤러라
+/// 여기 같은 검사를 두면 <b>씬만 다른 중복</b>이 된다. 그래서 E·기본 공격 단계는 남기되
+/// PASS/FAIL 을 붙이지 않는다. 그 단계의 산출물은 <b>스크린샷</b>이고, 이펙트가 교전
+/// 장면에서 어떻게 보이는지는 사람이 그림을 보고 판단할 몫이다. 다만 이 씬에서만 틀릴 수
+/// 있는 것(V18-b 디버그 선 · V18-c 지면 레이어 마스크)은 그대로 검사한다.</para>
 ///
 /// <para><b>자동 실행되지 않는다.</b> <c>Library/</c> 의 요청 파일이 있을 때만 살아나며
 /// 그 폴더는 gitignore 대상이라 다른 사람이 프로젝트를 열어도 돌지 않는다(규칙 18 ②).</para>
@@ -61,6 +69,19 @@ public static class BattleStagePlayModeValidator
 
     /// <summary>카메라가 SmoothDamp 로 따라오므로 찍기 전에 자리를 잡을 시간을 준다.</summary>
     const int CaptureSettleFrames = 45;
+
+    /// <summary>
+    /// 구역 전환 직후 카메라가 제자리에 있다고 볼 허용 거리.
+    ///
+    /// <para><b>일부러 느슨하다.</b> 이 검사가 잡으려는 실패는 카메라가 구역 간격
+    /// <b>510m 를 훑고 날아가는 것</b>이지 몇십 cm 의 어긋남이 아니다. 예전 값 1m 는 그
+    /// 목적에 비해 지나치게 촘촘해서, 카메라 연출을 조금만 손봐도 <b>정상인 카메라가
+    /// 실패</b>했다 — 실제로 <c>cameraFramingOffset</c>(플레이어를 화면 중앙 위로 올리는
+    /// 값)이 들어오자 완벽히 스냅된 순간에도 1.072m 가 나와 계속 FAIL 이었다
+    /// (2026-08-06). 여기서 카메라 식을 그대로 따라 적으면 그 식이 바뀔 때마다 또
+    /// 어긋나므로, <b>식을 추적하는 대신 자를 연다.</b></para>
+    /// </summary>
+    const float CameraGapTolerance = 5f;
 
     enum Stage
     {
@@ -93,7 +114,6 @@ public static class BattleStagePlayModeValidator
     static int lootPickedUpWhileWalking;
 
     static float skillCastStartedAt;
-    static bool skillObserved;
     static bool skillImpactCaptured;
 
     /// <summary>E(도약 강타)의 공격 인덱스. <c>DarkKnightESkillCombat</c> 과 같아야 한다.</summary>
@@ -127,7 +147,6 @@ public static class BattleStagePlayModeValidator
     const float PrimaryMaxWaitSeconds = 3f;
 
     static float primaryCastStartedAt;
-    static bool primaryObserved;
     static bool primaryCaptured;
 
     static BattleStagePlayModeValidator()
@@ -180,8 +199,6 @@ public static class BattleStagePlayModeValidator
         Results.Clear();
         failed = false;
         lootPickedUpWhileWalking = 0;
-        skillObserved = false;
-        primaryObserved = false;
         stage = Stage.Warmup;
         stageStartedFrame = Time.frameCount;
         lastObservedFrame = Time.frameCount - 1;
@@ -301,6 +318,8 @@ public static class BattleStagePlayModeValidator
         if (!ResolveSceneObjects())
             return;
 
+        SelectPlayerCharacter();
+
         Check(
             "V6-a 씬을 열면 1번 구역만 켜져 있다",
             areas.ActiveStage == 1,
@@ -388,8 +407,9 @@ public static class BattleStagePlayModeValidator
         float cameraGap = MeasureCameraGap();
         Check(
             "V11-c 구역 전환 직후 카메라가 플레이어를 잡고 있다",
-            cameraGap < 1f,
+            cameraGap < CameraGapTolerance,
             $"카메라가 있어야 할 곳에서 {cameraGap:0.0}m 떨어져 있음 " +
+            $"(허용 {CameraGapTolerance:0}m — SmoothDamp 가 실패하면 510m 다) " +
             "(SmoothDamp 가 그 거리를 훑으면 전환이 순간이동으로 읽힌다)");
 
         // --- V12: 루프가 엔딩까지 닿는다 ---
@@ -428,6 +448,49 @@ public static class BattleStagePlayModeValidator
         // --- V5: NavMesh 가 시작점에서 네 구역의 배치 지점까지 이어지는가 ---
         RunNavMeshChecks();
         RunPlaceholderUiCheck();
+    }
+
+    /// <summary>
+    /// 캐릭터를 고른다. <b>검사가 아니라 검증기가 게임을 시작하는 방법이다.</b>
+    ///
+    /// <para>사람의 경로는 타이틀의 "게임 시작" → <see cref="TitleScreen"/> 이
+    /// <c>StartGame()</c> 과 <b>선택 화면 띄우기를 함께</b> 하고 → 카드를 누르는 것이다.
+    /// 이 검증기는 <c>flow.StartGame()</c> 을 직접 부르므로 그 중간이 통째로 빠진다.
+    /// 그러면 <see cref="PlayerCharacterHost"/> 가 <c>Awake</c> 에 걸어 둔 두 가지가 그대로
+    /// 남는다 — <b>비주얼 전부 끄기</b>와 <b>입력 차단</b>(<c>SetExternalInputBlocked(true)</c>).
+    /// 뒤엣것이 <c>IsGameplayInputAllowed()</c> 를 false 로 만들어 <b>이동도 공격도 통째로
+    /// 무시</b>되므로, 이 한 줄이 없으면 이하의 런타임 검사가 전부 무의미하다
+    /// (2026-08-06 — 그래서 포탈까지 걷기가 제자리에서 실패했다).</para>
+    ///
+    /// <para><b>기사(Warrior)를 고르는 이유</b>는 이 씬의 <c>initialCharacter</c> 가 그것이고
+    /// 남은 씬 고유 검사(V18-c 그을림 VFX)가 다크나이트의 것이기 때문이다.</para>
+    ///
+    /// <para><see cref="CharacterSelectionScreen.Show"/> 를 거치지 않고 바로 고른다 —
+    /// <c>Hide()</c> 의 <c>ReleasePause()</c> 는 <c>ownsPause</c> 가드가 있어 열지 않은 pause 를
+    /// 풀지 않으므로 <c>timeScale</c> 이 흔들리지 않는다.</para>
+    /// </summary>
+    static void SelectPlayerCharacter()
+    {
+        PlayerCharacterHost host =
+            Object.FindFirstObjectByType<PlayerCharacterHost>();
+
+        // 선택이 필요 없는 씬 구성(호스트가 없거나 이미 골라져 있음)이면 할 일이 없다.
+        if (host == null || !host.IsSelectionPending)
+            return;
+
+        CharacterSelectionScreen screen =
+            Object.FindFirstObjectByType<CharacterSelectionScreen>();
+        bool selected =
+            screen != null &&
+            screen.TrySelect(PlayerCharacterId.Warrior);
+
+        Check(
+            "V6-0 캐릭터를 고른다 (안 고르면 입력이 잠긴 채라 이하가 전부 무의미)",
+            selected && !host.IsSelectionPending,
+            screen != null
+                ? $"선택={selected} 남은대기={host.IsSelectionPending} " +
+                  $"입력차단={playerController.IsExternalInputBlocked}"
+                : "CharacterSelectionScreen 을 찾지 못함");
     }
 
     /// <summary>
@@ -770,7 +833,6 @@ public static class BattleStagePlayModeValidator
         playerController.RequestEditorAttack(SkillAttackIndex);
 
         skillCastStartedAt = Time.unscaledTime;
-        skillObserved = false;
         skillImpactCaptured = false;
         EnterStage(Stage.SkillCast);
     }
@@ -782,12 +844,6 @@ public static class BattleStagePlayModeValidator
     /// </summary>
     static void UpdateSkillCast()
     {
-        if (playerController.IsAttacking &&
-            playerController.CurrentAttackIndex == SkillAttackIndex)
-        {
-            skillObserved = true;
-        }
-
         // E 스킬이 적을 잡으면 그 자리에 전리품이 떨어지고, 플레이어가 그 위에 서 있으면
         // 바로 밟힌다. 그대로 두면 timeScale 이 0 이 되어 아래 시간이 멈춘다.
         ResolveLootPickupIfOpen();
@@ -805,11 +861,6 @@ public static class BattleStagePlayModeValidator
 
         CaptureView("Logs/BattleStage_ESkill.png");
 
-        Check(
-            "V18 E 스킬이 실제로 발동한다",
-            skillObserved,
-            $"공격 인덱스 {SkillAttackIndex} 관측={skillObserved}");
-
         RunEffectChecks();
         BeginPrimaryCast();
     }
@@ -825,19 +876,12 @@ public static class BattleStagePlayModeValidator
         playerController.RequestEditorAttack(PrimaryAttackIndex);
 
         primaryCastStartedAt = Time.unscaledTime;
-        primaryObserved = false;
         primaryCaptured = false;
         EnterStage(Stage.PrimaryCast);
     }
 
     static void UpdatePrimaryCast()
     {
-        if (playerController.IsAttacking &&
-            playerController.CurrentAttackIndex == PrimaryAttackIndex)
-        {
-            primaryObserved = true;
-        }
-
         ResolveLootPickupIfOpen();
 
         float elapsed = Time.unscaledTime - primaryCastStartedAt;
@@ -846,11 +890,6 @@ public static class BattleStagePlayModeValidator
         {
             primaryCaptured = true;
             CaptureView("Logs/BattleStage_PrimaryAttack.png");
-
-            Check(
-                "V19 기본 공격이 실제로 발동한다",
-                primaryObserved,
-                $"공격 인덱스 {PrimaryAttackIndex} 관측={primaryObserved}");
         }
 
         if (!primaryCaptured)

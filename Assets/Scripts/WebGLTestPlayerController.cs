@@ -14,7 +14,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     const string CooldownFreeSceneName = "SampleSceneChanpago";
 
     [Header("Movement")]
-    [SerializeField] float moveSpeed = 3f;
+    [SerializeField] float moveSpeed = 4f;
     [SerializeField] float runSpeed = 6f;
     [SerializeField] float moveAcceleration = 24f;
     [SerializeField] float moveDeceleration = 32f;
