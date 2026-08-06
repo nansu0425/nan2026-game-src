@@ -10,6 +10,14 @@ public sealed class TitleScreen : MonoBehaviour
     const int ReferenceHeight = 1080;
     const string BackgroundResource =
         "UI/TitleScreen/title-background-fallen-citadel";
+    const string AnimatedBackgroundResource =
+        "UI/TitleScreen/Animated/title-background-clean";
+    const string SorceressLayerResource =
+        "UI/TitleScreen/Animated/title-mask-sorceress";
+    const string KnightLayerResource =
+        "UI/TitleScreen/Animated/title-mask-knight";
+    const string MonkLayerResource =
+        "UI/TitleScreen/Animated/title-mask-monk";
     const string LogoFrameResource =
         "UI/TitleScreen/title-logo-citadel-frame";
     const string StartButtonFrameResource =
@@ -118,16 +126,8 @@ public sealed class TitleScreen : MonoBehaviour
             new Color(0.004f, 0.006f, 0.009f, 1f)).gameObject;
         Stretch(root.GetComponent<RectTransform>());
 
-        Image background = CreateImage(
-            "Background", root.transform, Color.white);
-        background.sprite = Resources.Load<Sprite>(BackgroundResource);
-        background.preserveAspect = true;
-        Stretch(background.rectTransform);
-        AspectRatioFitter backgroundFitter =
-            background.gameObject.AddComponent<AspectRatioFitter>();
-        backgroundFitter.aspectMode =
-            AspectRatioFitter.AspectMode.EnvelopeParent;
-        backgroundFitter.aspectRatio = 16f / 9f;
+        if (!TryBuildAnimatedBackground(root.transform))
+            BuildStaticBackground(root.transform);
 
         GameObject shade = CreateImage(
             "BackgroundShade", root.transform,
@@ -193,7 +193,7 @@ public sealed class TitleScreen : MonoBehaviour
         GameObject buttonObject = buttonImage.gameObject;
         Place(buttonObject.GetComponent<RectTransform>(),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -220f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -350f),
             new Vector2(620f, 190f));
 
         startButton = buttonObject.AddComponent<Button>();
@@ -201,12 +201,20 @@ public sealed class TitleScreen : MonoBehaviour
         startButton.targetGraphic.raycastTarget = true;
         ColorBlock colors = startButton.colors;
         colors.normalColor = Color.white;
-        colors.highlightedColor = new Color(1.18f, 1.12f, 0.96f, 1f);
-        colors.selectedColor = colors.highlightedColor;
+        colors.highlightedColor = Color.white;
+        colors.selectedColor = Color.white;
         colors.pressedColor = new Color(0.74f, 0.68f, 0.58f, 1f);
         colors.fadeDuration = 0.12f;
         startButton.colors = colors;
         BindStartButton();
+
+        Image hoverGlow = CreateImage(
+            "HoverGlow",
+            buttonObject.transform,
+            new Color(1f, 0.62f, 0.18f, 0f));
+        hoverGlow.sprite = buttonImage.sprite;
+        hoverGlow.preserveAspect = false;
+        Stretch(hoverGlow.rectTransform);
 
         Text label = CreateText(
             "Label", buttonObject.transform, "게임 시작",
@@ -218,11 +226,90 @@ public sealed class TitleScreen : MonoBehaviour
         labelShadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
         labelShadow.effectDistance = new Vector2(1f, -1f);
 
+        TitleStartButtonHover hover =
+            buttonObject.AddComponent<TitleStartButtonHover>();
+        hover.Configure(buttonImage, hoverGlow, label);
+
         CreateText(
             "Hint", veil.transform, "Enter 또는 클릭",
             16, FontStyle.Normal, TextAnchor.MiddleCenter,
             new Color(0.58f, 0.56f, 0.55f),
-            new Vector2(0f, -340f), new Vector2(300f, 30f));
+            new Vector2(0f, -440f), new Vector2(300f, 30f));
+    }
+
+    bool TryBuildAnimatedBackground(Transform parent)
+    {
+        Texture2D cleanBackground =
+            Resources.Load<Texture2D>(AnimatedBackgroundResource);
+        Texture2D sorceress =
+            Resources.Load<Texture2D>(SorceressLayerResource);
+        Texture2D knight = Resources.Load<Texture2D>(KnightLayerResource);
+        Texture2D monk = Resources.Load<Texture2D>(MonkLayerResource);
+        if (cleanBackground == null || sorceress == null ||
+            knight == null || monk == null)
+        {
+            return false;
+        }
+
+        GameObject backdropObject = new(
+            "AnimatedBackdrop",
+            typeof(RectTransform),
+            typeof(AspectRatioFitter));
+        backdropObject.transform.SetParent(parent, false);
+        RectTransform backdropRect =
+            backdropObject.GetComponent<RectTransform>();
+        Place(
+            backdropRect,
+            new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f),
+            Vector2.zero,
+            new Vector2(1672f, 941f));
+
+        AspectRatioFitter fitter =
+            backdropObject.GetComponent<AspectRatioFitter>();
+        fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        fitter.aspectRatio = 1672f / 941f;
+
+        RawImage background = CreateRawImage(
+            "CleanBackground", backdropObject.transform,
+            cleanBackground, Color.white);
+        RawImage sorceressLayer = CreateRawImage(
+            "SorceressLayer", backdropObject.transform,
+            sorceress, Color.white);
+        RawImage monkLayer = CreateRawImage(
+            "MonkLayer", backdropObject.transform,
+            monk, Color.white);
+        RawImage knightLayer = CreateRawImage(
+            "KnightLayer", backdropObject.transform,
+            knight, Color.white);
+        RawImage atmosphere = CreateRawImage(
+            "Atmosphere", backdropObject.transform,
+            Texture2D.whiteTexture, Color.white);
+
+        TitleBackdropAnimator animator =
+            backdropObject.AddComponent<TitleBackdropAnimator>();
+        animator.Configure(
+            background.rectTransform,
+            sorceressLayer,
+            knightLayer,
+            monkLayer,
+            atmosphere);
+        return true;
+    }
+
+    void BuildStaticBackground(Transform parent)
+    {
+        Image background = CreateImage(
+            "Background", parent, Color.white);
+        background.sprite = Resources.Load<Sprite>(BackgroundResource);
+        background.preserveAspect = true;
+        Stretch(background.rectTransform);
+        AspectRatioFitter backgroundFitter =
+            background.gameObject.AddComponent<AspectRatioFitter>();
+        backgroundFitter.aspectMode =
+            AspectRatioFitter.AspectMode.EnvelopeParent;
+        backgroundFitter.aspectRatio = 16f / 9f;
     }
 
     void BindStartButton()
@@ -245,6 +332,26 @@ public sealed class TitleScreen : MonoBehaviour
         Image image = imageObject.GetComponent<Image>();
         image.color = color;
         image.raycastTarget = false;
+        return image;
+    }
+
+    RawImage CreateRawImage(
+        string name,
+        Transform parent,
+        Texture texture,
+        Color color)
+    {
+        GameObject imageObject = new(
+            name,
+            typeof(RectTransform),
+            typeof(CanvasRenderer),
+            typeof(RawImage));
+        imageObject.transform.SetParent(parent, false);
+        RawImage image = imageObject.GetComponent<RawImage>();
+        image.texture = texture;
+        image.color = color;
+        image.raycastTarget = false;
+        Stretch(image.rectTransform);
         return image;
     }
 
