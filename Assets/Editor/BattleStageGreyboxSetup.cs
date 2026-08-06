@@ -2133,6 +2133,17 @@ public static class BattleStageGreyboxSetup
         BattleStageLayouts.BossHallDoorCenter.x + BossSealThickness * 0.5f;
 
     /// <summary>
+    /// 돌문의 검은 바깥면을 문 평면에서 얼마나 밀어낼지. <b>돌문 두께로는 모자라다</b> —
+    /// 문기둥 dressing(<c>KeepWall_28</c>·<c>KeepWall_45</c>)이 문 평면 밖 <b>1.09m</b>
+    /// (끝 x −29.79, 높이 4.05m)까지 나와 있어, 판을 돌문에 붙여 세우면 그 기둥이 판
+    /// <b>앞</b>에 서서 봉쇄 뒤에도 환하게 남는다(실측). 기둥 끝보다 바깥에 세워야 덮인다.
+    ///
+    /// <para>기둥을 <b>끄는</b> 방법은 못 쓴다 — 그 조각은 문 평면에 걸쳐 있어 끄면 방
+    /// 안쪽에서 보이는 문기둥까지 사라져 벽에 구멍이 난다.</para>
+    /// </summary>
+    const float BossSealShellOutset = 1.7f;
+
+    /// <summary>
     /// ⑥ 보스 홀의 <b>봉쇄 장치</b> — 올라오는 돌문과 방 전체를 덮는 진입 트리거를
     /// 한 오브젝트에 담는다.
     ///
@@ -2196,6 +2207,7 @@ public static class BattleStageGreyboxSetup
 
         EnsureSlabVisual(slab.transform);
         EnsureSlabShell(slab.transform);
+        EnsureSlabStandoff(slab.transform, slab.transform.localPosition.y + slabRise);
 
         // 예전 검은 판을 치운다 — 위 주석 참조. 남겨 두면 잠길 때 켜져 플레이어를 가린다.
         DestroyChild(seal.transform, "Shade");
@@ -2253,12 +2265,60 @@ public static class BattleStageGreyboxSetup
         cap.transform.localPosition = new Vector3(
             0f, 0.5f + thickness * 0.5f / box.y, 0f);
 
-        // ② 바깥면 — 통로 쪽(+x) 면 바로 바깥에 세운다. 높이는 돌문과 같다.
+        // ② 바깥면 — 통로 쪽(+x)에 세운다. 돌문에 붙이지 않고 문기둥 끝보다 바깥으로
+        // 밀어내는 이유는 <see cref="BossSealShellOutset"/> 에 적었다. 높이는 돌문과 같아
+        // 기둥(4.05m)을 넘긴다.
         GameObject face = EnsureShellBox(slab, "Face", material, batchingStatic: false);
         face.transform.localRotation = Quaternion.identity;
         face.transform.localScale = new Vector3(thickness / box.x, 1f, span / box.z);
-        face.transform.localPosition = new Vector3(
-            0.5f + thickness * 0.5f / box.x, 0f, 0f);
+        face.transform.localPosition = new Vector3(BossSealShellOutset / box.x, 0f, 0f);
+    }
+
+    /// <summary>
+    /// 봉쇄 뒤 <b>돌문 앞을 비우는 낮은 턱</b>. 보이지 않고 <b>막기만</b> 한다 — 메시 없이
+    /// 콜라이더뿐이다.
+    ///
+    /// <para><b>왜 필요한가.</b> 솟은 돌문(4.3m)이 카메라와 플레이어 사이에 서면서 문 안쪽
+    /// <b>1.9m</b> 가 사각이 됐다(실측 — 게임 카메라에서 가슴 높이로 raycast). 둘레 벽에
+    /// 붙지 못하게 하는 차단 띠(<c>BattleStageLayouts.AddBossHallBand</c>)와 같은 일을
+    /// 문 앞에서 한다. 깊이는 그 1.9m 에 플레이어 반경 여유를 더한 값이다.</para>
+    ///
+    /// <para><b>왜 띠가 아니라 돌문의 자식인가.</b> 띠로 두면 봉쇄 전에도 서 있어 진입로
+    /// 6m 를 다시 막는다. 돌문에 매달면 봉쇄 전에는 바닥 아래에 있다가 문과 함께 솟는다 —
+    /// <b>막는 시점이 곧 필요해지는 시점</b>이다. 봉쇄는 전멸 뒤에만 걸리므로 적 이동·NavMesh
+    /// 와도 무관하다.</para>
+    /// </summary>
+    static void EnsureSlabStandoff(Transform slab, float raisedCenterY)
+    {
+        const float depth = 2.2f;
+        float height = BattleStageLayouts.CoverHeight;
+        Vector3 box = slab.localScale;
+
+        GameObject standoff = EnsureChild(slab, "Standoff");
+
+        // 그리지 않는다 — 이 상자가 하는 일은 막는 것뿐이다. 옛 실행이 남긴 겉모습을 걷어낸다.
+        MeshRenderer renderer = standoff.GetComponent<MeshRenderer>();
+        if (renderer != null)
+            UnityEngine.Object.DestroyImmediate(renderer);
+        MeshFilter filter = standoff.GetComponent<MeshFilter>();
+        if (filter != null)
+            UnityEngine.Object.DestroyImmediate(filter);
+
+        BoxCollider collider = EnsureComponent<BoxCollider>(standoff);
+        collider.isTrigger = false;
+        collider.center = Vector3.zero;
+        collider.size = Vector3.one;
+
+        // 돌문과 함께 움직이므로 정적 배칭을 걸지 않는다.
+        GameObjectUtility.SetStaticEditorFlags(standoff, 0);
+
+        standoff.transform.localRotation = Quaternion.identity;
+        standoff.transform.localScale = new Vector3(depth / box.x, height / box.y, 1f);
+        // 방 쪽(−x) 으로 돌문 안쪽면에 붙이고, <b>올라온 상태에서</b> 밑면이 바닥에 닿게 한다.
+        standoff.transform.localPosition = new Vector3(
+            -(0.5f + depth * 0.5f / box.x),
+            (height * 0.5f - raisedCenterY) / box.y,
+            0f);
     }
 
     /// <summary>
