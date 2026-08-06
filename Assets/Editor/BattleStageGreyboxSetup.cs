@@ -332,6 +332,13 @@ public static class BattleStageGreyboxSetup
 
     public static void GenerateFromBatchMode() => RunBatch(Generate);
 
+    /// <summary>
+    /// 덮어쓰기 가드를 건너뛰고 생성한다. <b>merge 로 씬을 통째로 갈아 끼운 뒤</b>처럼
+    /// 씬 상태를 의도적으로 버리고 데이터에서 다시 만드는 경우에 쓴다 — 가드는 사람의
+    /// 손편집을 지키는 장치이므로, 지킬 손편집이 없는 자리에서는 막을 이유가 없다.
+    /// </summary>
+    public static void GenerateForceFromBatchMode() => RunBatch(GenerateForce);
+
     public static void SyncPlayerFromBatchMode() => RunBatch(SyncPlayer);
 
     public static void BakeNavMeshFromBatchMode() => RunBatch(BakeNavMesh);

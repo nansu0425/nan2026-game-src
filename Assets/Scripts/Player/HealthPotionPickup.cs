@@ -10,6 +10,15 @@ public sealed class HealthPotionPickup : MonoBehaviour
 {
     [SerializeField] GameFlowController flow;
     [SerializeField] GameObject visual;
+
+    /// <summary>
+    /// 붉은 글로우 계층(<c>HealthPotionVfxSetup</c>). <see cref="visual"/> 과 형제로
+    /// 두는 이유는 <see cref="Update"/> 가 visual 을 흔들고 돌리기 때문이다 — 그 아래
+    /// 두면 바닥 번짐 원판이 주기적으로 지면 아래로 파묻힌다. 대신 표시 여부는 함께
+    /// 움직여야 하므로(획득한 물약이 계속 빛나면 안 된다) 여기서 같이 토글한다.
+    /// </summary>
+    [SerializeField] GameObject glow;
+
     [SerializeField] Key interactKey = Key.F;
     [SerializeField, Min(1)] int amount = 1;
 
@@ -100,8 +109,7 @@ public sealed class HealthPotionPickup : MonoBehaviour
 
         consumed = true;
         nearbyInventory = null;
-        if (visual != null)
-            visual.SetActive(false);
+        SetVisualsActive(false);
         return true;
     }
 
@@ -110,11 +118,17 @@ public sealed class HealthPotionPickup : MonoBehaviour
         consumed = false;
         nearbyInventory = null;
         lastPlayerContactAt = float.NegativeInfinity;
+        SetVisualsActive(true);
         if (visual != null)
-        {
-            visual.SetActive(true);
             visual.transform.localPosition = visualStartPosition;
-        }
+    }
+
+    void SetVisualsActive(bool active)
+    {
+        if (visual != null)
+            visual.SetActive(active);
+        if (glow != null)
+            glow.SetActive(active);
     }
 
     void OnGUI()
@@ -163,10 +177,12 @@ public sealed class HealthPotionPickup : MonoBehaviour
     }
 
 #if UNITY_EDITOR
-    public void EditorAssign(GameFlowController flowController, GameObject visualObject)
+    public void EditorAssign(
+        GameFlowController flowController, GameObject visualObject, GameObject glowObject)
     {
         flow = flowController;
         visual = visualObject;
+        glow = glowObject;
     }
 #endif
 }
