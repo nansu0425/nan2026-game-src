@@ -698,8 +698,12 @@ public static class BattleStageGreyboxSetup
     /// <summary>
     /// 껍질 판 하나. <see cref="EnsureBox"/> 와 달리 <b>콜라이더를 붙이지 않고</b>
     /// 그림자·라이트맵·프로브에서 전부 뺀다 — 이 판이 하는 일은 가리는 것뿐이다.
+    ///
+    /// <para><paramref name="batchingStatic"/> 를 끄는 것은 <b>움직이는 판</b>일 때다
+    /// (봉쇄로 솟는 돌문 뚜껑). 정적 배칭은 월드 좌표를 구워 두므로 켜 두면 안 따라 올라온다.</para>
     /// </summary>
-    static GameObject EnsureShellBox(Transform parent, string name, Material material)
+    static GameObject EnsureShellBox(
+        Transform parent, string name, Material material, bool batchingStatic = true)
     {
         GameObject box = EnsureChild(parent, name);
 
@@ -717,7 +721,8 @@ public static class BattleStageGreyboxSetup
         renderer.lightProbeUsage = LightProbeUsage.Off;
         renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
 
-        GameObjectUtility.SetStaticEditorFlags(box, StaticEditorFlags.BatchingStatic);
+        GameObjectUtility.SetStaticEditorFlags(
+            box, batchingStatic ? StaticEditorFlags.BatchingStatic : 0);
         return box;
     }
 
@@ -1310,6 +1315,24 @@ public static class BattleStageGreyboxSetup
 
                 tiles.Add(Rect.MinMaxRect(xs[c], zs[r], xs[end + 1], zs[r + 1]));
                 c = end + 1;
+            }
+        }
+
+        // 봉쇄용 바닥은 <b>돌문 바깥면에서 자른다.</b> 다른 변에서는 벽 밑동이 넘긴 몫
+        // (<see cref="BattleStageLayouts.IndoorFloorOutset"/> = 1m)을 가려 주지만, 문은 경계
+        // 폴리곤의 <b>구멍</b>이라 가릴 벽이 없다 — 실측으로 0.40m 가 돌문 너머로 남아
+        // "봉쇄됐는데 바닥이 이어져 보인다"가 됐다. 자르는 자리가 곧 돌문 바깥면이므로
+        // 돌문이 그 끝을 덮는다. 문에서 먼 변은 원이 이 평면까지 오지 않아 영향이 없다.
+        if (bossHallOnly)
+        {
+            float cut = BossSealOuterX;
+            for (int i = tiles.Count - 1; i >= 0; i--)
+            {
+                Rect tile = tiles[i];
+                if (tile.xMin >= cut)
+                    tiles.RemoveAt(i);
+                else if (tile.xMax > cut)
+                    tiles[i] = Rect.MinMaxRect(tile.xMin, tile.yMin, cut, tile.yMax);
             }
         }
 
@@ -2100,6 +2123,27 @@ public static class BattleStageGreyboxSetup
     const string BossSealName = "BossSeal";
 
     /// <summary>
+    /// 봉쇄 돌문의 두께. <b>바닥 메시가 이 값을 함께 쓴다</b> — 문 앞 바닥을 돌문 바깥면에서
+    /// 자르기 때문이다(<see cref="BuildIndoorFloorTiles"/>). 두 곳에 따로 적으면 어긋난다.
+    /// </summary>
+    const float BossSealThickness = 1.2f;
+
+    /// <summary>구역 로컬 기준 돌문 <b>바깥면</b>(통로 쪽)의 x.</summary>
+    static float BossSealOuterX =>
+        BattleStageLayouts.BossHallDoorCenter.x + BossSealThickness * 0.5f;
+
+    /// <summary>
+    /// 돌문의 검은 바깥면을 문 평면에서 얼마나 밀어낼지. <b>돌문 두께로는 모자라다</b> —
+    /// 문기둥 dressing(<c>KeepWall_28</c>·<c>KeepWall_45</c>)이 문 평면 밖 <b>1.09m</b>
+    /// (끝 x −29.79, 높이 4.05m)까지 나와 있어, 판을 돌문에 붙여 세우면 그 기둥이 판
+    /// <b>앞</b>에 서서 봉쇄 뒤에도 환하게 남는다(실측). 기둥 끝보다 바깥에 세워야 덮인다.
+    ///
+    /// <para>기둥을 <b>끄는</b> 방법은 못 쓴다 — 그 조각은 문 평면에 걸쳐 있어 끄면 방
+    /// 안쪽에서 보이는 문기둥까지 사라져 벽에 구멍이 난다.</para>
+    /// </summary>
+    const float BossSealShellOutset = 1.7f;
+
+    /// <summary>
     /// ⑥ 보스 홀의 <b>봉쇄 장치</b> — 올라오는 돌문과 방 전체를 덮는 진입 트리거를
     /// 한 오브젝트에 담는다.
     ///
@@ -2125,8 +2169,18 @@ public static class BattleStageGreyboxSetup
         Vector2 door = BattleStageLayouts.BossHallDoorCenter;
         Vector2 center = BattleStageLayouts.BossHallCenter;
 
-        const float slabThickness = 1.2f;
+        const float slabThickness = BossSealThickness;
         const float slabHeight = 4.4f;
+
+        // 올라온 뒤에도 바닥에 이만큼 박혀 있게 한다 — 밑동에 틈이 보이지 않게.
+        const float slabEmbed = 0.1f;
+
+        // 내려간 상태에서는 <b>껍질까지</b> 바닥 밑에 잠겨야 한다. 예전에는 박히는 깊이
+        // 0.1m 가 곧 여유의 전부였는데 그 위에 두께 0.1m 짜리 검은 뚜껑이 얹히면서
+        // 뚜껑 윗면이 정확히 바닥 높이가 됐다 — 봉쇄 전 문 앞 바닥에 z-fighting 얼룩이
+        // 생긴 원인이다. 껍질 두께만큼 더 내리고 그만큼 더 올린다.
+        float slabSink = slabEmbed + BattleStageLayouts.WallShellThickness;
+        float slabRise = slabHeight + slabEmbed;
 
         GameObject seal = EnsureChild(parent, BossSealName);
         seal.transform.localPosition = new Vector3(door.x, 0f, door.y);
@@ -2145,13 +2199,15 @@ public static class BattleStageGreyboxSetup
         // 돌문 — 바닥 아래에 숨어 있다가 런타임에 solidHeight 만큼 솟는다.
         // <b>막는 것은 이 박스이고 보이는 것은 그 자식 프리팹이다</b>(엄폐물과 같은 규약).
         GameObject slab = EnsureBox(seal.transform, "Slab", materials.Wall);
-        slab.transform.localPosition = new Vector3(0f, -slabHeight * 0.5f - 0.1f, 0f);
+        slab.transform.localPosition = new Vector3(0f, -slabHeight * 0.5f - slabSink, 0f);
         slab.transform.localRotation = Quaternion.identity;
         slab.transform.localScale = new Vector3(
             slabThickness, slabHeight, BattleStageLayouts.BossHallDoorWidth + 0.6f);
         slab.GetComponent<MeshRenderer>().enabled = false;
 
         EnsureSlabVisual(slab.transform);
+        EnsureSlabShell(slab.transform);
+        EnsureSlabStandoff(slab.transform, slab.transform.localPosition.y + slabRise);
 
         // 예전 검은 판을 치운다 — 위 주석 참조. 남겨 두면 잠길 때 켜져 플레이어를 가린다.
         DestroyChild(seal.transform, "Shade");
@@ -2166,9 +2222,103 @@ public static class BattleStageGreyboxSetup
             null,
             center,
             BattleStageLayouts.BossHallRadius,
+            BossSealOuterX,
+            slabRise,
             fullGround != null ? fullGround.GetComponent<MeshRenderer>() : null,
             roomGround != null ? roomGround.GetComponent<MeshRenderer>() : null);
         EditorUtility.SetDirty(lockdown);
+    }
+
+    /// <summary>
+    /// 돌문의 <b>검은 껍질</b> — 윗면 뚜껑과 통로 쪽 바깥면. 둘레 벽은
+    /// <see cref="BuildWallShell"/> 이 이 둘을 덮는데, 문은 경계 폴리곤의 <b>구멍</b>이라
+    /// 그 자리에 벽이 없어 껍질도 없었다. 그래서 봉쇄로 솟은 돌문만 윗면이 환한 성벽
+    /// 통로로, 바깥면이 환한 성벽으로 보여 다른 벽과 따로 놀았다.
+    ///
+    /// <para><b>어느 면이 "바깥"인가.</b> 둘레 벽은 방에서 보면 <b>안쪽 면</b>(석재)이고
+    /// 검은 껍질은 반대편이라 눈에 안 띈다. 돌문도 같은 규약을 그대로 쓴다 — 방 쪽은 석재,
+    /// 통로 쪽은 검정이다. 플레이어가 방 안쪽에 있으면 카메라도 방 안이라 석재 면을 보고,
+    /// 문에 바짝 붙었을 때만 카메라가 통로 쪽으로 넘어가 검은 면을 본다. 둘레 벽 바깥으로
+    /// 나갈 수 있었다면 보였을 것과 같은 그림이다.</para>
+    ///
+    /// <para><b>가림판이 아니다.</b> 이 검은 면은 통로에 있는 물건을 가리지 못한다 — 통로가
+    /// 카메라 쪽이라(<see cref="BattleStageLayouts.CameraEye"/> 의 x 가 양수다) 그 물건들이
+    /// 이 면보다 앞에 놓이기 때문이다. 예전 <c>Shade</c> 를 없앤 이유가 그것이고, 통로를
+    /// 지우는 일은 <see cref="BossHallLockdown"/> 의 렌더러 끄기가 맡는다. 이 면이 하는 일은
+    /// <b>돌문 자신</b>을 다른 벽처럼 보이게 하는 것뿐이다.</para>
+    ///
+    /// <para><b>돌문의 자식</b>이라 함께 솟는다 — 봉쇄 전에는 돌문과 같이 바닥 아래에 있다.
+    /// 그래서 정적 배칭을 끈다.</para>
+    /// </summary>
+    static void EnsureSlabShell(Transform slab)
+    {
+        Vector3 box = slab.localScale;   // 돌문은 문 크기로 눌린 1×1×1 정육면체다.
+        Material material = EnsureWallShellMaterial();
+        float thickness = BattleStageLayouts.WallShellThickness;
+        float span = box.z + BattleStageLayouts.WallShellCornerOverlap * 2f;
+
+        // ① 윗면 — 정육면체 윗면이 local y 0.5 다. 그 바로 위에 얹는다.
+        GameObject cap = EnsureShellBox(slab, "Cap", material, batchingStatic: false);
+        cap.transform.localRotation = Quaternion.identity;
+        cap.transform.localScale = new Vector3(
+            BattleStageLayouts.WallShellCapWidth / box.x, thickness / box.y, span / box.z);
+        cap.transform.localPosition = new Vector3(
+            0f, 0.5f + thickness * 0.5f / box.y, 0f);
+
+        // ② 바깥면 — 통로 쪽(+x)에 세운다. 돌문에 붙이지 않고 문기둥 끝보다 바깥으로
+        // 밀어내는 이유는 <see cref="BossSealShellOutset"/> 에 적었다. 높이는 돌문과 같아
+        // 기둥(4.05m)을 넘긴다.
+        GameObject face = EnsureShellBox(slab, "Face", material, batchingStatic: false);
+        face.transform.localRotation = Quaternion.identity;
+        face.transform.localScale = new Vector3(thickness / box.x, 1f, span / box.z);
+        face.transform.localPosition = new Vector3(BossSealShellOutset / box.x, 0f, 0f);
+    }
+
+    /// <summary>
+    /// 봉쇄 뒤 <b>돌문 앞을 비우는 낮은 턱</b>. 보이지 않고 <b>막기만</b> 한다 — 메시 없이
+    /// 콜라이더뿐이다.
+    ///
+    /// <para><b>왜 필요한가.</b> 솟은 돌문(4.3m)이 카메라와 플레이어 사이에 서면서 문 안쪽
+    /// <b>1.9m</b> 가 사각이 됐다(실측 — 게임 카메라에서 가슴 높이로 raycast). 둘레 벽에
+    /// 붙지 못하게 하는 차단 띠(<c>BattleStageLayouts.AddBossHallBand</c>)와 같은 일을
+    /// 문 앞에서 한다. 깊이는 그 1.9m 에 플레이어 반경 여유를 더한 값이다.</para>
+    ///
+    /// <para><b>왜 띠가 아니라 돌문의 자식인가.</b> 띠로 두면 봉쇄 전에도 서 있어 진입로
+    /// 6m 를 다시 막는다. 돌문에 매달면 봉쇄 전에는 바닥 아래에 있다가 문과 함께 솟는다 —
+    /// <b>막는 시점이 곧 필요해지는 시점</b>이다. 봉쇄는 전멸 뒤에만 걸리므로 적 이동·NavMesh
+    /// 와도 무관하다.</para>
+    /// </summary>
+    static void EnsureSlabStandoff(Transform slab, float raisedCenterY)
+    {
+        const float depth = 2.2f;
+        float height = BattleStageLayouts.CoverHeight;
+        Vector3 box = slab.localScale;
+
+        GameObject standoff = EnsureChild(slab, "Standoff");
+
+        // 그리지 않는다 — 이 상자가 하는 일은 막는 것뿐이다. 옛 실행이 남긴 겉모습을 걷어낸다.
+        MeshRenderer renderer = standoff.GetComponent<MeshRenderer>();
+        if (renderer != null)
+            UnityEngine.Object.DestroyImmediate(renderer);
+        MeshFilter filter = standoff.GetComponent<MeshFilter>();
+        if (filter != null)
+            UnityEngine.Object.DestroyImmediate(filter);
+
+        BoxCollider collider = EnsureComponent<BoxCollider>(standoff);
+        collider.isTrigger = false;
+        collider.center = Vector3.zero;
+        collider.size = Vector3.one;
+
+        // 돌문과 함께 움직이므로 정적 배칭을 걸지 않는다.
+        GameObjectUtility.SetStaticEditorFlags(standoff, 0);
+
+        standoff.transform.localRotation = Quaternion.identity;
+        standoff.transform.localScale = new Vector3(depth / box.x, height / box.y, 1f);
+        // 방 쪽(−x) 으로 돌문 안쪽면에 붙이고, <b>올라온 상태에서</b> 밑면이 바닥에 닿게 한다.
+        standoff.transform.localPosition = new Vector3(
+            -(0.5f + depth * 0.5f / box.x),
+            (height * 0.5f - raisedCenterY) / box.y,
+            0f);
     }
 
     /// <summary>
@@ -2176,18 +2326,25 @@ public static class BattleStageGreyboxSetup
     /// 엄폐물이 <c>Cover</c> 박스와 그 위 프롭으로 갈리는 것과 같은 규약이다.
     ///
     /// <para>부모 박스가 이미 문 크기로 눌려 있으므로 자식은 <b>스케일 1 의 정육면체 안에서
-    /// 채워지도록</b> 프리팹 자체 크기의 역수로 맞춘다.</para>
+    /// 채워지도록</b> 프리팹 자체 bounds 의 역수로 맞추고, bounds 중심을 원점으로 되돌린다.</para>
     /// </summary>
     static void EnsureSlabVisual(Transform slab)
     {
         const string path = "Assets/Environment/MedCastle/Prefabs/SM_CastleWall.prefab";
-        // SM_CastleWall 실측 크기 (W, H, D). 부모 박스가 1×1×1 로 정규화돼 있으므로
-        // 이 값의 역수가 곧 자식 스케일이다.
-        Vector3 prefabSize = new(14.23f, 5.90f, 4.18f);
 
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
         if (prefab == null)
             return;
+
+        // 크기를 손으로 적어 두지 않는다 — <b>중심</b>도 필요해졌고(피벗 보정), 프리팹이
+        // 바뀌면 따라와야 한다. 실측값: 크기 (14.235, 5.904, 4.182) · 중심 (-7.090, 2.910, 1.941).
+        if (!TryGetLocalRenderBounds(prefab, out Bounds bounds))
+        {
+            Debug.LogWarning(
+                $"NAN2026_BATTLE_STAGE: {path} 에서 렌더 bounds 를 못 읽어 돌문 겉모습을 " +
+                "맞추지 못했습니다.");
+            return;
+        }
 
         Transform existing = slab.Find("Visual");
         GameObject visual = existing != null ? existing.gameObject : null;
@@ -2199,13 +2356,67 @@ public static class BattleStageGreyboxSetup
         }
 
         // yaw 90 으로 눕히면 프리팹의 긴 축(X)이 문 폭(Z)을 덮는다.
-        visual.transform.localPosition = Vector3.zero;
-        visual.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
-        visual.transform.localScale = new Vector3(
-            1f / prefabSize.z, 1f / prefabSize.y, 1f / prefabSize.x);
+        Quaternion rotation = Quaternion.Euler(0f, 90f, 0f);
+
+        // <b>축을 섞지 않는다.</b> localScale 은 회전 <b>전</b> 자기 축에 적용되므로, yaw 90
+        // 뒤의 축 대응을 미리 반영해 x·z 를 맞바꾸면 긴 축과 두께 축이 서로의 배율을 받는다 —
+        // 그렇게 해서 두께 0.35m 에 길이 22.5m 인 벽이 문 밖으로 뻗어 나갔다.
+        Vector3 scale = new(
+            1f / bounds.size.x, 1f / bounds.size.y, 1f / bounds.size.z);
+
+        // <b>피벗이 중심에 없다.</b> SM_CastleWall 은 밑동 모서리가 원점이라 그대로 두면 메시가
+        // 부모 한가운데에서 한쪽으로만 뻗는다 — 바닥 위 2.07m 까지 솟아 봉쇄 전에도 보였다.
+        // 줄이고 돌린 뒤의 bounds 중심을 원점으로 되돌려야 부모 정육면체에 맞는다.
+        visual.transform.localPosition = -(rotation * Vector3.Scale(scale, bounds.center));
+        visual.transform.localRotation = rotation;
+        visual.transform.localScale = scale;
 
         foreach (Collider collider in visual.GetComponentsInChildren<Collider>(true))
             collider.enabled = false;
+    }
+
+    /// <summary>
+    /// 프리팹 <b>루트 기준</b> 렌더 bounds. 크기만이 아니라 <b>중심</b>도 돌려주는 것이 요점이다 —
+    /// 피벗이 중심에 없는 에셋은 크기를 맞춰도 자리가 어긋나기 때문이다.
+    /// </summary>
+    static bool TryGetLocalRenderBounds(GameObject prefabRoot, out Bounds bounds)
+    {
+        bounds = default;
+        bool any = false;
+        Matrix4x4 toRoot = prefabRoot.transform.worldToLocalMatrix;
+
+        foreach (MeshFilter filter in prefabRoot.GetComponentsInChildren<MeshFilter>(true))
+        {
+            Mesh mesh = filter.sharedMesh;
+            if (mesh == null)
+                continue;
+
+            Matrix4x4 toPrefab = toRoot * filter.transform.localToWorldMatrix;
+            Bounds local = mesh.bounds;
+
+            // 자식이 돌아 있을 수 있으므로 여덟 꼭짓점을 옮겨 감싼다.
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 sign = new(
+                    (corner & 1) == 0 ? -1f : 1f,
+                    (corner & 2) == 0 ? -1f : 1f,
+                    (corner & 4) == 0 ? -1f : 1f);
+                Vector3 point = toPrefab.MultiplyPoint3x4(
+                    local.center + Vector3.Scale(local.extents, sign));
+
+                if (any)
+                {
+                    bounds.Encapsulate(point);
+                }
+                else
+                {
+                    bounds = new Bounds(point, Vector3.zero);
+                    any = true;
+                }
+            }
+        }
+
+        return any;
     }
 
     /// <summary>

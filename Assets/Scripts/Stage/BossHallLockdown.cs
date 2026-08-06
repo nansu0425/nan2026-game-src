@@ -45,6 +45,9 @@ public sealed class BossHallLockdown : MonoBehaviour
     [Tooltip("이 반지름 밖의 렌더러·광원을 잠길 때 끈다")]
     [SerializeField] float roomRadius = 13f;
 
+    [Tooltip("구역 로컬 기준 돌문 바깥면의 x. 이보다 통로 쪽(x 가 큰 쪽)은 반지름과 무관하게 방 밖")]
+    [SerializeField] float doorOuterX;
+
     [Tooltip("구역 전체를 덮는 바닥. 잠길 때 렌더러만 끈다(콜라이더는 그대로)")]
     [SerializeField] Renderer fullFloor;
 
@@ -156,6 +159,8 @@ public sealed class BossHallLockdown : MonoBehaviour
                 renderers.Add(renderer);
         }
 
+        // 광원도 같은 기준으로 끈다. 문턱 등불이 비추던 것은 돌문의 통로 쪽 면인데, 그 면은
+        // 검은 껍질(<c>EnsureSlabShell</c>)이라 빛을 받지 않는다 — 켜 둘 이유가 없다.
         List<Light> lights = new();
         foreach (Light light in area.GetComponentsInChildren<Light>(true))
         {
@@ -167,10 +172,25 @@ public sealed class BossHallLockdown : MonoBehaviour
         outsideLights = lights.ToArray();
     }
 
-    /// <summary>여유 <c>1.5m</c> 를 두는 것은 벽·껍질이 원 바로 밖에 서기 때문이다.</summary>
+    /// <summary>
+    /// 여유 <c>1.5m</c> 를 두는 것은 벽·껍질이 원 바로 밖에 서기 때문이다.
+    ///
+    /// <para><b>문턱 쪽은 원만으로 가릴 수 없다.</b> 통로가 원에 붙어 있어 문 바로 밖의
+    /// 물건이 그 여유 안에 든다 — 실측으로 회복 물약이 16.00m, 문턱 등불 둘이 16.18m 인데
+    /// 기준은 16.5m 였다. 그래서 봉쇄된 뒤에도 돌문 너머로 그것들이 남아 보였다.
+    /// 반지름을 줄이는 것으로는 못 고친다: 방 <b>안쪽</b> 벽 dressing 이 15.9m 까지 나가 있어
+    /// 같이 꺼지면 벽이 사라진다.</para>
+    ///
+    /// <para>그래서 <b>돌문 바깥면으로 한 번 더 자른다</b>. 그 면보다 통로 쪽은 반지름과
+    /// 무관하게 방 밖이다 — 문 평면은 원과 문 폭에서 유도되므로(<c>BossHallDoorCenter</c>)
+    /// 여기에 좌표를 또 적지 않고 생성기가 넣어 준다(<see cref="EditorAssign"/>).</para>
+    /// </summary>
     bool Outside(Vector3 worldPosition, Transform area)
     {
         Vector3 local = area.InverseTransformPoint(worldPosition);
+        if (local.x > doorOuterX)
+            return true;
+
         return new Vector2(local.x - roomCenter.x, local.z - roomCenter.y).magnitude
             > roomRadius + 1.5f;
     }
@@ -251,6 +271,8 @@ public sealed class BossHallLockdown : MonoBehaviour
         Renderer sealShade,
         Vector2 center,
         float radius,
+        float doorOuterLocalX,
+        float rise,
         Renderer stageFloor,
         Renderer roomFloor)
     {
@@ -258,6 +280,8 @@ public sealed class BossHallLockdown : MonoBehaviour
         shade = sealShade;
         roomCenter = center;
         roomRadius = radius;
+        doorOuterX = doorOuterLocalX;
+        slabRise = rise;
         fullFloor = stageFloor;
         bossFloor = roomFloor;
     }
