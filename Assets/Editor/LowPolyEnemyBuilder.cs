@@ -21,6 +21,17 @@ using UnityEngine.Rendering;
 /// <para><b>본은 원본 그대로 쓴다.</b> 구운 메시는 <c>bindposes</c> 와 본 인덱스를 원본에서
 /// 그대로 복사하므로, 프리팹의 <c>bones</c> 배열·본 계층·아바타가 바뀌지 않는다. 그래서
 /// 애니메이션 리타깃 문제가 생길 여지가 없다 — 교체하는 것은 <c>sharedMesh</c> 하나뿐이다.</para>
+///
+/// <para><b>저폴리곤이 현재 기본값이다</b>(2026-08-07). <c>Assets/Prefabs/Enemy_*</c> 셋이
+/// 저폴리곤 Visual 을 물고 있고, <see cref="BattleStageGreyboxSetup"/> 이 적을 배치할 때
+/// 쓰는 것도 그 프리팹이라 씬에 자동으로 따라온다. 원본 Visual 프리팹은 <b>지우지 않았다</b> —
+/// <c>Enemy Visual → Default</c> 로 언제든 되돌린다. 지금 어느 쪽인지는 메뉴의 체크로 보인다.</para>
+///
+/// <para><b>원본 Visual 을 다시 만들면 이쪽도 다시 굽는다.</b> 저폴리곤 프리팹은 원본
+/// Visual 프리팹에서 파생되므로, <see cref="ChargerEnemySetup"/> ·
+/// <see cref="SkeletonKnightEnemySetup"/> · <see cref="SkeletonCrossbowEnemySetup"/> 가
+/// 원본을 다시 생성하면 <see cref="Build()"/> 를 다시 돌려야 변경이 저폴리곤에 반영된다.
+/// (그 셋업들은 <c>Enemy_*</c> 배선을 건드리지 않으므로 배선이 조용히 풀리지는 않는다.)</para>
 /// </summary>
 public static class LowPolyEnemyBuilder
 {
@@ -58,6 +69,9 @@ public static class LowPolyEnemyBuilder
         public string OutputPrefab;
         public string MeshFolder;
         public string RootName;
+
+        /// <summary>이 Visual 을 자식으로 물고 있는 적 프리팹. 교체 토글이 쓴다.</summary>
+        public string EnemyPrefab;
     }
 
     static readonly Target[] Targets =
@@ -68,6 +82,7 @@ public static class LowPolyEnemyBuilder
             OutputPrefab = "Assets/Characters/BookHeadMonster/Prefabs/LowPoly/ChargerEnemyVisual_LowPoly.prefab",
             MeshFolder = "Assets/Characters/BookHeadMonster/Models/LowPoly",
             RootName = "ChargerEnemyVisual_LowPoly",
+            EnemyPrefab = "Assets/Prefabs/Enemy_Charger.prefab",
         },
         new Target
         {
@@ -75,6 +90,7 @@ public static class LowPolyEnemyBuilder
             OutputPrefab = "Assets/Characters/SkeletonKnight/Prefabs/LowPoly/SkeletonKnightEnemyVisual_LowPoly.prefab",
             MeshFolder = "Assets/Characters/SkeletonKnight/Models/LowPoly",
             RootName = "SkeletonKnightEnemyVisual_LowPoly",
+            EnemyPrefab = "Assets/Prefabs/Enemy_Chaser.prefab",
         },
         new Target
         {
@@ -82,6 +98,7 @@ public static class LowPolyEnemyBuilder
             OutputPrefab = "Assets/Characters/SkeletonKnight/Prefabs/LowPoly/SkeletonCrossbowEnemyVisual_LowPoly.prefab",
             MeshFolder = "Assets/Characters/SkeletonKnight/Models/LowPoly",
             RootName = "SkeletonCrossbowEnemyVisual_LowPoly",
+            EnemyPrefab = "Assets/Prefabs/Enemy_Crossbow.prefab",
         },
     };
 
@@ -109,6 +126,212 @@ public static class LowPolyEnemyBuilder
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
         Debug.Log(report.ToString());
+    }
+
+    const string LowPolyMenu = "NAN2026/Characters/Enemy Visual → LowPoly";
+    const string DefaultMenu = "NAN2026/Characters/Enemy Visual → Default";
+
+    [MenuItem(LowPolyMenu)]
+    public static void SwitchEnemyVisualsToLowPoly()
+    {
+        SwitchEnemyVisuals(true);
+    }
+
+    [MenuItem(DefaultMenu)]
+    public static void SwitchEnemyVisualsToDefault()
+    {
+        SwitchEnemyVisuals(false);
+    }
+
+    // 지금 어느 쪽이 물려 있는지 메뉴에 체크로 보여 준다. 프리팹을 열어 자식의 소스를
+    // 확인해야만 알 수 있으면, 저폴리곤을 쓰는 중인지 아닌지가 눈에 안 보인다.
+    [MenuItem(LowPolyMenu, true)]
+    static bool ValidateSwitchToLowPoly()
+    {
+        Menu.SetChecked(LowPolyMenu, IsUsingLowPoly());
+        return true;
+    }
+
+    [MenuItem(DefaultMenu, true)]
+    static bool ValidateSwitchToDefault()
+    {
+        Menu.SetChecked(DefaultMenu, !IsUsingLowPoly());
+        return true;
+    }
+
+    /// <summary>적 프리팹 <b>셋 다</b> 저폴리곤 Visual 을 물고 있는가.</summary>
+    static bool IsUsingLowPoly()
+    {
+        foreach (var target in Targets)
+        {
+            bool found = false;
+            foreach (var dependency in AssetDatabase.GetDependencies(target.EnemyPrefab, false))
+            {
+                if (dependency != target.OutputPrefab) continue;
+                found = true;
+                break;
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// <c>Enemy_*</c> 프리팹이 물고 있는 Visual nested prefab 을 저폴리곤 판 ↔ 원본으로 갈아끼운다.
+    ///
+    /// <para>메시만 오버라이드하지 않고 <b>nested prefab 자체를 교체</b>하는 이유: 오버라이드로
+    /// 하면 SkinnedMeshRenderer 마다 override 가 쌓여 어느 쪽을 보고 있는지 읽기 어렵고,
+    /// Visual 프리팹 구조가 바뀌면 조용히 어긋난다. 교체는 한 줄로 끝나고 되돌리기도 대칭이다.</para>
+    ///
+    /// <para><b>루트 → Visual 참조를 다시 잇는다.</b> <c>Enemy_Crossbow</c> 의
+    /// <c>EnemyAnimator.animator</c> 처럼 루트 컴포넌트가 Visual 안을 가리키는 참조가 있는데,
+    /// 교체하면 옛 인스턴스를 가리킨 채 남는다. 교체 전에 <b>Visual 기준 상대 경로 + 타입</b>으로
+    /// 적어 두었다가 교체 후 같은 경로에서 다시 찾아 꽂는다.</para>
+    /// </summary>
+    static void SwitchEnemyVisuals(bool lowPoly)
+    {
+        var report = new StringBuilder();
+        report.AppendLine($"[LowPolyEnemyBuilder] Enemy Visual → {(lowPoly ? "LowPoly" : "Default")}");
+
+        foreach (var target in Targets)
+        {
+            var wantedPath = lowPoly ? target.OutputPrefab : target.SourcePrefab;
+            var wanted = AssetDatabase.LoadAssetAtPath<GameObject>(wantedPath);
+            if (wanted == null)
+            {
+                Debug.LogError($"[LowPolyEnemyBuilder] Visual 프리팹 없음: {wantedPath}");
+                continue;
+            }
+
+            var contents = PrefabUtility.LoadPrefabContents(target.EnemyPrefab);
+            try
+            {
+                GameObject instance = null;
+                foreach (Transform child in contents.transform)
+                {
+                    var source = PrefabUtility.GetCorrespondingObjectFromSource(child.gameObject);
+                    if (source == null) continue;
+                    var sourcePath = AssetDatabase.GetAssetPath(source);
+                    if (sourcePath == target.SourcePrefab || sourcePath == target.OutputPrefab)
+                    {
+                        instance = child.gameObject;
+                        break;
+                    }
+                }
+
+                if (instance == null)
+                {
+                    Debug.LogError($"[LowPolyEnemyBuilder] {target.EnemyPrefab} 에서 Visual 인스턴스를 못 찾았다");
+                    continue;
+                }
+
+                var currentPath = AssetDatabase.GetAssetPath(
+                    PrefabUtility.GetCorrespondingObjectFromSource(instance));
+                if (currentPath == wantedPath)
+                {
+                    report.AppendLine($"  이미 {wanted.name} — 건너뜀");
+                    continue;
+                }
+
+                var links = CaptureVisualLinks(contents, instance.transform);
+                PrefabUtility.ReplacePrefabAssetOfPrefabInstance(
+                    instance, wanted, new PrefabReplacingSettings(), InteractionMode.AutomatedAction);
+
+                // 교체 후 인스턴스는 새 오브젝트다. 같은 자리(첫 자식 아님 — 소스로 재탐색)를 다시 찾는다.
+                GameObject replaced = null;
+                foreach (Transform child in contents.transform)
+                {
+                    var source = PrefabUtility.GetCorrespondingObjectFromSource(child.gameObject);
+                    if (source != null && AssetDatabase.GetAssetPath(source) == wantedPath)
+                    {
+                        replaced = child.gameObject;
+                        break;
+                    }
+                }
+                int relinked = replaced != null ? RestoreVisualLinks(links, replaced.transform) : -1;
+
+                PrefabUtility.SaveAsPrefabAsset(contents, target.EnemyPrefab);
+                report.AppendLine(
+                    $"  {System.IO.Path.GetFileNameWithoutExtension(target.EnemyPrefab)}: "
+                    + $"{System.IO.Path.GetFileNameWithoutExtension(currentPath)} → {wanted.name}"
+                    + $" (참조 재연결 {relinked}/{links.Count})");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(contents);
+            }
+        }
+
+        AssetDatabase.SaveAssets();
+        AssetDatabase.Refresh();
+        Debug.Log(report.ToString());
+    }
+
+    /// <summary>루트 컴포넌트가 Visual 안을 가리키는 참조를 (컴포넌트, 프로퍼티, 상대경로, 타입)으로 적어 둔다.</summary>
+    static List<VisualLink> CaptureVisualLinks(GameObject root, Transform visual)
+    {
+        var links = new List<VisualLink>();
+        foreach (var component in root.GetComponents<Component>())
+        {
+            if (component == null) continue;
+            var serialized = new SerializedObject(component);
+            var iterator = serialized.GetIterator();
+            bool enterChildren = true;
+            while (iterator.NextVisible(enterChildren))
+            {
+                enterChildren = false;
+                if (iterator.propertyType != SerializedPropertyType.ObjectReference) continue;
+                var value = iterator.objectReferenceValue;
+                if (value == null) continue;
+
+                Transform owner = value is GameObject
+                    ? ((GameObject)value).transform
+                    : value is Component ? ((Component)value).transform : null;
+                if (owner == null || !owner.IsChildOf(visual)) continue;
+
+                links.Add(new VisualLink
+                {
+                    Component = component,
+                    PropertyPath = iterator.propertyPath,
+                    RelativePath = AnimationUtility.CalculateTransformPath(owner, visual),
+                    IsGameObject = value is GameObject,
+                    ComponentType = value is Component ? value.GetType() : null,
+                });
+            }
+        }
+        return links;
+    }
+
+    static int RestoreVisualLinks(List<VisualLink> links, Transform visual)
+    {
+        int restored = 0;
+        foreach (var link in links)
+        {
+            var owner = string.IsNullOrEmpty(link.RelativePath) ? visual : visual.Find(link.RelativePath);
+            if (owner == null) continue;
+
+            Object value = link.IsGameObject
+                ? (Object)owner.gameObject
+                : owner.GetComponent(link.ComponentType);
+            if (value == null) continue;
+
+            var serialized = new SerializedObject(link.Component);
+            var property = serialized.FindProperty(link.PropertyPath);
+            if (property == null) continue;
+            property.objectReferenceValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            restored++;
+        }
+        return restored;
+    }
+
+    struct VisualLink
+    {
+        public Component Component;
+        public string PropertyPath;
+        public string RelativePath;
+        public bool IsGameObject;
+        public System.Type ComponentType;
     }
 
     static void BuildOne(
