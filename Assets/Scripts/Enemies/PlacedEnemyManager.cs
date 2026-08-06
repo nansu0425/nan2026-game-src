@@ -265,6 +265,11 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         // 적을 죽여 사망 → 전멸 → 클리어 판정을 확인한다.
         if (Keyboard.current?.kKey.wasPressedThisFrame == true)
             DebugKillNearest();
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (Keyboard.current?.f9Key.wasPressedThisFrame == true)
+            DebugKillAll();
+#endif
     }
 
     void InitializeEnemies()
@@ -351,6 +356,39 @@ public sealed class PlacedEnemyManager : MonoBehaviour
             float.MaxValue,
             new DamageInfo(gameObject, target.position));
     }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    /// <summary>
+    /// <b>F9</b> — 이 구역의 살아 있는 적을 한 번에 전부 죽인다. 보스 홀 봉쇄처럼
+    /// <b>전멸한 뒤에만 볼 수 있는 것</b>을 확인할 때, 스물여덟 마리를 손으로 잡지 않기
+    /// 위한 것이다.
+    ///
+    /// <para><b>끄지 않고 죽인다.</b> 오브젝트를 비활성화하면 <see cref="OnEnemyDied"/> 가
+    /// 돌지 않아 전멸 판정·전리품·<c>Arm</c> 이 전부 건너뛰어진다 — 그러면 정작 확인하려던
+    /// 것이 일어나지 않는다. 평소와 같은 치명타를 넣어 <b>같은 경로로</b> 죽인다.</para>
+    ///
+    /// <para><b>목록을 복사해서 돈다.</b> 죽는 순간 <see cref="OnEnemyDied"/> 가
+    /// <see cref="alive"/> 에서 빼므로, 집합을 그대로 순회하면 첫 죽음에서 예외가 난다.</para>
+    ///
+    /// <para><b>구역을 가리지 않아도 된다</b> — <c>BattleStageAreas.ActivateStage</c> 가
+    /// 다른 구역 루트를 꺼 두므로 그쪽 <see cref="Update"/> 는 아예 돌지 않는다. 언제나
+    /// <b>지금 있는 구역</b>만 전멸한다.</para>
+    ///
+    /// <para>배포 빌드에는 들어가지 않는다(<c>UNITY_EDITOR || DEVELOPMENT_BUILD</c>).</para>
+    /// </summary>
+    void DebugKillAll()
+    {
+        EnemyController[] snapshot = alive.ToArray();
+        foreach (EnemyController enemy in snapshot)
+        {
+            enemy.Health.TakeDamage(
+                float.MaxValue,
+                new DamageInfo(gameObject, target.position));
+        }
+
+        Debug.Log($"[PlacedEnemyManager] F9 — {snapshot.Length}마리를 전멸시켰습니다.", this);
+    }
+#endif
 
     /// <summary>
     /// 죽는 순간 — 전멸 판정은 여기서 한다. 사망 연출이 끝나기를 기다리면 마지막
