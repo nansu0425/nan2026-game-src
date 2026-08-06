@@ -49,14 +49,19 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
     Material[][] originalBellMaterials;
     Material[][] fallingGlowRendererMaterials;
     readonly List<Material> fallingGlowMaterials = new();
+    AudioSource dropAudioSource;
 
     public const float DropDuration = DropDurationValue;
     public float DropHeight => DropHeightValue;
     public bool HasLanded => landed;
+    public float DropAudioStartTime { get; private set; }
 
     public void Initialize(
         MonkTempleBellTarget target,
-        Vector3 settledPosition)
+        Vector3 settledPosition,
+        AudioClip dropImpactClip,
+        float dropImpactVolume,
+        float impactTimeInClip)
     {
         bellTarget = target;
         groundPosition = settledPosition;
@@ -76,6 +81,10 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
         dropStartPosition = groundPosition + Vector3.up * DropHeightValue;
         transform.position = dropStartPosition;
         bellTarget?.SetSummoning(true);
+        PlayDropImpactAudio(
+            dropImpactClip,
+            dropImpactVolume,
+            impactTimeInClip);
         initialized = true;
     }
 
@@ -98,12 +107,52 @@ public sealed class MonkTempleBellSummonVfx : MonoBehaviour
         elapsed = 0f;
         fallStreakAccumulator = 0f;
         RemoveFallingGlow();
+        if (dropAudioSource != null)
+        {
+            dropAudioSource.Stop();
+            dropAudioSource.clip = null;
+        }
+        DropAudioStartTime = 0f;
         if (fallStreaks != null)
         {
             fallStreaks.Stop(
                 true,
                 ParticleSystemStopBehavior.StopEmittingAndClear);
         }
+    }
+
+    void PlayDropImpactAudio(
+        AudioClip clip,
+        float volume,
+        float impactTimeInClip)
+    {
+        if (clip == null || volume <= 0f)
+            return;
+
+        if (dropAudioSource == null)
+            dropAudioSource = GetComponent<AudioSource>();
+        if (dropAudioSource == null)
+            dropAudioSource = gameObject.AddComponent<AudioSource>();
+
+        dropAudioSource.Stop();
+        dropAudioSource.playOnAwake = false;
+        dropAudioSource.loop = false;
+        dropAudioSource.spatialBlend = 1f;
+        dropAudioSource.rolloffMode = AudioRolloffMode.Linear;
+        dropAudioSource.minDistance = 3f;
+        dropAudioSource.maxDistance = 35f;
+        dropAudioSource.dopplerLevel = 0f;
+        dropAudioSource.clip = clip;
+        dropAudioSource.volume = Mathf.Clamp01(volume);
+        dropAudioSource.pitch = 1f;
+
+        float latestStartTime = Mathf.Max(0f, clip.length - 0.001f);
+        DropAudioStartTime = Mathf.Clamp(
+            Mathf.Max(0f, impactTimeInClip) - DropDurationValue,
+            0f,
+            latestStartTime);
+        dropAudioSource.time = DropAudioStartTime;
+        dropAudioSource.Play();
     }
 
     void Update()

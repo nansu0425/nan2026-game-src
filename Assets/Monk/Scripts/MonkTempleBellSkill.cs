@@ -30,6 +30,17 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     [SerializeField] bool showShockwaveDebug;
     [SerializeField] bool showCollisionDebug;
 
+    [Header("Audio")]
+    [SerializeField] AudioClip bellStrikeClip;
+    [SerializeField, Range(0f, 2f)] float bellStrikeVolume = 0.375f;
+    [SerializeField] AudioClip bellLightningStrikeClip;
+    [SerializeField] AudioClip bellIceStrikeClip;
+    [SerializeField, Range(0f, 1f)]
+    float bellElementalStrikeVolume = 0.75f;
+    [SerializeField] AudioClip bellDropImpactClip;
+    [SerializeField, Range(0f, 1f)] float bellDropImpactVolume = 0.9f;
+    [SerializeField, Min(0f)] float bellDropImpactTime = 1.35f;
+
     [Header("Elemental shockwave control")]
     [SerializeField, Range(0f, 1f)]
     float elementalCrowdControlChance = 0.2f;
@@ -94,6 +105,20 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     public float LightningStunDuration =>
         Mathf.Max(0.05f, lightningStunDuration);
     public float IceFreezeDuration => Mathf.Max(0.5f, iceFreezeDuration);
+    public bool HasValidBellStrikeClip => bellStrikeClip != null;
+    public AudioClip BellStrikeClip => bellStrikeClip;
+    public float BellStrikeVolume => Mathf.Clamp(bellStrikeVolume, 0f, 2f);
+    public bool HasValidElementalStrikeClips =>
+        bellLightningStrikeClip != null && bellIceStrikeClip != null;
+    public AudioClip BellLightningStrikeClip => bellLightningStrikeClip;
+    public AudioClip BellIceStrikeClip => bellIceStrikeClip;
+    public float BellElementalStrikeVolume =>
+        Mathf.Clamp01(bellElementalStrikeVolume);
+    public bool HasValidBellDropImpactClip => bellDropImpactClip != null;
+    public AudioClip BellDropImpactClip => bellDropImpactClip;
+    public float BellDropImpactVolume =>
+        Mathf.Clamp01(bellDropImpactVolume);
+    public float BellDropImpactTime => Mathf.Max(0f, bellDropImpactTime);
     public int BellPoolSize => allBells.Count;
     public bool HasPrewarmedBellEffects
     {
@@ -132,7 +157,15 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         float summonShockwaveExpansionDuration,
         float shockwaveCrowdControlChance,
         float shockwaveLightningStunDuration,
-        float shockwaveIceFreezeDuration)
+        float shockwaveIceFreezeDuration,
+        AudioClip strikeClip,
+        float strikeVolume,
+        AudioClip lightningStrikeClip,
+        AudioClip iceStrikeClip,
+        float elementalStrikeVolume,
+        AudioClip dropImpactClip,
+        float dropImpactVolume,
+        float dropImpactTime)
     {
         templeBellPrefab = bellPrefab;
         summonAnimation = bellSummonAnimation;
@@ -156,6 +189,15 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         iceFreezeDuration = Mathf.Max(
             0.5f,
             shockwaveIceFreezeDuration);
+        bellStrikeClip = strikeClip;
+        bellStrikeVolume = Mathf.Clamp(strikeVolume, 0f, 2f);
+        bellLightningStrikeClip = lightningStrikeClip;
+        bellIceStrikeClip = iceStrikeClip;
+        bellElementalStrikeVolume = Mathf.Clamp01(
+            elementalStrikeVolume);
+        bellDropImpactClip = dropImpactClip;
+        bellDropImpactVolume = Mathf.Clamp01(dropImpactVolume);
+        bellDropImpactTime = Mathf.Max(0f, dropImpactTime);
         EnsureBellPool();
     }
 
@@ -255,12 +297,20 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             AggroRadius,
             shockwaveTargetLayers,
             showShockwaveDebug,
-            showCollisionDebug);
+            showCollisionDebug,
+            bellStrikeClip,
+            BellStrikeVolume,
+            bellLightningStrikeClip,
+            bellIceStrikeClip,
+            BellElementalStrikeVolume);
         MonkTempleBellSummonVfx summonVfx =
             bell.GetComponent<MonkTempleBellSummonVfx>();
         summonVfx.Initialize(
             bellTarget,
-            spawnPosition);
+            spawnPosition,
+            bellDropImpactClip,
+            BellDropImpactVolume,
+            BellDropImpactTime);
         MonkTempleBellShatterVfx shatterVfx =
             bell.GetComponent<MonkTempleBellShatterVfx>();
         shatterVfx.Initialize(
@@ -364,7 +414,12 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             AggroRadius,
             shockwaveTargetLayers,
             showShockwaveDebug,
-            showCollisionDebug);
+            showCollisionDebug,
+            bellStrikeClip,
+            BellStrikeVolume,
+            bellLightningStrikeClip,
+            bellIceStrikeClip,
+            BellElementalStrikeVolume);
         MonkTempleBellSummonVfx summonVfx =
             bell.AddComponent<MonkTempleBellSummonVfx>();
         summonVfx.Prepare(bellTarget);
@@ -432,6 +487,11 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
             elementalCrowdControlChance);
         lightningStunDuration = Mathf.Max(0.05f, lightningStunDuration);
         iceFreezeDuration = Mathf.Max(0.5f, iceFreezeDuration);
+        bellStrikeVolume = Mathf.Clamp(bellStrikeVolume, 0f, 2f);
+        bellElementalStrikeVolume = Mathf.Clamp01(
+            bellElementalStrikeVolume);
+        bellDropImpactVolume = Mathf.Clamp01(bellDropImpactVolume);
+        bellDropImpactTime = Mathf.Max(0f, bellDropImpactTime);
         groundProbeHeight = Mathf.Max(0.1f, groundProbeHeight);
         groundProbeDistance = Mathf.Max(0.1f, groundProbeDistance);
         groundOffset = Mathf.Max(0f, groundOffset);

@@ -352,9 +352,9 @@ public static class BattleStageSceneDiff
     }
 
     /// <summary>
-    /// 밟는 것들 — 스테이지 출구 포탈과 위험 지대. <b>역산이 항등이다</b>: 데이터의
-    /// <c>Portal</c>·<c>Hazard</c> 가 <c>localPosition</c> 에 그대로 들어가고
-    /// <c>PortalYaw</c> 가 y 회전이 된다.
+    /// 밟는 것들 — 스테이지 출구 포탈과 위험 지대, 그리고 체력 물약. <b>역산이 항등이다</b>:
+    /// 데이터의 <c>Portal</c>·<c>Hazard</c>·<c>HealthPotionPickups</c> 가 <c>localPosition</c> 에
+    /// 그대로 들어가고 <c>PortalYaw</c> 가 y 회전이 된다.
     ///
     /// <para><b>포탈 안의 <c>Visual</c> 은 보지 않는다.</b> 그건 VFX 프리팹 인스턴스로
     /// 겉모습을 통째로 갖는 것이고(<c>StagePortalVfxSetup</c> 이 소유), 배치는 루트
@@ -378,6 +378,17 @@ public static class BattleStageSceneDiff
             count += DiffTrigger(
                 container, known, HazardPadName,
                 layout.Hazard.Value, 0f, "Hazard", null, r);
+        }
+
+        // 체력 물약은 <c>HealthPotionPickups</c> 가 자리를 정하고 <c>BuildInteractions</c> 가
+        // 그 자리에 세운다 — 데이터에 줄이 있으니 <b>되먹일 수 있다.</b> 데이터에 방향·크기
+        // 항목이 없으므로 위치만 대조한다(<paramref name="yawField"/> 없음).
+        for (int index = 0; index < layout.HealthPotionPickups.Length; index++)
+        {
+            count += DiffTrigger(
+                container, known, $"HealthPotion_{index + 1:00}",
+                layout.HealthPotionPickups[index], 0f,
+                $"HealthPotionPickups[{index}]", null, r);
         }
 
         // 보스 홀 봉쇄 장치는 <b>데이터에 좌표가 없다</b> — 자리가 원과 문 폭에서 유도되므로

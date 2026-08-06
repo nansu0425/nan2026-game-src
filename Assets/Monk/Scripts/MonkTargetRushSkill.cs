@@ -15,6 +15,10 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     [Header("Animation")]
     [SerializeField] AnimationClip rushAnimation;
 
+    [Header("Audio")]
+    [SerializeField] AudioClip rushClip;
+    [SerializeField, Range(0f, 1f)] float rushVolume = 0.9f;
+
     [Header("Rush travel")]
     [SerializeField, Min(0.1f)] float maximumTargetRange = 7f;
     [SerializeField, Min(0.1f)] float untargetedTravelDistance = 2.6f;
@@ -32,6 +36,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     float plannedTravelDistance;
     float requestedTravelDistance;
     bool movementBlocked;
+    bool rushSoundPlayed;
 
     public AnimationClip RushAnimation => rushAnimation;
     public MonkRushAfterimageVfx RushAfterimageVfx =>
@@ -43,6 +48,9 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
             ? elementSelection.CurrentElement
             : MonkElement.None;
     public bool HasValidRushAnimation => rushAnimation != null;
+    public bool HasValidRushClip => rushClip != null;
+    public AudioClip RushClip => rushClip;
+    public float RushVolume => Mathf.Clamp01(rushVolume);
     public float MaximumTargetRange =>
         Mathf.Max(0.1f, maximumTargetRange);
     public float UntargetedTravelDistance =>
@@ -74,7 +82,9 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
         float directionalTravelDistance,
         float targetStoppingDistance,
         float travelStart,
-        float travelEnd)
+        float travelEnd,
+        AudioClip movementClip,
+        float movementVolume)
     {
         rushAnimation = animation;
         maximumTargetRange = Mathf.Max(0.1f, targetRange);
@@ -87,6 +97,8 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
             travelEnd,
             travelStartNormalized + 0.01f,
             1f);
+        rushClip = movementClip;
+        rushVolume = Mathf.Clamp01(movementVolume);
     }
 
     public bool CanRushTarget(
@@ -169,6 +181,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
         previousTravelProgress = 0f;
         requestedTravelDistance = 0f;
         movementBlocked = false;
+        rushSoundPlayed = false;
         IsRushing = true;
         RushStartedCount++;
         LastRushRequestedDistance = 0f;
@@ -185,6 +198,13 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     {
         if (!IsRushing || movementBlocked)
             return Vector3.zero;
+
+        if (!rushSoundPlayed &&
+            attackNormalizedTime + 0.0001f >= TravelStartNormalized)
+        {
+            rushSoundPlayed = true;
+            PlayRushSound(playerPosition);
+        }
 
         float travelProgress = EvaluateTravelProgress(
             attackNormalizedTime);
@@ -267,6 +287,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
         plannedTravelDistance = 0f;
         requestedTravelDistance = 0f;
         movementBlocked = false;
+        rushSoundPlayed = false;
     }
 
     void Awake()
@@ -292,6 +313,22 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
             travelEndNormalized,
             travelStartNormalized + 0.01f,
             1f);
+        rushVolume = Mathf.Clamp01(rushVolume);
+    }
+
+    void PlayRushSound(Vector3 position)
+    {
+        if (rushClip == null || RushVolume <= 0f)
+            return;
+
+        SfxPlayer.Play(
+            rushClip,
+            position,
+            SfxCategory.Action,
+            RushVolume,
+            1f,
+            0.015f,
+            gameObject.GetInstanceID());
     }
 
     float EvaluateTravelProgress(float attackNormalizedTime)
