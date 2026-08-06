@@ -1217,19 +1217,111 @@ public static class BattleStageLayouts
     };
 
     /// <summary>
-    /// 문지기 홀(①)의 배치 자리. <b>무리 전체가 방 북쪽에 선다</b> — 플레이어는 남벽 성문으로
-    /// 들어와 북을 보므로, 무리가 정면에 한 덩어리로 들어온다.
+    /// 스테이지 3 의 배치 자리 — <b>여섯 구역이 모두 자기 방의 출구 앞에 선다.</b>
+    /// 아래 여섯 배열이 공유하는 근거를 여기 한 번만 적는다.
     ///
-    /// <para>주석의 거리는 <c>PlayerStart(31, −25)</c> 로부터다. 방이 20×24m 뿐이라
-    /// <see cref="PlayerStartClearance"/>(10m)를 지키면서 벽에서 2m 를 띄울 여유가 크지
-    /// 않다 — 자리를 옮기려면 z 를 −11 위로 올리지 말 것(북벽이 −8 이다).</para>
+    /// <para><b>왜 출구인가.</b> 이 맵의 포탈은 전멸 전까지 잠겨 있고
+    /// (<c>TempStageTrigger.startsLocked</c> 를 <c>PlacedEnemyManager</c> 의 전멸 판정이
+    /// 연다), 어그로는 <b>적마다 따로</b> 걸린다 — <c>EnemyController.UpdateIdle</c> 이 제
+    /// 거리만 보고, <c>Aggroed</c> 를 듣는 것은 발성뿐이라 <b>전파가 없다.</b> 그래서 인식되지
+    /// 못한 적이 <b>한 기라도</b> 남으면 포탈을 밟아도 아무 일이 없고, 플레이어는 지나온 방을
+    /// 되짚어 그 한 기를 찾아다녀야 한다. 방마다 무리를 놓아 두는 것만으로는 그 일이 막히지
+    /// 않는다 — 방이 18×18m 인데 어그로가 8m 다.</para>
+    ///
+    /// <para><b>기준은 "출구 단면을 덮는가"다.</b> 방을 나가려면 반드시 통로를 지나므로,
+    /// 적의 어그로 원이 그 통로의 <b>지날 수 있는 폭 전부</b>를 덮으면 <b>어떤 경로로
+    /// 나가든</b> 그 적이 걸린다. 실제로 쓴 반경은 8m 가 아니라 <b>7.4m</b> 다 — 배치 좌표가
+    /// NavMesh 면으로 스냅되며 최대 1m 밀리므로(<c>NavMeshEnemyMover.Warp</c>) 0.6m 를 뺐다.
+    /// ⑥ 은 출구가 통로가 아니라 <b>포탈 자신</b>이다(원형 아레나에는 문 말고 잘록한 데가
+    /// 없다). 그래서 여섯 자리가 포탈 반경 안에 든다.</para>
+    ///
+    /// <para><b>측정(2026-08-07).</b> 경계 폴리곤에서 엄폐물 100장과 벽을 뺀 도달 영역을
+    /// 0.25m 격자로 훑어, <b>적 한 기의 8m 원을 막고</b> 시작점에서 포탈까지 길이 남는지
+    /// 세었다. 옮기기 전에는 <b>28기 중 15기</b>가 그렇게 우회 가능했고(⑥ 은 여섯 전부),
+    /// 곧장 포탈로 가는 최단 경로(133m)만 타면 <b>7기</b>가 어그로 밖이었다 — ① 3기 ③ 1기
+    /// ⑤ 2기, 최악 13.04m. 옮긴 뒤는 <b>0기</b>다.</para>
+    ///
+    /// <para><b>순서는 입구에서 가까운 자리부터</b>다 — 그래야 앞 세 자리(추격형, 규약상
+    /// 고정)가 플레이어 쪽에 서고 사격형·돌진형이 출구 쪽 뒷줄이 된다.
+    /// <see cref="Stage1EntrySpawns"/> 가 같은 순서 규약을 쓴다.</para>
+    ///
+    /// <para><b>고칠 때 함께 지킬 것</b> — 자리는 ① 방 안(문턱에서 1.5m 안쪽) ② 엄폐물
+    /// 1.2m · 경계벽 2.0m 여유 ③ 자리 사이 2.9m 이상 ④ <see cref="PlayerStartClearance"/>
+    /// 를 모두 통과한다. 한 자리만 옮겨도 그 적이 우회 가능해질 수 있고, 그것은
+    /// <b>눈으로도 검증기로도 보이지 않는다</b> — 위의 격자 계산을 다시 돌려야 안다.</para>
     /// </summary>
+    /// <remarks>
+    /// 문지기 홀(①) 전용. <b>대가를 하나 치렀다</b> — 예전에는 무리가 방 <b>북쪽</b>에 서서,
+    /// 성문으로 들어와 북을 보는 플레이어의 정면에 한 덩어리로 들어왔다. 출구가 <b>서벽</b>
+    /// 이라 그 연출이 화면 왼쪽으로 옮겨 간다. 피할 방법이 없다: 방이 20×24m 인데 서문 앞
+    /// 7.4m 와 <see cref="PlayerStartClearance"/> 10m 가 함께 남기는 자리가 x 23.5~28 ·
+    /// z −18~−12 뿐이고, 시작점(31, −25)에서 보면 그쪽이 왼쪽이다.
+    /// </remarks>
     static readonly Vector2[] Stage3EntrySpawns =
     {
-        new(-0.1875f, 0.3125f),   // (29, −11) — 14.14m
-        new(0.1875f, 0.25f),      // (35, −12) — 13.60m
-        new(-0.375f, 0.25f),      // (26, −12) — 13.93m
-        new(0.375f, 0.125f),      // (38, −14) — 13.04m · 돌진형
+        // 서문(x 22, z −20~−14) 기준 최원 거리 · 시작점 거리
+        new(-0.531250f, -0.093750f),   // (23.50, −17.50) — 문 2.75m · 시작점 10.6m
+        new(-0.250000f, 0.078125f),    // (28.00, −14.75) — 문 7.24m · 시작점 10.7m
+        new(-0.437500f, 0.062500f),    // (25.00, −15.00) — 문 4.84m · 시작점 11.7m
+        new(-0.453125f, 0.250000f),    // (24.75, −12.00) — 문 7.34m · 시작점 14.4m · 돌진형
+    };
+
+    /// <summary>② 대회랑 — 동에서 서로 지나는 방이라 서문(x −3, z −20~−14) 앞에 선다.</summary>
+    static readonly Vector2[] Stage3CloisterSpawns =
+    {
+        new(-0.140625f, -0.062500f),   // ( 3.75, −18.00) — 문 7.31m
+        new(-0.218750f, 0.187500f),    // ( 2.50, −14.00) — 문 7.30m
+        new(-0.296875f, -0.265625f),   // ( 1.25, −21.25) — 문 7.39m
+        new(-0.406250f, -0.031250f),   // (−0.50, −17.50) — 문 3.40m · 사격형
+    };
+
+    /// <summary>③ 모서리 방 — 여기서 동선이 북으로 꺾인다. 북문(z −8, x −21~−15) 앞.</summary>
+    static readonly Vector2[] Stage3CornerSpawns =
+    {
+        new(0.234375f, 0.265625f),     // (−14.25, −12.75) — 문 7.31m
+        new(-0.031250f, 0.125000f),    // (−18.50, −15.00) — 문 7.37m
+        new(0.015625f, 0.468750f),     // (−17.75,  −9.50) — 문 2.54m
+        new(-0.250000f, 0.328125f),    // (−22.00, −11.75) — 문 6.91m · 돌진형
+    };
+
+    /// <summary>④ 석관실 — 남에서 북으로 곧게 지난다. 북문(z 16, x −21~−15) 앞.</summary>
+    static readonly Vector2[] Stage3TombSpawns =
+    {
+        new(-0.125000f, 0.171875f),    // (−20.00,  9.75) — 문 7.31m
+        new(0.125000f, 0.187500f),     // (−16.00, 10.00) — 문 7.10m
+        new(-0.296875f, 0.375000f),    // (−22.75, 13.00) — 문 7.20m
+        new(0.296875f, 0.375000f),     // (−13.25, 13.00) — 문 7.20m · 사격형
+        new(-0.015625f, 0.468750f),    // (−18.25, 14.50) — 문 2.54m · 돌진형
+    };
+
+    /// <summary>
+    /// ⑤ 예배당 — 서문(x −27, z 28~34) 앞. <b>여기가 가장 빡빡하다</b> — 문 좌우 밑동을
+    /// 닫는 잔해 둘(<c>Cover_ChapelRuinWS·WN</c>)이 문 앞 x −27~−24 를 위아래로 먹어,
+    /// 남는 것이 x −25.5~−20 의 좁은 목이다.
+    /// </summary>
+    static readonly Vector2[] Stage3ChapelSpawns =
+    {
+        new(-0.234375f, -0.203125f),   // (−21.75, 27.75) — 문 7.28m
+        new(-0.125000f, 0.000000f),    // (−20.00, 31.00) — 문 7.23m
+        new(-0.421875f, -0.109375f),   // (−24.75, 29.25) — 문 4.20m
+        new(-0.406250f, 0.093750f),    // (−24.50, 32.50) — 문 4.14m · 사격형
+        new(-0.296875f, 0.265625f),    // (−22.75, 35.25) — 문 7.39m · 돌진형
+    };
+
+    /// <summary>
+    /// ⑥ 보스 홀 — 출구가 <b>포탈 자신</b>(−60, 31)이라 여섯이 그 앞을 지킨다. 거리는
+    /// 포탈까지다. 원형 아레나에는 통로 같은 잘록한 데가 없어 <b>목적지를 에워싸는 것</b>이
+    /// 유일한 방법이다. 성문 앞 ±20°는 띠가 비어 있어(<see cref="BossHallGateHalfAngle"/>)
+    /// 여섯이 다 들어간다.
+    /// </summary>
+    static readonly Vector2[] Stage3BossHallSpawns =
+    {
+        new(-0.468750f, 0.203125f),    // (−53.50, 34.25) — 포탈 7.27m
+        new(-0.468750f, -0.203125f),   // (−53.50, 27.75) — 포탈 7.27m
+        new(-0.546875f, 0.000000f),    // (−54.75, 31.00) — 포탈 5.25m
+        new(-0.703125f, 0.234375f),    // (−57.25, 34.75) — 포탈 4.65m · 돌진형
+        new(-0.734375f, -0.218750f),   // (−57.75, 27.50) — 포탈 4.16m · 돌진형
+        new(-0.765625f, 0.015625f),    // (−58.25, 31.25) — 포탈 1.77m · 사격형
     };
 
     /// <summary>
@@ -2447,33 +2539,49 @@ public static class BattleStageLayouts
     /// 갈렸고 둘레 높이가 한 값인 스테이지 1·2 와도 어긋났다. 가림은 높이를 쪼개는 대신
     /// 따로 다룬다.</para>
     ///
-    /// <para><b>동선이 ㄷ자인 것은 보스 홀 때문이다.</b> ⑥ 을 ⑤ 북쪽에 일렬로 붙이면 구역
-    /// 이격 24m(규칙 ①) 때문에 맵이 북으로 24m 더 길어지는데, 동쪽으로 꺾으면 지면을
-    /// 거의 그대로 두고 방 하나가 더 들어간다. ⑥ 이 <b>지름 26m 로 혼자 크고</b> 나머지가
-    /// 18×18m 인 것은 돌진·광역을 피할 자리가 필요해서이고, 마지막 방이 다른 방과 같은
-    /// 크기면 "여기가 끝"이 읽히지 않기 때문이다.</para>
+    /// <para><b>동선이 끝에서 꺾이는 것은 보스 홀 때문이다.</b> ⑥ 을 ⑤ 북쪽에 일렬로
+    /// 붙이면 구역 이격 24m(규칙 ①) 때문에 맵이 북으로 24m 더 길어지는데, 옆으로
+    /// 꺾으면 맵 높이를 그대로 두고 방 하나가 더 들어간다. 꺾는 방향이 <b>서쪽</b>인
+    /// 이유는 성문·포탈이다(<see cref="BossHallCenter"/> — 동쪽 배치는 성문이 카메라
+    /// 쪽 벽이라 실패했다). ⑥ 이 <b>지름 30m 로 혼자 크고</b> 나머지가 18×18m 인 것은
+    /// 돌진·광역을 피할 자리가 필요해서이고, 마지막 방이 다른 방과 같은 크기면
+    /// "여기가 끝"이 읽히지 않기 때문이다.</para>
     ///
     /// <para><b>⑥ 만 원이다.</b> 나머지 다섯은 사각형인데 마지막 방만 둥근 것이 —
     /// 크기보다 먼저 — "여기는 다른 곳"을 말한다. 원이 되는 근거와 변 수는
     /// <see cref="BossHallRadius"/> · <see cref="BossHallSegments"/> 에 적었다.</para>
     ///
-    /// <para>포탈은 ⑥ <b>북벽 앞</b>이다 — 북쪽은 카메라 반대편이라 9.2m 짜리
-    /// <c>SM_Gate</c> 를 세워도 아무것도 가리지 않는다(스테이지 2 가 출구를 북벽에 둔 이유와
-    /// 같다).</para>
+    /// <para>포탈은 ⑥ <b>서벽의 성문 바로 앞</b>이다(<see cref="BossHallGateAngle"/>) —
+    /// 불기둥 고리의 틈 한가운데라 막히지 않고, 좌우 불기둥이 길을 지키는 구도가 된다.
+    /// 서벽은 카메라 반대편이라 9.2m <c>SM_Gate</c> 를 세워도 아무것도 가리지 않는다
+    /// (스테이지 2 가 출구를 북벽에 둔 이유와 같다).</para>
     /// </summary>
     // ---- ⑥ 보스 홀의 원형 ----------------------------------------------------
 
     /// <summary>
     /// 보스 홀의 중심. <b>보스가 서는 자리이고 불기둥 고리의 중심</b>이다 —
     /// 방이 원이므로 이 한 점에서 나머지가 다 유도된다.
+    ///
+    /// <para><b>⑤ 예배당의 서쪽이다</b>(2026-08-07 — 예전엔 동쪽 (10, 31)). 동쪽 배치는
+    /// 성문이 카메라(남동) 쪽 벽에 서서 제 앞 몇 m 를 통째로 가렸고, 포탈을 문에서
+    /// 7m 나 떼어야 겨우 보였다(실측 렌더). 서쪽이면 성문이 카메라 <b>반대편</b> 벽이라
+    /// 포탈을 문 바로 앞에 붙여도 아무것도 가리지 않는다 — 스테이지 1·2 가 출구를
+    /// 북벽에 둔 것과 같은 원리다.</para>
     /// </summary>
-    public static readonly Vector2 BossHallCenter = new(10f, 31f);
+    public static readonly Vector2 BossHallCenter = new(-46f, 31f);
 
     /// <summary>
-    /// 보스 홀 반지름. 예전 사각형(x −3~23 · z 18~44)에 <b>내접</b>하는 값이라
-    /// 바깥 경계가 넓어지지 않는다 — 옆 방과 부딪히지 않는 것이 이 값의 조건이다.
+    /// 보스 홀 반지름. <b>15 는 문이 정한 상한이다</b> — 반지름이 크면 문이 예배당
+    /// 반대쪽으로 밀려(문은 원 위의 점이다, <see cref="BossHallDoorCenter"/>) 예배당↔보스 홀
+    /// 통로의 남·북 벽면이 짧아지는데, 4m 미만이면 성벽 패널이 찌그러진다
+    /// (<see cref="MinKeepWallRun"/>). 15 에서 그 벽면이 4.30m 로 통과하고 16 이면
+    /// 3.28m 로 위반이다.
+    ///
+    /// <para>원이 x −61~−31 · z 16~46 으로 나와도 부딪힐 이웃이 없다 — 서·북쪽은 맵
+    /// 끝이고(<c>TerrainMin.x</c> −68 안), 남동쪽은 지면 없는 어둠이다
+    /// (<see cref="Layout.Indoor"/>).</para>
     /// </summary>
-    public const float BossHallRadius = 13f;
+    public const float BossHallRadius = 15f;
 
     /// <summary>
     /// 원을 몇 변으로 끊는가. <b>16 은 규칙이 정한 값이다</b> — <see cref="KeepWallHeight"/>
@@ -2485,25 +2593,25 @@ public static class BattleStageLayouts
     /// </summary>
     const int BossHallSegments = 16;
 
-    /// <summary>서쪽 통로가 붙는 문의 반폭. 통로 폭 6m(z 28~34)과 같아야 한다.</summary>
+    /// <summary>동쪽(예배당 쪽) 통로가 붙는 문의 반폭. 통로 폭 6m(z 28~34)과 같아야 한다.</summary>
     const float BossHallDoorHalfWidth = 3f;
 
     /// <summary>문 폭. 차단벽이 이만큼을 한 장으로 덮어야 한다.</summary>
     public const float BossHallDoorWidth = BossHallDoorHalfWidth * 2f;
 
     /// <summary>
-    /// 서쪽 문의 한가운데. <b>차단벽이 서는 자리</b>이고, 원과 통로가 만나는 목이다 —
+    /// 동쪽 문의 한가운데. <b>차단벽이 서는 자리</b>이고, 원과 통로가 만나는 목이다 —
     /// 원 위의 점이므로 반지름·문 폭에서 유도된다(따로 적으면 어긋난다).
     /// </summary>
     public static Vector2 BossHallDoorCenter => new(
-        BossHallCenter.x - Mathf.Sqrt(
+        BossHallCenter.x + Mathf.Sqrt(
             BossHallRadius * BossHallRadius - BossHallDoorHalfWidth * BossHallDoorHalfWidth),
         BossHallCenter.y);
 
     /// <summary>
-    /// 보스 홀 둘레의 꼭짓점. <b>서쪽 문에서 시작해 시계 반대 방향으로 한 바퀴 돌아
-    /// 문 반대편 모서리에서 끝난다</b> — 링 전체가 시계 반대 방향이라는 전제
-    /// (<see cref="Wall.Outward"/>)를 그대로 따른다.
+    /// 보스 홀 둘레의 꼭짓점. <b>동쪽 문의 북 모서리에서 시작해 시계 반대 방향(북 → 서
+    /// → 남)으로 한 바퀴 돌아 문의 남 모서리에서 끝난다</b> — 링 전체가 시계 반대
+    /// 방향이라는 전제(<see cref="Wall.Outward"/>)를 그대로 따른다.
     ///
     /// <para>첫 점과 끝 점이 <b>문의 두 모서리</b>이고, 그 사이가 통로로 열려 있다.</para>
     /// </summary>
@@ -2513,8 +2621,8 @@ public static class BattleStageLayouts
             BossHallRadius * BossHallRadius
             - BossHallDoorHalfWidth * BossHallDoorHalfWidth);
 
-        float start = Mathf.Atan2(-BossHallDoorHalfWidth, -inset) * Mathf.Rad2Deg;
-        float end = Mathf.Atan2(BossHallDoorHalfWidth, -inset) * Mathf.Rad2Deg;
+        float start = Mathf.Atan2(BossHallDoorHalfWidth, inset) * Mathf.Rad2Deg;
+        float end = Mathf.Atan2(-BossHallDoorHalfWidth, inset) * Mathf.Rad2Deg;
         if (end < start)
             end += 360f;
 
@@ -2529,8 +2637,12 @@ public static class BattleStageLayouts
         return points;
     }
 
-    /// <summary>불기둥 고리의 반지름. 아레나 가운데 <b>18m 를 비워 둔다.</b></summary>
-    public const float BossHallPedestalRadius = 9f;
+    /// <summary>
+    /// 불기둥 고리의 반지름. 아레나 가운데 <b>21m 를 비워 둔다</b> — 방 반지름 13→15
+    /// 확장에 비례해 9 에서 함께 키운 값이다. 고리를 그대로 두면 바깥 차단 띠와의 틈만
+    /// 넓어지고 정작 싸우는 아레나는 안 커진다.
+    /// </summary>
+    public const float BossHallPedestalRadius = 10.5f;
 
     /// <summary>불기둥 고리에 서는 자리의 수.</summary>
     public const int BossHallPedestalCount = 6;
@@ -2575,10 +2687,21 @@ public static class BattleStageLayouts
     const float BossHallBandStep = 0.8f;
 
     /// <summary>
-    /// 마지막 성문·포탈 앞을 비우는 각도(정북 ±). 띠가 여기까지 오면 포탈을 밟을 수 없다.
-    /// <b>북벽은 어차피 플레이어를 못 가리므로</b> 비워도 잃는 것이 없다.
+    /// 마지막 성문·포탈이 서는 방향 — <b>정서. 불기둥 150°·210° 의 정확히 한가운데다</b>
+    /// (<see cref="BossHallPedestal"/> 이 30° 부터 60° 간격). 예전 정북(90°)은 불기둥
+    /// 하나가 그 방향 위에 있어 포탈 정면 3m 를 막고 섰다. 정서에서는 좌우 불기둥
+    /// 두 개가 포탈로 가는 길을 막아서는 구도가 되어 "봉쇄된 출구"가 배치에서 읽히고,
+    /// 서벽은 카메라 반대편이라 성문을 포탈에 붙여도 가리지 않는다
+    /// (<see cref="BossHallCenter"/> 의 배치 근거 참조).
     /// </summary>
-    const float BossHallGateHalfAngle = 20f;
+    public const float BossHallGateAngle = 180f;
+
+    /// <summary>
+    /// 마지막 성문·포탈 앞을 비우는 각도(<see cref="BossHallGateAngle"/> ±). 띠가
+    /// 여기까지 오면 포탈을 밟을 수 없다. <b>서벽은 어차피 플레이어를 못 가리므로</b>
+    /// 비워도 잃는 것이 없다. 드레싱의 원형 벽 횃불도 이 값으로 성문 자리를 피한다.
+    /// </summary>
+    public const float BossHallGateHalfAngle = 20f;
 
     /// <summary>
     /// 손으로 적은 엄폐물에 <b>보스 홀의 원형 고리 둘</b>을 이어 붙인다 —
@@ -2621,8 +2744,9 @@ public static class BattleStageLayouts
             BossHallRadius * BossHallRadius
             - BossHallDoorHalfWidth * BossHallDoorHalfWidth);
 
-        float start = Mathf.Atan2(-BossHallDoorHalfWidth, -inset) * Mathf.Rad2Deg;
-        float end = Mathf.Atan2(BossHallDoorHalfWidth, -inset) * Mathf.Rad2Deg;
+        // 동쪽 문의 두 모서리 사이만 열어 둔다 — <see cref="BossHallArc"/> 와 같은 각.
+        float start = Mathf.Atan2(BossHallDoorHalfWidth, inset) * Mathf.Rad2Deg;
+        float end = Mathf.Atan2(-BossHallDoorHalfWidth, inset) * Mathf.Rad2Deg;
         if (end < start)
             end += 360f;
 
@@ -2641,7 +2765,27 @@ public static class BattleStageLayouts
                 BossHallRadius - WallThickness * 0.5f - thickness * 0.5f;
 
             // 성문·포탈 앞은 비운다 — 밟아야 하는 자리다.
-            if (Mathf.Abs(Mathf.DeltaAngle(degrees, 90f)) > BossHallGateHalfAngle)
+            bool atGate =
+                Mathf.Abs(Mathf.DeltaAngle(degrees, BossHallGateAngle))
+                <= BossHallGateHalfAngle;
+
+            // 예배당 문 <b>안쪽</b>도 비운다. 이 루프는 문 호(<see cref="BossHallArc"/>)와
+            // <b>정확히 같은 각</b>에서 시작하는데, 상자가 회전 없는 정사각형이라 첫 장·끝 장의
+            // 모서리가 통로 폭 안으로 파고든다 — 실측으로 6m 문이 북 1.57m · 남 0.44m 를
+            // 먹혀 <b>들어오자마자 걸리는 3.99m</b> 가 됐다(그나마 문 중앙에서 남쪽으로 치우친다).
+            // 상자의 z 폭이 통로(<see cref="BossHallDoorHalfWidth"/> ±)와 겹치면 만들지 않는다.
+            //
+            // <para><b>각도 상수를 새로 두지 않은 이유</b>는 이 침범이 각이 아니라 상자
+            // 크기에서 나오기 때문이다 — 반지름·문 폭·두께를 고치면 걸리는 장 수가 달라지므로
+            // 기하로 물어야 따라온다. <c>outward.x &gt; 0</c> 로 <b>문 쪽 반원만</b> 보는 것은
+            // 성문 쪽(180°)도 z 가 0 근처라 이 조건에 걸리기 때문이다.</para>
+            bool inDoorway =
+                outward.x > 0f
+                && Mathf.Abs(outward.y * centerRadius) - thickness * 0.5f
+                    < BossHallDoorHalfWidth;
+
+            // 건너뛰어도 <c>index</c> 는 올린다 — 남는 장들의 이름이 밀리지 않게 한다.
+            if (!atGate && !inDoorway)
             {
                 covers.Add(new Cover(
                     $"Cover_BossBand{index:00}",
@@ -2714,21 +2858,24 @@ public static class BattleStageLayouts
             // ---- ④ 동벽 → ⑤ 예배당 (통로 z 16~22) ----
             new(-9f, 16f), new(-15f, 16f), new(-15f, 22f), new(-9f, 22f),
 
-            // ---- ⑤ ↔ ⑥ 통로 남쪽 면 (z 28) — 여기서 동으로 꺾인다 ----
-            new(-9f, 28f),
+            // ---- ⑤ 동벽은 통짜다 — ⑥ 이 서쪽으로 옮겨 갔다(2026-08-07) ----
+            new(-9f, 40f), new(-27f, 40f),
+
+            // ---- ⑤ 서벽 위 구간 → ⑤ ↔ ⑥ 통로 북쪽 면 (z 34) — 여기서 서로 꺾인다 ----
+            new(-27f, 34f),
         };
 
-        // ---- ⑥ 보스 홀 — 원(중심 10,31 · 반지름 13m)을 16 변으로 끊는다 ----
-        //      호의 첫 점·끝 점이 통로가 붙는 문의 두 모서리다.
+        // ---- ⑥ 보스 홀 — 원(중심 −46,31 · 반지름 15m)을 16 변으로 끊는다 ----
+        //      호의 첫 점·끝 점이 통로가 붙는 동쪽 문의 두 모서리다.
         ring.AddRange(BossHallArc());
 
         ring.AddRange(new Vector2[]
         {
-            // ---- 통로 북쪽 면을 되짚어 ⑤ 로 ----
-            new(-9f, 34f), new(-9f, 40f), new(-27f, 40f),
+            // ---- 통로 남쪽 면을 되짚어 ⑤ 서벽 아래 구간으로 ----
+            new(-27f, 28f), new(-27f, 22f),
 
             // ---- ⑤ 서벽 → ④ 서벽 → ③ 서벽 (통로 서쪽 면 둘) ----
-            new(-27f, 22f), new(-21f, 22f), new(-21f, 16f), new(-27f, 16f),
+            new(-21f, 22f), new(-21f, 16f), new(-27f, 16f),
             new(-27f, -2f), new(-21f, -2f), new(-21f, -8f), new(-27f, -8f),
         });
 
@@ -2741,7 +2888,7 @@ public static class BattleStageLayouts
             Index = 3,
             Title = "본성 내부",
 
-            // 경계 폴리곤 bbox x[−27, 42] · z[−32, 44] 에 카메라 도달 범위
+            // 경계 폴리곤 bbox x[−61, 42] · z[−32, 46] 에 카메라 도달 범위
             // (당시 서·북 38.20 / 동·남 14.05, <see cref="CameraGroundReach"/>)와
             // <see cref="TerrainReachSlack"/> 을 더한 뒤 정수로 맞췄다. 규칙 ⑩ 이 지킨다.
             // 카메라를 세운 뒤 도달 범위가 서·북 16.5 / 동·남 12.2m 로 줄어 크게 남는다.
@@ -2767,33 +2914,44 @@ public static class BattleStageLayouts
 
             // <b>돌진형이 등장하고, 보스 홀이 물량 최대다</b>(§7-1). 돌진형은 좁은 문 쪽
             // 구역에 둔다(§7-3 — "좁은 문의 돌진형") — 방 구조에서는 <b>모든 구역이</b>
-            // 좁은 문 뒤이므로, 대신 <b>통로를 막 지난 자리</b>(③·④)에 배치한다.
+            // 좁은 문 뒤이므로, 편성의 <b>맨 뒷자리</b>를 준다. 무리가 출구 앞에 서면서
+            // 그 자리가 곧 <b>문 바로 앞</b>이 됐다(<see cref="Stage3EntrySpawns"/>) —
+            // 좁은 문을 등지고 직선 9m 를 방 안으로 달리는 그림이라 §7-3 과 맞는다.
             //
             // <b>⑥ 은 보스가 설 자리다.</b> <c>EnemyDefinition.Archetype</c> 에 아직 보스가
             // 없어서(Chaser·Shooter·Charger 셋뿐) 지금은 가장 무거운 조합으로 채워 둔다.
-            // 보스가 생기면 <b>이 편성 한 줄만</b> 갈아 끼우면 된다 — 방 크기(지름 26m)와
+            // 보스가 생기면 <b>이 편성 한 줄만</b> 갈아 끼우면 된다 — 방 크기(지름 30m)와
             // 포탈 자리가 이미 보스전 기준으로 잡혀 있고, 보스가 서는 점은
             // <see cref="BossHallCenter"/> 다. 편성을 비우지 않는 이유는 규칙
             // ⓪ 이 빈 구역을 막기 때문이고, 그 규칙이 옳다 — 적 없는 구역은 클리어 판정에
             // 아무 기여도 하지 않는다.
+            //
+            // <b>여섯 구역이 전부 자기 자리를 갖는다</b> — 공유 <see cref="SpawnPattern"/> 은
+            // 구역 크기의 비율이라 무리를 방 <b>한가운데</b> 흩어 놓는데, 그러면 지나가면서
+            // 인식하지 못하는 적이 생긴다. 근거와 측정은 <see cref="Stage3EntrySpawns"/> 에
+            // 한 번만 적었다. <b>구역 중심은 옮길 수 없다</b> — 인접 중심 이격이 24.0m 로
+            // 규칙 ① 의 최소값에 딱 붙어 있어 1m 만 움직여도 걸린다. 그래서 자리만 옮긴다.
             Zones = new[]
             {
-                // ① 진입 구역 — 시작점이 이 구역 안이라 자리를 따로 갖는다(규칙 ⑪).
-                //    무리가 방 <b>북쪽</b>에 서므로, 성문으로 들어와 북을 보는 플레이어가
-                //    방 전체를 <b>보면서</b> 들어간다.
+                // ① 진입 구역 — 시작점이 이 구역 안이라 규칙 ⑪ 이 함께 걸린다.
                 new Zone("Zone1_GatehouseHall", new Vector2(32f, -16f), new Vector2(16f, 16f),
                     squad: new[] { Chaser, Chaser, Chaser, Charger },
                     pattern: Stage3EntrySpawns),
                 new Zone("Zone2_GreatCloister", new Vector2(6f, -17f), new Vector2(16f, 16f),
-                    squad: new[] { Chaser, Chaser, Chaser, Shooter }),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter },
+                    pattern: Stage3CloisterSpawns),
                 new Zone("Zone3_CornerChamber", new Vector2(-18f, -17f), new Vector2(16f, 16f),
-                    squad: new[] { Chaser, Chaser, Chaser, Charger }),
+                    squad: new[] { Chaser, Chaser, Chaser, Charger },
+                    pattern: Stage3CornerSpawns),
                 new Zone("Zone4_TombChamber", new Vector2(-18f, 7f), new Vector2(16f, 16f),
-                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Charger }),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Charger },
+                    pattern: Stage3TombSpawns),
                 new Zone("Zone5_Chapel", new Vector2(-18f, 31f), new Vector2(16f, 16f),
-                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Charger }),
-                new Zone("Zone6_BossHall", new Vector2(10f, 31f), new Vector2(16f, 16f),
-                    squad: new[] { Chaser, Chaser, Chaser, Charger, Charger, Shooter }),
+                    squad: new[] { Chaser, Chaser, Chaser, Shooter, Charger },
+                    pattern: Stage3ChapelSpawns),
+                new Zone("Zone6_BossHall", new Vector2(-46f, 31f), new Vector2(16f, 16f),
+                    squad: new[] { Chaser, Chaser, Chaser, Charger, Charger, Shooter },
+                    pattern: Stage3BossHallSpawns),
             },
 
             Platforms = System.Array.Empty<Platform>(),
@@ -2887,9 +3045,10 @@ public static class BattleStageLayouts
                 // 둘 중 어느 쪽이 앞인지는 불이 말한다(<c>BattleStageDressingLayouts</c> 의
                 // <c>AddGateLanterns</c> — 등불 짝을 나갈 문 입구로 당겨 앞뒤를 비대칭으로 만든다).
 
-                // ① 문지기 홀 — 출구가 서벽이라 <b>남·동을 닫는다.</b> 북벽은 무리가 z −14~−11 에
-                //    붙어 서 있어(규칙 ③) 동쪽 끝만 놓을 수 있고, 서벽도 문 <b>남쪽</b>만 닫힌다.
-                //    비대칭이지만 시작 화면에서 보이는 것은 남·동이라 그쪽이 값을 낸다.
+                // ① 문지기 홀 — 출구가 서벽이라 <b>남·동을 닫는다.</b> 북벽은 무리가 서문 앞
+                //    (x 23.5~28 · z −18~−12)에 붙어 서 있어(규칙 ③) 동쪽 끝만 놓을 수 있고,
+                //    서벽도 문 <b>남쪽</b>만 닫힌다. 비대칭이지만 시작 화면에서 보이는 것은
+                //    남·동이라 그쪽이 값을 낸다.
                 new Cover("Cover_GateRuinSW", new Vector2(23.5f, -30f), new Vector2(3f, 4f),
                     kind: CoverKind.Debris),
                 new Cover("Cover_GateRuinSE", new Vector2(38f, -30f), new Vector2(8f, 4f),
@@ -2947,23 +3106,24 @@ public static class BattleStageLayouts
                 new Cover("Cover_TombRuinNE", new Vector2(-12f, 15.2f), new Vector2(6f, 1.6f),
                     kind: CoverKind.Debris),
 
-                // ⑤ 예배당 — <b>출구가 동벽인데 유일한 큰 물건(동상·제단)이 북벽에 있다.</b>
+                // ⑤ 예배당 — <b>출구가 서벽인데 유일한 큰 물건(동상·제단)이 북벽에 있다.</b>
                 //    잘못된 방향을 가리키던 것을 띠로 뒤집는다: 북벽 띠를 제단 <b>양옆</b>에만
-                //    두어 제단이 액자에 들어가 "막힌 끝"으로 읽히게 하고, 동벽은 문(z 28~34)
-                //    <b>위·아래만</b> 닫아 거기만 뚫려 있게 한다.
+                //    두어 제단이 액자에 들어가 "막힌 끝"으로 읽히게 하고, 서벽은 문(z 28~34)
+                //    <b>위·아래만</b> 닫아 거기만 뚫려 있게 한다. 동벽은 통짜로 닫는다 —
+                //    보스 홀이 서쪽으로 옮겨 가며(2026-08-07) 동·서 띠의 역할이 뒤집혔다.
                 new Cover("Cover_ChapelRuinSW", new Vector2(-24f, 23f), new Vector2(6f, 2f),
                     kind: CoverKind.Debris),
                 new Cover("Cover_ChapelRuinSE", new Vector2(-12f, 23f), new Vector2(6f, 2f),
                     kind: CoverKind.Debris),
-                new Cover("Cover_ChapelRuinW", new Vector2(-25.5f, 31f), new Vector2(3f, 10f),
+                new Cover("Cover_ChapelRuinE", new Vector2(-10.5f, 31f), new Vector2(3f, 10f),
                     kind: CoverKind.Debris),
                 new Cover("Cover_ChapelRuinNW", new Vector2(-24f, 38.5f), new Vector2(6f, 3f),
                     kind: CoverKind.Debris),
                 new Cover("Cover_ChapelRuinNE", new Vector2(-12f, 38.5f), new Vector2(6f, 3f),
                     kind: CoverKind.Debris),
-                new Cover("Cover_ChapelRuinES", new Vector2(-10.5f, 26f), new Vector2(3f, 4f),
+                new Cover("Cover_ChapelRuinWS", new Vector2(-25.5f, 26f), new Vector2(3f, 4f),
                     kind: CoverKind.Debris),
-                new Cover("Cover_ChapelRuinEN", new Vector2(-10.5f, 35.5f), new Vector2(3f, 3f),
+                new Cover("Cover_ChapelRuinWN", new Vector2(-25.5f, 35.5f), new Vector2(3f, 3f),
                     kind: CoverKind.Debris),
             }),
 
@@ -2981,18 +3141,22 @@ public static class BattleStageLayouts
             PlayerStart = new Vector3(31f, 0f, -25f),
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 성문을 등진 방향
 
-            // 보스 홀 북벽 앞. 북쪽은 카메라 반대편이라 문을 크게 세울 수 있다.
+            // 보스 홀 서벽의 성문(<c>Gate_Keep</c>, x −61) 바로 앞 1m — 북벽 시절
+            // 손으로 잡아 되먹인 규약(2026-08-06) 그대로다: 성문 앞 1m, yaw 는 문과
+            // 같은 축(동서 = 90°). 포탈 면이 카메라를 정면으로 보지 않는 대신
+            // "이 문으로 나간다"가 문과 한 덩어리로 읽힌다.
             //
-            // <b>씬에서 손으로 잡아 되먹인 자리다</b>(2026-08-06). 북으로 1m 더 붙여 마지막
-            // 성문(<c>Gate_Keep</c>, z 44) 바로 앞에 세우고, yaw 를 <see cref="CameraFacingYaw"/>
-            // (315°)에서 <b>0°(정북)</b> 로 돌렸다 — 포탈이 문과 같은 축에 서서 "이 문으로
-            // 나간다"가 한 덩어리로 읽힌다. 대신 포탈 면이 카메라를 정면으로 보지 않으므로
-            // 겉모습이 비스듬해지는데, 문과 나란한 쪽을 택한 것이다.
-            Portal = new Vector3(10f, 0f, 43f),
-            PortalYaw = 0f,
+            // <b>1m 로 붙일 수 있는 것은 서벽이 카메라 반대편이기 때문이다.</b> 동벽
+            // 배치(2026-08-07 오전)에서는 성문이 제 앞 몇 m 를 가려, 포탈을 문에서 7m
+            // 떼어야(x 24 → 20 → 18) 겨우 안 가려졌다(실측 렌더). 그 실패가 방을
+            // 서쪽으로 옮긴 이유다 — <see cref="BossHallCenter"/> 참조. 정서는 불기둥
+            // 150°·210° 의 정확히 한가운데라(<see cref="BossHallGateAngle"/>) 불기둥이
+            // 포탈을 막지 않고, 좌우에서 길을 지키는 구도가 된다.
+            Portal = new Vector3(-60f, 0f, 31f),
+            PortalYaw = 90f,
             LootDropCount = 4,
             // 예배당에서 보스 홀로 들어가는 좁은 목. 마지막 큰 전투 직전 확정 보급이다.
-            HealthPotionPickups = new[] { new Vector3(-6f, 0f, 31f) },
+            HealthPotionPickups = new[] { new Vector3(-30f, 0f, 31f) },
         };
     }
 
