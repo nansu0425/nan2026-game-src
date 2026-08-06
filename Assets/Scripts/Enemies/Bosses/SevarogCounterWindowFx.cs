@@ -212,6 +212,7 @@ public sealed class SevarogCounterWindowFx : MonoBehaviour
 
     void ApplyHighlight(float tint, float emission)
     {
+        propertyBlock ??= new MaterialPropertyBlock();
         Color glow = counterColor * Mathf.Max(0f, emission);
         foreach (RendererState state in rendererStates)
         {
@@ -238,6 +239,7 @@ public sealed class SevarogCounterWindowFx : MonoBehaviour
 
     void RestoreOriginalColors()
     {
+        propertyBlock ??= new MaterialPropertyBlock();
         foreach (RendererState state in rendererStates)
         {
             if (state?.Renderer == null)
