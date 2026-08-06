@@ -54,6 +54,23 @@ public sealed class BossHallLockdown : MonoBehaviour
     [Tooltip("보스 홀만 덮는 바닥. 잠길 때 켠다")]
     [SerializeField] Renderer bossFloor;
 
+    [Header("바닥 문양")]
+    [Tooltip("보스 홀 바닥의 원형 문양. 봉쇄 전에는 발광이 꺼져 있다")]
+    [SerializeField] Renderer sigil;
+
+    /// <remarks>
+    /// 3 으로 시작했다가 0.6 으로 내렸다(2026-08-07, play mode 실측). 3 에서는 중앙 로제트가
+    /// 하얗게 타서 <b>그 위에 선 플레이어가 묻혔고</b> 룬도 라임이 아니라 흰색으로 포화됐다 —
+    /// 보스방 한가운데는 보스와 플레이어가 겹치는 자리라 여기가 타면 전투가 안 보인다.
+    /// 정착값이 0.6 이어도 <see cref="sigilOvershoot"/> 가 차오르는 중에 1.5배까지 밀어
+    /// 올리므로 등장 순간은 충분히 세다.
+    /// </remarks>
+    [Tooltip("발광 세기(HDR 배수). 0 이면 문양이 끝까지 죽어 있다")]
+    [SerializeField] float sigilIntensity = 0.6f;
+
+    [Tooltip("차오르는 중의 최대 초과분. 0 이면 오버슈트 없이 곧장 정착한다")]
+    [SerializeField] float sigilOvershoot = 2f;
+
     [Header("불")]
     [Tooltip("이 접두사로 시작하는 프롭의 광원·불꽃만 색이 바뀐다")]
     [SerializeField] string soulPrefix = "Soul_";
@@ -83,6 +100,21 @@ public sealed class BossHallLockdown : MonoBehaviour
     Renderer[] outsideRenderers;
     Light[] outsideLights;
 
+    static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
+    /// <summary>
+    /// 문양 발광을 얹을 <b>런타임 사본</b>. <see cref="Renderer.material"/> 은 첫 접근에서
+    /// 사본을 만들어 주므로 공유 에셋은 더러워지지 않는다 — 플레이 중에 바꾼 값이 씬을
+    /// 나가도 남거나 git diff 로 새어 나가지 않는다.
+    ///
+    /// <para><b>프로퍼티 블록으로는 안 된다.</b> emission 은 <c>_EMISSION</c> 키워드가 꺼져
+    /// 있으면 셰이더가 계산 자체를 건너뛰는데, 그 키워드는 <b>머티리얼에 달려 있어</b>
+    /// 프로퍼티 블록으로 켤 수 없다. 게다가 URP 의 머티리얼 후처리가 에디터에서 이 키워드를
+    /// 반복해서 도로 끄므로(2026-08-07 실측 — 켜서 저장해도 잠시 뒤 다시 꺼져 있었다)
+    /// 에셋 쪽 상태를 믿을 수 없다. 사본에서 직접 켜면 그 전부와 무관해진다.</para>
+    /// </summary>
+    Material sigilMaterial;
+
     public bool Locked => locked;
 
     /// <summary>
@@ -102,8 +134,37 @@ public sealed class BossHallLockdown : MonoBehaviour
         if (shade != null)
             shade.enabled = false;
 
+        if (sigil != null)
+        {
+            sigilMaterial = sigil.material;
+            sigilMaterial.EnableKeyword("_EMISSION");
+            sigilMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        }
+
+        // 꺼진 채로 시작한다 — 문양은 새겨져 있을 뿐이고, 깨어나는 것은 봉쇄 때다.
+        ApplySigilGlow(0f);
+
         CacheSoulFires();
         CacheOutside();
+    }
+
+    void OnDestroy()
+    {
+        if (sigilMaterial != null)
+            Destroy(sigilMaterial);
+    }
+
+    /// <summary>
+    /// 문양 발광을 <paramref name="glow"/> (0 = 꺼짐, 1 = 정착) 세기로 대입한다.
+    /// 색은 <see cref="soulColor"/> 를 그대로 쓴다 — 불과 바닥이 같은 색으로 같은 순간에
+    /// 넘어가야 문·불·바닥이 <b>세 가지 일이 아니라 하나의 사건</b>으로 읽힌다.
+    /// </summary>
+    void ApplySigilGlow(float glow)
+    {
+        if (sigilMaterial == null)
+            return;
+
+        sigilMaterial.SetColor(EmissionColorId, soulColor * (sigilIntensity * glow));
     }
 
     /// <summary>
@@ -245,6 +306,11 @@ public sealed class BossHallLockdown : MonoBehaviour
 
         float tint = tintSeconds > 0f ? Mathf.Clamp01(elapsed / tintSeconds) : 1f;
 
+        // 문양은 불과 <b>같은 시계</b>를 쓰되 한 번 넘쳤다 정착한다. 곧장 목표값으로 가면
+        // 조명이 밝아진 것처럼만 보이는데, 넘쳤다 내려오면 <b>깨어났다</b>로 읽힌다.
+        // sin 은 양 끝에서 0 이므로 시작(0)과 정착(1)은 그대로다.
+        ApplySigilGlow(tint * (1f + sigilOvershoot * Mathf.Sin(tint * Mathf.PI)));
+
         for (int i = 0; i < soulLights.Count; i++)
         {
             if (soulLights[i] != null)
@@ -274,7 +340,8 @@ public sealed class BossHallLockdown : MonoBehaviour
         float doorOuterLocalX,
         float rise,
         Renderer stageFloor,
-        Renderer roomFloor)
+        Renderer roomFloor,
+        Renderer roomSigil)
     {
         slab = sealSlab;
         shade = sealShade;
@@ -284,6 +351,7 @@ public sealed class BossHallLockdown : MonoBehaviour
         slabRise = rise;
         fullFloor = stageFloor;
         bossFloor = roomFloor;
+        sigil = roomSigil;
     }
 #endif
 }
