@@ -2176,18 +2176,25 @@ public static class BattleStageGreyboxSetup
     /// 엄폐물이 <c>Cover</c> 박스와 그 위 프롭으로 갈리는 것과 같은 규약이다.
     ///
     /// <para>부모 박스가 이미 문 크기로 눌려 있으므로 자식은 <b>스케일 1 의 정육면체 안에서
-    /// 채워지도록</b> 프리팹 자체 크기의 역수로 맞춘다.</para>
+    /// 채워지도록</b> 프리팹 자체 bounds 의 역수로 맞추고, bounds 중심을 원점으로 되돌린다.</para>
     /// </summary>
     static void EnsureSlabVisual(Transform slab)
     {
         const string path = "Assets/Environment/MedCastle/Prefabs/SM_CastleWall.prefab";
-        // SM_CastleWall 실측 크기 (W, H, D). 부모 박스가 1×1×1 로 정규화돼 있으므로
-        // 이 값의 역수가 곧 자식 스케일이다.
-        Vector3 prefabSize = new(14.23f, 5.90f, 4.18f);
 
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
         if (prefab == null)
             return;
+
+        // 크기를 손으로 적어 두지 않는다 — <b>중심</b>도 필요해졌고(피벗 보정), 프리팹이
+        // 바뀌면 따라와야 한다. 실측값: 크기 (14.235, 5.904, 4.182) · 중심 (-7.090, 2.910, 1.941).
+        if (!TryGetLocalRenderBounds(prefab, out Bounds bounds))
+        {
+            Debug.LogWarning(
+                $"NAN2026_BATTLE_STAGE: {path} 에서 렌더 bounds 를 못 읽어 돌문 겉모습을 " +
+                "맞추지 못했습니다.");
+            return;
+        }
 
         Transform existing = slab.Find("Visual");
         GameObject visual = existing != null ? existing.gameObject : null;
@@ -2199,13 +2206,67 @@ public static class BattleStageGreyboxSetup
         }
 
         // yaw 90 으로 눕히면 프리팹의 긴 축(X)이 문 폭(Z)을 덮는다.
-        visual.transform.localPosition = Vector3.zero;
-        visual.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
-        visual.transform.localScale = new Vector3(
-            1f / prefabSize.z, 1f / prefabSize.y, 1f / prefabSize.x);
+        Quaternion rotation = Quaternion.Euler(0f, 90f, 0f);
+
+        // <b>축을 섞지 않는다.</b> localScale 은 회전 <b>전</b> 자기 축에 적용되므로, yaw 90
+        // 뒤의 축 대응을 미리 반영해 x·z 를 맞바꾸면 긴 축과 두께 축이 서로의 배율을 받는다 —
+        // 그렇게 해서 두께 0.35m 에 길이 22.5m 인 벽이 문 밖으로 뻗어 나갔다.
+        Vector3 scale = new(
+            1f / bounds.size.x, 1f / bounds.size.y, 1f / bounds.size.z);
+
+        // <b>피벗이 중심에 없다.</b> SM_CastleWall 은 밑동 모서리가 원점이라 그대로 두면 메시가
+        // 부모 한가운데에서 한쪽으로만 뻗는다 — 바닥 위 2.07m 까지 솟아 봉쇄 전에도 보였다.
+        // 줄이고 돌린 뒤의 bounds 중심을 원점으로 되돌려야 부모 정육면체에 맞는다.
+        visual.transform.localPosition = -(rotation * Vector3.Scale(scale, bounds.center));
+        visual.transform.localRotation = rotation;
+        visual.transform.localScale = scale;
 
         foreach (Collider collider in visual.GetComponentsInChildren<Collider>(true))
             collider.enabled = false;
+    }
+
+    /// <summary>
+    /// 프리팹 <b>루트 기준</b> 렌더 bounds. 크기만이 아니라 <b>중심</b>도 돌려주는 것이 요점이다 —
+    /// 피벗이 중심에 없는 에셋은 크기를 맞춰도 자리가 어긋나기 때문이다.
+    /// </summary>
+    static bool TryGetLocalRenderBounds(GameObject prefabRoot, out Bounds bounds)
+    {
+        bounds = default;
+        bool any = false;
+        Matrix4x4 toRoot = prefabRoot.transform.worldToLocalMatrix;
+
+        foreach (MeshFilter filter in prefabRoot.GetComponentsInChildren<MeshFilter>(true))
+        {
+            Mesh mesh = filter.sharedMesh;
+            if (mesh == null)
+                continue;
+
+            Matrix4x4 toPrefab = toRoot * filter.transform.localToWorldMatrix;
+            Bounds local = mesh.bounds;
+
+            // 자식이 돌아 있을 수 있으므로 여덟 꼭짓점을 옮겨 감싼다.
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 sign = new(
+                    (corner & 1) == 0 ? -1f : 1f,
+                    (corner & 2) == 0 ? -1f : 1f,
+                    (corner & 4) == 0 ? -1f : 1f);
+                Vector3 point = toPrefab.MultiplyPoint3x4(
+                    local.center + Vector3.Scale(local.extents, sign));
+
+                if (any)
+                {
+                    bounds.Encapsulate(point);
+                }
+                else
+                {
+                    bounds = new Bounds(point, Vector3.zero);
+                    any = true;
+                }
+            }
+        }
+
+        return any;
     }
 
     /// <summary>

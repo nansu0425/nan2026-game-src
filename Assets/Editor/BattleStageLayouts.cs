@@ -2673,7 +2673,27 @@ public static class BattleStageLayouts
                 BossHallRadius - WallThickness * 0.5f - thickness * 0.5f;
 
             // 성문·포탈 앞은 비운다 — 밟아야 하는 자리다.
-            if (Mathf.Abs(Mathf.DeltaAngle(degrees, BossHallGateAngle)) > BossHallGateHalfAngle)
+            bool atGate =
+                Mathf.Abs(Mathf.DeltaAngle(degrees, BossHallGateAngle))
+                <= BossHallGateHalfAngle;
+
+            // 예배당 문 <b>안쪽</b>도 비운다. 이 루프는 문 호(<see cref="BossHallArc"/>)와
+            // <b>정확히 같은 각</b>에서 시작하는데, 상자가 회전 없는 정사각형이라 첫 장·끝 장의
+            // 모서리가 통로 폭 안으로 파고든다 — 실측으로 6m 문이 북 1.57m · 남 0.44m 를
+            // 먹혀 <b>들어오자마자 걸리는 3.99m</b> 가 됐다(그나마 문 중앙에서 남쪽으로 치우친다).
+            // 상자의 z 폭이 통로(<see cref="BossHallDoorHalfWidth"/> ±)와 겹치면 만들지 않는다.
+            //
+            // <para><b>각도 상수를 새로 두지 않은 이유</b>는 이 침범이 각이 아니라 상자
+            // 크기에서 나오기 때문이다 — 반지름·문 폭·두께를 고치면 걸리는 장 수가 달라지므로
+            // 기하로 물어야 따라온다. <c>outward.x &gt; 0</c> 로 <b>문 쪽 반원만</b> 보는 것은
+            // 성문 쪽(180°)도 z 가 0 근처라 이 조건에 걸리기 때문이다.</para>
+            bool inDoorway =
+                outward.x > 0f
+                && Mathf.Abs(outward.y * centerRadius) - thickness * 0.5f
+                    < BossHallDoorHalfWidth;
+
+            // 건너뛰어도 <c>index</c> 는 올린다 — 남는 장들의 이름이 밀리지 않게 한다.
+            if (!atGate && !inDoorway)
             {
                 covers.Add(new Cover(
                     $"Cover_BossBand{index:00}",
