@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 
 /// <summary>
@@ -14,14 +13,15 @@ public static class HealthPotionSetup
 {
     const string ScenePath = "Assets/Scenes/BattleSceneNanSu.unity";
     const string PrefabFolder = "Assets/Prefabs/Player";
-    const string MaterialFolder = "Assets/Materials/HealthPotion";
     const string PrefabPath = PrefabFolder + "/HealthPotionPickup.prefab";
     const string CommonSfxPath = "Assets/Data/Player/PlayerSfx_Common.asset";
     const string PotionUseClipPath =
         "Assets/Audio/Pixabay_PotionDrink/Potion_Drink_02.wav";
-    const string LiquidMaterialPath = MaterialFolder + "/M_HealthPotionLiquid.mat";
-    const string MetalMaterialPath = MaterialFolder + "/M_HealthPotionMetal.mat";
-    const string CorkMaterialPath = MaterialFolder + "/M_HealthPotionCork.mat";
+    const string ModelPath =
+        "Assets/Props/HealthPotion/Models/Default/SM_HealthPotion.fbx";
+
+    /// <summary>모델은 높이 1m·원점 바닥 중앙으로 구워져 있어 그대로 쓴다.</summary>
+    const float VisualScale = 1f;
 
     [MenuItem("Tools/NAN2026/Player/Sync Health Potions")]
     public static void SyncFromMenu()
@@ -47,20 +47,6 @@ public static class HealthPotionSetup
     public static HealthPotionPickup LoadOrCreatePrefab()
     {
         EnsureFolder(PrefabFolder);
-        EnsureFolder(MaterialFolder);
-
-        Material liquid = EnsureMaterial(
-            LiquidMaterialPath,
-            new Color(0.72f, 0.015f, 0.035f, 1f),
-            new Color(0.48f, 0.008f, 0.012f, 1f));
-        Material metal = EnsureMaterial(
-            MetalMaterialPath,
-            new Color(0.24f, 0.16f, 0.08f, 1f),
-            new Color(0.16f, 0.06f, 0.01f, 1f));
-        Material cork = EnsureMaterial(
-            CorkMaterialPath,
-            new Color(0.32f, 0.18f, 0.08f, 1f),
-            Color.black);
 
         HealthPotionPickup existing =
             AssetDatabase.LoadAssetAtPath<HealthPotionPickup>(PrefabPath);
@@ -79,34 +65,7 @@ public static class HealthPotionSetup
             trigger.radius = 1.15f;
             trigger.height = 2.6f;
 
-            GameObject visual = new("Visual");
-            visual.transform.SetParent(root.transform, false);
-            visual.transform.localScale = Vector3.one * 0.45f;
-
-            CreatePrimitive(
-                visual.transform, "GroundGlow", PrimitiveType.Cylinder,
-                new Vector3(0f, 0.04f, 0f), new Vector3(1.05f, 0.025f, 1.05f), liquid);
-            CreatePrimitive(
-                visual.transform, "Bottle", PrimitiveType.Sphere,
-                new Vector3(0f, 0.82f, 0f), new Vector3(0.78f, 0.92f, 0.78f), liquid);
-            CreatePrimitive(
-                visual.transform, "Neck", PrimitiveType.Cylinder,
-                new Vector3(0f, 1.68f, 0f), new Vector3(0.27f, 0.42f, 0.27f), liquid);
-            CreatePrimitive(
-                visual.transform, "Collar", PrimitiveType.Cylinder,
-                new Vector3(0f, 2.05f, 0f), new Vector3(0.36f, 0.10f, 0.36f), metal);
-            CreatePrimitive(
-                visual.transform, "Cork", PrimitiveType.Cylinder,
-                new Vector3(0f, 2.25f, 0f), new Vector3(0.30f, 0.16f, 0.30f), cork);
-
-            Light glow = visual.AddComponent<Light>();
-            glow.type = LightType.Point;
-            glow.color = new Color(1f, 0.08f, 0.05f);
-            glow.range = 2.4f;
-            glow.intensity = 0.65f;
-            glow.shadows = LightShadows.None;
-            glow.renderingLayerMask = 1;
-
+            GameObject visual = BuildVisual(root.transform);
             HealthPotionPickup pickup = root.AddComponent<HealthPotionPickup>();
             pickup.EditorAssign(null, visual);
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
@@ -118,28 +77,56 @@ public static class HealthPotionSetup
         }
     }
 
+    /// <summary>
+    /// Visual을 통째로 다시 짓는다. 프리미티브 조립에서 생성 메시로 바뀌었을 때처럼
+    /// 자식 구성 자체가 달라져도 재실행 한 번으로 수렴하게 하려는 것이다.
+    /// </summary>
     static void ConfigurePrefabVisual()
     {
         GameObject root = PrefabUtility.LoadPrefabContents(PrefabPath);
         try
         {
-            Transform visual = root.transform.Find("Visual");
-            if (visual == null)
-                return;
+            Transform stale = root.transform.Find("Visual");
+            if (stale != null)
+                UnityEngine.Object.DestroyImmediate(stale.gameObject);
 
-            visual.localScale = Vector3.one * 0.45f;
-            Light glow = visual.GetComponent<Light>();
-            if (glow != null)
-            {
-                glow.range = 2.4f;
-                glow.intensity = 0.65f;
-            }
+            GameObject visual = BuildVisual(root.transform);
+            if (root.TryGetComponent(out HealthPotionPickup pickup))
+                pickup.EditorAssign(null, visual);
             PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         }
         finally
         {
             PrefabUtility.UnloadPrefabContents(root);
         }
+    }
+
+    static GameObject BuildVisual(Transform parent)
+    {
+        GameObject model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
+        if (model == null)
+            throw new InvalidOperationException($"{ModelPath}를 찾지 못했습니다.");
+
+        GameObject visual = new("Visual");
+        visual.transform.SetParent(parent, false);
+        visual.transform.localScale = Vector3.one * VisualScale;
+
+        GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(
+            model, visual.transform);
+        instance.name = "Model";
+        instance.transform.localPosition = Vector3.zero;
+        instance.transform.localRotation = Quaternion.identity;
+        instance.transform.localScale = Vector3.one;
+
+        Light glow = visual.AddComponent<Light>();
+        glow.type = LightType.Point;
+        glow.color = new Color(1f, 0.08f, 0.05f);
+        glow.range = 2.4f;
+        glow.intensity = 0.65f;
+        glow.shadows = LightShadows.None;
+        glow.renderingLayerMask = 1;
+
+        return visual;
     }
 
     public static void SyncSceneObjects(
@@ -263,49 +250,6 @@ public static class HealthPotionSetup
         Transform visual = pickup.transform.Find("Visual");
         pickup.EditorAssign(flow, visual != null ? visual.gameObject : null);
         EditorUtility.SetDirty(pickup);
-    }
-
-    static void CreatePrimitive(
-        Transform parent,
-        string name,
-        PrimitiveType type,
-        Vector3 localPosition,
-        Vector3 localScale,
-        Material material)
-    {
-        GameObject child = GameObject.CreatePrimitive(type);
-        child.name = name;
-        child.transform.SetParent(parent, false);
-        child.transform.localPosition = localPosition;
-        child.transform.localRotation = Quaternion.identity;
-        child.transform.localScale = localScale;
-        UnityEngine.Object.DestroyImmediate(child.GetComponent<Collider>());
-        child.GetComponent<MeshRenderer>().sharedMaterial = material;
-    }
-
-    static Material EnsureMaterial(string path, Color baseColor, Color emission)
-    {
-        Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (material == null)
-        {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null)
-                throw new InvalidOperationException("URP Lit 셰이더를 찾지 못했습니다.");
-            material = new Material(shader);
-            AssetDatabase.CreateAsset(material, path);
-        }
-
-        material.SetColor("_BaseColor", baseColor);
-        material.SetFloat("_Smoothness", 0.72f);
-        material.SetFloat("_Metallic", 0.18f);
-        if (emission.maxColorComponent > 0f)
-        {
-            material.EnableKeyword("_EMISSION");
-            material.SetColor("_EmissionColor", emission);
-            material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
-        }
-        EditorUtility.SetDirty(material);
-        return material;
     }
 
     static void EnsureFolder(string path)
