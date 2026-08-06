@@ -45,6 +45,7 @@ public static class BattleStageSceneDiff
     const string InteractionsName = "Interactions";
     const string StagePortalName = "StagePortal";
     const string HazardPadName = "HazardPad";
+    const string BossSealName = "BossSeal";
 
     /// <summary>가드가 손편집으로 볼 컨테이너. 사람이 배치를 조정하는 대상과 같다.</summary>
     static readonly string[] OwnedContainers =
@@ -59,7 +60,7 @@ public static class BattleStageSceneDiff
     /// 가진 팀원 모두에게. 판을 올리면 그 실행이 baseline 을 새로 잡고(fail-open) 다음부터
     /// 정상 작동한다.</para>
     /// </summary>
-    const string BaselineSchema = "# schema=2 (Interactions 포함)";
+    const string BaselineSchema = "# schema=3 (Interactions 에 BossSeal 추가)";
 
     /// <summary>위치·크기 허용 오차(m). 직렬화 왕복에서 생기는 끝자리 흔들림을 걸러낸다.</summary>
     const float LengthTolerance = 0.001f;
@@ -378,6 +379,12 @@ public static class BattleStageSceneDiff
                 container, known, HazardPadName,
                 layout.Hazard.Value, 0f, "Hazard", null, r);
         }
+
+        // 보스 홀 봉쇄 장치는 <b>데이터에 좌표가 없다</b> — 자리가 원과 문 폭에서 유도되므로
+        // (<c>BattleStageLayouts.BossHallDoorCenter</c>) 씬에서 옮겨도 되먹일 줄이 없다.
+        // 그래서 대조하지 않고 <b>모르는 자식으로도 취급하지 않는다.</b> 옮기려면 반지름이나
+        // 문 폭을 고친다 — 엄폐물의 <c>ZoneSpawns</c> 가 범위 밖인 것과 같은 사정이다.
+        known.Add(BossSealName);
 
         return count + ReportStrays(container, known, InteractionsName, r);
     }

@@ -332,6 +332,13 @@ public static class BattleStageGreyboxSetup
 
     public static void GenerateFromBatchMode() => RunBatch(Generate);
 
+    /// <summary>
+    /// 덮어쓰기 가드를 건너뛰고 생성한다. <b>merge 로 씬을 통째로 갈아 끼운 뒤</b>처럼
+    /// 씬 상태를 의도적으로 버리고 데이터에서 다시 만드는 경우에 쓴다 — 가드는 사람의
+    /// 손편집을 지키는 장치이므로, 지킬 손편집이 없는 자리에서는 막을 이유가 없다.
+    /// </summary>
+    public static void GenerateForceFromBatchMode() => RunBatch(GenerateForce);
+
     public static void SyncPlayerFromBatchMode() => RunBatch(SyncPlayer);
 
     public static void BakeNavMeshFromBatchMode() => RunBatch(BakeNavMesh);
@@ -1093,7 +1100,49 @@ public static class BattleStageGreyboxSetup
             layout.Indoor
                 ? StaticEditorFlags.BatchingStatic
                 : StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic);
+
+        if (layout.Indoor && layout.Index == BossHallStageIndex)
+            EnsureBossHallGround(root, layout, material);
     }
+
+    /// <summary>
+    /// 보스 홀 <b>원 안쪽만</b> 덮는 두 번째 바닥. 봉쇄 뒤 바깥을 지우는 마지막 조각이다.
+    ///
+    /// <para><b>왜 따로 굽는가.</b> 프롭·광원은 렌더러를 꺼서 사라지지만 지면은 구역에
+    /// 메시가 하나뿐이라 부분만 끌 수 없다. 벽 너머 다른 방의 <b>바닥이 그대로 남아</b>
+    /// 어둡게 깔리는 것이 실제로 화면에 보였다(실측 — 프롭을 다 끈 뒤에도 북서쪽에 판석이
+    /// 남았다). 그래서 원 안쪽만 덮는 판을 미리 구워 두고 잠기는 순간 갈아 끼운다.</para>
+    ///
+    /// <para><b>콜라이더는 만들지 않는다.</b> 원본 <c>Ground</c> 의 <c>MeshCollider</c> 는
+    /// 그대로 두고 렌더러만 끄므로, 발밑 판정도 NavMesh 도 아무것도 바뀌지 않는다 —
+    /// 이 오브젝트가 하는 일은 <b>그리는 것뿐</b>이다.</para>
+    /// </summary>
+    static void EnsureBossHallGround(
+        Transform root, BattleStageLayouts.Layout layout, Material material)
+    {
+        GameObject ground = EnsureChild(root, BossHallGroundName);
+        ground.layer = GroundLayer;
+        ResetLocal(ground.transform);
+
+        Mesh mesh = EnsureIndoorFloorMesh(layout, bossHallOnly: true);
+
+        MeshFilter filter = EnsureComponent<MeshFilter>(ground);
+        if (filter.sharedMesh != mesh)
+            filter.sharedMesh = mesh;
+
+        MeshRenderer renderer = EnsureComponent<MeshRenderer>(ground);
+        if (renderer.sharedMaterial != material)
+            renderer.sharedMaterial = material;
+        renderer.enabled = false;                     // 봉쇄될 때 런타임이 켠다
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.lightmapIndex = -1;
+        renderer.lightmapScaleOffset = new Vector4(1f, 1f, 0f, 0f);
+        EnsureComponent<BattleStageIndoorFloorLightmap>(ground);
+
+        GameObjectUtility.SetStaticEditorFlags(ground, StaticEditorFlags.BatchingStatic);
+    }
+
+    const string BossHallGroundName = "Ground_BossHall";
 
     /// <summary>
     /// 지면 텍스처 한 장이 덮는 실제 거리(m). 타일링과 실내 UV 굽기가 <b>같은 값</b>을 써야
@@ -1131,9 +1180,10 @@ public static class BattleStageGreyboxSetup
     /// <para>UV 는 <b>구역 로컬 좌표를 그대로</b> 텍스처 커버 크기로 나눈 값이다. 그래서
     /// 조각이 몇 개로 갈리든 판석 줄눈이 이어지고, 머티리얼 tiling 은 (1,1) 로 둔다.</para>
     /// </summary>
-    static Mesh EnsureIndoorFloorMesh(BattleStageLayouts.Layout layout)
+    static Mesh EnsureIndoorFloorMesh(BattleStageLayouts.Layout layout, bool bossHallOnly = false)
     {
-        List<Rect> tiles = BuildIndoorFloorTiles(layout);
+        List<Rect> tiles = BuildIndoorFloorTiles(layout, bossHallOnly);
+
         if (tiles.Count == 0)
         {
             throw new InvalidOperationException(
@@ -1174,7 +1224,8 @@ public static class BattleStageGreyboxSetup
             triangles[t + 5] = v + 3;
         }
 
-        string path = $"{SceneDataFolder}/Floor_Stage{layout.Index:00}.asset";
+        string suffix = bossHallOnly ? "_BossHall" : string.Empty;
+        string path = $"{SceneDataFolder}/Floor_Stage{layout.Index:00}{suffix}.asset";
         Mesh mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
         bool created = mesh == null;
         if (created)
@@ -1186,7 +1237,7 @@ public static class BattleStageGreyboxSetup
 
         // 같은 데이터면 같은 바이트가 나오도록 매번 통째로 다시 쓴다(규칙 18 ①).
         mesh.Clear();
-        mesh.name = $"Floor_Stage{layout.Index:00}";
+        mesh.name = $"Floor_Stage{layout.Index:00}{suffix}";
         mesh.vertices = vertices;
         mesh.normals = normals;
         mesh.uv = uv;
@@ -1201,12 +1252,22 @@ public static class BattleStageGreyboxSetup
     /// 실내 바닥이 덮을 칸(구역 로컬 좌표계의 축 정렬 사각형) 목록.
     /// <see cref="EnsureIndoorFloorMesh"/> 의 요약에 방법을 적어 두었다.
     /// </summary>
-    static List<Rect> BuildIndoorFloorTiles(BattleStageLayouts.Layout layout)
+    /// <param name="bossHallOnly">
+    /// 보스 홀 원 안쪽만 채운다. <b>칸을 합치기 전에 걸러야 한다</b> — 아래에서 한 행의
+    /// 이어진 칸을 하나로 합치므로, 합친 뒤에 거르면 <b>x −28~43 을 통째로 덮는 칸 하나</b>가
+    /// 나와 원 안팎을 가를 수 없다(실측 — 그렇게 짰다가 칸이 전부 지워졌다).
+    /// </param>
+    static List<Rect> BuildIndoorFloorTiles(
+        BattleStageLayouts.Layout layout, bool bossHallOnly = false)
     {
         float outset = BattleStageLayouts.IndoorFloorOutset;
 
         float[] xs = GridCoordinates(layout, outset, horizontal: true);
         float[] zs = GridCoordinates(layout, outset, horizontal: false);
+
+        // 원 밖으로 조금 넘겨 깐다 — 벽 밑동까지 덮여야 바닥과 벽 사이에 틈이 안 보인다.
+        Vector2 bossCenter = BattleStageLayouts.BossHallCenter;
+        float bossReach = BattleStageLayouts.BossHallRadius + outset;
 
         int cols = xs.Length - 1;
         int rows = zs.Length - 1;
@@ -1223,6 +1284,9 @@ public static class BattleStageGreyboxSetup
                 filled[c, r] =
                     InsideBoundary(layout, center) ||
                     DistanceToBoundary(layout, center) <= outset;
+
+                if (bossHallOnly && Vector2.Distance(center, bossCenter) > bossReach)
+                    filled[c, r] = false;
             }
         }
 
@@ -2018,9 +2082,148 @@ public static class BattleStageGreyboxSetup
                 materials.Hazard);
         }
 
+        // 보스 홀이 있는 구역에만 봉쇄 장치를 둔다.
+        if (layout.Index == BossHallStageIndex)
+        {
+            expected.Add(BossSealName);
+            EnsureBossSeal(interactions.transform, materials);
+        }
+
         // 다른 컨테이너와 <b>같은 방식</b>으로 정리한다 — 옛 필드 전리품(Loot_NN)처럼 데이터가
         // 모르는 자식은 여기서 사라지고, 그 사실을 Diff 가 미리 알린다.
         PruneChildren(interactions.transform, expected);
+    }
+
+    /// <summary>보스 홀이 있는 구역.</summary>
+    const int BossHallStageIndex = 3;
+
+    const string BossSealName = "BossSeal";
+
+    /// <summary>
+    /// ⑥ 보스 홀의 <b>봉쇄 장치</b> — 올라오는 돌문과 그 뒤의 검은 판, 그리고 방 전체를
+    /// 덮는 진입 트리거를 한 오브젝트에 담는다.
+    ///
+    /// <para><b>돌문은 내려간 상태로 만든다.</b> 이 씬에는 천장이 없으므로
+    /// (<see cref="BuildWallShell"/> 은 변마다 바깥면과 벽선 위 좁은 뚜껑만 만든다)
+    /// 내려오는 벽은 <b>아무것도 없는 검은 허공</b>에서 나온다. 게다가 카메라가 43° 로
+    /// 내려다보아 높이 있는 것은 멀수록 화면 위로 밀리므로, 하강 동작의 앞부분이
+    /// 화면 밖이라 정작 "내려온다"가 안 보인다. 바닥에서 솟으면 전 구간이 프레임 안이다.</para>
+    ///
+    /// <para><b>검은 판은 돌문보다 훨씬 높다 — 그래도 벽이 아니다.</b> 통로 6.4m 를
+    /// 시야에서 지우려면 문 높이로는 2.2m 밖에 못 가린다(사선 기울기 1.81). 이 판은
+    /// 둘레 벽이 아니라 <b>문 구멍을 덮는 가림막</b>이고, 서쪽에 서므로 — 카메라는 언제나
+    /// 남동이다 — 아무리 높아도 플레이어를 가리지 않는다. 둘레 벽 자체는 전 구간
+    /// 한 키 그대로다.</para>
+    ///
+    /// <para><b>트리거가 방 전체인 이유.</b> 조건이 "플레이어가 방 안에 있을 때"이므로
+    /// 문턱만 보면 원거리로 밖에서 정리하고 걸어 들어온 경우를 놓친다.</para>
+    /// </summary>
+    static void EnsureBossSeal(Transform parent, GreyboxMaterials materials)
+    {
+        Vector2 door = BattleStageLayouts.BossHallDoorCenter;
+        Vector2 center = BattleStageLayouts.BossHallCenter;
+
+        const float slabThickness = 1.2f;
+        const float slabHeight = 4.4f;
+        const float shadeHeight = 16f;
+
+        GameObject seal = EnsureChild(parent, BossSealName);
+        seal.transform.localPosition = new Vector3(door.x, 0f, door.y);
+        seal.transform.localRotation = Quaternion.identity;
+        seal.transform.localScale = Vector3.one;
+
+        // 방 전체를 덮는 진입 트리거. center 는 문에서 방 중심까지의 로컬 오프셋이다.
+        BoxCollider trigger = EnsureComponent<BoxCollider>(seal);
+        trigger.isTrigger = true;
+        trigger.center = new Vector3(center.x - door.x, 2f, center.y - door.y);
+        trigger.size = new Vector3(
+            BattleStageLayouts.BossHallRadius * 1.8f,
+            4f,
+            BattleStageLayouts.BossHallRadius * 1.8f);
+
+        // 돌문 — 바닥 아래에 숨어 있다가 런타임에 solidHeight 만큼 솟는다.
+        // <b>막는 것은 이 박스이고 보이는 것은 그 자식 프리팹이다</b>(엄폐물과 같은 규약).
+        GameObject slab = EnsureBox(seal.transform, "Slab", materials.Wall);
+        slab.transform.localPosition = new Vector3(0f, -slabHeight * 0.5f - 0.1f, 0f);
+        slab.transform.localRotation = Quaternion.identity;
+        slab.transform.localScale = new Vector3(
+            slabThickness, slabHeight, BattleStageLayouts.BossHallDoorWidth + 0.6f);
+        slab.GetComponent<MeshRenderer>().enabled = false;
+
+        EnsureSlabVisual(slab.transform);
+
+        // 검은 판 — 통로 쪽(서)에 서고, 잠길 때만 렌더러를 켠다. 콜라이더는 없다.
+        GameObject shade = EnsureChild(seal.transform, "Shade");
+        shade.transform.localPosition = new Vector3(-1.1f, shadeHeight * 0.5f, 0f);
+        shade.transform.localRotation = Quaternion.identity;
+        shade.transform.localScale = new Vector3(
+            0.2f, shadeHeight, BattleStageLayouts.BossHallDoorWidth + 2.4f);
+
+        MeshFilter shadeFilter = EnsureComponent<MeshFilter>(shade);
+        Mesh cube = GetPrimitiveMesh(PrimitiveType.Cube);
+        if (shadeFilter.sharedMesh != cube)
+            shadeFilter.sharedMesh = cube;
+
+        MeshRenderer shadeRenderer = EnsureComponent<MeshRenderer>(shade);
+        Material shadeMaterial = EnsureWallShellMaterial();
+        if (shadeRenderer.sharedMaterial != shadeMaterial)
+            shadeRenderer.sharedMaterial = shadeMaterial;
+        shadeRenderer.enabled = false;
+        shadeRenderer.shadowCastingMode = ShadowCastingMode.Off;
+        shadeRenderer.receiveShadows = false;
+        shadeRenderer.lightProbeUsage = LightProbeUsage.Off;
+        shadeRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+
+        Transform stageRoot = parent.parent;
+        Transform fullGround = stageRoot != null ? stageRoot.Find(GroundObjectName) : null;
+        Transform roomGround = stageRoot != null ? stageRoot.Find(BossHallGroundName) : null;
+
+        BossHallLockdown lockdown = EnsureComponent<BossHallLockdown>(seal);
+        lockdown.EditorAssign(
+            slab.transform,
+            shadeRenderer,
+            center,
+            BattleStageLayouts.BossHallRadius,
+            fullGround != null ? fullGround.GetComponent<MeshRenderer>() : null,
+            roomGround != null ? roomGround.GetComponent<MeshRenderer>() : null);
+        EditorUtility.SetDirty(lockdown);
+    }
+
+    /// <summary>
+    /// 돌문의 겉모습. 막는 박스는 부모가 갖고 여기는 <b>보이는 것만</b> 맡는다 —
+    /// 엄폐물이 <c>Cover</c> 박스와 그 위 프롭으로 갈리는 것과 같은 규약이다.
+    ///
+    /// <para>부모 박스가 이미 문 크기로 눌려 있으므로 자식은 <b>스케일 1 의 정육면체 안에서
+    /// 채워지도록</b> 프리팹 자체 크기의 역수로 맞춘다.</para>
+    /// </summary>
+    static void EnsureSlabVisual(Transform slab)
+    {
+        const string path = "Assets/Environment/MedCastle/Prefabs/SM_CastleWall.prefab";
+        // SM_CastleWall 실측 크기 (W, H, D). 부모 박스가 1×1×1 로 정규화돼 있으므로
+        // 이 값의 역수가 곧 자식 스케일이다.
+        Vector3 prefabSize = new(14.23f, 5.90f, 4.18f);
+
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (prefab == null)
+            return;
+
+        Transform existing = slab.Find("Visual");
+        GameObject visual = existing != null ? existing.gameObject : null;
+
+        if (visual == null)
+        {
+            visual = (GameObject)PrefabUtility.InstantiatePrefab(prefab, slab);
+            visual.name = "Visual";
+        }
+
+        // yaw 90 으로 눕히면 프리팹의 긴 축(X)이 문 폭(Z)을 덮는다.
+        visual.transform.localPosition = Vector3.zero;
+        visual.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+        visual.transform.localScale = new Vector3(
+            1f / prefabSize.z, 1f / prefabSize.y, 1f / prefabSize.x);
+
+        foreach (Collider collider in visual.GetComponentsInChildren<Collider>(true))
+            collider.enabled = false;
     }
 
     /// <summary>
@@ -2807,7 +3010,8 @@ public static class BattleStageGreyboxSetup
                 flow,
                 layout.LootDropCount,
                 lootDrop,
-                FindStageExitGate(stageRoot));
+                FindStageExitGate(stageRoot),
+                FindBossHallLockdown(stageRoot));
             manager.EditorAssignPotion(
                 layout.PotionCarrierIndex,
                 HealthPotionSetup.LoadOrCreatePrefab());
@@ -2821,6 +3025,15 @@ public static class BattleStageGreyboxSetup
         Transform portal =
             interactions != null ? interactions.Find(StagePortalName) : null;
         return portal != null ? portal.GetComponent<TempStageTrigger>() : null;
+    }
+
+    /// <summary>보스 홀이 없는 구역에서는 <c>null</c> 이고, 그러면 전멸이 아무것도 무장하지 않는다.</summary>
+    static BossHallLockdown FindBossHallLockdown(Transform stageRoot)
+    {
+        Transform interactions = stageRoot.Find(InteractionsName);
+        Transform seal =
+            interactions != null ? interactions.Find(BossSealName) : null;
+        return seal != null ? seal.GetComponent<BossHallLockdown>() : null;
     }
 
     /// <summary>
