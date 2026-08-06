@@ -1,0 +1,260 @@
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+
+/// <summary>
+/// 봉쇄 연출을 <b>배치 모드에서</b> 눈으로 확인하기 위한 도구. 에디터를 띄우지 않고
+/// 씬을 열어 봉쇄 전/후를 같은 카메라로 찍는다.
+///
+/// <para><b>씬을 저장하지 않는다.</b> 봉쇄 상태는 흉내만 내고 찍은 뒤 되돌린다.</para>
+/// </summary>
+public static class BossHallLockdownPreview
+{
+    const string ScenePath = "Assets/Scenes/BattleSceneNanSu.unity";
+    const string StageRoot = "Stage Areas/Stage_03";
+
+    static string OutputFolder =>
+        System.Environment.GetEnvironmentVariable("NAN2026_PREVIEW_DIR")
+        ?? Path.Combine(Path.GetTempPath(), "nan2026-preview");
+
+    public static void Run()
+    {
+        Scene scene = EditorSceneManager.GetActiveScene();
+        if (scene.path != ScenePath)
+            scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+
+        Directory.CreateDirectory(OutputFolder);
+
+        GameObject area = GameObject.Find(StageRoot);
+        GameObject seal = GameObject.Find(StageRoot + "/Interactions/BossSeal");
+        GameObject bossGround = GameObject.Find(StageRoot + "/Ground_BossHall");
+        GameObject fullGround = GameObject.Find(StageRoot + "/Ground");
+        Transform slab = seal != null ? seal.transform.Find("Slab") : null;
+        Transform visual = slab != null ? slab.Find("Visual") : null;
+        MeshRenderer shade = seal != null
+            ? seal.transform.Find("Shade").GetComponent<MeshRenderer>() : null;
+
+        Debug.Log(
+            "NAN2026_BOSSHALL_STATE: " +
+            $"seal={seal != null} slabVisual={visual != null} " +
+            $"bossGround={bossGround != null} " +
+            $"bossGroundVerts={(bossGround != null ? bossGround.GetComponent<MeshFilter>().sharedMesh.vertexCount : -1)} " +
+            $"fullGroundVerts={(fullGround != null ? fullGround.GetComponent<MeshFilter>().sharedMesh.vertexCount : -1)}");
+
+        Vector3 origin = area.transform.position;
+        Vector2 center = BattleStageLayouts.BossHallCenter;
+        float radius = BattleStageLayouts.BossHallRadius;
+
+        Shoot(area, origin, "pre");
+
+        // ---- 봉쇄 흉내 ----
+        Vector3 slabDown = slab.localPosition;
+        slab.localPosition = slabDown + Vector3.up * 4.4f;
+        shade.enabled = true;
+        if (fullGround != null) fullGround.GetComponent<MeshRenderer>().enabled = false;
+        if (bossGround != null) bossGround.GetComponent<MeshRenderer>().enabled = true;
+
+        List<Renderer> offRenderers = new();
+        List<Light> offLights = new();
+        List<KeyValuePair<Light, Color>> tinted = new();
+        List<KeyValuePair<ParticleSystem, Color>> flames = new();
+        Color soul = new(0.80f, 1.00f, 0.15f, 1f);
+
+        foreach (Transform child in area.GetComponentsInChildren<Transform>(true))
+        {
+            if (!child.name.StartsWith("Soul_"))
+                continue;
+            foreach (Light light in child.GetComponentsInChildren<Light>(true))
+            {
+                tinted.Add(new KeyValuePair<Light, Color>(light, light.color));
+                light.color = soul;
+            }
+            foreach (ParticleSystem flame in child.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                ParticleSystem.MainModule main = flame.main;
+                flames.Add(new KeyValuePair<ParticleSystem, Color>(flame, main.startColor.color));
+                main.startColor = soul;
+            }
+        }
+
+        foreach (Renderer renderer in area.GetComponentsInChildren<Renderer>(true))
+        {
+            if (!renderer.enabled || renderer == shade)
+                continue;
+            if (bossGround != null && renderer.gameObject == bossGround)
+                continue;
+            Vector3 local = renderer.bounds.center - origin;
+            if (new Vector2(local.x - center.x, local.z - center.y).magnitude > radius + 1.5f)
+            {
+                renderer.enabled = false;
+                offRenderers.Add(renderer);
+            }
+        }
+
+        foreach (Light light in area.GetComponentsInChildren<Light>(true))
+        {
+            if (!light.enabled)
+                continue;
+            Vector3 local = light.transform.position - origin;
+            if (new Vector2(local.x - center.x, local.z - center.y).magnitude > radius + 1.5f)
+            {
+                light.enabled = false;
+                offLights.Add(light);
+            }
+        }
+
+        Debug.Log($"NAN2026_BOSSHALL_LOCK: soulLights={tinted.Count} flames={flames.Count} " +
+                  $"hiddenRenderers={offRenderers.Count} hiddenLights={offLights.Count}");
+
+        Shoot(area, origin, "post");
+
+        // ---- 되돌리기 ----
+        slab.localPosition = slabDown;
+        shade.enabled = false;
+        if (fullGround != null) fullGround.GetComponent<MeshRenderer>().enabled = true;
+        if (bossGround != null) bossGround.GetComponent<MeshRenderer>().enabled = false;
+        foreach (KeyValuePair<Light, Color> pair in tinted) pair.Key.color = pair.Value;
+        foreach (KeyValuePair<ParticleSystem, Color> pair in flames)
+        {
+            ParticleSystem.MainModule main = pair.Key.main;
+            main.startColor = pair.Value;
+        }
+        foreach (Renderer renderer in offRenderers) renderer.enabled = true;
+        foreach (Light light in offLights) light.enabled = true;
+
+        Debug.Log("NAN2026_BOSSHALL_PREVIEW: PASS - " + OutputFolder);
+    }
+
+    /// <summary>
+    /// NavMesh 를 다시 굽고 원형 방의 통행을 확인한다. 배치 모드 전용 — 에디터를 띄우지 않는다.
+    /// </summary>
+    public static void Verify()
+    {
+        Scene scene = EditorSceneManager.GetActiveScene();
+        if (scene.path != ScenePath)
+            scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+
+        typeof(BattleStageGreyboxSetup)
+            .GetMethod("BakeNavMesh",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+            .Invoke(null, null);
+        EditorSceneManager.SaveScene(scene);
+
+        GameObject area = GameObject.Find(StageRoot);
+        Vector3 origin = area.transform.position;
+        Vector2 center = BattleStageLayouts.BossHallCenter;
+
+        int walkable = 0;
+        List<string> blocked = new();
+        for (float ring = 0f; ring <= 9f; ring += 3f)
+        {
+            for (float degrees = 0f; degrees < 360f; degrees += 45f)
+            {
+                Vector2 point = center + new Vector2(
+                    Mathf.Cos(degrees * Mathf.Deg2Rad),
+                    Mathf.Sin(degrees * Mathf.Deg2Rad)) * ring;
+
+                bool hit = UnityEngine.AI.NavMesh.SamplePosition(
+                    origin + new Vector3(point.x, 0.5f, point.y),
+                    out _, 1.2f, UnityEngine.AI.NavMesh.AllAreas);
+
+                if (hit) walkable++;
+                else blocked.Add($"r{ring}/{degrees}");
+                if (ring == 0f) break;
+            }
+        }
+
+        UnityEngine.AI.NavMeshPath toCenter = new();
+        bool corridorLinked = UnityEngine.AI.NavMesh.CalculatePath(
+            origin + new Vector3(-6f, 0.2f, 31f),
+            origin + new Vector3(center.x, 0.2f, center.y),
+            UnityEngine.AI.NavMesh.AllAreas, toCenter);
+
+        UnityEngine.AI.NavMeshPath toPortal = new();
+        bool portalLinked = UnityEngine.AI.NavMesh.CalculatePath(
+            origin + new Vector3(center.x, 0.2f, center.y),
+            origin + new Vector3(10f, 0.2f, 43f),
+            UnityEngine.AI.NavMesh.AllAreas, toPortal);
+
+        Debug.Log(
+            $"NAN2026_BOSSHALL_VERIFY: walkable={walkable}/25 blocked=[{string.Join(",", blocked)}] " +
+            $"corridorToCenter={(corridorLinked ? toCenter.status.ToString() : "none")} " +
+            $"centerToPortal={(portalLinked ? toPortal.status.ToString() : "none")}");
+
+        BattleStageSceneDiff.DiffFromBatchMode();
+    }
+
+    static readonly Vector3[] Spots =
+    {
+        new(10f, 0f, 31f),   // 아레나 한복판
+        new(2f, 0f, 31f),    // 문 안쪽
+        new(10f, 0f, 38f),   // 마지막 성문 앞
+    };
+
+    static readonly string[] SpotNames = { "center", "door", "north" };
+
+    static void Shoot(GameObject area, Vector3 origin, string tag)
+    {
+        Camera source = GameObject.Find("Main Camera").GetComponent<Camera>();
+
+        GameObject heroObject = new("__PreviewHeroLight");
+        Light hero = heroObject.AddComponent<Light>();
+        hero.type = LightType.Point;
+        hero.color = new Color(0.68f, 0.76f, 0.95f);
+        hero.intensity = 15f;
+        hero.range = 18f;
+        hero.shadows = LightShadows.None;
+        hero.lightmapBakeType = LightmapBakeType.Realtime;
+        hero.renderingLayerMask = -1;
+        heroObject.AddComponent<UniversalAdditionalLightData>().renderingLayers = -1;
+
+        GameObject cameraObject = new("__PreviewCamera");
+        Camera camera = cameraObject.AddComponent<Camera>();
+        camera.CopyFrom(source);
+        camera.targetTexture = null;
+        camera.fieldOfView = BattleStageLayouts.CameraFieldOfView;
+
+        RenderTexture target = new(1280, 720, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+        {
+            antiAliasing = 2,
+        };
+
+        Vector3 eye = BattleStageLayouts.CameraEye;
+        float lift = BattleStageLayouts.CameraFocusLift;
+
+        for (int i = 0; i < Spots.Length; i++)
+        {
+            Vector3 spot = origin + Spots[i];
+            heroObject.transform.position = spot + new Vector3(0f, 2.32f, 0f);
+
+            Vector3 focus = spot + Vector3.up * lift;
+            cameraObject.transform.position = focus + eye;
+            cameraObject.transform.LookAt(focus);
+
+            camera.targetTexture = target;
+            camera.Render();
+
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = target;
+            Texture2D shot = new(1280, 720, TextureFormat.RGB24, false);
+            shot.ReadPixels(new Rect(0f, 0f, 1280f, 720f), 0, 0);
+            shot.Apply();
+            RenderTexture.active = previous;
+
+            File.WriteAllBytes(
+                Path.Combine(OutputFolder, $"{tag}_{SpotNames[i]}.jpg"),
+                shot.EncodeToJPG(85));
+            Object.DestroyImmediate(shot);
+        }
+
+        camera.targetTexture = null;
+        Object.DestroyImmediate(target);
+        Object.DestroyImmediate(cameraObject);
+        Object.DestroyImmediate(heroObject);
+    }
+}
