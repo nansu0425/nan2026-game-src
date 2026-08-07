@@ -229,8 +229,10 @@ public sealed class SevarogSummonPortalFx : MonoBehaviour
         if (prefab == null)
             return;
 
-        GameObject instance = Instantiate(
-            prefab, transform.position, Quaternion.identity);
+        GameObject instance = SevarogVfxPool.Spawn(
+            prefab, transform.position, Quaternion.identity, 2f);
+        if (instance == null)
+            return;
         instance.transform.localScale = Vector3.one * ImpactPrefabScale;
         foreach (ParticleSystem particles in
                  instance.GetComponentsInChildren<ParticleSystem>(true))
@@ -255,7 +257,6 @@ public sealed class SevarogSummonPortalFx : MonoBehaviour
             particles.Clear(true);
             particles.Play(true);
         }
-        Destroy(instance, 2f);
     }
 
     void Update()
