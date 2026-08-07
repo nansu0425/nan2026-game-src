@@ -85,6 +85,21 @@ WebGL 압축은 **끕니다** (`Disabled` + Decompression Fallback off).
 
 ---
 
+## WebGL 템플릿 — 게임이 브라우저 창을 전부 채운다
+
+`webGLTemplate` 은 `PROJECT:FullWindow` (`Assets/WebGLTemplates/FullWindow/`) 입니다. Unity 기본 템플릿(`APPLICATION:Default`)에서 갈라져 나왔고, 바꾼 것은 둘뿐입니다.
+
+- **캔버스 크기를 JS 고정 px 대입에서 CSS `100%` 로 옮겼습니다.** 기본 템플릿은 캔버스를 960×600 으로 고정하고 화면 중앙에 놓아, 그 바깥이 전부 흰 여백으로 남았습니다.
+- **`#unity-footer`(Unity 로고 · 빌드 제목 · fullscreen 버튼)를 뺐습니다.** 페이지가 이미 창 전체라 fullscreen 버튼이 할 일이 없습니다.
+
+**캔버스에는 반드시 명시적 CSS 크기가 있어야 합니다.** 없으면 `width`/`height` **속성**이 레이아웃 크기를 정하는데, Unity 가 `matchWebGLToCanvasSize` 로 그 속성을 `clientSize × devicePixelRatio` 로 덮어쓰므로 서로 물고 커지는 되먹임이 생깁니다 (실제로 style.css 가 캐시에서 낡은 판으로 온 상태에서 캔버스가 3240×2025 까지 부풀었습니다).
+
+해상도는 창 크기 × `devicePixelRatio` 로 따라옵니다. 3D 렌더 비용은 `RenderPixelBudget` 이 1920×1080 상당으로 캡하므로 창을 키워도 고정이고, UI 는 네이티브 해상도로 남습니다.
+
+**템플릿을 고친 뒤 재빌드 없이 확인하려면** 렌더된 산출물(`Builds/WebGL/index.html`, `Builds/WebGL/TemplateData/style.css`)을 직접 고쳐 위 A 방법으로 서빙해 보면 됩니다. 단 그 두 파일은 다음 빌드가 템플릿에서 다시 만들어 덮으므로, **확인한 내용은 반드시 `Assets/WebGLTemplates/FullWindow/` 로 옮겨 적어야** 남습니다. 브라우저가 `TemplateData/style.css` 를 캐시하니 확인은 하드 리로드(Ctrl+Shift+R)로 하세요.
+
+---
+
 ## CI 최초 1회: Unity 라이선스 secret 등록 (필수)
 
 > **이 단계가 완료돼야 CI 빌드가 성공합니다.**
@@ -115,7 +130,7 @@ Personal(무료) 라이선스 기준 요약:
 
 - Pages source = **GitHub Actions** (repo → Settings → Pages). 이미 설정돼 있습니다.
 - 이 게임은 **project site** 라 개인 블로그(`https://nansu0425.github.io/`)와 독립입니다 — 서로 충돌하지 않습니다.
-- 게임은 `/nan2026-game/` 하위 경로에 서빙되며, Unity `APPLICATION:Default` 템플릿이 상대경로를 쓰므로 하위 경로에서도 정상 동작합니다.
+- 게임은 `/nan2026-game/` 하위 경로에 서빙되며, 템플릿이 상대경로(`Build/...`, `TemplateData/...`)를 쓰므로 하위 경로에서도 정상 동작합니다.
 
 ---
 

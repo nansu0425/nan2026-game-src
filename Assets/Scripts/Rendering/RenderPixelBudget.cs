@@ -15,8 +15,12 @@ using UnityEngine.Rendering.Universal;
 /// <para><b>왜 캔버스를 캡하지 않고 renderScale 인가.</b> ① 창 비율을 그대로 쓰므로
 /// 레터박스도 잘림도 없다 — 화면 구성이 안 바뀐다. ② <b>UI 는 네이티브 해상도로 남는다</b>
 /// (renderScale 은 3D 패스만 축소한다). 캔버스 backing 을 캡하면 HUD 글자까지 같이 뭉개진다.
-/// ③ 커스텀 WebGL 템플릿이 필요 없다 — 지금 <c>webGLTemplate</c> 은 <c>APPLICATION:Default</c>
-/// 다. ④ 창 크기가 달라도 매번 예산에 맞춰진다.</para>
+/// ③ 템플릿과 무관하게 런타임에서 닫힌다 — 캔버스 크기를 정하는 쪽(WebGL 템플릿)을 고쳐도
+/// 이 예산은 그대로 먹는다. ④ 창 크기가 달라도 매번 예산에 맞춰진다.</para>
+///
+/// <para><b>웹 빌드는 창을 전부 채운다</b>(<c>Assets/WebGLTemplates/FullWindow</c>). 그래서
+/// 캔버스가 예전 960×600 고정이 아니라 창 크기 × devicePixelRatio 다 — 여기서 3D 픽셀을
+/// 캡하지 않으면 창을 키우는 만큼 숲의 fillrate 비용이 그대로 따라 올라간다.</para>
 ///
 /// <para><b>디스크의 URP 에셋은 건드리지 않는다.</b> <c>renderScale</c> 은 파이프라인 에셋의
 /// 필드라, 실행 중에 그대로 쓰면 <b>에디터에서 <c>PC_RPAsset.asset</c> 이 더럽혀져 저장된다.</b>
