@@ -159,8 +159,7 @@ bool ShouldShowHud()
 
         return showWithoutGameFlowForBossTest &&
             activeBoss != null &&
-            activeBoss.gameObject.activeInHierarchy &&
-            activeBoss.State != SevarogBossController.BossState.Dormant;
+            activeBoss.gameObject.activeInHierarchy;
     }
 
 
@@ -422,7 +421,8 @@ void RefreshBossHealth()
 
         bool visible = activeBoss != null &&
             activeBoss.gameObject.activeInHierarchy &&
-            activeBoss.State != SevarogBossController.BossState.Dormant;
+            (showWithoutGameFlowForBossTest ||
+             activeBoss.State != SevarogBossController.BossState.Dormant);
         if (bossHealthRoot.activeSelf != visible)
             bossHealthRoot.SetActive(visible);
     }
