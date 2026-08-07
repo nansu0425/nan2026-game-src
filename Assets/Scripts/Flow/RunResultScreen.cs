@@ -63,6 +63,7 @@ public sealed class RunResultScreen : MonoBehaviour
     public float GameOverRevealDelay => gameOverRevealDelay;
     public bool IsGameOverRevealPending => gameOverRevealPending;
     public bool IsVisible => screenRoot != null && screenRoot.activeSelf;
+    public Sprite PanelFrame => panelFrame;
     public float GameOverRevealRemaining => gameOverRevealPending
         ? Mathf.Max(0f, gameOverRevealAt - Time.unscaledTime)
         : 0f;

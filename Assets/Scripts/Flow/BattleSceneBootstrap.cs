@@ -54,6 +54,11 @@ public sealed class BattleSceneBootstrap : MonoBehaviour
             return;
         }
 
+        BattlePauseMenu pauseMenu = GetComponent<BattlePauseMenu>();
+        if (pauseMenu == null)
+            pauseMenu = gameObject.AddComponent<BattlePauseMenu>();
+        pauseMenu.Configure(flow, titleSceneName, gameObject.scene.name);
+
         flow.StateChanged += OnStateChanged;
         subscribed = true;
 
