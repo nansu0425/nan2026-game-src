@@ -238,6 +238,12 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         }
 
         pendingSummonDirection = NormalizeFacing(facingDirection);
+        Vector3 predictedOrigin =
+            transform.position +
+            pendingSummonDirection * ForwardDistance;
+        BossCounterUtility.ReserveOpenCounters(
+            predictedOrigin,
+            EffectiveShockwaveRadius);
         pendingSummonElapsed = 0f;
         pendingSummonDuration = Mathf.Max(duration, 0.01f);
         summonPending = true;
