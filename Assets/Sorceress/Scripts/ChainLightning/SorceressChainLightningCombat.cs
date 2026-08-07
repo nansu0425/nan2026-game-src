@@ -102,6 +102,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     WebGLTestPlayerController playerController;
     Transform leftCastHand;
     Transform rightCastHand;
+    Transform worldEffectRoot;
     SorceressHandChargeVfx leftHandChargeVfx;
     SorceressHandChargeVfx rightHandChargeVfx;
     Material sharedMaterial;
@@ -275,6 +276,8 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     {
         if (externalStrikeVisual == this)
             externalStrikeVisual = null;
+        if (worldEffectRoot != null)
+            Destroy(worldEffectRoot.gameObject);
         if (sharedMaterial != null)
             Destroy(sharedMaterial);
         if (sharedQuad != null)
@@ -1618,7 +1621,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     {
         GameObject impact = new($"ChainLightningImpact_{index:00}");
         impact.hideFlags = HideFlags.DontSave;
-        impact.transform.SetParent(transform, false);
+        impact.transform.SetParent(EnsureWorldEffectRoot(), false);
 
         MeshFilter filter = impact.AddComponent<MeshFilter>();
         filter.sharedMesh = sharedQuad;
@@ -1648,7 +1651,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         GameObject lightObject =
             new($"ChainLightningLight_{index:00}");
         lightObject.hideFlags = HideFlags.DontSave;
-        lightObject.transform.SetParent(transform, false);
+        lightObject.transform.SetParent(EnsureWorldEffectRoot(), false);
 
         Light light = lightObject.AddComponent<Light>();
         light.type = LightType.Point;
@@ -1662,6 +1665,19 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
             GameObject = lightObject,
             Light = light,
         };
+    }
+
+    Transform EnsureWorldEffectRoot()
+    {
+        if (worldEffectRoot != null)
+            return worldEffectRoot;
+
+        GameObject rootObject = new("ChainLightningWorldEffects")
+        {
+            hideFlags = HideFlags.DontSave,
+        };
+        worldEffectRoot = rootObject.transform;
+        return worldEffectRoot;
     }
 
     void HideAllEffects()
