@@ -99,18 +99,40 @@ WebGL 압축은 **끕니다** (`Disabled` + Decompression Fallback off).
 
 **이 구성은 CPU 구간을 없애지 않습니다. 사람이 타이틀을 읽고 캐릭터를 고르는 시간 뒤로 옮길 뿐입니다.** 다운로드 구간(`.data` 전체)도 그대로입니다 — Unity WebGL 은 씬을 나눠도 `.data` 를 통째로 받습니다.
 
-**실측 (2026-08-07, 같은 머신·같은 로컬 정적 서버·cold).** 분리 전후 빌드를 같은 조건으로 재고, `index.html` 의 `createUnityInstance().then()` 에 훅을 걸어 READY 시각을 직접 기록했습니다.
+### 재는 법 — 로딩바가 사라진 시각은 첫 화면이 아니다
 
-| | 다운로드 끝 | **첫 화면까지** | 전투 준비 완료 |
+**이 절에서 가장 자주 틀리는 지점입니다.** `createUnityInstance().then()`(= 로딩바가 사라지는 시각)은 Unity 인스턴스가 만들어진 때이고, **그 뒤로도 화면에 아무것도 안 그려지는 구간이 몇 초 남습니다.** 이걸 첫 화면으로 착각하면 개선 폭이 몇 배로 부풀어 보입니다(2026-08-07 에 이 문서가 그렇게 틀린 값을 실었습니다).
+
+**실제 첫 화면은 draw call 로 잽니다.** `index.html` 에서 `WebGL2RenderingContext.prototype.drawElements`/`drawArrays` 를 감싸 프레임당 호출 수를 세면, **0~3개(카메라 clear 수준)에서 20개 이상으로 뛰는 순간**이 화면에 뭔가 나온 시각입니다.
+
+```js
+// index.html 의 loader 스크립트보다 먼저
+window.__frames = [];
+(function () {
+  var n = 0;
+  function patch(p, m) { var o = p[m]; p[m] = function () { n++; return o.apply(this, arguments); }; }
+  ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']
+    .forEach(function (m) { patch(WebGL2RenderingContext.prototype, m); });
+  (function loop() { window.__frames.push([Math.round(performance.now()), n]); n = 0; requestAnimationFrame(loop); })();
+})();
+```
+
+두 가지를 지키지 않으면 값이 통째로 틀립니다.
+
+- **브라우저 창이 보이는 상태여야 합니다.** `document.visibilityState === "hidden"`(창이 가려지거나 최소화)이면 `requestAnimationFrame` 이 멈추고 **Unity 프레임 루프도 함께 섭니다.** 그 상태로 잰 값은 의미가 없습니다.
+- **로더보다 먼저 훅을 걸어야 합니다.** 로딩이 끝난 뒤 콘솔에서 주입해 재면 메인 스레드가 잡혀 있어 실행이 밀립니다 — 실제 첫 화면 2.2초짜리 빌드가 15초로 잡힌 적이 있습니다.
+
+**실측 (2026-08-08, 같은 머신·같은 로컬 정적 서버·cold, draw call 기준).**
+
+| | 로딩바 숨김 | **실제 첫 화면** | 최대 끊김 |
 | --- | --- | --- | --- |
-| 분리 전 | 0.8s | **11.2s** (= 전투 화면) | 11.2s |
-| **분리 후** | 0.8s | **2.2s** (= 타이틀) | 약 7.3s (배경 로드 + 셰이더 warm-up) |
+| 분리 전 | 6.27s | **8.6s** (= 전투 화면) | 5,789ms — 첫 화면 **전** |
+| 분리만 | 1.11s | **8.0s** (= 타이틀) | 4,472ms — 첫 화면 **직전** |
+| 분리 + 셰이더 자동 preload 제거 | 0.9s | **3.4s** | 539ms |
 
-- **첫 화면이 11.2초 → 2.2초.** 사람이 기다리는 구간은 이것입니다.
-- **전투 준비는 7.3초에 끝납니다** — 타이틀을 읽고 카드를 고르는 시간보다 짧으므로, 보통은 카드를 누른 순간 로딩 화면 없이 바로 들어갑니다(실측 확인). 더 빨리 누르면 남은 진행을 보여 주고 끝나는 대로 넘어갑니다.
-- 로컬 서버라 다운로드가 0.8초입니다. 회선을 타면 그만큼 양쪽에 더해집니다(Pages 실측 기준 약 5초).
-
-> **측정 방법**: 로더보다 먼저 도는 스크립트가 없으면 브라우저 콘솔에서 나중에 재는 값은 믿을 수 없습니다 — 메인 스레드가 로딩에 잡혀 있어 주입 스크립트 실행이 그때까지 밀리고, **분리 후 빌드에서는 그 지연이 배경 로드까지 포함해 15초로 잡혔습니다**(실제 첫 화면은 2.2초). `index.html` 을 직접 고쳐 훅을 걸어야 합니다.
+- **씬을 가르는 것만으로는 거의 얻지 못합니다 (8.6초 → 8.0초).** 로딩바만 일찍 사라지고 그 뒤 구간이 그대로 남습니다. 실제 이득은 **셰이더 preload 를 어떻게 하느냐**에서 나옵니다(아래 절).
+- `draw=3` 으로 60fps 로 도는 **회색 구간이 약 2초** 있습니다. 분리 전에도 있던 Unity 자체 구간이고 블로킹이 아닙니다 — 여기에 원인을 찾지 마세요.
+- 로컬 서버라 다운로드가 1초 미만입니다. 회선을 타면 그만큼 양쪽에 더해집니다(Pages 실측 기준 약 5초).
 
 씬 구성은 `NAN2026/Flow/Setup Title Scene`(`Assets/Editor/TitleSceneSetup.cs`)이 코드로 만듭니다. 빌드 목록 순서도 그 스크립트가 함께 맞춥니다.
 
@@ -146,13 +168,33 @@ AssetDatabase.GetDependencies("Assets/Scenes/TitleSceneNanSu.unity", true)
 
 ### 셰이더도 씬 리소스다
 
-`GraphicsSettings` 의 **Preloaded Shaders** 에 `BattleShaderVariants`(셰이더 89개 / variant 143개)가 등록돼 있습니다. 이것은 필요할 때 컴파일·링크가 일어나 프레임이 끊기는 것을 막는 장치입니다.
+`GraphicsSettings` 의 **Preloaded Shaders** 에 `BattleShaderVariants`(셰이더 89개 / variant 143개)가 등록돼 있고, **이것이 첫 화면 시간을 지배합니다.** 위 표에서 8.0초와 3.4초를 가른 것이 이 항목입니다.
 
-- **목록에서 빼지 마세요.** 그 목록에 있는 것이 **빌드 시점 shader variant stripping 으로부터 variant 를 지켜 줍니다.** 빼면 데울 대상 자체가 빌드에서 사라지고, 런타임 스톨이 그대로 돌아옵니다.
-- **대신 타이밍을 옮겼습니다.** `m_PreloadShadersBatchTimeLimit` 가 `-1`(= 첫 씬을 보여주기 **전에** 전부 warm-up)이면 씬을 아무리 갈라도 그 시간이 첫 로딩에 남습니다. 지금은 **`2`(ms/frame)** 이라 자동 warm-up 이 첫 씬 뒤로 갑니다.
-- **진행은 `BattleSceneLoader` 가 직접 돌립니다** — `ShaderVariantCollection.WarmUpProgressively` 로 프레임당 몇 개씩. 자동 preload 에 맡기지 않는 이유는 **진행을 읽을 수 없어서**입니다: 언제 끝나는지 모르면 "준비됐으면 바로 전투로"를 판단할 수 없습니다. 로더는 컬렉션을 **이름으로** 찾습니다(직렬화 참조로 들면 셰이더 89개가 타이틀 씬 의존성이 됩니다). 런타임에는 URP 내부 컬렉션도 함께 올라와 있으므로(실측 3개) "가장 큰 것" 같은 어림으로 고르면 엉뚱한 것을 잡습니다.
+**2026-08-08 실측으로 확인된 제약 셋.** 이 절의 판단은 전부 여기서 나옵니다.
 
-**전투로 넘어가는 조건은 씬 로드 완료 AND 셰이더 warm-up 완료**입니다. 둘 다 끝나 있으면 기다리지 않고 바로 넘어가고, 남아 있으면 진행률을 보여 주며 기다립니다.
+1. **자동 warm-up 은 프레임에 쪼개지지 않습니다.** `m_PreloadShadersBatchTimeLimit` 을 `2`(ms/frame)로 둬도 143 variant 가 **한 프레임에** 다 데워졌습니다(우리 코드가 컬렉션을 잡았을 때 이미 143/143, 우리 호출 0회). 그 한 덩어리가 **4.5초짜리 프레임**입니다. 이 값은 덩어리를 **쪼개지 않고 위치만** 옮깁니다 — `-1` 이면 첫 씬 **앞**(로딩바 안), 양수면 첫 씬 **뒤**.
+2. **`ShaderVariantCollection` 은 이 목록에 있을 때만 런타임 오브젝트로 존재합니다.** 목록에서 뺀 빌드에서 `Resources.LoadAsync` · `Resources.Load` · `Resources.FindObjectsOfTypeAll` 이름 검색 · `PlayerSettings.preloadedAssets` **네 경로가 전부 null** 이었습니다(에디터에서는 넷 다 됩니다). 그래서 **"목록에서 빼고 우리가 원하는 시점에 나눠 데운다"는 불가능합니다** — 넣으면 Unity 가 한 번에, 빼면 아무도 못 데웁니다.
+3. **그런데 stripping 방지는 목록이 아니라 "SVC 가 빌드에 들어 있는 것"이 합니다.** 목록을 비우고 SVC 를 `Assets/Resources/` 로 옮긴 빌드에서 `ShaderVariantDump` 가 `variants=296 _EMISSION=96` — 목록에 있을 때와 같았습니다. 즉 **빌드에서 효과가 죽는 사고(런타임 키워드 variant 가 잘려 나가는 것)는 목록 없이도 막힙니다.**
+
+**따라서 선택지는 "언제 4.5초를 낼 것인가" 세 가지입니다.**
+
+| | 첫 화면 | 대가 |
+| --- | --- | --- |
+| 목록 유지 + `batchTimeLimit = 2` | 8.0s | 타이틀이 뜬 직후 **4.5초 멈춤** |
+| 목록 유지 + `batchTimeLimit = -1` | 더 늦음(로딩바가 그만큼 길어짐) | 뜬 뒤에는 안 멈춤 |
+| 목록에서 뺌(= warm-up 없음) | **3.4s** | 효과를 처음 쓸 때 히칭. 실측 **최대 117ms**(기사 LMB·Q·E, 스테이지 1 한정) |
+
+> **`Assets/Editor/ShaderVariantDump.cs` 가 3번을 판정하는 도구입니다.** 빌드 중 `IPreprocessShaders` 로 `Temp/shader-variant-dump.txt` 에 **한 줄씩 즉시** 쓰므로, 빌드를 끝까지 돌리지 않고 그 수만 보고 중단해도 됩니다. 단 **셰이더가 실제로 컴파일되는 빌드여야** 합니다 — 캐시를 재사용하면 콜백이 안 돌아 덤프가 빕니다. 대상 셰이더를 `AssetDatabase.ImportAsset(..., ForceUpdate)` 로 재임포트한 뒤 빌드하세요.
+
+### WebGL 은 스레드가 없다 — "비동기"의 뜻이 다르다
+
+`webGLThreadsSupport: 0` 이고 빌드에 worker 가 없습니다. 그래서 `LoadSceneAsync` 는 **다른 스레드가 대신 해 주는 것이 아니라 같은 메인 스레드를 프레임마다 나눠 쓰는 것**입니다(`Application.backgroundLoadingPriority` 가 그 프레임당 예산). "화면은 그대로 돌면서 뒤에서 로드"는 이 호스팅에서 **원리적으로 불가능**하고, 잘해야 "조금 느려지되 멈추지 않는" 상태입니다.
+
+스레드를 켜려면 `SharedArrayBuffer` 가 필요하고 그건 `COOP`/`COEP` 응답 헤더를 요구하는데, GitHub Pages 는 헤더를 붙이지 못합니다(위 "압축 설정"과 같은 뿌리의 제약입니다).
+
+**씬 활성화는 그중에서도 나눌 수 없는 몫입니다.** `AsyncOperation.progress` 가 0.9 에서 멈추는 것이 그 경계이고, 미리 올려 둘 수 있는 것은 에셋 읽기까지입니다. 오브젝트 생성 + `Awake`/`OnEnable` 은 한 프레임을 통째로 먹습니다(실측 980ms~1.8초). 그 프레임 동안 화면은 마지막으로 그린 것에 붙들리므로 **덮개를 한 프레임 그려 둔 뒤에** 활성화를 넘겨야 합니다 — 안 그러면 빈 타이틀 씬(= 검은 화면)이 그대로 남습니다.
+
+현재 `BattleSceneLoader` 는 **씬 로드 완료 AND 셰이더 warm-up 완료**를 전환 조건으로 두고, 남은 것이 있으면 진행률을 보여 주며 기다립니다.
 
 > **"기다리지 않는다"와 "덮지 않는다"는 다릅니다.** 카드를 고르면 준비 상태와 무관하게 로딩 화면을 먼저 띄우고, 그것이 **한 프레임 그려진 뒤에** `allowSceneActivation` 을 넘깁니다. 씬 활성화(오브젝트 생성 + `Awake`/`OnEnable`)는 배경 로드가 대신해 줄 수 없는 몫이라 **한 프레임을 통째로 잡아먹고**(실측 약 1초, `progress` 가 0.9 에서 멈추는 것이 그 경계입니다), 그동안 화면은 마지막으로 그려진 프레임에 붙들립니다. 덮지 않으면 그 자리에 **아무것도 남지 않은 타이틀 씬**(선택 화면은 `Hide()` 되고 타이틀은 이미 숨겨진 상태 = 카메라 clear color)이 검은 화면으로 1초간 남습니다.
 
