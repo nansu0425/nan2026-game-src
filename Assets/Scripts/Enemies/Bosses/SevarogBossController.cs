@@ -182,6 +182,7 @@ public sealed class SevarogBossController : MonoBehaviour,
     Collider[] dashBodyColliders;
     int chargeUpperBodyLayer = -1;
     int chargeUpperSwingIndex;
+    bool longChargeSwingPlanned;
     bool meleeSwingFacingLocked;
     bool meleeComboCanReposition;
     bool counterCastImpactRaised;
@@ -1172,6 +1173,7 @@ void UpdateDeath()
         if (chargeUpperBodyLayer < 0)
             return;
         chargeUpperSwingIndex = 0;
+        longChargeSwingPlanned = false;
         animator.SetFloat(
             ChargeUpperSpeedParameter,
             definition.chargeUpperBodyAnimationSpeed);
@@ -1179,6 +1181,31 @@ void UpdateDeath()
 
         LongChargeSwingStarted?.Invoke(0);
         animator.Play(ChargeUpperSwing1State, chargeUpperBodyLayer, 0f);
+    }
+
+    /// <summary>
+    /// 휘두르기 <b>정수 번</b>이 돌진 시간을 정확히 채우도록 재생 속도를 맞춘다.
+    ///
+    /// <para>속도를 그대로 두면 돌진 시간이 휘두르기 길이의 배수가 아닌 한 끝에
+    /// 자투리가 남아, <b>마지막 휘두름이 끝난 뒤 보스가 그냥 미끄러진다.</b>
+    /// 기획 값에서 가장 가까운 횟수를 고르고 그만큼만 속도를 늘리거나 줄인다 —
+    /// 횟수를 반올림으로 고르므로 속도 변화는 ±15% 안쪽이다.</para>
+    /// </summary>
+    void PlanLongChargeSwingSpeed(float swingDuration)
+    {
+        longChargeSwingPlanned = true;
+        float remaining = stateEndsAt - Time.time;
+        if (swingDuration <= 0.01f || remaining <= 0.01f)
+            return;
+
+        int swingCount = Mathf.Max(
+            1, Mathf.RoundToInt(remaining / swingDuration));
+        float speedFactor = swingCount * swingDuration / remaining;
+        animator.SetFloat(
+            ChargeUpperSpeedParameter,
+            Mathf.Max(
+                0.01f,
+                definition.chargeUpperBodyAnimationSpeed * speedFactor));
     }
 
     void EnsureBaseStatePlaying(int stateHash)
@@ -1206,6 +1233,10 @@ void UpdateDeath()
             return;
         AnimatorStateInfo state =
             animator.GetCurrentAnimatorStateInfo(chargeUpperBodyLayer);
+        // 첫 프레임에 실제 재생 길이를 읽어(속도 배율이 반영된 값이다) 남은
+        // 돌진 시간에 딱 맞는 횟수와 속도를 정한다.
+        if (!longChargeSwingPlanned && state.length > 0.01f)
+            PlanLongChargeSwingSpeed(state.length);
         if (state.normalizedTime < 0.94f)
             return;
 

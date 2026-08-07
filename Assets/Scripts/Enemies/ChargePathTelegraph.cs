@@ -101,10 +101,18 @@ public sealed class ChargePathTelegraph : MonoBehaviour
         outlineRenderer.SetPosition(4, nearLeft);
 
         // 채움은 중앙선 하나를 띠 폭만큼 굵게 그린 것이다.
-        fillRenderer.widthMultiplier = safeWidth;
+        //
+        // ⚠ 폭을 그대로 쓰면 <b>채움이 테두리를 덮는다</b>. 테두리 선은 경계선을
+        // 가운데 두고 그려지므로 그 절반이 이미 띠 안쪽에 들어와 있고, 채움이
+        // 경계까지 꽉 차면 남는 바깥 절반과 겹쳐 보여 "내부가 더 바깥"으로 읽힌다.
+        // 테두리 두께만큼 안쪽으로 물려 그린다 — 길이 방향도 같다.
+        float fillInset = OutlineWidth;
+        fillRenderer.widthMultiplier =
+            Mathf.Max(0.01f, safeWidth - fillInset * 2f);
         fillRenderer.positionCount = 2;
-        fillRenderer.SetPosition(0, origin);
-        fillRenderer.SetPosition(1, origin + forward * safeLength);
+        float fillLength = Mathf.Max(0.01f, safeLength - fillInset * 2f);
+        fillRenderer.SetPosition(0, origin + forward * fillInset);
+        fillRenderer.SetPosition(1, origin + forward * (fillInset + fillLength));
 
         // 진행도가 찰수록 진해진다. 시작부터 완전히 불투명하면 "곧 온다"가 아니라
         // "이미 왔다"로 읽힌다.
