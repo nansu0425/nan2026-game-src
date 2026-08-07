@@ -162,12 +162,12 @@ public sealed class TitleScreen : MonoBehaviour
 
         Text title = CreateText(
             "GameTitle", veil.transform, "무너진 성채",
-            68, FontStyle.Bold, TextAnchor.MiddleCenter,
+            65, FontStyle.Bold, TextAnchor.MiddleCenter,
             new Color(0.92f, 0.84f, 0.68f),
-            new Vector2(0f, 367f), new Vector2(760f, 96f));
+            new Vector2(0f, 357f), new Vector2(760f, 96f));
         title.resizeTextForBestFit = true;
         title.resizeTextMinSize = 44;
-        title.resizeTextMaxSize = 68;
+        title.resizeTextMaxSize = 65;
         Shadow titleShadow = title.gameObject.AddComponent<Shadow>();
         titleShadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
         titleShadow.effectDistance = new Vector2(2f, -2f);
@@ -179,21 +179,14 @@ public sealed class TitleScreen : MonoBehaviour
             new Vector2(0f, 307f), new Vector2(700f, 52f));
 
         Text subtitle = CreateText(
-            "Subtitle", veil.transform, "어둠을 가르고 끝까지 살아남아라",
+            "Subtitle", veil.transform, "어둠을 가르고 함락당한 성을 되찾아라",
             22, FontStyle.Normal, TextAnchor.MiddleCenter,
             new Color(0.76f, 0.72f, 0.68f),
-            new Vector2(0f, 150f), new Vector2(620f, 44f));
+            new Vector2(0f, 160f), new Vector2(620f, 44f));
         Shadow subtitleShadow = subtitle.gameObject.AddComponent<Shadow>();
         subtitleShadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
         subtitleShadow.effectDistance = new Vector2(1f, -1f);
 
-        GameObject rule = CreateImage(
-            "Rule", veil.transform,
-            new Color(0.58f, 0.38f, 0.17f, 0.88f)).gameObject;
-        Place(rule.GetComponent<RectTransform>(),
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 115f),
-            new Vector2(320f, 2f));
 
         Image buttonImage = CreateImage(
             "StartButton", veil.transform, Color.white);
@@ -244,6 +237,15 @@ public sealed class TitleScreen : MonoBehaviour
             16, FontStyle.Normal, TextAnchor.MiddleCenter,
             new Color(0.58f, 0.56f, 0.55f),
             new Vector2(0f, -440f), new Vector2(300f, 30f));
+
+        // 브라우저는 페이지가 열리자마자 전체 화면으로 들어가는 것을 막는다
+        // (Fullscreen API 는 사용자 제스처 안에서만 허용). 자동으로 넣을 수 없으니
+        // 여기서 방법을 알려 준다 — 조작 안내보다 한 단계 흐리게 둔다.
+        CreateText(
+            "FullscreenHint", veil.transform, "전체 화면으로 즐기려면 F11",
+            16, FontStyle.Normal, TextAnchor.MiddleCenter,
+            new Color(0.5f, 0.48f, 0.47f),
+            new Vector2(0f, -472f), new Vector2(360f, 26f));
     }
 
     bool TryBuildAnimatedBackground(Transform parent)
