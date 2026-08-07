@@ -990,6 +990,25 @@ public static class BattleStageLayouts
         /// 말하는 것은 풀이 아니라 <b>쓰러진 채로 남은 석재</b>다.</para>
         /// </summary>
         Debris,
+
+        /// <summary>
+        /// 겉모습을 <b>드레싱의 다른 곳이 이미 세운다</b> — 여기서는 아무것도 얹지 않고
+        /// greybox 렌더러만 끈다. 나머지 종류가 "무엇으로 덮을까"를 고르는 자리에서
+        /// 이것만 <b>"덮지 마라"</b>를 말한다.
+        ///
+        /// <para><b>왜 필요한가 — 한 자리에 겉모습이 둘이 되는 것을 막는다.</b> 보스 홀
+        /// 불기둥 여섯이 그랬다: <c>AddBossHallFires</c> 가 받침(<c>SM_BridgeCol</c>
+        /// 1.12×1.09m)을 세우는 자리에 막는 <see cref="Cover"/> 도 서는데, 그 커버가
+        /// <see cref="Tomb"/> 이라 <c>AddInteriorBlockers</c> 가 돌기둥 저벽을 한 겹 더
+        /// 둘렀다. 받침을 감싼 돌 테두리가 되어 사람이 씬에서 여섯 개를 지웠고(2026-08-07),
+        /// 그 판단을 데이터로 옮긴 것이 이 값이다.</para>
+        ///
+        /// <para><b>종류를 빼는 것으로는 안 된다.</b> <see cref="Auto"/> 로 되돌리면 1.5×1.5m
+        /// 는 뭉툭하다고 판정돼 짐더미가 쌓이고, 아예 드레싱을 안 거치게 하면 <c>AddLowWall</c>
+        /// 이 하던 <c>HiddenGreybox</c> 등록까지 빠져 <b>회색 박스 여섯이 드러난다.</b>
+        /// 숨기는 일만 남기는 자리가 따로 있어야 하는 이유다.</para>
+        /// </summary>
+        Bare,
     }
 
     public readonly struct Cover
@@ -2815,11 +2834,14 @@ public static class BattleStageLayouts
     {
         for (int i = 0; i < BossHallPedestalCount; i++)
         {
+            // <see cref="CoverKind.Bare"/> — 겉모습은 이 자리에 이미 서 있다(받침 ·
+            // 화로, <c>AddBossHallFires</c>). 예전 <c>Tomb</c> 은 그 위에 돌기둥 저벽을
+            // 한 겹 더 둘러 받침을 돌 테두리로 감쌌다(2026-08-07 손편집으로 제거).
             covers.Add(new Cover(
                 $"Cover_BossPedestal{i}",
                 BossHallPedestal(i),
                 new Vector2(1.5f, 1.5f),
-                kind: CoverKind.Tomb));
+                kind: CoverKind.Bare));
         }
     }
 
@@ -3141,18 +3163,18 @@ public static class BattleStageLayouts
             PlayerStart = new Vector3(31f, 0f, -25f),
             PlayerStartYaw = 0f,   // 북(+Z)을 본다 = 성문을 등진 방향
 
-            // 보스 홀 서벽의 성문(<c>Gate_Keep</c>, x −61) 바로 앞 1m — 북벽 시절
-            // 손으로 잡아 되먹인 규약(2026-08-06) 그대로다: 성문 앞 1m, yaw 는 문과
+            // 보스 홀 서벽의 성문(<c>Gate_Keep</c>, x −61) 바로 앞 1.55m — 북벽 시절
+            // 손으로 잡아 되먹인 규약(2026-08-06) 그대로다: 성문 코앞, yaw 는 문과
             // 같은 축(동서 = 90°). 포탈 면이 카메라를 정면으로 보지 않는 대신
             // "이 문으로 나간다"가 문과 한 덩어리로 읽힌다.
             //
-            // <b>1m 로 붙일 수 있는 것은 서벽이 카메라 반대편이기 때문이다.</b> 동벽
+            // <b>이만큼 붙일 수 있는 것은 서벽이 카메라 반대편이기 때문이다.</b> 동벽
             // 배치(2026-08-07 오전)에서는 성문이 제 앞 몇 m 를 가려, 포탈을 문에서 7m
             // 떼어야(x 24 → 20 → 18) 겨우 안 가려졌다(실측 렌더). 그 실패가 방을
             // 서쪽으로 옮긴 이유다 — <see cref="BossHallCenter"/> 참조. 정서는 불기둥
             // 150°·210° 의 정확히 한가운데라(<see cref="BossHallGateAngle"/>) 불기둥이
             // 포탈을 막지 않고, 좌우에서 길을 지키는 구도가 된다.
-            Portal = new Vector3(-60f, 0f, 31f),
+            Portal = new Vector3(-59.45f, 0f, 31f),
             PortalYaw = 90f,
             LootDropCount = 4,
             // 예배당에서 보스 홀로 들어가는 좁은 목. 마지막 큰 전투 직전 확정 보급이다.
