@@ -1990,29 +1990,19 @@ public static class BattleStageDressingLayouts
         //
         //     "여기가 입구"는 성문 자체의 실루엣(총안·코벨)과 아래 깃발이 이미 말한다.
 
-        // ③-c 성문 깃발 — 원본 씬의 SM_Banner4 22장이 하던 일이다. 문 좌우 6m 에 걸어
-        //     <b>가운데가 입구</b>임을 색으로 말한다. pivot 이 천 아래끝보다 1.3m 위라
-        //     밑단을 y=2.5 에 두려면 y=3.8 이다. z 는 포탈(29)보다 북쪽이라 가림과 무관하다.
+        // ③-c 성문 깃발 — 원본 씬의 SM_Banner4 22장이 하던 일이다.
         //
-        //     <b>z=32.9 였는데 32.5 로 물렸다.</b> 북벽 판의 안쪽 면이 실측 z=32.9 라
-        //     (이격선은 33 이지만 메시에 0.1m 턱이 있다) 깃발 천(두께 0.13m)이 벽면과
-        //     <b>같은 평면에 겹쳐</b> z-fighting 이 날 자리였다.
-        //     ---- <b>한 장은 떨어뜨리고 한 장은 비뚜로 남긴다</b> ----
+        //     ---- <b>걸린 것은 걷어내고 떨어진 한 장만 남긴다</b> ----
         //
-        //     이 성은 <b>이미 넘어갔다.</b> 그런데 깃발 두 장이 좌우 대칭으로 반듯하게 걸려
-        //     있으면 그 색이 <b>아직 지키고 있는 쪽</b>의 색으로 읽힌다 — 문 앞에 널린 잔해와
-        //     정면으로 어긋난다.
+        //     이 성은 <b>이미 넘어갔다.</b> 그런데 문 위에 깃발이 걸려 있으면 그 색이 <b>아직
+        //     지키고 있는 쪽</b>의 색으로 읽힌다 — 문 앞에 널린 잔해와 정면으로 어긋난다.
+        //     예전에는 동쪽 한 장을 roll −16° 로 비뚜로 남겨 "한쪽 고정이 뜯겨 곧 떨어진다"로
+        //     읽히게 했는데, 그래도 <b>걸려 있는 것</b>이라 씬에서 걷어냈다(백포트).
         //
-        //     동쪽은 <b>걸린 채 비뚤어진다</b>(roll −16°). 한쪽 고정이 뜯긴 것이라 "곧 떨어진다"가
-        //     읽히고, 그래도 문 위에 색이 남아 <b>가운데가 입구</b>라는 원래의 일은 계속한다.
-        //
-        //     서쪽은 <b>바닥에 눕는다.</b> pitch −90° 면 천이 지면에 깔리고 두께 0.13m 만
-        //     남으므로 y=0.07 이 밑면을 지면에 얹는다. <b>pivot 이 천 아래끝보다 1.3m 위</b>인
-        //     것이 여기서도 그대로 적용된다(실측 bounds min y = −1.30) — 눕히면 그 1.3m 가
-        //     북쪽으로 뻗으므로 자리를 벽에서 남으로 물려 잡았다.
-        plan.Props.Add(new PropPlacement(
-            "Gate_BannerEast", "SM_Banner4", new Vector3(0f, 3.8f, 32.5f),
-            new Vector3(0f, 0f, -16f), Vector3.one));
+        //     남은 한 장은 <b>바닥에 눕는다.</b> pitch −90° 면 천이 지면에 깔리고 두께 0.13m 만
+        //     남으므로 y=0.07 이 밑면을 지면에 얹는다. <b>pivot 이 천 아래끝보다 1.3m 위</b>라
+        //     (실측 bounds min y = −1.30) 눕히면 그 1.3m 가 북쪽으로 뻗으므로 자리를 벽에서
+        //     남으로 물려 잡았다.
         plan.Props.Add(new PropPlacement(
             "Gate_BannerFallen", "SM_Banner4", new Vector3(-12.4f, 0.07f, 30.2f),
             new Vector3(-90f, 24f, 0f), Vector3.one));
@@ -2046,7 +2036,7 @@ public static class BattleStageDressingLayouts
         // 천막·자루·궤짝·통은 <b>첫 칸</b>(시작점 뒤, 폭 18m)에 남는다 — 시작 화면의 아래쪽
         // 절반이라 길을 막지 않고, 바닥 클러터(<c>CampFloor_*</c>)와 1.2m 이상 띄웠다.
         plan.Props.Add(new PropPlacement("Camp_Shelter", "SM_Shelter",
-            new Vector3(-1.5f, 0f, -34.9f), 15f));
+            new Vector3(-0.81f, 0f, -34.38f), 75f));
         plan.Props.Add(new PropPlacement("Camp_Bags", "SM_LinenBags",
             new Vector3(0.4f, 0f, -33.4f), -30f));
         plan.Props.Add(new PropPlacement("Camp_Crate", "SM_crate",
@@ -2223,7 +2213,7 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("Gate_SupportWest_0", "SM_CastleWallSupport",
             new Vector3(-12.2f, 0f, 30.5f), 15f));
         plan.Props.Add(new PropPlacement("Gate_SupportWest_1", "SM_CastleWallSupport3",
-            new Vector3(-12.6f, 0f, 21.2f), -30f));
+            new Vector3(-14.52f, 0f, 19.93f), 90f));
         plan.Props.Add(new PropPlacement("Gate_FrameBroken", "SM_GateFrame",
             new Vector3(-12.4f, 0.32f, 24.6f), new Vector3(0f, 75f, 22f), Vector3.one));
         // 기중기 기둥 — 협곡·길과 같은 이유로 y 를 3.92 올린다(pivot 이 기둥 한가운데).
@@ -2379,22 +2369,22 @@ public static class BattleStageDressingLayouts
         //      중심 기준 <c>z &gt; x</c> 인 변이 화면 뒤쪽이고 그 벽면이 화면에 담긴다. 남동쪽
         //      변은 화면 앞을 가리는 쪽이라 greybox 렌더러도 꺼 두는 곳이므로, 거기 붙이면
         //      보이지 않는 것에 광원을 쓰는 셈이 된다. 기존 광원과 8m 안쪽인 벽은 건너뛴다.
-        //      <b>여섯 자리 중 셋과 높이 하나는 씬에서 손으로 정했다</b>(백포트). 성문 벽
+        //      <b>남은 네 자리는 위치·회전·높이를 전부 씬에서 손으로 정했다</b>(백포트). 성문 벽
         //      (z 26.9)의 두 짝은 <b>3.78m</b> 로 나머지(2.6m)보다 높다 — 그 벽이 문 위로
         //      더 솟아 있어 같은 높이면 문틀에 묻혔다. 높이가 벽마다 다를 수 있다는 뜻이라
         //      <see cref="PropPlacement"/> 의 y 를 자리마다 따로 적는다.
-        plan.Props.Add(new PropPlacement("WallTorch_01", "SM_CastleTorch1",
-            new Vector3(14.95f, 2.6f, 18.98f), 180f));
+        //
+        //      <b>동쪽 벽(x 14.95)의 두 짝은 걷어냈다</b>(백포트). 번호는 02~05 로 비워 둔 채
+        //      둔다 — 씬 오브젝트 이름이 곧 데이터 한 줄이라, 번호를 당기면 다음 백포트
+        //      리포트가 엉뚱한 줄을 가리킨다.
         plan.Props.Add(new PropPlacement("WallTorch_02", "SM_CastleTorch1",
-            new Vector3(-12.8f, 2.6f, 19.3f), 107f));
+            new Vector3(-13.868f, 2.6f, 20.001f), 182f));
         plan.Props.Add(new PropPlacement("WallTorch_03", "SM_CastleTorch1",
-            new Vector3(-8.98f, 3.78f, 26.86f), 180f));
+            new Vector3(-9.033f, 3.78f, 27.703f), 270f));
         plan.Props.Add(new PropPlacement("WallTorch_04", "SM_CastleTorch1",
-            new Vector3(-3.41f, 3.78f, 26.86f), 180f));
+            new Vector3(-2.992f, 3.78f, 27.718f), 270f));
         plan.Props.Add(new PropPlacement("WallTorch_05", "SM_CastleTorch1",
-            new Vector3(0.6f, 2.6f, 30.7f), 180f));
-        plan.Props.Add(new PropPlacement("WallTorch_06", "SM_CastleTorch1",
-            new Vector3(14.95f, 2.6f, 30.7f), 180f));
+            new Vector3(0.08f, 2.6f, 31.878f), 270f));
 
         // ⑨ 숲 — 성 <b>바깥</b>이라 여기만 나무가 자란다(안뜰·본성은 포장된 땅이다).
         //
@@ -3794,6 +3784,12 @@ public static class BattleStageDressingLayouts
             // 이음매마다 버트레스를 세워 <b>판이 이어 붙은 자리를 가린다.</b> 같은 팩의
             // 성벽 부속이라 재질이 어긋나지 않고, 일정 간격으로 서면 긴 벽이 길이로
             // 읽힌다. 4.94m 라 이격을 지킨 자리에서는 절대 가리지 못한다(계산).
+            //
+            // <b>회전은 벽 yaw 그대로가 아니라 +180 이다</b>(예전에는 +90 이었다). 이 프리팹은
+            // 평면이 1.35(로컬 X) × 1.50(로컬 Z) 라 <b>로컬 Z 가 튀어나오는 축</b>인데, +90 은
+            // 그 긴 축을 <b>벽과 나란히</b> 눕혔다 — 버트레스는 벽에 직각으로 붙어야 벽을
+            // 떠받치는 것으로 읽힌다(실측: 스테이지 1 Rampart_08 은 벽이 X 축인데 버트레스
+            // 긴 축도 X 였다). 아래 종단 기둥도 같은 이유로 같은 값을 쓴다.
             if (i == 0)
                 continue;
 
@@ -3802,7 +3798,7 @@ public static class BattleStageDressingLayouts
                 $"{prefix}_Support_{i:00}",
                 "SM_CastleWallSupport",
                 new Vector3(seam.x, 0f, seam.y),
-                yaw + 90f));
+                yaw + 180f));
         }
 
         // 종단 기둥. 이음매 버트레스와 <b>같은 프리팹</b>을 쓰는 것이 중요하다 — 성벽 끝에
@@ -3813,7 +3809,7 @@ public static class BattleStageDressingLayouts
             Vector2 cap = a + inward * 0.5f;
             plan.Props.Add(new PropPlacement(
                 $"{prefix}_Cap_Start", "SM_CastleWallSupport",
-                new Vector3(cap.x, 0f, cap.y), yaw + 90f));
+                new Vector3(cap.x, 0f, cap.y), yaw + 180f));
         }
 
         if (capEnd)
@@ -3821,7 +3817,7 @@ public static class BattleStageDressingLayouts
             Vector2 cap = b + inward * 0.5f;
             plan.Props.Add(new PropPlacement(
                 $"{prefix}_Cap_End", "SM_CastleWallSupport",
-                new Vector3(cap.x, 0f, cap.y), yaw + 90f));
+                new Vector3(cap.x, 0f, cap.y), yaw + 180f));
         }
     }
 
