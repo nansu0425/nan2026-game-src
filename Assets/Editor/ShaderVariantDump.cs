@@ -22,12 +22,12 @@ using UnityEngine.Rendering;
 /// <item><b>감시 덤프</b> <c>Temp/shader-variant-dump.txt</c> — <see cref="WatchedShaders"/> 로
 /// 좁힌 기존 진단(특정 키워드의 생존 확인). 전체를 사람이 읽기엔 수만 줄이라 좁혀 둔다.</item>
 /// <item><b>전수 덤프</b> <c>Library/ShaderVariantBuildDump/</c> — 빌드 수록 variant 전체를
-/// SVC 단위(셰이더·passType·키워드 집합)로 기록하고, 끝에 "전투 씬 warm-up 대상인가"를
-/// 분류해 <c>summary.txt</c> 로 집계한다. <c>BattleShaderVariants</c> 를 플레이 관찰이 아니라
-/// 빌드에서 자동 생성하기 위한 측정 기반이다 — 런타임이 쓸 수 있는 variant 는 반드시
-/// 이 덤프의 부분집합이므로(빌드에 없는 것은 못 쓴다) 여기서 만든 목록은 놓침이 없다.
-/// <c>Temp/</c> 가 아니라 <c>Library/</c> 인 이유: 에디터를 껐다 켜도 직전 빌드의 덤프로
-/// SVC 를 재생성할 수 있어야 한다.</item>
+/// SVC 단위(셰이더·passType·키워드 집합)로 기록하고(사람용 <c>variants.txt</c> +
+/// 기계용 <c>variant-keys.txt</c>), 끝에 "전투 씬 warm-up 대상인가"를 분류해
+/// <c>summary.txt</c> 로 집계한다. 런타임이 쓸 수 있는 variant 는 반드시 이 덤프의
+/// 부분집합이므로(빌드에 없는 것은 못 쓴다) <c>BattleShaderVariants</c> 유지보수의
+/// ground truth 다. 빌드가 성공하면 <see cref="BattleShaderVariantsMaintenance"/> 가
+/// 이어서 돌아 stale 제거·커버리지 검사까지 마친다.</item>
 /// </list>
 /// </summary>
 class ShaderVariantDump :
@@ -53,15 +53,10 @@ class ShaderVariantDump :
 
     // ---- 전수 덤프 ----------------------------------------------------------
 
-    const string BattleScenePath = "Assets/Scenes/BattleSceneNanSu.unity";
-    const string TitleCollectionPath =
-        "Assets/Settings/TitleShaderVariants.shadervariants";
-    const string BattleCollectionPath =
-        "Assets/Settings/BattleShaderVariants.shadervariants";
-
-    const string DumpDirectory = "Library/ShaderVariantBuildDump";
-    const string RawOutPath = DumpDirectory + "/variants.txt";
-    const string SummaryOutPath = DumpDirectory + "/summary.txt";
+    const string RawOutPath =
+        BattleShaderVariantsScope.DumpDirectory + "/variants.txt";
+    const string SummaryOutPath =
+        BattleShaderVariantsScope.DumpDirectory + "/summary.txt";
 
     // 실측(2026-08-08, cold): variant 143개 ≈ 33초. warm-up 시간 외삽에 쓴다.
     const float MeasuredWarmupSeconds = 33f;
@@ -70,8 +65,8 @@ class ShaderVariantDump :
     static readonly Dictionary<string, int> keywordHits = new();
     static int watchedVariants;
 
-    /// <summary>SVC 단위 키("셰이더\tpassType\t정렬된 키워드")로 중복을 접는다 —
-    /// vertex/fragment 스니펫이 같은 variant 를 두 번 보고하기 때문이다.</summary>
+    /// <summary>SVC 단위 키로 중복을 접는다 — vertex/fragment 스니펫이 같은
+    /// variant 를 두 번 보고하기 때문이다.</summary>
     static readonly HashSet<string> seenVariantKeys = new();
     static readonly Dictionary<string, int> variantCountByShader = new();
 
@@ -79,7 +74,7 @@ class ShaderVariantDump :
     static readonly HashSet<string> pipelineShaders = new();
     static readonly HashSet<string> titleVariantKeys = new();
     static readonly HashSet<string> battleCollectionKeys = new();
-    static int battleCollectionShaderCount;
+    static readonly HashSet<string> battleCollectionShaders = new();
 
     public void OnPreprocessBuild(BuildReport report)
     {
@@ -98,24 +93,28 @@ class ShaderVariantDump :
         pipelineShaders.Clear();
         titleVariantKeys.Clear();
         battleCollectionKeys.Clear();
+        battleCollectionShaders.Clear();
 
-        // 분류 기준을 빌드 시작 시점에 굳힌다. "전투에서 쓸 수 있는 셰이더" =
-        // 전투 씬 의존성 ∪ 렌더 파이프라인 의존성(post FX 의 Hidden/ 셰이더는 씬이
-        // 아니라 URP 에셋·GlobalSettings 가 참조한다).
-        CollectShaderNames(new[] { BattleScenePath }, battleSceneShaders);
-        CollectShaderNames(CollectRenderPipelineAssetPaths(), pipelineShaders);
-        CollectCollectionVariantKeys(TitleCollectionPath, titleVariantKeys, out _);
-        CollectCollectionVariantKeys(
-            BattleCollectionPath,
+        // 분류 기준을 빌드 시작 시점에 굳힌다.
+        battleSceneShaders.UnionWith(
+            BattleShaderVariantsScope.CollectSceneShaderNames());
+        pipelineShaders.UnionWith(
+            BattleShaderVariantsScope.CollectPipelineShaderNames());
+        BattleShaderVariantsScope.CollectCollectionVariantKeys(
+            BattleShaderVariantsScope.TitleCollectionPath, titleVariantKeys, null);
+        BattleShaderVariantsScope.CollectCollectionVariantKeys(
+            BattleShaderVariantsScope.BattleCollectionPath,
             battleCollectionKeys,
-            out battleCollectionShaderCount);
+            battleCollectionShaders);
 
-        Directory.CreateDirectory(DumpDirectory);
+        Directory.CreateDirectory(BattleShaderVariantsScope.DumpDirectory);
+        string header =
+            $"# full shader variant dump — {report.summary.platform} — " +
+            $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\n";
         File.WriteAllText(
             RawOutPath,
-            $"# full shader variant dump — {report.summary.platform} — " +
-            $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
-            "# 한 줄 = SVC 단위 variant (셰이더 | passType | 정렬된 키워드)\n\n");
+            header + "# 한 줄 = SVC 단위 variant (셰이더 | passType | 정렬된 키워드)\n\n");
+        File.WriteAllText(BattleShaderVariantsScope.DumpKeysPath, header);
     }
 
     public void OnProcessShader(
@@ -141,7 +140,7 @@ class ShaderVariantDump :
 
         foreach (string key in seenVariantKeys)
         {
-            string shaderName = key[..key.IndexOf('\t')];
+            string shaderName = BattleShaderVariantsScope.ShaderNameOfKey(key);
 
             if (titleVariantKeys.Contains(key))
             {
@@ -200,13 +199,14 @@ class ShaderVariantDump :
         summary.AppendLine(
             "[현재 BattleShaderVariants 대비] " +
             $"(현재: variants={battleCollectionKeys.Count} " +
-            $"shaders={battleCollectionShaderCount})");
+            $"shaders={battleCollectionShaders.Count})");
         summary.AppendLine(
             $"battle 로 분류됐지만 현재 SVC 에 없는 variant={missingFromCollection}");
         summary.AppendLine(
             $"현재 SVC 에 있지만 이번 빌드 덤프에 없는 variant={staleCollectionKeys.Length}");
         foreach (string key in staleCollectionKeys)
-            summary.AppendLine($"  stale: {FormatKey(key)}");
+            summary.AppendLine(
+                $"  stale: {BattleShaderVariantsScope.FormatKey(key)}");
         summary.AppendLine();
         AppendShaderCounts(
             summary, "[battle 셰이더별 variant 수]", battleCountByShader);
@@ -222,6 +222,13 @@ class ShaderVariantDump :
             $"battle={battleKeys.Count}(외삽 ≈{estimatedSeconds:F0}초), " +
             $"현재 SVC 에 없는 battle variant={missingFromCollection}, " +
             $"stale SVC variant={staleCollectionKeys.Length} → {SummaryOutPath}");
+
+        // 완주한 덤프에서만 유지보수를 돌린다 — 부분 덤프로 SVC 를 깎는 사고 방지.
+        if (report.summary.totalErrors == 0 && seenVariantKeys.Count > 0)
+        {
+            File.AppendAllText(
+                SummaryOutPath, "\n" + BattleShaderVariantsMaintenance.Run());
+        }
     }
 
     // ---- 감시 덤프 ----------------------------------------------------------
@@ -267,22 +274,27 @@ class ShaderVariantDump :
     static void RecordAll(
         Shader shader, ShaderSnippetData snippet, IList<ShaderCompilerData> data)
     {
-        List<string> fresh = null;
+        List<string> freshKeys = null;
 
         foreach (ShaderCompilerData entry in data)
         {
-            string key = MakeKey(
+            string key = BattleShaderVariantsScope.MakeKey(
                 shader.name, snippet.passType, SortedKeywords(entry));
             if (!seenVariantKeys.Add(key))
                 continue;
 
             Bump(variantCountByShader, shader.name);
-            (fresh ??= new List<string>()).Add(FormatKey(key));
+            (freshKeys ??= new List<string>()).Add(key);
         }
 
+        if (freshKeys == null)
+            return;
+
         // 새로 본 variant 만 그때그때 붙인다 — 빌드가 끊겨도 부분 덤프가 남는다.
-        if (fresh != null)
-            File.AppendAllLines(RawOutPath, fresh);
+        File.AppendAllLines(BattleShaderVariantsScope.DumpKeysPath, freshKeys);
+        File.AppendAllLines(
+            RawOutPath,
+            freshKeys.Select(BattleShaderVariantsScope.FormatKey));
     }
 
     static string[] SortedKeywords(ShaderCompilerData entry) =>
@@ -291,16 +303,6 @@ class ShaderVariantDump :
             .Select(k => k.name)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToArray();
-
-    static string MakeKey(
-        string shaderName, PassType passType, IEnumerable<string> sortedKeywords) =>
-        $"{shaderName}\t{(int)passType}\t{string.Join(" ", sortedKeywords)}";
-
-    static string FormatKey(string key)
-    {
-        string[] parts = key.Split('\t');
-        return $"{parts[0]} | passType={(PassType)int.Parse(parts[1])} | {parts[2]}";
-    }
 
     static void Bump(Dictionary<string, int> counts, string key)
     {
@@ -319,95 +321,6 @@ class ShaderVariantDump :
                      .ThenBy(p => p.Key, StringComparer.Ordinal))
         {
             summary.AppendLine($"  {pair.Value,5}  {pair.Key}");
-        }
-    }
-
-    /// <summary>루트 에셋들의 재귀 의존성에서 셰이더 이름을 모은다.</summary>
-    static void CollectShaderNames(
-        IEnumerable<string> rootPaths, HashSet<string> into)
-    {
-        foreach (string root in rootPaths)
-        {
-            foreach (string dep in AssetDatabase.GetDependencies(root, true))
-            {
-                var shader = AssetDatabase.LoadAssetAtPath<Shader>(dep);
-                if (shader != null)
-                    into.Add(shader.name);
-            }
-        }
-    }
-
-    /// <summary>
-    /// 렌더 파이프라인이 끌고 들어가는 에셋 루트: Graphics/Quality 의 URP 에셋과
-    /// URP GlobalSettings(Unity 6 는 Blit·post FX 등 Hidden/ 셰이더 참조가 여기 산다).
-    /// </summary>
-    static IEnumerable<string> CollectRenderPipelineAssetPaths()
-    {
-        var paths = new HashSet<string>();
-
-        void Add(UnityEngine.Object asset)
-        {
-            if (asset == null)
-                return;
-            string path = AssetDatabase.GetAssetPath(asset);
-            if (!string.IsNullOrEmpty(path))
-                paths.Add(path);
-        }
-
-        Add(GraphicsSettings.defaultRenderPipeline);
-        for (int i = 0; i < QualitySettings.names.Length; i++)
-            Add(QualitySettings.GetRenderPipelineAssetAt(i));
-
-        foreach (string guid in AssetDatabase.FindAssets(
-                     "t:RenderPipelineGlobalSettings"))
-            paths.Add(AssetDatabase.GUIDToAssetPath(guid));
-
-        return paths;
-    }
-
-    /// <summary>
-    /// SVC 에셋을 variant 키 집합으로 읽는다. 열거용 공개 API 가 없어
-    /// SerializedObject 로 내부 구조(m_Shaders[].first / second.variants[])를 읽는다.
-    /// </summary>
-    static void CollectCollectionVariantKeys(
-        string assetPath, HashSet<string> into, out int shaderCount)
-    {
-        shaderCount = 0;
-
-        var collection =
-            AssetDatabase.LoadAssetAtPath<ShaderVariantCollection>(assetPath);
-        if (collection == null)
-            return;
-
-        var serialized = new SerializedObject(collection);
-        SerializedProperty shaders = serialized.FindProperty("m_Shaders");
-        if (shaders == null)
-            return;
-
-        for (int i = 0; i < shaders.arraySize; i++)
-        {
-            SerializedProperty entry = shaders.GetArrayElementAtIndex(i);
-            var shader = entry.FindPropertyRelative("first").objectReferenceValue
-                as Shader;
-            if (shader == null)
-                continue;
-
-            shaderCount++;
-            SerializedProperty variants =
-                entry.FindPropertyRelative("second.variants");
-            for (int v = 0; v < variants.arraySize; v++)
-            {
-                SerializedProperty variant = variants.GetArrayElementAtIndex(v);
-                string[] keywords = variant.FindPropertyRelative("keywords")
-                    .stringValue
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                    .OrderBy(n => n, StringComparer.Ordinal)
-                    .ToArray();
-                into.Add(MakeKey(
-                    shader.name,
-                    (PassType)variant.FindPropertyRelative("passType").intValue,
-                    keywords));
-            }
         }
     }
 }
