@@ -187,6 +187,22 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
         : 0f;
     public bool HasTemporaryTarget => temporaryTargetOwner != null;
     public bool IsSpawning => state == State.Spawning;
+    public Collider[] CachedColliders
+    {
+        get
+        {
+            ResolveComponents();
+            return cachedColliders;
+        }
+    }
+    public Renderer[] CachedRenderers
+    {
+        get
+        {
+            ResolveComponents();
+            return cachedRenderers;
+        }
+    }
 
     /// <summary>
     /// 지금 <b>교전 중인</b>(추격·공격) 대상. 대기 중이거나 살아 있지 않으면
@@ -200,6 +216,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
     IEnemyMover mover;
     EnemyAnimator enemyAnimator;
     Collider bodyCollider;
+    Collider[] cachedColliders = Array.Empty<Collider>();
+    Renderer[] cachedRenderers = Array.Empty<Renderer>();
     Transform target;
     IDamageable targetDamageable;
     Transform primaryTarget;
@@ -355,6 +373,12 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
 
         componentsResolved = true;
 
+        // Cache the enemy's authored hierarchy before runtime-only health bars,
+        // hit feedback, or freeze shells are attached. Combat skills and VFX
+        // can then reuse these arrays without scanning the hierarchy on hit.
+        cachedColliders = GetComponentsInChildren<Collider>(true);
+        cachedRenderers = GetComponentsInChildren<Renderer>(true);
+
         Health = GetComponent<EnemyHealth>();
         Health.Died += OnDied;
         Health.Damaged += OnDamaged;
@@ -384,6 +408,29 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
                 "NavMeshEnemyMover 를 함께 붙이세요.",
                 this);
         }
+    }
+
+    public Collider GetActiveBodyCollider()
+    {
+        ResolveComponents();
+        if (IsActiveBodyCollider(bodyCollider))
+            return bodyCollider;
+
+        foreach (Collider candidate in cachedColliders)
+        {
+            if (IsActiveBodyCollider(candidate))
+                return candidate;
+        }
+        return null;
+    }
+
+    static bool IsActiveBodyCollider(Collider candidate)
+    {
+        return
+            candidate != null &&
+            candidate.enabled &&
+            !candidate.isTrigger &&
+            candidate.gameObject.activeInHierarchy;
     }
 
     /// <summary>

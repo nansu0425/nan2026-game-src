@@ -13,6 +13,8 @@ using UnityEngine;
 public sealed class SorceressIceNovaSkill : MonoBehaviour
 {
     const int DefaultGroundLayer = 6;
+    const int DefaultEnemyLayer = 8;
+    const int FreezeTargetBufferCapacity = 128;
 
     [Header("Cast animation")]
     [SerializeField] AnimationClip castAnimationClip;
@@ -31,6 +33,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     [SerializeField, Min(0f)] float waveBandThickness = 0.22f;
     [SerializeField, Min(0.1f)] float freezeDuration = 4f;
     [SerializeField, Min(0f)] float damage = 18f;
+    [SerializeField] LayerMask enemyLayers = 1 << DefaultEnemyLayer;
 
     [Header("Audio")]
     [SerializeField] SorceressSfxSet sfx;
@@ -38,9 +41,14 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     WebGLTestPlayerController playerController;
     PlayerCharacterHost characterHost;
     PlayerAugmentStats augmentStats;
-    readonly List<FreezeTarget> freezeTargets = new();
+    BattleStageAreas stageAreas;
+    readonly List<FreezeTarget> freezeTargets = new(64);
     readonly HashSet<EnemyController> frozenEnemies = new();
+    readonly HashSet<EnemyController> targetCandidates = new();
+    readonly Collider[] freezeTargetBuffer =
+        new Collider[FreezeTargetBufferCapacity];
     bool subscribed;
+    bool stageSubscribed;
     bool freezeWaveActive;
     float freezeWaveStartedAt;
     float freezeWaveRadius;
@@ -113,7 +121,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
         ResolveOwner();
         Subscribe();
         IceMagicCircle2Vfx.Prewarm(1);
-        EnemyDirectionalFreezeVfx.PrewarmActiveEnemies(
+        EnemyDirectionalFreezeVfx.PrewarmAllActiveEnemies(
             EnemyDirectionalFreezeVfx.DefaultConcurrentPoolCapacity);
     }
 
@@ -152,6 +160,8 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
         if (augmentStats == null)
             augmentStats = GetComponentInParent<PlayerAugmentStats>() ??
                 FindFirstObjectByType<PlayerAugmentStats>();
+        if (stageAreas == null)
+            stageAreas = FindFirstObjectByType<BattleStageAreas>();
     }
 
     float ScaleActionDuration(float duration)
@@ -163,21 +173,34 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
 
     void Subscribe()
     {
-        if (subscribed || playerController == null)
-            return;
+        if (!subscribed && playerController != null)
+        {
+            playerController.RoarPerformed += SpawnIceCircle;
+            subscribed = true;
+        }
 
-        playerController.RoarPerformed += SpawnIceCircle;
-        subscribed = true;
+        if (!stageSubscribed && stageAreas != null)
+        {
+            stageAreas.StageActivated += OnStageActivated;
+            stageSubscribed = true;
+        }
     }
 
     void Unsubscribe()
     {
-        if (!subscribed)
-            return;
-
-        if (playerController != null)
+        if (subscribed && playerController != null)
             playerController.RoarPerformed -= SpawnIceCircle;
         subscribed = false;
+
+        if (stageSubscribed && stageAreas != null)
+            stageAreas.StageActivated -= OnStageActivated;
+        stageSubscribed = false;
+    }
+
+    void OnStageActivated(int _)
+    {
+        EnemyDirectionalFreezeVfx.PrewarmAllActiveEnemies(
+            EnemyDirectionalFreezeVfx.DefaultConcurrentPoolCapacity);
     }
 
     void SpawnIceCircle()
@@ -347,22 +370,30 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     void CollectFreezeTargets()
     {
         freezeTargets.Clear();
-        EnemyController[] enemies =
-            FindObjectsByType<EnemyController>(
-                FindObjectsInactive.Exclude,
-                FindObjectsSortMode.None);
+        targetCandidates.Clear();
         float maximumRadius = freezeWaveRadius + waveBandThickness;
+        int hitCount = Physics.OverlapSphereNonAlloc(
+            freezeWaveOrigin,
+            maximumRadius,
+            freezeTargetBuffer,
+            enemyLayers,
+            QueryTriggerInteraction.Ignore);
 
-        foreach (EnemyController enemy in enemies)
+        for (int index = 0; index < hitCount; index++)
         {
+            Collider overlap = freezeTargetBuffer[index];
+            EnemyController enemy = overlap != null
+                ? overlap.GetComponentInParent<EnemyController>()
+                : null;
             if (enemy == null ||
+                !targetCandidates.Add(enemy) ||
                 !enemy.gameObject.activeInHierarchy ||
                 (enemy.Health != null && enemy.Health.IsDead))
             {
                 continue;
             }
 
-            Collider bodyCollider = FindBodyCollider(enemy);
+            Collider bodyCollider = enemy.GetActiveBodyCollider();
             ResolveTargetSurface(
                 enemy,
                 bodyCollider,
@@ -375,23 +406,12 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
 
             freezeTargets.Add(new FreezeTarget(enemy, bodyCollider));
         }
-    }
 
-    static Collider FindBodyCollider(EnemyController enemy)
-    {
-        Collider[] colliders =
-            enemy.GetComponentsInChildren<Collider>(false);
-        foreach (Collider candidate in colliders)
-        {
-            if (candidate != null &&
-                candidate.enabled &&
-                !candidate.isTrigger &&
-                candidate.gameObject.activeInHierarchy)
-            {
-                return candidate;
-            }
-        }
-        return null;
+        System.Array.Clear(
+            freezeTargetBuffer,
+            0,
+            freezeTargetBuffer.Length);
+        targetCandidates.Clear();
     }
 
     void ResolveTargetSurface(
@@ -411,15 +431,16 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
             return;
         }
 
-        Renderer[] renderers =
-            enemy.GetComponentsInChildren<Renderer>(false);
+        Renderer[] renderers = enemy.CachedRenderers;
         bool hasBounds = false;
         Bounds combinedBounds = new(
             enemy.transform.position + Vector3.up * 0.9f,
             new Vector3(0.6f, 1.8f, 0.6f));
         foreach (Renderer renderer in renderers)
         {
-            if (renderer == null || !renderer.enabled)
+            if (renderer == null ||
+                !renderer.enabled ||
+                !renderer.gameObject.activeInHierarchy)
                 continue;
             if (!hasBounds)
             {

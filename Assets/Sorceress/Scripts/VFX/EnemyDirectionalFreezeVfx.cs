@@ -16,7 +16,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     const int MaximumIciclesPerTarget = 24;
     const int MaximumSurfaceSamplesPerRenderer = 256;
     const int InitialSurfacePointCapacity = 4096;
-    public const int DefaultConcurrentPoolCapacity = 4;
+    public const int DefaultConcurrentPoolCapacity = 8;
     const string FreezeShellMaterialPath =
         "VFX/Freeze/M_Sorceress_DirectionalFreezeShell";
     const string IcicleMaterialPath =
@@ -85,6 +85,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     readonly List<Renderer> hiddenDeathRenderers = new();
 
     EnemyHealth health;
+    EnemyController enemyController;
     ParticleSystem frostParticles;
     Mesh freezeSurfaceSampleMesh;
     bool healthSubscribed;
@@ -117,6 +118,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     void Awake()
     {
         health = GetComponent<EnemyHealth>();
+        enemyController = GetComponent<EnemyController>();
         ResolveResources();
     }
 
@@ -179,9 +181,27 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
     public static int PrewarmActiveEnemies(
         int concurrentTargets = DefaultConcurrentPoolCapacity)
     {
+        return PrewarmActiveEnemies(concurrentTargets, concurrentTargets);
+    }
+
+    /// <summary>
+    /// Keeps the reusable effect pool capped to the requested simultaneous
+    /// target count, but prepares target-bound shells for every active enemy.
+    /// This is intended for the quiet stage-start boundary.
+    /// </summary>
+    public static int PrewarmAllActiveEnemies(
+        int concurrentTargets = DefaultConcurrentPoolCapacity)
+    {
+        return PrewarmActiveEnemies(concurrentTargets, int.MaxValue);
+    }
+
+    static int PrewarmActiveEnemies(
+        int concurrentTargets,
+        int maximumPreparedEnemies)
+    {
         int safeTargetCount = Mathf.Max(0, concurrentTargets);
         PrewarmPool(safeTargetCount);
-        if (safeTargetCount == 0)
+        if (safeTargetCount == 0 || maximumPreparedEnemies <= 0)
             return 0;
 
         EnemyController[] enemies =
@@ -208,7 +228,7 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
             }
             effect.PrepareForPool();
             preparedCount++;
-            if (preparedCount >= safeTargetCount)
+            if (preparedCount >= maximumPreparedEnemies)
                 break;
         }
         return preparedCount;
@@ -368,13 +388,19 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         if (shells.Count > 0)
             return;
 
+        enemyController ??= GetComponent<EnemyController>();
+        Renderer[] candidates = enemyController != null
+            ? enemyController.CachedRenderers
+            : GetComponentsInChildren<Renderer>(true);
         skinnedSources.Clear();
-        SkinnedMeshRenderer[] candidates =
-            GetComponentsInChildren<SkinnedMeshRenderer>(true);
-        foreach (SkinnedMeshRenderer source in candidates)
+        foreach (Renderer candidate in candidates)
         {
-            if (!IsEligibleSource(source))
+            if (candidate is not SkinnedMeshRenderer source ||
+                source.sharedMesh == null ||
+                !IsEligibleSource(source))
+            {
                 continue;
+            }
 
             GameObject shellObject = new("FreezeShell_" + source.name);
             shellObject.hideFlags = HideFlags.DontSave;
@@ -406,15 +432,16 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
         }
 
         if (shells.Count == 0)
-            BuildStaticShellFallback();
+            BuildStaticShellFallback(candidates);
     }
 
-    void BuildStaticShellFallback()
+    void BuildStaticShellFallback(Renderer[] candidates)
     {
-        MeshRenderer[] candidates =
-            GetComponentsInChildren<MeshRenderer>(true);
-        foreach (MeshRenderer source in candidates)
+        foreach (Renderer candidate in candidates)
         {
+            if (candidate is not MeshRenderer source)
+                continue;
+
             MeshFilter sourceFilter = source.GetComponent<MeshFilter>();
             if (!IsEligibleSource(source) ||
                 sourceFilter == null ||
@@ -1473,7 +1500,10 @@ public sealed class EnemyDirectionalFreezeVfx : MonoBehaviour
 
     void CacheFrozenCapsuleBounds()
     {
-        Collider bodyCollider = GetComponent<Collider>();
+        enemyController ??= GetComponent<EnemyController>();
+        Collider bodyCollider = enemyController != null
+            ? enemyController.GetActiveBodyCollider()
+            : GetComponent<Collider>();
         if (bodyCollider != null &&
             bodyCollider.gameObject.activeInHierarchy &&
             bodyCollider.enabled &&
