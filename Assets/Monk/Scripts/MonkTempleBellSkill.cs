@@ -60,6 +60,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     readonly List<GameObject> allBells = new();
     readonly RaycastHit[] groundHitBuffer = new RaycastHit[16];
     Transform bellPoolRoot;
+    PlayerAugmentStats augmentStats;
 
     Vector3 pendingSummonDirection;
     float pendingSummonElapsed;
@@ -97,6 +98,17 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         Mathf.Max(0.05f, landingStunDuration);
     public float AggroRadius => Mathf.Max(0.1f, aggroRadius);
     public float ShockwaveRadius => Mathf.Max(0.01f, shockwaveRadius);
+    public float EffectiveShockwaveRadius
+    {
+        get
+        {
+            ResolveAugmentStats();
+            return ShockwaveRadius *
+                (augmentStats != null
+                    ? augmentStats.MonkQRangeMultiplier
+                    : 1f);
+        }
+    }
     public float ShockwaveDamage => Mathf.Max(0f, shockwaveDamage);
     public float ShockwaveExpansionDuration =>
         Mathf.Max(0.01f, shockwaveExpansionDuration);
@@ -141,6 +153,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         MonkTempleBellRadialSmoke.PreloadAssets();
         MonkTempleBellShatterVfx.PreloadAssets();
         MonkTempleBellStaffGroundBurstVfx.PreloadAssets();
+        ResolveAugmentStats();
         EnsureBellPool();
     }
 
@@ -287,7 +300,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         bellTarget.Configure(
             GetComponentInParent<WebGLTestPlayerController>(),
             groundHeight,
-            ShockwaveRadius,
+            EffectiveShockwaveRadius,
             ShockwaveDamage,
             ShockwaveExpansionDuration,
             LandingStunDuration,
@@ -404,7 +417,7 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         bellTarget.Configure(
             GetComponentInParent<WebGLTestPlayerController>(),
             transform.position.y,
-            ShockwaveRadius,
+            EffectiveShockwaveRadius,
             ShockwaveDamage,
             ShockwaveExpansionDuration,
             LandingStunDuration,
@@ -497,6 +510,12 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         groundOffset = Mathf.Max(0f, groundOffset);
         summonPlaybackSpeed = Mathf.Max(0.1f, summonPlaybackSpeed);
         summonFrame = Mathf.Max(0, summonFrame);
+    }
+
+    void ResolveAugmentStats()
+    {
+        augmentStats ??= GetComponentInParent<PlayerAugmentStats>();
+        augmentStats ??= FindFirstObjectByType<PlayerAugmentStats>();
     }
 
     static Vector3 NormalizeFacing(Vector3 facingDirection)

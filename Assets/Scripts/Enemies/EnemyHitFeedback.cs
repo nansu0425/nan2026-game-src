@@ -75,6 +75,10 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     float activeFlashSeconds;
     Color activeFlashColor;
     bool flashing;
+    Color activeStatusTint;
+    float activeStatusTintStrength;
+    float statusTintUntil;
+    bool statusTintActive;
 
     void Awake()
     {
@@ -100,7 +104,7 @@ public sealed class EnemyHitFeedback : MonoBehaviour
         health.Died -= OnDied;
 
         // 풀로 돌아가는 시체가 번쩍이는 채로 굳지 않게 한다.
-        ClearFlash();
+        ClearVisualState();
     }
 
     /// <summary>
@@ -160,6 +164,7 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     /// </summary>
     void OnDied(EnemyHealth _, DamageInfo info)
     {
+        statusTintActive = false;
         Flash();
         PlayImpact(info, largeGroundBlood: true);
     }
@@ -248,33 +253,76 @@ public sealed class EnemyHitFeedback : MonoBehaviour
         activeFlashSeconds = Mathf.Max(0.01f, duration);
         flashStartUnscaled = Time.unscaledTime;
         flashing = true;
-        ApplyFlash(flashFalloff.Evaluate(0f));
+        ApplyVisualState(flashFalloff.Evaluate(0f));
+    }
+
+    /// <summary>
+    /// 감속처럼 일정 시간 유지되는 상태를 몸 색으로 표시한다. 짧은 피격 플래시는
+    /// 이 색 위에 합성되고, 플래시가 끝나면 상태 색으로 돌아온다.
+    /// </summary>
+    public void PlayStatusTint(
+        Color color,
+        float duration,
+        float strength = 0.7f)
+    {
+        if (!isActiveAndEnabled ||
+            renderers == null ||
+            renderers.Length == 0 ||
+            duration <= 0f)
+        {
+            return;
+        }
+
+        activeStatusTint = color;
+        activeStatusTintStrength = Mathf.Clamp01(strength);
+        statusTintUntil = Mathf.Max(
+            statusTintUntil,
+            Time.time + duration);
+        statusTintActive = true;
+        ApplyVisualState(CurrentFlashIntensity());
     }
 
     void LateUpdate()
     {
-        if (!flashing)
+        if (!flashing && !statusTintActive)
             return;
 
-        float progress =
-            (Time.unscaledTime - flashStartUnscaled) /
-            activeFlashSeconds;
-        if (progress >= 1f)
+        if (statusTintActive && Time.time >= statusTintUntil)
+            statusTintActive = false;
+
+        float flashIntensity = CurrentFlashIntensity();
+        if (flashing &&
+            Time.unscaledTime - flashStartUnscaled >= activeFlashSeconds)
         {
-            // 곡선이 정확히 0 으로 끝나지 않을 수도 있으므로, 끝은 블록을 통째로
-            // 걷어내 원래 머티리얼 값으로 되돌린다 — 미세한 잔상이 누적되지 않는다.
-            ClearFlash();
+            flashing = false;
+            flashIntensity = 0f;
+        }
+
+        if (!flashing && !statusTintActive)
+        {
+            ClearPropertyBlocks();
             return;
         }
 
-        ApplyFlash(flashFalloff.Evaluate(progress));
+        ApplyVisualState(flashIntensity);
     }
 
     /// <summary>
-    /// <paramref name="intensity"/> 만큼 원래 색과 플래시 색을 섞어 덮어쓴다.
-    /// 0 이면 원래 색 그대로, 1 이면 완전히 플래시 색.
+    /// 상태 색을 먼저 적용한 뒤 <paramref name="flashIntensity"/> 만큼 피격 색을
+    /// 합성한다. 0이면 상태 색, 1이면 완전히 피격 색이다.
     /// </summary>
-    void ApplyFlash(float intensity)
+    float CurrentFlashIntensity()
+    {
+        if (!flashing || activeFlashSeconds <= 0f)
+            return 0f;
+
+        float progress = Mathf.Clamp01(
+            (Time.unscaledTime - flashStartUnscaled) /
+            activeFlashSeconds);
+        return flashFalloff.Evaluate(progress);
+    }
+
+    void ApplyVisualState(float flashIntensity)
     {
         for (int index = 0; index < renderers.Length; index++)
         {
@@ -288,23 +336,33 @@ public sealed class EnemyHitFeedback : MonoBehaviour
             renderer.GetPropertyBlock(block);
             for (int slot = 0; slot < ids.Length; slot++)
             {
+                Color baseColor = statusTintActive
+                    ? Color.LerpUnclamped(
+                        originals[slot],
+                        activeStatusTint,
+                        activeStatusTintStrength)
+                    : originals[slot];
                 block.SetColor(
                     ids[slot],
                     Color.LerpUnclamped(
-                        originals[slot],
+                        baseColor,
                         activeFlashColor,
-                        intensity));
+                        flashIntensity));
             }
             renderer.SetPropertyBlock(block);
         }
     }
 
-    void ClearFlash()
+    void ClearVisualState()
     {
-        if (!flashing)
-            return;
-
         flashing = false;
+        statusTintActive = false;
+        statusTintUntil = 0f;
+        ClearPropertyBlocks();
+    }
+
+    void ClearPropertyBlocks()
+    {
         if (renderers == null)
             return;
 

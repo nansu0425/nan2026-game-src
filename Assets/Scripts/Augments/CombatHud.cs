@@ -40,6 +40,7 @@ public sealed class CombatHud : MonoBehaviour
     PlayerHealthPotionInventory potionInventory;
     WebGLTestPlayerController playerController;
     PlayerCharacterHost characterHost;
+    MonkElementSelection monkElementSelection;
     PlacedEnemyManager activeEnemyManager;
     Font uiFont;
     bool subscribed;
@@ -85,6 +86,7 @@ public sealed class CombatHud : MonoBehaviour
     {
         public Image CooldownFill;
         public Image Icon;
+        public Text Placeholder;
         public Text Timer;
         public Text Key;
         public float DisplayedCooldown;
@@ -97,6 +99,7 @@ public sealed class CombatHud : MonoBehaviour
     {
         public SegmentedStackGauge Gauge;
         public Image Icon;
+        public Text Placeholder;
         public Color CategoryColor;
     }
 
@@ -147,6 +150,7 @@ public sealed class CombatHud : MonoBehaviour
             playerController = FindFirstObjectByType<WebGLTestPlayerController>();
         if (characterHost == null && playerController != null)
             characterHost = playerController.GetComponent<PlayerCharacterHost>();
+        ResolveMonkElementSelection();
 
         PlayerHealth nextHealth = playerController != null
             ? playerController.GetComponent<PlayerHealth>()
@@ -175,6 +179,30 @@ public sealed class CombatHud : MonoBehaviour
         }
     }
 
+    void ResolveMonkElementSelection()
+    {
+        CharacterDefinition character = characterHost != null
+            ? characterHost.ActiveCharacter
+            : null;
+        MonkElementSelection nextSelection =
+            character != null &&
+            character.Id == PlayerCharacterId.Monk &&
+            characterHost.ActiveVisual != null
+                ? characterHost.ActiveVisual.GetComponentInChildren<
+                    MonkElementSelection>(true)
+                : null;
+        if (nextSelection == monkElementSelection)
+            return;
+
+        if (subscribed && monkElementSelection != null)
+            monkElementSelection.ElementChanged -= OnMonkElementChanged;
+        monkElementSelection = nextSelection;
+        if (subscribed && monkElementSelection != null)
+            monkElementSelection.ElementChanged += OnMonkElementChanged;
+
+        RefreshESkillArtwork();
+    }
+
     void Subscribe()
     {
         if (subscribed)
@@ -197,6 +225,8 @@ public sealed class CombatHud : MonoBehaviour
             potionInventory.ChargesChanged += OnPotionChargesChanged;
         if (characterHost != null)
             characterHost.CharacterSelected += OnCharacterSelected;
+        if (monkElementSelection != null)
+            monkElementSelection.ElementChanged += OnMonkElementChanged;
     }
 
     void Unsubscribe()
@@ -220,6 +250,8 @@ public sealed class CombatHud : MonoBehaviour
             potionInventory.ChargesChanged -= OnPotionChargesChanged;
         if (characterHost != null)
             characterHost.CharacterSelected -= OnCharacterSelected;
+        if (monkElementSelection != null)
+            monkElementSelection.ElementChanged -= OnMonkElementChanged;
         subscribed = false;
     }
 
@@ -256,8 +288,14 @@ public sealed class CombatHud : MonoBehaviour
 
     void OnCharacterSelected(CharacterDefinition _)
     {
+        ResolveMonkElementSelection();
         RefreshCharacterArtwork();
         RefreshStacks();
+    }
+
+    void OnMonkElementChanged(MonkElement _, MonkElement __)
+    {
+        RefreshESkillArtwork();
     }
 
     void RefreshAll()
@@ -413,6 +451,12 @@ public sealed class CombatHud : MonoBehaviour
             view.Icon.color = ready
                 ? Color.white
                 : new Color(0.48f, 0.48f, 0.52f);
+            if (view.Placeholder != null)
+            {
+                view.Placeholder.color = ready
+                    ? new Color(0.9f, 0.86f, 0.78f)
+                    : new Color(0.48f, 0.48f, 0.52f);
+            }
             view.HasState = true;
             view.LastReady = ready;
         }
@@ -492,8 +536,7 @@ public sealed class CombatHud : MonoBehaviour
             {
                 if (definition != null &&
                     definition.Category == category &&
-                    definition.IsAvailableFor(
-                        runState != null ? runState.ActiveCharacter : null))
+                    runState.IsDefinitionAvailable(definition))
                     maximum += definition.MaxStack;
             }
         }
@@ -816,6 +859,12 @@ public sealed class CombatHud : MonoBehaviour
                 new Vector2(4f, 6f), new Vector2(46f, 56f),
                 Vector2.zero, Vector2.zero, Vector2.zero);
             augmentIcon.preserveAspect = false;
+            Text placeholder = CreateText(
+                "Placeholder", iconWell.transform, GetStackLabel(category),
+                14, FontStyle.Bold, TextAnchor.MiddleCenter,
+                new Color(0.86f, 0.82f, 0.76f),
+                new Vector2(4f, 6f), new Vector2(46f, 56f),
+                Vector2.zero, Vector2.zero, Vector2.zero);
             GameObject gaugeObject = new(
                 "StackGauge", typeof(RectTransform),
                 typeof(SegmentedStackGauge));
@@ -834,6 +883,7 @@ public sealed class CombatHud : MonoBehaviour
             {
                 Gauge = gauge,
                 Icon = augmentIcon,
+                Placeholder = placeholder,
                 CategoryColor = GetCategoryColor(category),
             };
         }
@@ -899,9 +949,18 @@ public sealed class CombatHud : MonoBehaviour
 
         if (!hasCooldown)
         {
+            Text placeholder = CreateText(
+                "Placeholder", slot.transform, key,
+                key.Length > 1 ? 13 : 20,
+                FontStyle.Bold, TextAnchor.MiddleCenter,
+                new Color(0.9f, 0.86f, 0.78f),
+                new Vector2(12f + iconOffsetX, 22f),
+                new Vector2(48f, 48f),
+                Vector2.zero, Vector2.zero, Vector2.zero);
             return new SkillView
             {
                 Icon = icon,
+                Placeholder = placeholder,
                 Key = keyText,
             };
         }
@@ -918,6 +977,14 @@ public sealed class CombatHud : MonoBehaviour
         cooldown.fillAmount = 0f;
         cooldown.color = new Color(0.005f, 0.005f, 0.008f, 0.82f);
 
+        Text skillPlaceholder = CreateText(
+            "Placeholder", slot.transform, key,
+            20, FontStyle.Bold, TextAnchor.MiddleCenter,
+            new Color(0.9f, 0.86f, 0.78f),
+            new Vector2(12f + iconOffsetX, 22f),
+            new Vector2(48f, 48f),
+            Vector2.zero, Vector2.zero, Vector2.zero);
+
         Text timer = CreateText(
             "Timer", slot.transform, string.Empty,
             11, FontStyle.Bold, TextAnchor.MiddleCenter,
@@ -928,6 +995,7 @@ public sealed class CombatHud : MonoBehaviour
         {
             CooldownFill = cooldown,
             Icon = icon,
+            Placeholder = skillPlaceholder,
             Timer = timer,
             Key = keyText,
         };
@@ -1249,22 +1317,24 @@ public sealed class CombatHud : MonoBehaviour
 
     Sprite GetAugmentIcon(AugmentCategory category)
     {
-        CharacterDefinition character = runState != null
-            ? runState.ActiveCharacter
-            : characterHost != null ? characterHost.ActiveCharacter : null;
+        CharacterDefinition character = characterHost != null
+            ? characterHost.ActiveCharacter
+            : runState != null ? runState.ActiveCharacter : null;
         if (character != null)
         {
-            if (category == AugmentCategory.Damage &&
-                character.DamageAugmentIcon != null)
+            if (category == AugmentCategory.Damage)
                 return character.DamageAugmentIcon;
-            if (category == AugmentCategory.Agility &&
-                character.AgilityAugmentIcon != null)
+            if (category == AugmentCategory.Agility)
                 return character.AgilityAugmentIcon;
-            if (category == AugmentCategory.QSkill &&
-                character.QSkillIcon != null)
+            if (category == AugmentCategory.SkillCooldown)
+            {
+                Sprite characterIcon = GetCharacterAugmentIcon(category, character);
+                if (characterIcon != null)
+                    return characterIcon;
+            }
+            if (category == AugmentCategory.QSkill)
                 return character.QSkillIcon;
-            if (category == AugmentCategory.ESkill &&
-                character.ESkillIcon != null)
+            if (category == AugmentCategory.ESkill)
                 return character.ESkillIcon;
         }
 
@@ -1280,6 +1350,30 @@ public sealed class CombatHud : MonoBehaviour
         };
     }
 
+    Sprite GetCharacterAugmentIcon(
+        AugmentCategory category,
+        CharacterDefinition character)
+    {
+        AugmentDefinition[] definitions = runState != null &&
+            runState.Catalog != null
+                ? runState.Catalog.Definitions
+                : null;
+        if (definitions == null)
+            return null;
+
+        foreach (AugmentDefinition definition in definitions)
+        {
+            if (definition != null &&
+                definition.Category == category &&
+                definition.Scope == AugmentScope.Character &&
+                definition.OwnerCharacter == character &&
+                definition.Icon != null)
+                return definition.Icon;
+        }
+
+        return null;
+    }
+
     void RefreshCharacterArtwork()
     {
         CharacterDefinition character = characterHost != null
@@ -1288,19 +1382,76 @@ public sealed class CombatHud : MonoBehaviour
         if (character == null)
             return;
 
-        if (lightAttack?.Icon != null && character.LightAttackIcon != null)
-            lightAttack.Icon.sprite = character.LightAttackIcon;
-        if (heavyAttack?.Icon != null && character.HeavyAttackIcon != null)
-            heavyAttack.Icon.sprite = character.HeavyAttackIcon;
-        if (qSkill?.Icon != null && character.QSkillIcon != null)
-            qSkill.Icon.sprite = character.QSkillIcon;
-        if (eSkill?.Icon != null && character.ESkillIcon != null)
-            eSkill.Icon.sprite = character.ESkillIcon;
+        SetSkillArtwork(lightAttack, character.LightAttackIcon, "LMB");
+        SetSkillArtwork(heavyAttack, character.HeavyAttackIcon, "RMB");
+        SetSkillArtwork(qSkill, character.QSkillIcon, "Q");
+        RefreshESkillArtwork(character);
 
         foreach (KeyValuePair<AugmentCategory, StackView> pair in stackViews)
         {
-            if (pair.Value.Icon != null)
-                pair.Value.Icon.sprite = GetAugmentIcon(pair.Key);
+            SetArtwork(
+                pair.Value.Icon,
+                pair.Value.Placeholder,
+                GetAugmentIcon(pair.Key),
+                GetStackLabel(pair.Key));
+        }
+    }
+
+    void RefreshESkillArtwork()
+    {
+        CharacterDefinition character = characterHost != null
+            ? characterHost.ActiveCharacter
+            : runState != null ? runState.ActiveCharacter : null;
+        if (character != null)
+            RefreshESkillArtwork(character);
+    }
+
+    void RefreshESkillArtwork(CharacterDefinition character)
+    {
+        Sprite sprite = character.ESkillIcon;
+        if (character.Id == PlayerCharacterId.Monk &&
+            monkElementSelection != null &&
+            monkElementSelection.CurrentElement == MonkElement.Ice &&
+            character.IceESkillIcon != null)
+        {
+            sprite = character.IceESkillIcon;
+        }
+
+        SetSkillArtwork(eSkill, sprite, "E");
+    }
+
+    static void SetSkillArtwork(
+        SkillView view,
+        Sprite sprite,
+        string placeholder)
+    {
+        if (view == null)
+            return;
+
+        SetArtwork(view.Icon, view.Placeholder, sprite, placeholder);
+        if (view.CooldownFill != null)
+        {
+            view.CooldownFill.sprite = sprite;
+            view.CooldownFill.enabled = sprite != null;
+        }
+    }
+
+    static void SetArtwork(
+        Image icon,
+        Text placeholderText,
+        Sprite sprite,
+        string placeholder)
+    {
+        if (icon != null)
+        {
+            icon.sprite = sprite;
+            icon.enabled = sprite != null;
+        }
+
+        if (placeholderText != null)
+        {
+            placeholderText.text = placeholder;
+            placeholderText.gameObject.SetActive(sprite == null);
         }
     }
 

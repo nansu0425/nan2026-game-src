@@ -41,7 +41,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     [Header("Skill cooldowns")]
     [SerializeField, Min(0f)] float qCooldown = 8f;
-    [SerializeField, Min(0f)] float eCooldown = 10f;
+    [SerializeField, Min(0f)] float eCooldown = 3f;
     [SerializeField] bool disableSkillCooldowns;
 
     [Header("Debug")]
@@ -1161,7 +1161,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         }
         AttackStarted?.Invoke(attackIndex);
         if (attackIndex == 2)
+        {
             eCooldownRemaining = ECooldownDuration;
+        }
         return true;
     }
 

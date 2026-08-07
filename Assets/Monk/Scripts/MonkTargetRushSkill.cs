@@ -11,6 +11,9 @@ using UnityEngine;
 public sealed class MonkTargetRushSkill : MonoBehaviour
 {
     public const int RushAttackIndex = 1;
+    public const int MaximumCharges = 3;
+    public const float ChargeCooldownSeconds = 5f;
+    const string RechargeAugmentId = "monk-rush-recharge";
 
     [Header("Animation")]
     [SerializeField] AnimationClip rushAnimation;
@@ -31,12 +34,17 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     EnemyController activeTarget;
     MonkRushAfterimageVfx rushAfterimageVfx;
     MonkElementSelection elementSelection;
+    WebGLTestPlayerController playerController;
+    PlayerAugmentStats augmentStats;
+    AugmentRunState augmentRunState;
     Vector3 rushDirection;
     float previousTravelProgress;
     float plannedTravelDistance;
     float requestedTravelDistance;
     bool movementBlocked;
     bool rushSoundPlayed;
+    int currentCharges = MaximumCharges;
+    float rechargeRemaining;
 
     public AnimationClip RushAnimation => rushAnimation;
     public MonkRushAfterimageVfx RushAfterimageVfx =>
@@ -49,6 +57,16 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
             : MonkElement.None;
     public bool HasValidRushAnimation => rushAnimation != null;
     public bool HasValidRushClip => rushClip != null;
+    public int CurrentCharges => currentCharges;
+    public int MaxCharges => MaximumCharges;
+    public bool HasCharge => currentCharges > 0;
+    public float RechargeRemaining => currentCharges < MaximumCharges
+        ? Mathf.Max(0f, rechargeRemaining)
+        : 0f;
+    public float RechargeNormalized => currentCharges >= MaximumCharges
+        ? 1f
+        : 1f - Mathf.Clamp01(
+            RechargeRemaining / ChargeCooldownSeconds);
     public AudioClip RushClip => rushClip;
     public float RushVolume => Mathf.Clamp01(rushVolume);
     public float MaximumTargetRange =>
@@ -70,6 +88,34 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
             ? activeTarget
             : null;
     public int RushStartedCount { get; private set; }
+    public int RechargeAttemptCount { get; private set; }
+    public int RechargeTriggerCount { get; private set; }
+    public int RechargeAugmentStage
+    {
+        get
+        {
+            ResolveAugmentDependencies();
+            int calculatedStage = augmentStats != null
+                ? augmentStats.MonkRushRechargeStage
+                : 0;
+            int selectedStack = augmentRunState != null
+                ? augmentRunState.GetStack(RechargeAugmentId)
+                : 0;
+            return Mathf.Clamp(
+                Mathf.Max(calculatedStage, selectedStack),
+                0,
+                5);
+        }
+    }
+    public float RechargeAugmentChance
+    {
+        get
+        {
+            ResolveAugmentDependencies();
+            return PlayerAugmentStats.GetMonkRushRechargeChance(
+                RechargeAugmentStage) * 0.01f;
+        }
+    }
     public float LastRushRequestedDistance { get; private set; }
     public float LastRushTravelDistance { get; private set; }
     public Vector3 LastRushStartPosition { get; private set; }
@@ -121,7 +167,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
         Vector3 playerPosition,
         Vector3 requestedDirection)
     {
-        if (!isActiveAndEnabled || rushAnimation == null)
+        if (!isActiveAndEnabled || rushAnimation == null || !HasCharge)
             return false;
 
         if (CanRushTarget(target, playerPosition))
@@ -177,6 +223,9 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
             rushDirection = requestedDirection.normalized;
             plannedTravelDistance = UntargetedTravelDistance;
         }
+
+        ConsumeCharge();
+        TryRestoreChargeFromRushUse();
 
         previousTravelProgress = 0f;
         requestedTravelDistance = 0f;
@@ -294,9 +343,32 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     {
         ResolveRushAfterimageVfx();
         ResolveElementSelection();
+        ResolveAugmentDependencies();
     }
 
-    void OnDisable() => EndRush();
+    void Update()
+    {
+        if (currentCharges >= MaximumCharges)
+        {
+            rechargeRemaining = 0f;
+            return;
+        }
+
+        rechargeRemaining -= Time.deltaTime;
+        while (rechargeRemaining <= 0f &&
+               currentCharges < MaximumCharges)
+        {
+            currentCharges++;
+            rechargeRemaining = currentCharges < MaximumCharges
+                ? rechargeRemaining + ChargeCooldownSeconds
+                : 0f;
+        }
+    }
+
+    void OnDisable()
+    {
+        EndRush();
+    }
 
     void OnValidate()
     {
@@ -314,6 +386,66 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
             travelStartNormalized + 0.01f,
             1f);
         rushVolume = Mathf.Clamp01(rushVolume);
+    }
+
+    void ConsumeCharge()
+    {
+        if (currentCharges <= 0)
+            return;
+
+        bool wasFull = currentCharges >= MaximumCharges;
+        currentCharges--;
+        if (wasFull)
+            rechargeRemaining = ChargeCooldownSeconds;
+    }
+
+    public bool TryRestoreChargeFromRushUse()
+    {
+        ResolveAugmentDependencies();
+        int stage = RechargeAugmentStage;
+        float chance = RechargeAugmentChance;
+        if (stage <= 0)
+            return false;
+
+        RechargeAttemptCount++;
+        float roll = Random.value;
+        if (roll >= chance)
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            Debug.Log(
+                $"[MonkRushRecharge] failed: stage={stage}, " +
+                $"chance={chance:P0}, roll={roll:P0}, " +
+                $"charges={currentCharges}/{MaximumCharges}",
+                this);
+#endif
+            return false;
+        }
+
+        currentCharges++;
+        RechargeTriggerCount++;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        Debug.Log(
+            $"[MonkRushRecharge] triggered: stage={stage}, " +
+            $"chance={chance:P0}, roll={roll:P0}, " +
+            $"charges={currentCharges}/{MaximumCharges}, " +
+            $"rechargeRemaining={RechargeRemaining:F2}s",
+            this);
+#endif
+        return true;
+    }
+
+    void ResolveAugmentDependencies()
+    {
+        playerController ??=
+            GetComponentInParent<WebGLTestPlayerController>();
+        augmentStats ??= playerController != null
+            ? playerController.GetComponent<PlayerAugmentStats>()
+            : null;
+        augmentStats ??= FindFirstObjectByType<PlayerAugmentStats>();
+        augmentRunState ??= augmentStats != null
+            ? augmentStats.GetComponent<AugmentRunState>()
+            : null;
+        augmentRunState ??= FindFirstObjectByType<AugmentRunState>();
     }
 
     void PlayRushSound(Vector3 position)

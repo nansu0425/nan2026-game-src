@@ -75,6 +75,7 @@ public sealed class MonkStaffCombat :
 
     MannyMarkerSyncedLocomotion attackSource;
     WebGLTestPlayerController playerController;
+    MonkDamageResonance damageResonance;
     Transform leftHand;
     Transform rightHand;
     Transform staff;
@@ -93,6 +94,7 @@ public sealed class MonkStaffCombat :
     bool firstSwingSoundPlayed;
     bool secondSwingSoundPlayed;
     bool impactSoundPlayedInWindow;
+    bool resonanceRolledInWindow;
     AudioClip lastImpactClip;
     bool hasPreviousStaffPose;
     Vector3 previousStaffBase;
@@ -237,6 +239,7 @@ public sealed class MonkStaffCombat :
             firstSwingSoundPlayed = false;
             secondSwingSoundPlayed = false;
             impactSoundPlayedInWindow = false;
+            resonanceRolledInWindow = false;
             hitEnemies.Clear();
             hitBells.Clear();
             hasPreviousStaffPose = false;
@@ -262,6 +265,7 @@ public sealed class MonkStaffCombat :
             hitEnemies.Clear();
             hitBells.Clear();
             impactSoundPlayedInWindow = false;
+            resonanceRolledInWindow = false;
             hasPreviousStaffPose = false;
             ClearDebugSweepTrail();
         }
@@ -279,7 +283,8 @@ public sealed class MonkStaffCombat :
                 hasPreviousStaffPose ? previousStaffTip : currentTip,
                 currentBase,
                 currentTip,
-                DamageFor(attackIndex, hitWindow));
+                DamageFor(attackIndex, hitWindow),
+                isPrimaryAttack);
             previousStaffBase = currentBase;
             previousStaffTip = currentTip;
             hasPreviousStaffPose = true;
@@ -326,6 +331,9 @@ public sealed class MonkStaffCombat :
         attackSource ??= GetComponent<MannyMarkerSyncedLocomotion>();
         playerController ??=
             GetComponentInParent<WebGLTestPlayerController>();
+        damageResonance ??=
+            GetComponent<MonkDamageResonance>() ??
+            gameObject.AddComponent<MonkDamageResonance>();
         ResolveHands();
         ResolveStaff();
     }
@@ -576,7 +584,8 @@ public sealed class MonkStaffCombat :
         Vector3 previousTip,
         Vector3 currentBase,
         Vector3 currentTip,
-        float attackDamage)
+        float attackDamage,
+        bool isPrimaryAttack)
     {
         if (attackDamage <= 0f)
             return;
@@ -664,6 +673,12 @@ public sealed class MonkStaffCombat :
                         direction,
                         DamageType.Physical,
                         suppressHitAudio: true));
+                if (isPrimaryAttack && !resonanceRolledInWindow)
+                {
+                    resonanceRolledInWindow =
+                        damageResonance != null &&
+                        damageResonance.TryRollOnPrimaryHit(enemy, hitPoint);
+                }
             }
         }
     }
@@ -718,6 +733,7 @@ public sealed class MonkStaffCombat :
         firstSwingSoundPlayed = false;
         secondSwingSoundPlayed = false;
         impactSoundPlayedInWindow = false;
+        resonanceRolledInWindow = false;
         previousAttackSourceTime = 0f;
         previousNormalizedTime = 0f;
         hasPreviousStaffPose = false;

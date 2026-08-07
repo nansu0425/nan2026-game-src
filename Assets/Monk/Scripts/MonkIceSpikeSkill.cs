@@ -17,6 +17,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     const float LightningWallStopPadding = 0.08f;
     const float LightningMinimumStoppedDistance = 0.12f;
     const float LightningWallNormalUpLimit = 0.65f;
+    const float BaseIceVisualSpacing = 0.135f;
 
     static readonly RaycastHit[] LightningWallHits =
         new RaycastHit[LightningWallHitCapacity];
@@ -61,6 +62,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     WebGLTestPlayerController playerController;
     MonkElementSelection elementSelection;
     MonkVfxPool vfxPool;
+    PlayerAugmentStats augmentStats;
 
     public int CastCount { get; private set; }
     public int EffectSpawnCount { get; private set; }
@@ -78,6 +80,28 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     public MonkElementNoneSmokeVfx LastNoneSmokeEffect { get; private set; }
     public MonkLightningTripleSweepVfx LastLightningEffect { get; private set; }
     public float MaximumRange => maximumRange;
+    public float EffectiveMaximumRange
+    {
+        get
+        {
+            ResolveOwner();
+            return Mathf.Max(minimumRange, maximumRange) *
+                (augmentStats != null
+                    ? augmentStats.MonkERangeMultiplier
+                    : 1f);
+        }
+    }
+    public float EffectiveIceVisualSpacing
+    {
+        get
+        {
+            ResolveOwner();
+            return BaseIceVisualSpacing *
+                (augmentStats != null
+                    ? augmentStats.MonkERangeMultiplier
+                    : 1f);
+        }
+    }
     public float TravelDuration => travelDuration;
     public float Damage => damage;
     public float FreezeDuration => freezeDuration;
@@ -234,7 +258,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             castDirection,
             castDistance,
             travelDuration,
-            primarySpikeSpacing,
+            EffectiveIceVisualSpacing,
             endpointSpikeCount,
             groundLayers,
             groundOffset);
@@ -440,7 +464,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         // Niagara's disabled REF sprite still drives the effect at a fixed
         // 1000 cm/s for one second. Cursor/target input chooses direction;
         // both the Ice chain and the None smoke travel the configured range.
-        castDistance = Mathf.Max(minimumRange, maximumRange);
+        castDistance = EffectiveMaximumRange;
         castOrigin = ResolveGroundPoint(
             ownerPosition + castDirection * 0.62f);
     }
@@ -757,6 +781,8 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         }
         if (elementSelection == null)
             elementSelection = GetComponent<MonkElementSelection>();
+        augmentStats ??= GetComponentInParent<PlayerAugmentStats>();
+        augmentStats ??= FindFirstObjectByType<PlayerAugmentStats>();
     }
 
     void EnsureVfxPool()

@@ -37,6 +37,7 @@ public sealed class CharacterDefinition : ScriptableObject
     [SerializeField] Sprite heavyAttackIcon;
     [SerializeField] Sprite qSkillIcon;
     [SerializeField] Sprite eSkillIcon;
+    [SerializeField] Sprite iceESkillIcon;
     [SerializeField] Sprite damageAugmentIcon;
     [SerializeField] Sprite agilityAugmentIcon;
 
@@ -69,6 +70,7 @@ public sealed class CharacterDefinition : ScriptableObject
     public Sprite HeavyAttackIcon => heavyAttackIcon;
     public Sprite QSkillIcon => qSkillIcon;
     public Sprite ESkillIcon => eSkillIcon;
+    public Sprite IceESkillIcon => iceESkillIcon;
     public Sprite DamageAugmentIcon => damageAugmentIcon;
     public Sprite AgilityAugmentIcon => agilityAugmentIcon;
     public bool IsSelectable => implemented && visualPrefab != null;

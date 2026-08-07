@@ -213,6 +213,97 @@ public static class AugmentValuePreview
                 }
                 break;
             }
+            case AugmentEffectType.MonkDamageResonanceStage:
+            {
+                int currentStage = stats != null
+                    ? stats.MonkDamageResonanceStage
+                    : 0;
+                int nextStage = Mathf.Clamp(
+                    currentStage + Mathf.RoundToInt(amount),
+                    0,
+                    5);
+                float currentValue = PlayerAugmentStats
+                    .GetMonkDamageResonanceValue(currentStage);
+                float nextValue = PlayerAugmentStats
+                    .GetMonkDamageResonanceValue(nextStage);
+                float currentSlow = PlayerAugmentStats
+                    .GetMonkIceResonanceSlowValue(currentStage);
+                float nextSlow = PlayerAugmentStats
+                    .GetMonkIceResonanceSlowValue(nextStage);
+                AddPercentRow(
+                    rows,
+                    "공명 발동 확률",
+                    currentValue * 0.01f,
+                    nextValue * 0.01f);
+                AddRow(rows, "번개 공명 피해", currentValue, nextValue);
+                AddPercentRow(
+                    rows,
+                    "냉기 이동 감속",
+                    currentSlow * 0.01f,
+                    nextSlow * 0.01f);
+                AddPercentRow(
+                    rows,
+                    "냉기 공격속도 감속",
+                    currentSlow * 0.01f,
+                    nextSlow * 0.01f);
+                break;
+            }
+            case AugmentEffectType.MonkRushRechargeStage:
+            {
+                int currentStage = stats != null
+                    ? stats.MonkRushRechargeStage
+                    : 0;
+                int nextStage = Mathf.Clamp(
+                    currentStage + Mathf.RoundToInt(amount),
+                    0,
+                    5);
+                float currentChance = PlayerAugmentStats
+                    .GetMonkRushRechargeChance(currentStage);
+                float nextChance = PlayerAugmentStats
+                    .GetMonkRushRechargeChance(nextStage);
+                AddPercentRow(
+                    rows,
+                    "우클릭 사용 시 충전 회복 확률",
+                    currentChance * 0.01f,
+                    nextChance * 0.01f);
+                break;
+            }
+            case AugmentEffectType.MonkQRangeStage:
+            {
+                int currentStage = stats != null
+                    ? stats.MonkQRangeStage
+                    : 0;
+                int nextStage = Mathf.Clamp(
+                    currentStage + Mathf.RoundToInt(amount),
+                    0,
+                    3);
+                AddPercentRow(
+                    rows,
+                    "종 충격파 범위",
+                    PlayerAugmentStats.GetMonkSkillRangeMultiplier(
+                        currentStage),
+                    PlayerAugmentStats.GetMonkSkillRangeMultiplier(
+                        nextStage));
+                break;
+            }
+            case AugmentEffectType.MonkERangeStage:
+            {
+                int currentStage = stats != null
+                    ? stats.MonkERangeStage
+                    : 0;
+                int nextStage = Mathf.Clamp(
+                    currentStage + Mathf.RoundToInt(amount),
+                    0,
+                    3);
+                AddPercentRow(
+                    rows,
+                    "E 전진 거리",
+                    PlayerAugmentStats.GetMonkSkillRangeMultiplier(
+                        currentStage),
+                    PlayerAugmentStats.GetMonkSkillRangeMultiplier(
+                        nextStage));
+                break;
+            }
         }
     }
 

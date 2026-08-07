@@ -17,6 +17,22 @@ public sealed class PlayerAugmentStats : MonoBehaviour
     public float QStunRadiusMultiplier { get; private set; } = 1f;
     public float QStunDurationMultiplier { get; private set; } = 1f;
     public int EWaveStage { get; private set; }
+    public int MonkDamageResonanceStage { get; private set; }
+    public int MonkRushRechargeStage { get; private set; }
+    public int MonkQRangeStage { get; private set; }
+    public int MonkERangeStage { get; private set; }
+    public float MonkDamageResonanceChance =>
+        GetMonkDamageResonanceValue(MonkDamageResonanceStage) * 0.01f;
+    public float MonkLightningResonanceDamage =>
+        GetMonkDamageResonanceValue(MonkDamageResonanceStage);
+    public float MonkIceResonanceSlowPercent =>
+        GetMonkIceResonanceSlowValue(MonkDamageResonanceStage) * 0.01f;
+    public float MonkRushRechargeChance =>
+        GetMonkRushRechargeChance(MonkRushRechargeStage) * 0.01f;
+    public float MonkQRangeMultiplier =>
+        GetMonkSkillRangeMultiplier(MonkQRangeStage);
+    public float MonkERangeMultiplier =>
+        GetMonkSkillRangeMultiplier(MonkERangeStage);
     public int EWaveCount => GetEWaveCount(EWaveStage);
     public float EAuxiliaryWaveDamageMultiplier =>
         GetEAuxiliaryWaveDamageMultiplier(EWaveStage);
@@ -35,6 +51,18 @@ public sealed class PlayerAugmentStats : MonoBehaviour
 
     public static float GetEAuxiliaryWaveDamageMultiplier(int stage) =>
         stage >= 3 ? 0.8f : 0.65f;
+
+    public static float GetMonkDamageResonanceValue(int stage) =>
+        stage <= 0 ? 0f : Mathf.Min(35f, 10f + 5f * stage);
+
+    public static float GetMonkIceResonanceSlowValue(int stage) =>
+        GetMonkDamageResonanceValue(stage) * 2f;
+
+    public static float GetMonkRushRechargeChance(int stage) =>
+        stage <= 0 ? 0f : Mathf.Min(70f, 20f + 10f * stage);
+
+    public static float GetMonkSkillRangeMultiplier(int stage) =>
+        1f + 0.1f * Mathf.Clamp(stage, 0, 3);
 
     void Awake()
     {
@@ -73,6 +101,10 @@ public sealed class PlayerAugmentStats : MonoBehaviour
         float qStunRadiusPercent = 0f;
         float qStunDurationPercent = 0f;
         int eWaveStage = 0;
+        int monkDamageResonanceStage = 0;
+        int monkRushRechargeStage = 0;
+        int monkQRangeStage = 0;
+        int monkERangeStage = 0;
 
         if (runState != null && runState.Catalog != null)
         {
@@ -134,6 +166,26 @@ public sealed class PlayerAugmentStats : MonoBehaviour
                                 break;
                             eWaveStage += Mathf.RoundToInt(value);
                             break;
+                        case AugmentEffectType.MonkDamageResonanceStage:
+                            if (effect.Operation != AugmentOperation.AddInteger)
+                                break;
+                            monkDamageResonanceStage += Mathf.RoundToInt(value);
+                            break;
+                        case AugmentEffectType.MonkRushRechargeStage:
+                            if (effect.Operation != AugmentOperation.AddInteger)
+                                break;
+                            monkRushRechargeStage += Mathf.RoundToInt(value);
+                            break;
+                        case AugmentEffectType.MonkQRangeStage:
+                            if (effect.Operation != AugmentOperation.AddInteger)
+                                break;
+                            monkQRangeStage += Mathf.RoundToInt(value);
+                            break;
+                        case AugmentEffectType.MonkERangeStage:
+                            if (effect.Operation != AugmentOperation.AddInteger)
+                                break;
+                            monkERangeStage += Mathf.RoundToInt(value);
+                            break;
                     }
                 }
             }
@@ -147,6 +199,16 @@ public sealed class PlayerAugmentStats : MonoBehaviour
         QStunRadiusMultiplier = Mathf.Max(0.1f, 1f + qStunRadiusPercent);
         QStunDurationMultiplier = Mathf.Max(0.1f, 1f + qStunDurationPercent);
         EWaveStage = Mathf.Max(0, eWaveStage);
+        MonkDamageResonanceStage = Mathf.Clamp(
+            monkDamageResonanceStage,
+            0,
+            5);
+        MonkRushRechargeStage = Mathf.Clamp(
+            monkRushRechargeStage,
+            0,
+            5);
+        MonkQRangeStage = Mathf.Clamp(monkQRangeStage, 0, 3);
+        MonkERangeStage = Mathf.Clamp(monkERangeStage, 0, 3);
         Changed?.Invoke();
     }
 
