@@ -1586,6 +1586,38 @@ public static class BattleStageDressing
             emission.rateOverTime = FlameBodyRate;
             EditorUtility.SetDirty(system);
         }
+
+        NarrowFlameSizeSpread(system);
+    }
+
+    /// <summary>
+    /// 파티클 크기의 <b>편차를 좁힌다</b> — 원본 <c>startSize</c> 는 1~3 으로 <b>세 배</b>다.
+    ///
+    /// <para><b>"불꽃이 프롭을 벗어난다"의 나머지 절반이 이 편차다.</b> 평균 크기를 프롭에 맞춰
+    /// 놓아도, 3 이 뜬 파티클 하나가 그릇 너비의 두 배로 부풀어 <b>혼자 튀어나온다.</b> 어쩌다
+    /// 한 번이 아니라 상시 16개가 떠 있으므로(<see cref="FlameBodyRate"/>) 그런 파티클은 늘
+    /// 화면에 있다. 크기를 통째로 줄여 이것을 잡으려 하면 <b>작은 쪽이 먼저 그릇에 묻혀</b>
+    /// 안 보이던 상태로 돌아간다 — 평균이 아니라 <b>상한</b>을 눌러야 하는 문제다.</para>
+    ///
+    /// <para>1~2 로 좁히면 상한이 <b>3분의 1 줄고</b>, 그 상한이 프롭 크기와 맞아떨어진다 —
+    /// 불그릇은 최대 0.96m 로 <b>그릇 지름(0.94m)과 같고</b>, 그래서 불이 그릇 밖으로 넘치지
+    /// 않으면서 그릇을 가득 채운다. 흔들림은 <c>sizeOverLifetime</c> 과 flipbook 이 이미
+    /// 만들고 있으므로, 시작 크기까지 넓게 흩을 이유가 없다.</para>
+    /// </summary>
+    static void NarrowFlameSizeSpread(ParticleSystem system)
+    {
+        ParticleSystem.MainModule main = system.main;
+        ParticleSystem.MinMaxCurve size = main.startSize;
+
+        if (size.mode == ParticleSystemCurveMode.TwoConstants
+            && Mathf.Approximately(size.constantMin, FlameSizeMin)
+            && Mathf.Approximately(size.constantMax, FlameSizeMax))
+        {
+            return;
+        }
+
+        main.startSize = new ParticleSystem.MinMaxCurve(FlameSizeMin, FlameSizeMax);
+        EditorUtility.SetDirty(system);
     }
 
     /// <summary>
@@ -1658,15 +1690,17 @@ public static class BattleStageDressing
     /// <summary>
     /// 불그릇 불꽃의 크기. <b>프리팹 값 0.275 에서 올렸다.</b>
     ///
-    /// <para>파티클의 <c>startSize</c> 가 1~3 이라 실제 불꽃은 <b>0.62~1.86m</b> 가 된다
-    /// (0.275 일 때는 0.28~0.83m). 그릇이 지름 0.94m 라 예전 값은 불꽃이 <b>그릇을 넘지 못해</b>
+    /// <para><see cref="NarrowFlameSizeSpread"/> 가 <c>startSize</c> 를 1~2 로 좁히므로 실제
+    /// 불꽃은 <b>0.48~0.96m</b> 가 된다(0.275 일 때는 0.28~0.83m). 상한이 그릇 지름 0.94m 와
+    /// 맞아 <b>그릇을 가득 채우되 넘치지 않는다.</b> 예전 값은 불꽃이 그릇을 넘지 못해
     /// 테두리에 가려졌다 — 안 보이던 원인의 절반이다.</para>
     ///
     /// <para><b>물리적 크기로 읽지 말 것.</b> <see cref="StandFlameUpright"/> 가 세운 빌보드는
     /// 쿼터뷰에서 세로가 눌려 보이므로, 화면에서의 높이는 이 값이 말하는 것보다 작다. 값을
-    /// 만질 때는 <b>play mode 게임 화면</b>에서 보고 정한다.</para>
+    /// 만질 때는 <b>play mode 게임 화면</b>에서 보고 정한다 — 0.62 는 확대해서 보면 알맞았지만
+    /// 게임플레이 화면에서 <b>그릇을 벗어나 보였다</b>(실측).</para>
     /// </summary>
-    const float BrazierFlameScale = 0.62f;
+    const float BrazierFlameScale = 0.48f;
 
     /// <summary>
     /// 불그릇 불꽃의 높이(프롭 로컬). <b>프리팹 값 0.198 에서 올렸다.</b>
@@ -1683,10 +1717,16 @@ public static class BattleStageDressing
     const float BrazierFlameHeight = 0.35f;
 
     /// <summary>
-    /// 벽걸이 횃불 불꽃의 크기. 프리팹 값 0.09 에서 올려 실제 <b>0.32~0.96m</b> 가 된다.
+    /// 벽걸이 횃불 불꽃의 크기. 프리팹 값 0.09 에서 올려 실제 <b>0.32~0.64m</b> 가 된다
+    /// (<see cref="NarrowFlameSizeSpread"/> 가 좁힌 1~2 기준).
     ///
     /// <para>불그릇보다 작게 두는 것이 맞다 — 브래킷이 지름 0.2m 남짓이라 같은 배율로 키우면
     /// <b>횃불이 아니라 모닥불</b>이 된다.</para>
+    ///
+    /// <para><b>여기가 하한이다.</b> 0.22 로 내려 봤더니 게임플레이 거리(약 19m)에서 <b>불꽃이
+    /// 사라졌다</b>(실측) — 브래킷 자체가 라이트맵에 하얗게 구워져 있어서, 불꽃이 브래킷보다
+    /// 확실히 크지 않으면 그 흰 덩어리에 묻힌다. 브래킷보다 큰 것이 어색해 보이지 않는 이유는
+    /// <b>실제 횃불도 불꽃이 심지보다 크기 때문</b>이다.</para>
     /// </summary>
     const float WallTorchFlameScale = 0.32f;
 
@@ -1702,6 +1742,16 @@ public static class BattleStageDressing
     /// 불씨 쪽이 지배한다.</para>
     /// </summary>
     const float FlameBodyRate = 4f;
+
+    /// <summary>몸통 파티클의 시작 크기 하한. 근거는 <see cref="NarrowFlameSizeSpread"/>.</summary>
+    const float FlameSizeMin = 1f;
+
+    /// <summary>
+    /// 몸통 파티클의 시작 크기 상한. <b>원본 3 에서 좁혔다</b> — 근거는
+    /// <see cref="NarrowFlameSizeSpread"/>. 이 값이 <see cref="BrazierFlameScale"/> 과 곱해져
+    /// <b>불꽃의 최대 크기</b>를 정하므로, 프롭 크기를 넘기지 않는지 함께 보고 정한다.
+    /// </summary>
+    const float FlameSizeMax = 2f;
 
     /// <summary>불씨 방출량(초당). 원본 60 에서 낮춘 값 — 근거는 <see cref="TuneFlameEmbers"/>.</summary>
     const float FlameEmberRate = 8f;
