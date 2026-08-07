@@ -9,6 +9,7 @@ using UnityEngine.Rendering;
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
+[DefaultExecutionOrder(50)]
 public sealed class SevarogWeaponSweepTrail : MonoBehaviour
 {
     struct Sample

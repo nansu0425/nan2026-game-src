@@ -18,6 +18,9 @@
       lod     write LOD1/2/3 mesh variants only (no clips, no bake) and convert
               them to Y-up. For sizing the dress section against Unity's Cloth
               budget without paying for a full export.
+      fxexport export the legacy Cascade FX source textures, static meshes and
+               reference data. Unity applies bakeAxisConversion only to these
+               unskinned FX meshes, so this stage does not require Blender.
 
 .PARAMETER Stage
     Which paragon_<stage>.py to run. Default: probe.
@@ -40,11 +43,15 @@
 [CmdletBinding()]
 param(
     [ValidateSet("probe", "export", "lod", "bakeprobe", "matprobe", "bake",
-                 "prepbake", "collectbake")]
+                 "prepbake", "collectbake", "fxexport")]
     [string]$Stage = "probe",
 
     [switch]$SkipYup,
     [string]$BlenderExe,
+
+    # Unreal Engine install root. When omitted, prefer NAN2026_UE_ENGINE and
+    # then select the newest installed UE_5.x editor found on this machine.
+    [string]$EngineDir,
 
     # Run the stage in the FULL editor instead of the commandlet.
     #
@@ -70,7 +77,27 @@ $ScriptsDir = Join-Path $PipelineDir "Scripts"
 $LogsDir = Join-Path $PipelineDir "Logs"
 
 $UProject = Join-Path $ProjectDir "UnrealTools.uproject"
-$EngineDir = "C:\Program Files\Epic Games\UE_5.8\Engine"
+if (-not $EngineDir) {
+    if ($env:NAN2026_UE_ENGINE) {
+        $EngineDir = $env:NAN2026_UE_ENGINE
+    } else {
+        $roots = @("C:\Program Files\Epic Games", "D:\Epic Games")
+        $installs = foreach ($root in $roots) {
+            Get-ChildItem -LiteralPath $root -Directory -Filter "UE_5.*" `
+                -ErrorAction SilentlyContinue |
+                Where-Object {
+                    Test-Path (Join-Path $_.FullName `
+                        "Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
+                }
+        }
+        $install = $installs |
+            Sort-Object { [version]($_.Name -replace '^UE_', '') } -Descending |
+            Select-Object -First 1
+        if ($install) {
+            $EngineDir = Join-Path $install.FullName "Engine"
+        }
+    }
+}
 $EditorCmd = Join-Path $EngineDir "Binaries\Win64\UnrealEditor-Cmd.exe"
 
 foreach ($p in @($UProject, $EditorCmd)) {
@@ -108,7 +135,7 @@ if ($Gui) {
     $ueArgs = @(
         "`"$UProject`"",
         "-ExecCmds=py $script, QUIT_EDITOR",
-        "-nosplash", "-unattended", "-stdout"
+        "-nosplash", "-unattended", "-stdout", "-DDC-ForceMemoryCache"
     )
     $proc = Start-Process -FilePath $EditorGui -ArgumentList $ueArgs -PassThru `
                           -RedirectStandardOutput $stdout -RedirectStandardError "$stdout.err"
@@ -119,8 +146,17 @@ if ($Gui) {
         "`"$UProject`"",
         "-run=pythonscript",
         "-script=`"$script`"",
-        "-unattended", "-nosplash", "-AllowCommandletRendering", "-stdout"
+        "-unattended", "-nosplash", "-stdout",
+        "-DDC-ForceMemoryCache"
     )
+    if ($Stage -eq "fxexport") {
+        # Source texture/static-mesh/T3D export does not render. Avoid bringing
+        # up D3D and compiling thousands of legacy Paragon material shaders.
+        $ueArgs += "-NullRHI"
+    } else {
+        # Skeletal-mesh and material-bake stages require a real RHI.
+        $ueArgs += "-AllowCommandletRendering"
+    }
     $proc = Start-Process -FilePath $EditorCmd -ArgumentList $ueArgs -NoNewWindow -PassThru `
                           -RedirectStandardOutput $stdout -RedirectStandardError "$stdout.err"
 }

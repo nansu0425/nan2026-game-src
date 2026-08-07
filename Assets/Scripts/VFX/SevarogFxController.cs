@@ -44,13 +44,31 @@ public sealed class SevarogFxController : MonoBehaviour
     GameObject activeLongChargePrep;
     float counterWeaponEffectScale = 1f;
     readonly List<GameObject> activeOneShots = new();
+    readonly List<SevarogSummonPortalFx> activeSummonPortals = new();
 
     void Awake()
     {
         if (weaponTrail != null)
+        {
             weaponTrail.SetActive(true);
+            MarkOutlineExcluded(weaponTrail);
+        }
         SetWeaponTrail(false);
         BindSocketEffects(gameObject);
+
+        // 스윙 트레일은 자체 MeshRenderer 라 호버 아웃라인이 몸통으로 오인한다.
+        // 테두리는 보스 스켈레톤 메시에만 잡혀야 한다.
+        foreach (SevarogWeaponSweepTrail sweep in
+                 GetComponentsInChildren<SevarogWeaponSweepTrail>(true))
+        {
+            MarkOutlineExcluded(sweep.gameObject);
+        }
+    }
+
+    static void MarkOutlineExcluded(GameObject target)
+    {
+        if (!target.TryGetComponent<EnemyHoverOutlineExclude>(out _))
+            target.AddComponent<EnemyHoverOutlineExclude>();
     }
 
     void OnDisable()
@@ -198,6 +216,21 @@ public sealed class SevarogFxController : MonoBehaviour
         return instance;
     }
 
+    public GameObject PlayCounterCastArea(Vector3 position, float radius)
+    {
+        GameObject instance = SevarogDonutWaveFx.PlayCounterCast(
+            position,
+            radius,
+            donutGroundDecalMaterial,
+            donutSmokeMaterial,
+            donutEmberMaterial,
+            soulSiphonFallingStrikePrefab,
+            soulSiphonImpactPrefab);
+        activeOneShots.RemoveAll(item => item == null);
+        activeOneShots.Add(instance);
+        return instance;
+    }
+
     public GameObject PlayDonutWave(
         Vector3 position,
         float innerRadius,
@@ -283,8 +316,46 @@ public sealed class SevarogFxController : MonoBehaviour
         return instance;
     }
 
+    /// <summary>소환 캐스팅 시작 — 각 스폰 지점에 소환진을 미리 그린다.</summary>
+    public void BeginSummonPortals(IEnumerable<Vector3> positions)
+    {
+        CancelSummonPortals();
+        foreach (Vector3 position in positions)
+        {
+            activeSummonPortals.Add(SevarogSummonPortalFx.Spawn(
+                position, donutGroundDecalMaterial, donutEmberMaterial));
+        }
+    }
+
+    /// <summary>
+    /// 소환 발동 — <paramref name="delaySeconds"/>(미니언이 땅에서 올라오는 시간)
+    /// 만큼 소환진을 유지했다가 확산·소멸시킨다. 예약 이후의 수명은 소환진이
+    /// 스스로 관리하므로 목록에서 놓아 준다.
+    /// </summary>
+    public void BurstSummonPortals(float delaySeconds = 0f)
+    {
+        foreach (SevarogSummonPortalFx portal in activeSummonPortals)
+        {
+            if (portal != null)
+                portal.ScheduleBurst(delaySeconds, soulSiphonImpactPrefab);
+        }
+        activeSummonPortals.Clear();
+    }
+
+    /// <summary>소환이 중단됐다(그로기·사망) — 소환진을 즉시 걷는다.</summary>
+    public void CancelSummonPortals()
+    {
+        foreach (SevarogSummonPortalFx portal in activeSummonPortals)
+        {
+            if (portal != null)
+                Destroy(portal.gameObject);
+        }
+        activeSummonPortals.Clear();
+    }
+
     public void ResetTransientEffects()
     {
+        CancelSummonPortals();
         if (activeSoulSiphonCast != null)
         {
             activeSoulSiphonCast.SetActive(false);

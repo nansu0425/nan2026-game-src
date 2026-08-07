@@ -9,6 +9,16 @@ using UnityEngine.Rendering.Universal;
 /// </summary>
 public sealed class SevarogDonutWaveFx : MonoBehaviour
 {
+    const string GroundCenterTexturePath =
+        "VFX/Sevarog/DonutDecals/T_DonutGround_Center";
+    const string GroundMiddleTexturePath =
+        "VFX/Sevarog/DonutDecals/T_DonutGround_Middle";
+    const string GroundOuterTexturePath =
+        "VFX/Sevarog/DonutDecals/T_DonutGround_Outer";
+    const string CounterCastGroundTexturePath =
+        "VFX/Sevarog/DonutDecals/T_CounterCastGround";
+    const float GroundDecalPadding = 0.28f;
+    static readonly int BaseMapId = Shader.PropertyToID("Base_Map");
     static readonly int TintColorId = Shader.PropertyToID("_TintColor");
     static readonly int TintId = Shader.PropertyToID("_Tint");
     static readonly int BrightnessId = Shader.PropertyToID("_Brightness");
@@ -19,22 +29,34 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
     static readonly int IntensityId = Shader.PropertyToID("_Intensity");
     static readonly int ParticleAlphaScaleId =
         Shader.PropertyToID("_ParticleAlphaScale");
+    static SevarogDonutWaveFx activeGroundOwner;
 
     Material smokeMaterial;
     Material emberMaterial;
+    readonly List<Material> groundDecalMaterials = new();
     readonly List<DecalProjector> groundDecals = new();
     readonly List<ParticleSystem> originalF7SmokeSystems = new();
     readonly List<ParticleSystemRenderer> originalF7SmokeRenderers = new();
     readonly List<float> originalF7SmokeDelays = new();
     float age;
     bool originalF7SmokeStopped;
-    const float GroundFlashDuration = 1.72f;
-    const float SmokeInitialOpacity = 0.58f;
-    const float SmokeFadeInDuration = 0.08f;
+    bool counterCastArea;
+    const float SmokeInitialOpacity = 0.9f;
+    const float SmokeFadeInDuration = 0.025f;
     const float SmokeEmissionStopTime = 0.92f;
     const float SmokeFadeOutStart = 0.92f;
     const float SmokeFadeOutEnd = 1.72f;
-    const float Lifetime = 1.82f;
+
+    /// <summary>땅 데칼은 파괴로 팍 사라지지 않고 이 구간 동안 사르르 걷힌다.</summary>
+    const float DecalFadeStart = 1.15f;
+    const float DecalFadeEnd = 2.1f;
+    const float Lifetime = 2.1f;
+
+    /// <summary>다음 링이 같은 자리에서 터져 교체될 때 쓰는 빠른 페이드 길이.</summary>
+    const float DecalReplacedFadeDuration = 0.45f;
+
+    float decalFadeStart = DecalFadeStart;
+    float decalFadeEnd = DecalFadeEnd;
 
     public static GameObject Play(
         Vector3 center,
@@ -52,6 +74,30 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
         effect.Configure(
             Mathf.Max(0f, innerRadius),
             Mathf.Max(innerRadius + 0.1f, outerRadius),
+            groundDecalTemplate,
+            smokeTemplate,
+            emberTemplate,
+            fallingSmokePrefab,
+            impactPrefab);
+        return root;
+    }
+
+    public static GameObject PlayCounterCast(
+        Vector3 center,
+        float radius,
+        Material groundDecalTemplate,
+        Material smokeTemplate,
+        Material emberTemplate,
+        GameObject fallingSmokePrefab,
+        GameObject impactPrefab)
+    {
+        GameObject root = new("Sevarog Counter Cast Soul Eruption");
+        root.transform.position = center + Vector3.up * 0.035f;
+        SevarogDonutWaveFx effect = root.AddComponent<SevarogDonutWaveFx>();
+        effect.counterCastArea = true;
+        effect.Configure(
+            0f,
+            Mathf.Max(0.1f, radius),
             groundDecalTemplate,
             smokeTemplate,
             emberTemplate,
@@ -81,8 +127,20 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
 
         if (fallingSmokePrefab != null)
         {
-            CreateExactF7SmokeCircle(
-                fallingSmokePrefab, innerRadius, outerRadius);
+            if (counterCastArea)
+            {
+                float third = outerRadius / 3f;
+                CreateExactF7SmokeCircle(fallingSmokePrefab, 0f, third);
+                CreateExactF7SmokeCircle(
+                    fallingSmokePrefab, third, third * 2f);
+                CreateExactF7SmokeCircle(
+                    fallingSmokePrefab, third * 2f, outerRadius);
+            }
+            else
+            {
+                CreateExactF7SmokeCircle(
+                    fallingSmokePrefab, innerRadius, outerRadius);
+            }
         }
         else if (smokeTemplate != null)
         {
@@ -111,7 +169,19 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
         }
 
         if (impactPrefab != null)
-            CreateImpactRing(impactPrefab, innerRadius, outerRadius);
+        {
+            if (counterCastArea)
+            {
+                float third = outerRadius / 3f;
+                CreateImpactRing(impactPrefab, 0f, third);
+                CreateImpactRing(impactPrefab, third, third * 2f);
+                CreateImpactRing(impactPrefab, third * 2f, outerRadius);
+            }
+            else
+            {
+                CreateImpactRing(impactPrefab, innerRadius, outerRadius);
+            }
+        }
 
         if (emberTemplate != null && impactPrefab == null)
         {
@@ -489,56 +559,114 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
         if (groundDecalTemplate == null)
             return;
 
-        float width = outerRadius - innerRadius;
-        float middle = (innerRadius + outerRadius) * 0.5f;
-        float patchSize = Mathf.Max(1.25f, width * 1.18f);
-        int patchCount = innerRadius <= 0.05f
-            ? 1
-            : Mathf.Clamp(
-                Mathf.CeilToInt(Mathf.PI * 2f * middle /
-                    (patchSize * 0.82f)),
-                7,
-                18);
+        ReplacePreviousGroundDecal();
 
-        for (int index = 0; index < patchCount; index++)
+        string texturePath = counterCastArea
+            ? CounterCastGroundTexturePath
+            : SelectGroundTexturePath(innerRadius, outerRadius);
+        Texture2D maskedTexture = Resources.Load<Texture2D>(texturePath);
+        Material decalMaterial = groundDecalTemplate;
+        if (maskedTexture != null)
         {
-            float random = Hash01(index, 52.73f);
-            float angle = patchCount == 1
-                ? 0f
-                : (index + random * 0.3f) * 360f / patchCount;
-            float radius = patchCount == 1
-                ? 0f
-                : middle + Mathf.Lerp(
-                    -width * 0.08f,
-                    width * 0.08f,
-                    Hash01(index, 19.31f));
-            float radians = angle * Mathf.Deg2Rad;
-
-            GameObject decalObject = new($"Cracked Ground Decal {index + 1}");
-            decalObject.transform.SetParent(transform, false);
-            decalObject.transform.localPosition = new Vector3(
-                Mathf.Cos(radians) * radius,
-                0.11f,
-                Mathf.Sin(radians) * radius);
-            decalObject.transform.localRotation = Quaternion.Euler(
-                90f,
-                0f,
-                random * 360f);
-
-            DecalProjector projector = decalObject.AddComponent<DecalProjector>();
-            float variedSize = patchSize * Mathf.Lerp(
-                0.88f,
-                1.08f,
-                Hash01(index, 87.19f));
-            projector.material = groundDecalTemplate;
-            projector.size = new Vector3(variedSize, variedSize, 0.22f);
-            projector.pivot = Vector3.zero;
-            projector.drawDistance = 55f;
-            projector.startAngleFade = 75f;
-            projector.endAngleFade = 90f;
-            projector.fadeFactor = 1f;
-            groundDecals.Add(projector);
+            decalMaterial = new Material(groundDecalTemplate)
+            {
+                name = "Sevarog Donut Ground Decal (Runtime)",
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            decalMaterial.SetTexture(BaseMapId, maskedTexture);
+            groundDecalMaterials.Add(decalMaterial);
         }
+
+        // 세 단계 모두 같은 전체 지면 좌표를 공유해야 균열 무늬의 축척과
+        // 위치가 경계에서 정확히 이어진다. 마스크만 단계별 반경을 드러낸다.
+        float innerRatio = innerRadius / Mathf.Max(0.01f, outerRadius);
+        float fullRadiusScale = counterCastArea
+            ? 1f
+            : innerRadius <= 0.05f
+                ? 3f
+                : innerRatio < 0.6f
+                    ? 1.5f
+                    : 1f;
+        float fullVisualRadius = outerRadius * fullRadiusScale +
+            GroundDecalPadding;
+        float diameter = fullVisualRadius * 2f;
+        CreateGroundDecalPatch(
+            "Cracked Ground Donut Decal",
+            Vector3.zero,
+            Vector3.forward,
+            new Vector2(diameter, diameter),
+            23f,
+            decalMaterial);
+        activeGroundOwner = this;
+    }
+
+    void ReplacePreviousGroundDecal()
+    {
+        if (activeGroundOwner == null || activeGroundOwner == this)
+            return;
+
+        if ((activeGroundOwner.transform.position - transform.position)
+            .sqrMagnitude > 0.25f)
+            return;
+
+        // 즉시 끄면 팍 사라진다. 새 링이 그려지는 동안 이전 링은 짧게
+        // 사르르 걷힌다 — 링별 마스크가 서로 다른 반경 띠라 겹침 부담이 없다.
+        activeGroundOwner.BeginGroundDecalFadeNow();
+    }
+
+    void BeginGroundDecalFadeNow()
+    {
+        float newEnd = Mathf.Min(
+            age + DecalReplacedFadeDuration, decalFadeEnd);
+        if (newEnd <= age)
+            return;
+        decalFadeStart = Mathf.Min(decalFadeStart, age);
+        decalFadeEnd = newEnd;
+    }
+
+    static string SelectGroundTexturePath(float innerRadius, float outerRadius)
+    {
+        if (innerRadius <= 0.05f)
+            return GroundCenterTexturePath;
+
+        float innerRatio = innerRadius / Mathf.Max(0.01f, outerRadius);
+        return innerRatio < 0.6f
+            ? GroundMiddleTexturePath
+            : GroundOuterTexturePath;
+    }
+
+    void CreateGroundDecalPatch(
+        string objectName,
+        Vector3 localPosition,
+        Vector3 radial,
+        Vector2 size,
+        float textureTwist,
+        Material material)
+    {
+        GameObject decalObject = new(objectName);
+        decalObject.transform.SetParent(transform, false);
+        // 보스 피벗과 FX 루트가 지면보다 약간 위에 있으므로 투영 중심을
+        // 더 띄우지 않는다. 충분한 깊이로 지면을 관통시켜 굴곡진 바닥에도
+        // 데칼이 누락되지 않게 한다.
+        decalObject.transform.localPosition = localPosition + Vector3.up * 0.02f;
+
+        Vector3 up = radial.sqrMagnitude > 0.001f
+            ? radial.normalized
+            : Vector3.forward;
+        decalObject.transform.localRotation =
+            Quaternion.LookRotation(Vector3.down, up) *
+            Quaternion.AngleAxis(textureTwist, Vector3.forward);
+
+        DecalProjector projector = decalObject.AddComponent<DecalProjector>();
+        projector.material = material;
+        // 로컬 X는 원의 접선, 로컬 Y는 반경 방향이다.
+        projector.size = new Vector3(size.x, size.y, 0.5f);
+        projector.pivot = Vector3.zero;
+        projector.drawDistance = 55f;
+        projector.startAngleFade = 75f;
+        projector.endAngleFade = 90f;
+        projector.fadeFactor = 1f;
+        groundDecals.Add(projector);
     }
 
     void CreateLayer(
@@ -776,22 +904,35 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
     {
         age += Time.deltaTime;
         UpdateOriginalF7SmokeEnvelope();
-        if (groundDecals.Count > 0)
-        {
-            float t = Mathf.Clamp01(age / GroundFlashDuration);
-            float fade = 1f - Mathf.SmoothStep(0.48f, 1f, t);
-            foreach (DecalProjector decal in groundDecals)
-            {
-                if (decal != null)
-                    decal.fadeFactor = fade;
-            }
-        }
+        UpdateGroundDecalFade();
         if (age >= Lifetime)
             Destroy(gameObject);
     }
 
+    void UpdateGroundDecalFade()
+    {
+        if (groundDecals.Count == 0 || age < decalFadeStart)
+            return;
+
+        float fade = 1f - Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.Clamp01(
+                (age - decalFadeStart) /
+                Mathf.Max(0.01f, decalFadeEnd - decalFadeStart)));
+        foreach (DecalProjector decal in groundDecals)
+        {
+            if (decal != null && decal.enabled)
+                decal.fadeFactor = fade;
+        }
+    }
+
     void OnDestroy()
     {
+        if (activeGroundOwner == this)
+            activeGroundOwner = null;
+        foreach (Material material in groundDecalMaterials)
+            if (material != null) Destroy(material);
         if (smokeMaterial != null) Destroy(smokeMaterial);
         if (emberMaterial != null) Destroy(emberMaterial);
     }
