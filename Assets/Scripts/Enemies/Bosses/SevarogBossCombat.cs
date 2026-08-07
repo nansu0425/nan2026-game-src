@@ -15,6 +15,8 @@ public sealed class SevarogBossCombat : MonoBehaviour
     [SerializeField] bool showMeleeComboHitSectors;
 
     SevarogBossController boss;
+
+    SevarogBossAudio patternAudio;
     SevarogFxController fx;
     PlayerHealth playerHealth;
     ChargePathTelegraph chargeTelegraph;
@@ -36,6 +38,8 @@ public sealed class SevarogBossCombat : MonoBehaviour
     void Awake()
     {
         boss = GetComponent<SevarogBossController>();
+
+        patternAudio = GetComponent<SevarogBossAudio>();
         fx = GetComponentInChildren<SevarogFxController>(true);
         chargeTelegraph = ChargePathTelegraph.Create(transform, "Charge Telegraph");
         areaTelegraph = SevarogBossAreaTelegraph.Create(transform);
@@ -192,17 +196,26 @@ public sealed class SevarogBossCombat : MonoBehaviour
             Vector3 center = boss.Target != null
                 ? boss.Target.position
                 : transform.position;
+            patternAudio?.PlayBlackSmokeFall(center);
             fx?.PlaySoulFallingStrike(
                 center,
                 data.soulSiphonStrikeHeight,
                 data.soulSiphonWarning,
                 data.soulSiphonRadius);
-            yield return WarnArea(center, 0f, data.soulSiphonRadius,
+            yield return WarnArea(
+                center,
+                0f,
+                data.soulSiphonRadius,
                 data.soulSiphonWarning);
+            patternAudio?.PlayBlackSmokeImpact(center);
             fx?.PlaySoulSiphonImpact(center, Quaternion.identity);
             if (TryGetPlayer(out PlayerHealth health))
             {
-                TryRadiusDamage(health, center, 0f, data.soulSiphonRadius,
+                TryRadiusDamage(
+                    health,
+                    center,
+                    0f,
+                    data.soulSiphonRadius,
                     data.soulSiphonDamage);
             }
             if (pulse + 1 < data.soulSiphonPulseCount &&
@@ -306,6 +319,7 @@ public sealed class SevarogBossCombat : MonoBehaviour
 
     IEnumerator TripleDonutSequence()
     {
+        patternAudio?.BeginTripleDonutCharge();
         SevarogBossDefinition data = boss.Definition;
         float total = data.donutWarning * 3f + data.donutRingInterval * 2f;
         boss.HoldCurrentPattern(total + 0.05f);
@@ -317,12 +331,20 @@ public sealed class SevarogBossCombat : MonoBehaviour
         for (int ring = 0; ring < 3; ring++)
         {
             Vector3 center = transform.position;
-            yield return WarnArea(center, radii[ring], radii[ring + 1],
+            yield return WarnArea(
+                center,
+                radii[ring],
+                radii[ring + 1],
                 data.donutWarning);
+            patternAudio?.PlayDonutBurst(ring);
             fx?.PlayDonutWave(center, radii[ring], radii[ring + 1]);
             if (TryGetPlayer(out PlayerHealth health))
             {
-                TryRadiusDamage(health, center, radii[ring], radii[ring + 1],
+                TryRadiusDamage(
+                    health,
+                    center,
+                    radii[ring],
+                    radii[ring + 1],
                     data.tripleDonutDamage);
             }
             if (ring < 2 && data.donutRingInterval > 0f)

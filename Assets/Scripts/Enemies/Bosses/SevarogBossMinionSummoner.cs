@@ -47,6 +47,8 @@ public sealed class SevarogBossMinionSummoner : MonoBehaviour
         }
     }
     public int ActiveCount => active.Count;
+
+    public event System.Action<int, Vector3> MinionEmergenceStarted;
     public int PreparedCount => prepared.Count;
 
     /// <summary>예정된 스폰 지점들. 소환진 FX 가 캐스팅 동안 미리 그리는 데 쓴다.</summary>
@@ -197,8 +199,9 @@ public sealed class SevarogBossMinionSummoner : MonoBehaviour
         if (prepared.Count == 0 || preparedTarget == null)
             return false;
 
-        foreach (PlannedSpawn spawn in prepared)
+        for (int index = 0; index < prepared.Count; index++)
         {
+            PlannedSpawn spawn = prepared[index];
             ObjectPool<EnemyController> pool = PoolFor(spawn.Kind);
             Vector3 forward = preparedTarget.position - spawn.Position;
             forward.y = 0f;
@@ -215,6 +218,7 @@ public sealed class SevarogBossMinionSummoner : MonoBehaviour
                 emergenceDuration,
                 emergenceDepth,
                 emergenceEndDepth);
+            MinionEmergenceStarted?.Invoke(index, spawn.Position);
         }
 
         prepared.Clear();
