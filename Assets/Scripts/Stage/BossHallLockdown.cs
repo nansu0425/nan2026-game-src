@@ -111,7 +111,17 @@ public sealed class BossHallLockdown : MonoBehaviour
     /// 있으면 셰이더가 계산 자체를 건너뛰는데, 그 키워드는 <b>머티리얼에 달려 있어</b>
     /// 프로퍼티 블록으로 켤 수 없다. 게다가 URP 의 머티리얼 후처리가 에디터에서 이 키워드를
     /// 반복해서 도로 끄므로(2026-08-07 실측 — 켜서 저장해도 잠시 뒤 다시 꺼져 있었다)
-    /// 에셋 쪽 상태를 믿을 수 없다. 사본에서 직접 켜면 그 전부와 무관해진다.</para>
+    /// 에셋 쪽 상태를 믿을 수 없다. 사본에서 직접 켜면 <b>에디터의</b> 그 불안정성과
+    /// 무관해진다.</para>
+    ///
+    /// <para><b>빌드는 별개다 — 여기서 켠다고 켜지지 않는다.</b> <c>_EMISSION</c> 은
+    /// <c>shader_feature_local_fragment</c> 라, 빌드에는 머티리얼 에셋이 켜 놓은 조합만
+    /// 들어간다. 런타임에만 켜는 이 방식은 그 수집을 빠져나가므로 variant 가 통째로
+    /// stripping 되고, 그러면 아래 <see cref="EnableKeyword"/> 가 <b>켤 대상이 없어</b>
+    /// 에디터에서만 빛나고 빌드에서는 문양이 검게 남는다(2026-08-07 WebGL 배포본에서 실제로
+    /// 그랬다). 그 variant 는 <c>Assets/Settings/BattleShaderVariants.shadervariants</c> 가
+    /// 붙잡아 둔다 — 이 연출은 그 등록에 의존하므로, 지우거나 조명 구성을 바꾸면 같이
+    /// 다시 수집해야 한다.</para>
     /// </summary>
     Material sigilMaterial;
 
