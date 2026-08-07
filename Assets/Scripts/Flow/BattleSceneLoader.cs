@@ -143,8 +143,12 @@ public sealed class BattleSceneLoader : MonoBehaviour
     }
 
     /// <summary>
-    /// 캐릭터가 정해졌다 — 전투로 넘어간다. 이미 준비가 끝났으면 로딩 화면 없이
+    /// 캐릭터가 정해졌다 — 전투로 넘어간다. 준비가 끝나 있으면 기다리지 않고
     /// 곧바로, 아니면 남은 진행을 보여 주며 끝나는 대로.
+    ///
+    /// <para><b>덮개는 두 경우 모두 올린다.</b> "기다리지 않는다"와 "아무것도 안
+    /// 덮는다"는 다르다 — 씬 활성화 자체가 한 프레임을 통째로 잡아먹으므로, 덮지
+    /// 않으면 그동안 빈 타이틀 씬(= 검은 화면)이 화면에 남는다.</para>
     /// </summary>
     public void BeginTransition()
     {
@@ -189,8 +193,23 @@ public sealed class BattleSceneLoader : MonoBehaviour
         Application.backgroundLoadingPriority = committedPriority;
 
         float waitStartedAt = Time.realtimeSinceStartup;
-        bool overlayShown = false;
         bool warnedAboutTimeout = false;
+
+        // 준비가 끝나 있어도 덮개를 먼저 올린다.
+        //
+        // 카드를 고르는 순간 선택 화면이 Hide() 되고 타이틀은 이미 숨겨져 있어서,
+        // 이 씬에는 그릴 것이 하나도 남지 않는다 — 카메라의 clear color(거의 검정)
+        // 뿐이다. 그런데 씬 활성화는 한 프레임을 통째로 잡아먹으므로(실측 약 1초,
+        // 오브젝트 생성 + Awake/OnEnable), 그 검은 프레임이 그동안 화면에 붙들린다.
+        // 활성화 비용은 배경 로드로 못 미는 몫이라 없앨 수 없고(progress 가 0.9 에서
+        // 멈추는 것이 그 경계다), 그렇다면 최소한 덮여 있어야 한다.
+        ShowOverlay();
+        UpdateOverlay();
+
+        // 한 프레임을 그냥 흘려보낸다. ShowOverlay 를 부른 프레임이 실제로 그려진
+        // 뒤에야 활성화를 넘길 수 있다 — 같은 프레임에 넘기면 덮개가 화면에
+        // 나타나기 전에 블로킹이 시작돼 검은 화면이 그대로 남는다.
+        yield return null;
 
         while (true)
         {
@@ -218,16 +237,11 @@ public sealed class BattleSceneLoader : MonoBehaviour
             if (IsSceneLoaded && shadersReady)
                 break;
 
-            if (!overlayShown)
-            {
-                overlayShown = true;
-                ShowOverlay();
-            }
-
             UpdateOverlay();
             yield return null;
         }
 
+        UpdateOverlay();
         Application.backgroundLoadingPriority = priorityBeforeLoad;
         loadOperation.allowSceneActivation = true;
     }
