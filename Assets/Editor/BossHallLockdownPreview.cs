@@ -65,8 +65,10 @@ public static class BossHallLockdownPreview
         List<Renderer> offRenderers = new();
         List<Light> offLights = new();
         List<KeyValuePair<Light, Color>> tinted = new();
+        List<KeyValuePair<Light, float>> boosted = new();
         List<KeyValuePair<ParticleSystem, Color>> flames = new();
         Color soul = new(0.80f, 1.00f, 0.15f, 1f);
+        const float soulBoost = 1.6f;   // BossHallLockdown.soulIntensityBoost 와 같은 값
 
         foreach (Transform child in area.GetComponentsInChildren<Transform>(true))
         {
@@ -75,13 +77,55 @@ public static class BossHallLockdownPreview
             foreach (Light light in child.GetComponentsInChildren<Light>(true))
             {
                 tinted.Add(new KeyValuePair<Light, Color>(light, light.color));
+                boosted.Add(new KeyValuePair<Light, float>(light, light.intensity));
                 light.color = soul;
+                light.intensity *= soulBoost;
             }
             foreach (ParticleSystem flame in child.GetComponentsInChildren<ParticleSystem>(true))
             {
                 ParticleSystem.MainModule main = flame.main;
                 flames.Add(new KeyValuePair<ParticleSystem, Color>(flame, main.startColor.color));
                 main.startColor = soul;
+            }
+        }
+
+        // 방 <b>안</b>의 주황 불은 꺼진다 — 런타임의 <c>BossHallLockdown.CacheDoused</c> 와
+        // 같은 규칙이다: 프롭 컨테이너 안, 방 안, <c>Soul_</c> 아님. 포탈은 컨테이너가
+        // 달라(<c>Interactions</c>) 여기 걸리지 않는다 — 꺼지면 출구가 사라진다.
+        //
+        // 런타임은 돌문 바깥면(<c>doorOuterX</c>)으로 한 번 더 자르지만 여기는 원만 본다.
+        // 그 차이에 걸리는 것은 문턱 등불뿐이고, 그쪽은 런타임에서 "방 밖"으로 꺼지므로
+        // <b>화면에 남는 그림은 같다</b> — 아래 로그의 doused 수만 달라진다.
+        List<Light> dousedLights = new();
+        List<Renderer> dousedFlames = new();
+        Transform dressing = area.transform.Find("Dressing");
+        if (dressing != null)
+        {
+            foreach (Transform prop in dressing)
+            {
+                if (prop.name.StartsWith("Soul_"))
+                    continue;
+
+                Vector3 propLocal = prop.position - origin;
+                if (new Vector2(propLocal.x - center.x, propLocal.z - center.y).magnitude
+                    > radius + 1.5f)
+                    continue;
+
+                foreach (Light light in prop.GetComponentsInChildren<Light>(true))
+                {
+                    if (!light.enabled)
+                        continue;
+                    light.enabled = false;
+                    dousedLights.Add(light);
+                }
+                foreach (ParticleSystemRenderer flame in
+                         prop.GetComponentsInChildren<ParticleSystemRenderer>(true))
+                {
+                    if (!flame.enabled)
+                        continue;
+                    flame.enabled = false;
+                    dousedFlames.Add(flame);
+                }
             }
         }
 
@@ -112,6 +156,7 @@ public static class BossHallLockdownPreview
         }
 
         Debug.Log($"NAN2026_BOSSHALL_LOCK: soulLights={tinted.Count} flames={flames.Count} " +
+                  $"dousedLights={dousedLights.Count} dousedFlames={dousedFlames.Count} " +
                   $"hiddenRenderers={offRenderers.Count} hiddenLights={offLights.Count}");
 
         Shoot(area, origin, "post");
@@ -123,11 +168,14 @@ public static class BossHallLockdownPreview
         if (fullGround != null) fullGround.GetComponent<MeshRenderer>().enabled = true;
         if (bossGround != null) bossGround.GetComponent<MeshRenderer>().enabled = false;
         foreach (KeyValuePair<Light, Color> pair in tinted) pair.Key.color = pair.Value;
+        foreach (KeyValuePair<Light, float> pair in boosted) pair.Key.intensity = pair.Value;
         foreach (KeyValuePair<ParticleSystem, Color> pair in flames)
         {
             ParticleSystem.MainModule main = pair.Key.main;
             main.startColor = pair.Value;
         }
+        foreach (Light light in dousedLights) light.enabled = true;
+        foreach (Renderer flame in dousedFlames) flame.enabled = true;
         foreach (Renderer renderer in offRenderers) renderer.enabled = true;
         foreach (Light light in offLights) light.enabled = true;
 

@@ -3555,8 +3555,11 @@ public static class BattleStageDressingLayouts
         AddGateLanterns(plan, "Lantern_ChapelBoss", new Vector2(-27.5f, 28.5f), new Vector2(-27.5f, 33.5f));
 
         //    <b>보스 홀 쪽 문턱에도 한 짝을 더 세운다 — 여기만 짝이 둘이다.</b> 봉쇄가 일어나는
-        //    자리이고, 봉쇄 뒤 방 안이 라임으로 넘어갈 때 <b>이 등불은 주황으로 남아</b>
-        //    "문턱까지는 성, 그 안은 다른 것"을 만든다. 그래서 색이 바뀌는 목록에서 빠진다.
+        //    자리라 <b>다가가는 동안</b> 문턱이 크게 밝아야 하고, 안쪽 짝이 방 쪽에서 그 문을
+        //    되비춘다. <b>봉쇄 뒤에는 둘 다 없다</b> — 문턱 짝은 돌문 바깥이라 통로와 함께
+        //    지워지고(<c>BossHallLockdown.Outside</c>), 안쪽 짝은 방 안의 주황 불이라 꺼진다
+        //    (<c>BossHallLockdown.CacheDoused</c>). 그러니까 이 넷이 하는 일은 전부 봉쇄
+        //    <b>전</b>에 있다.
         //    자리는 문 기준이다 — 문 중심 x −31.3(BossHallDoorCenter): 문턱 짝은 문
         //    바깥(동) 1.3m, 안쪽 짝은 문 안(서) 2.7m.
         AddGateLanterns(plan, "Lantern_BossThreshold", new Vector2(-30f, 28.6f), new Vector2(-30f, 33.4f));
@@ -3645,9 +3648,10 @@ public static class BattleStageDressingLayouts
     /// <para><b>자리는 <see cref="BattleStageLayouts.BossHallPedestal"/> 하나가 정한다</b> —
     /// 막는 <c>Cover</c> 도 같은 함수를 보므로 불이 엄폐물에서 어긋날 수 없다.</para>
     ///
-    /// <para><b>이 여섯만 봉쇄 뒤 라임으로 넘어간다.</b> 이름이 <c>Soul_</c> 로 시작하는 것이
-    /// 그 표식이고, 런타임이 그 이름으로 골라 색을 보간한다
-    /// (<c>BossHallLockdown</c>). 문턱 등불·벽 횃불은 주황으로 남는다.</para>
+    /// <para><b>봉쇄 뒤 방에 남는 불은 이 여섯뿐이다.</b> 이름이 <c>Soul_</c> 로 시작하는 것이
+    /// 그 표식이고, 런타임이 그 이름으로 골라 라임으로 보간한다(<c>BossHallLockdown</c>).
+    /// 같은 방의 벽 횃불·등불은 <b>꺼진다</b> — 접두사가 없으면 꺼지는 쪽이므로, 이 방에 불을
+    /// 하나 더 놓을 때 <b>이름이 곧 "봉쇄 뒤에도 남길 것인가"의 답</b>이 된다.</para>
     /// </summary>
     static void AddBossHallFires(DressingPlan plan)
     {
