@@ -64,6 +64,14 @@ public sealed class PlacedEnemyManager : MonoBehaviour
     [Tooltip("전멸했을 때 무장할 보스 홀 봉쇄. 이 구역에 보스 홀이 없으면 비운다")]
     [SerializeField] BossHallLockdown bossHallLockdown;
 
+    /// <remarks>
+    /// 연결돼 있으면 <b>전멸이 출구를 열지 않는다</b> — 보스를 잡아야 열린다
+    /// (BOSS_DESIGN §5 — "최종 클리어 트리거는 적 전멸이 아니라 보스 처치"). 조우가 없는
+    /// 구역에서는 비어 있고, 그러면 아래 판정이 지금까지와 완전히 같다.
+    /// </remarks>
+    [Tooltip("이 구역의 보스 조우. 연결하면 전멸 대신 보스 처치가 출구를 연다")]
+    [SerializeField] BossHallEncounter bossEncounter;
+
     readonly List<EnemyController> placed = new();
     readonly HashSet<EnemyController> alive = new();
 
@@ -426,6 +434,12 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         if (bossHallLockdown != null)
             bossHallLockdown.Arm();
 
+        // 보스가 있는 구역에서는 전멸이 <b>보스를 부르는 데까지만</b> 한다 — 출구를 여는
+        // 것은 보스 처치이고, 그 일은 <see cref="BossHallEncounter"/> 가 맡는다. 여기서
+        // 함께 열면 보스를 지나쳐 나갈 수 있게 된다.
+        if (bossEncounter != null)
+            return;
+
         if (exitGate != null)
         {
             exitGate.Unlock();
@@ -489,7 +503,8 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         int dropCount,
         TempStageTrigger dropPrefab,
         TempStageTrigger gate,
-        BossHallLockdown lockdown)
+        BossHallLockdown lockdown,
+        BossHallEncounter encounter)
     {
         target = chaseTarget;
         gameFlow = flowController;
@@ -497,6 +512,7 @@ public sealed class PlacedEnemyManager : MonoBehaviour
         lootDropPrefab = dropPrefab;
         exitGate = gate;
         bossHallLockdown = lockdown;
+        bossEncounter = encounter;
     }
 
     public void EditorAssignPotion(

@@ -559,9 +559,9 @@ public static class BattleStageDressing
     /// 최소 시야만 보장</b>된다 — 맵의 몇 %가 밝은지와 무관하게 항상 성립하므로, 앞으로 지형이
     /// 늘어도 가시성 검증을 다시 하지 않아도 된다.</para>
     ///
-    /// <para><b>출처를 설명할 필요가 없다.</b> 등불은 불꽃 프롭이 없으면 "왜 여기가 밝은가"가
-    /// 걸려 <see cref="EnsureFlames"/> 가 필요했지만, 플레이어 주변 광량은 ARPG 의 관습이라
-    /// 화면에서 광원으로 읽히지 않는다.</para>
+    /// <para><b>출처를 설명할 필요가 없다.</b> 등불·횃불은 "왜 여기가 밝은가"를 화면에서
+    /// 보여야 하지만(그래서 <see cref="EnsureFlames"/> 가 불꽃을 키운다), 플레이어 주변
+    /// 광량은 ARPG 의 관습이라 광원으로 읽히지 않는다.</para>
     ///
     /// <para><b>웅덩이의 넓이는 세기가 아니라 높이가 정한다.</b> 지면 조도는
     /// <c>I·h/(h²+r²)^1.5</c> 라 <b>특징 폭이 h 에 비례</b>한다 — 처음에 h=2.2m·I=3.2 으로
@@ -1237,7 +1237,7 @@ public static class BattleStageDressing
         StripColliders(instance);
         ConfigureLights(instance, lanternBake);
         ConfigurePropGI(instance);
-        EnsureFlames(instance);
+        EnsureFlames(instance, placement.Prefab);
 
         // 불꽃보다 <b>뒤에</b> 둔다 — 이 호출은 지정한 오브젝트에만 적용되므로 방금 심은
         // 불꽃(자식)은 static 플래그를 받지 않는다. 파티클은 매 프레임 움직이므로 그래야 맞다.
@@ -1452,121 +1452,318 @@ public static class BattleStageDressing
     static readonly Color LanternColor = new(1f, 0.62f, 0.30f, 1f);
 
     /// <summary>
-    /// 광원 자리에 <b>불꽃을 심는다.</b>
+    /// 프리팹이 물고 있는 불꽃을 <b>이 씬의 쿼터뷰에 맞춘다.</b> 인스턴스에서만 고친다(규칙 5).
     ///
-    /// <para><b>왜 필요한가.</b> MedCastle 의 등불 프리팹은 <c>Light</c> 만 갖고 있고
-    /// <b>불꽃도 emissive 도 없다</b>(확인 — <c>MI_MedievalLanterns</c> 의 <c>_EmissionColor</c>
-    /// 가 0이고 파티클도 0개). 그래서 반입 직후의 씬은 <b>빛은 나오는데 그 출처가 화면에
-    /// 보이지 않는</b> 상태였다. 어두운 화면에서 이것은 특히 눈에 걸린다 — 광원이 밝을수록
-    /// "왜 여기가 밝은가"가 설명되지 않는다.</para>
+    /// <para><b>불 없는 광원에 불을 심던 일을 그만두고, 심어 둔 것을 걷어낸다.</b> 등불
+    /// (<c>SM_MedievalLanternBase</c>)은 <c>Light</c> 만 갖고 파티클이 없어서, 예전 판은 여기서
+    /// 광원 자식에 <c>LargeFlames</c> 를 심어 "빛의 출처"를 만들어 줬다. 그런데 등불은
+    /// <b>갓 안에 든 불</b>이라 화면에서는 갓 안의 흰 덩어리로만 보인다 — 불로 읽히지 않고
+    /// 등불이 더러워 보이기만 했다(실측). 잔해로 쓰러뜨린 등불
+    /// (<see cref="BattleStageDressingLayouts"/> 의 <c>CourtyardWreckProps</c>)에도 불이 서
+    /// 있어 더 어색했다. 등불의 출처는 <b>갓 자체가 밝은 것</b>으로 충분하다.</para>
     ///
-    /// <para><b>불꽃은 원본 팩의 <c>LargeFlames</c> 를 URP 로 이식해 쓴다.</b> 그 팩의 파티클
-    /// 머티리얼은 built-in 셰이더라 URP 에서 깨지고, 그래서 처음 반입 때 횃불 계열이 통째로
-    /// 제외됐다(asset-ledger MedCastle 행). 셰이더를 <c>URP/Particles/Unlit</c> 로 바꾸고
-    /// blend·flipbook·emission 설정을 옮기면 그대로 살아난다.</para>
+    /// <para><b>대신 원래 불을 가진 프롭의 불꽃을 키운다 — 손잡이는 밝기가 아니라 크기다.</b>
+    /// play mode A/B 로 확인한 것: 불그릇의 몸통 파티클을 <b>꺼도 화면이 그대로였다.</b>
+    /// 그릇 안쪽은 라이트맵에 하얗게 구워져 있고, 불꽃(평균 0.55m)은 그 그릇
+    /// (지름 0.94m · 높이 0.66m) <b>안에 파묻혀</b> 테두리에 가려져 있었다. 그릇 메시만 숨기자
+    /// <b>선명한 주황 불꽃이 그대로 드러났다</b> — 불꽃이 어두운 것이 아니라 <b>가려진</b>
+    /// 것이었다. 그래서 emission 을 올리는 길은 <b>역효과다</b>: 이미 흰 그릇 위에 더 흰 것을
+    /// 얹는 셈이라 대비가 생기지 않는다. 값은 <see cref="BrazierFlameScale"/> ·
+    /// <see cref="BrazierFlameHeight"/> 를 보라.</para>
     ///
-    /// <para><b>광원의 자식으로 붙인다.</b> 불꽃이 있어야 할 자리는 정의상 광원이 있는 자리이고,
-    /// 프리팹마다 그 높이가 다르다(등불은 2.4m). 좌표를 데이터에 또 적으면 프리팹이 바뀔 때
-    /// 어긋나므로 <b>광원을 기준으로 삼아</b> 그 문제를 없앤다.</para>
-    ///
-    /// <para><b>프리팹 에셋은 건드리지 않는다</b> — 씬 인스턴스에만 자식을 추가한다(규칙 5).
-    /// 이름으로 찾아 없을 때만 만들므로 재실행이 diff 를 만들지 않는다(규칙 18 ①).</para>
+    /// <para><b>키우면 자리가 어긋난다 — 그래서 세우는 일이 따라온다.</b> 이 파티클의 pivot 은
+    /// <b>크기에 비례하는</b> 화면 공간 오프셋이라, 크게 만든 만큼 불꽃이 그릇 밖으로 밀려
+    /// 나갔다. <see cref="StandFlameUpright"/> 가 빌보드를 월드 수직으로 세워 그 오프셋을
+    /// 제자리로 돌린다 — <b>크기와 정렬은 한 벌로 움직인다.</b></para>
     /// </summary>
-    static void EnsureFlames(GameObject instance)
+    static void EnsureFlames(GameObject instance, string prefab)
     {
-        // <b>이미 불을 갖고 있는 프롭에는 심지 않는다.</b> 횃불·불그릇 계열은 프리팹이
-        // <c>LargeFlames</c> 를 nested 로 물고 있고, <b>불꽃 크기가 프롭에 맞게 조정돼 있다</b>
-        // (확인 — 횃불 0.27m · 불그릇 0.83m). 그것을 모르고 광원마다 심으면 <b>불꽃이 두 겹</b>이
-        // 되고, 게다가 등불용으로 맞춘 <see cref="FlameScale"/> 이 그 조정을 덮어써 크기까지
-        // 어긋난다. 여기서 하는 일은 <b>불이 없는 광원에 불을 주는 것</b>뿐이다.
-        if (instance.GetComponentInChildren<ParticleSystem>(true) != null)
+        RemovePlantedFlames(instance);
+
+        // 불을 원래 갖고 있지 않은 프롭은 여기서 끝이다 — 이제 아무것도 심지 않는다.
+        if (!TryGetFlameTuning(prefab, out float bodyScale, out float bodyHeight))
+            return;
+
+        foreach (ParticleSystem system in instance.GetComponentsInChildren<ParticleSystem>(true))
         {
-            ConfigureFlameParticles(instance);
+            string name = system.gameObject.name;
+
+            if (name == FlameBodyName)
+                TuneFlameBody(system, bodyScale, bodyHeight);
+            else if (name == EmberSystemName)
+                TuneFlameEmbers(system);
+        }
+    }
+
+    /// <summary>
+    /// 예전 판이 광원 자식으로 심어 둔 불꽃을 지운다.
+    ///
+    /// <para><b>이름이 표식이다.</b> 심을 때 <c>Flame</c> 으로 갈아 뒀으므로, 프리팹이 원래
+    /// 물고 있는 <c>LargeFlames</c> 와 섞이지 않는다.</para>
+    ///
+    /// <para><b>지우는 코드가 없으면 그대로 남는다</b> — <see cref="EnsureProp"/> 이 프리팹
+    /// 인스턴스를 재사용하기 때문이다(씬에 34개 있었다). 다 걷어낸 뒤에는 이 순회가 매번
+    /// 빈손으로 끝나므로 재실행이 diff 를 만들지 않는다(규칙 18 ①).</para>
+    /// </summary>
+    static void RemovePlantedFlames(GameObject instance)
+    {
+        List<GameObject> planted = null;
+
+        foreach (Transform child in instance.GetComponentsInChildren<Transform>(true))
+        {
+            if (child.name != PlantedFlameName)
+                continue;
+
+            planted ??= new List<GameObject>();
+            planted.Add(child.gameObject);
+        }
+
+        if (planted == null)
+            return;
+
+        // 모아서 지운다 — 순회 중에 지우면 뒤따르는 항목이 파괴된 자식일 수 있다.
+        foreach (GameObject flame in planted)
+            UnityEngine.Object.DestroyImmediate(flame);
+    }
+
+    /// <summary>
+    /// 프롭 종류별 불꽃 크기·높이. <b>불을 원래 가진 프롭에만 값이 있다.</b>
+    ///
+    /// <para>프리팹 이름으로 가르는 이유는 같은 불꽃 프리팹이 <b>프롭마다 다른 크기로</b>
+    /// 물려 있기 때문이다(불그릇 0.275 · 벽 횃불 0.09 — 확인). 한 값으로 덮으면 한쪽이
+    /// 반드시 어긋난다.</para>
+    /// </summary>
+    static bool TryGetFlameTuning(string prefab, out float scale, out float height)
+    {
+        switch (prefab)
+        {
+            case BrazierPrefab:
+                scale = BrazierFlameScale;
+                height = BrazierFlameHeight;
+                return true;
+
+            case WallTorchPrefab:
+                scale = WallTorchFlameScale;
+                height = WallTorchFlameHeight;
+                return true;
+
+            default:
+                scale = 0f;
+                height = 0f;
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// 불꽃 몸통을 프롭 위로 <b>키워 올리고, 똑바로 세운다.</b> 크기 근거는
+    /// <see cref="EnsureFlames"/> 요약에, 세우는 근거는 <see cref="StandFlameUpright"/> 에 있다.
+    /// </summary>
+    static void TuneFlameBody(ParticleSystem system, float scale, float height)
+    {
+        Transform body = system.transform;
+
+        StandFlameUpright(system);
+
+        Vector3 wantedScale = Vector3.one * scale;
+        if (body.localScale != wantedScale)
+        {
+            body.localScale = wantedScale;
+            EditorUtility.SetDirty(body);
+        }
+
+        // <b>x·z 는 프리팹 값을 지킨다.</b> 그 둘은 그릇·브래킷 위 심지의 자리라 프롭마다
+        // 다르고(불그릇 −0.085 · 횃불 −0.465), 여기서 정할 성질의 값이 아니다.
+        Vector3 local = body.localPosition;
+        if (!Mathf.Approximately(local.y, height))
+        {
+            body.localPosition = new Vector3(local.x, height, local.z);
+            EditorUtility.SetDirty(body);
+        }
+
+        ParticleSystem.EmissionModule emission = system.emission;
+        if (!Mathf.Approximately(emission.rateOverTime.constant, FlameBodyRate))
+        {
+            emission.rateOverTime = FlameBodyRate;
+            EditorUtility.SetDirty(system);
+        }
+
+        NarrowFlameSizeSpread(system);
+    }
+
+    /// <summary>
+    /// 파티클 크기의 <b>편차를 좁힌다</b> — 원본 <c>startSize</c> 는 1~3 으로 <b>세 배</b>다.
+    ///
+    /// <para><b>"불꽃이 프롭을 벗어난다"의 나머지 절반이 이 편차다.</b> 평균 크기를 프롭에 맞춰
+    /// 놓아도, 3 이 뜬 파티클 하나가 그릇 너비의 두 배로 부풀어 <b>혼자 튀어나온다.</b> 어쩌다
+    /// 한 번이 아니라 상시 16개가 떠 있으므로(<see cref="FlameBodyRate"/>) 그런 파티클은 늘
+    /// 화면에 있다. 크기를 통째로 줄여 이것을 잡으려 하면 <b>작은 쪽이 먼저 그릇에 묻혀</b>
+    /// 안 보이던 상태로 돌아간다 — 평균이 아니라 <b>상한</b>을 눌러야 하는 문제다.</para>
+    ///
+    /// <para>1~2 로 좁히면 상한이 <b>3분의 1 줄고</b>, 그 상한이 프롭 크기와 맞아떨어진다 —
+    /// 불그릇은 최대 0.96m 로 <b>그릇 지름(0.94m)과 같고</b>, 그래서 불이 그릇 밖으로 넘치지
+    /// 않으면서 그릇을 가득 채운다. 흔들림은 <c>sizeOverLifetime</c> 과 flipbook 이 이미
+    /// 만들고 있으므로, 시작 크기까지 넓게 흩을 이유가 없다.</para>
+    /// </summary>
+    static void NarrowFlameSizeSpread(ParticleSystem system)
+    {
+        ParticleSystem.MainModule main = system.main;
+        ParticleSystem.MinMaxCurve size = main.startSize;
+
+        if (size.mode == ParticleSystemCurveMode.TwoConstants
+            && Mathf.Approximately(size.constantMin, FlameSizeMin)
+            && Mathf.Approximately(size.constantMax, FlameSizeMax))
+        {
             return;
         }
 
-        foreach (Light light in instance.GetComponentsInChildren<Light>(true))
-        {
-            // 태양(Directional)에는 붙일 것이 없다. Spot 까지 받는 것은 방어적 선택이며
-            // 지금 씬의 광원은 전부 Point 다(<see cref="ConfigureLights"/> 주석 참조).
-            if (light.type != LightType.Point && light.type != LightType.Spot)
-                continue;
-
-            Transform parent = light.transform;
-            Transform existing = parent.Find(FlameChildName);
-            GameObject flame = existing != null ? existing.gameObject : null;
-
-            if (flame == null)
-            {
-                GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(FlamePrefabPath);
-                if (prefab == null)
-                    throw new InvalidOperationException("불꽃 프리팹을 찾지 못했습니다: " + FlamePrefabPath);
-
-                flame = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
-                if (flame == null)
-                    throw new InvalidOperationException("불꽃 인스턴스를 만들지 못했습니다.");
-
-                flame.name = FlameChildName;
-            }
-
-            flame.transform.localPosition = Vector3.zero;
-            flame.transform.localRotation = Quaternion.identity;
-            flame.transform.localScale = Vector3.one * FlameScale;
-
-            ConfigureFlameParticles(flame);
-        }
+        main.startSize = new ParticleSystem.MinMaxCurve(FlameSizeMin, FlameSizeMax);
+        EditorUtility.SetDirty(system);
     }
 
     /// <summary>
-    /// 불꽃 파티클을 이 씬 규모에 맞춘다. <b>인스턴스에서만 고친다</b>(규칙 5).
+    /// 불꽃을 <b>월드 수직으로 세우고</b> 좌우 pivot 을 없앤다.
     ///
-    /// <para><b>불씨 방출량을 줄이는 것이 요점이다.</b> 원본은 초당 60개를 뿜는데 수명이 3초라
-    /// 하나당 180개가 상주한다. 이 씬의 광원 수를 곱하면 수천 개가 되고, WebGL 에서 그것은
-    /// 불씨 하나가 화면에 기여하는 몫에 비해 명백히 과하다. 원본이 그래도 됐던 이유는
-    /// 데모 씬의 불그릇이 <b>화면을 채우는 주역</b>이었기 때문이고, 우리 등불은 배경이다.</para>
+    /// <para><b>불꽃이 그릇 밖으로 흘러나가 보이던 원인이 여기다.</b> 이 파티클 렌더러는
+    /// <c>pivot</c> 이 <c>(−0.1, 0.45, 0)</c> 인데, Unity 의 pivot 은 <b>파티클 크기의
+    /// 배수</b>다. 그래서 <see cref="BrazierFlameScale"/> 로 크기를 키우자 <b>오프셋도 같은
+    /// 배로 커졌다</b> — 크기를 올린 만큼 불꽃이 자리에서 밀려난 것이다.</para>
+    ///
+    /// <para><b>게다가 그 오프셋은 빌보드 공간 기준이다.</b> 기본 <c>Billboard</c> 는 화면에
+    /// 정렬되므로 pivot 의 "위"가 <b>월드 위가 아니라 화면 위</b>가 된다. 쿼터뷰에서 화면 위는
+    /// 지면 기준으로 <b>비스듬히 뒤쪽</b>이라, 불꽃이 그릇에서 <b>옆으로 미끄러져</b> 나갔다.
+    /// 카메라를 돌리면 새는 방향까지 따라 도는, 자리에 매이지 않은 불이었다.</para>
+    ///
+    /// <para><c>VerticalBillboard</c> 는 <b>월드 Y 를 지키고 카메라 쪽으로 y 회전만</b> 한다.
+    /// 그러면 pivot 의 "위"가 진짜 위가 되어 <b>불이 심지에서 곧게 타오르고</b>, 어느 각도에서
+    /// 봐도 그릇 위에 머문다(실측 A/B). x 는 0 으로 지운다 — 좌우 오프셋은 어느 축을 기준으로
+    /// 삼든 <b>불꽃을 그릇 밖으로 미는 일만</b> 한다.</para>
+    ///
+    /// <para>대가는 크기다. 세운 빌보드는 내려다보는 각도만큼 세로가 눌려
+    /// (<c>sin 55° ≈ 0.82</c>) 같은 값이 더 작아 보인다 — <see cref="BrazierFlameScale"/> 이
+    /// 그만큼 큰 값인 이유다.</para>
     /// </summary>
-    static void ConfigureFlameParticles(GameObject flame)
+    static void StandFlameUpright(ParticleSystem system)
     {
-        foreach (ParticleSystem system in flame.GetComponentsInChildren<ParticleSystem>(true))
+        ParticleSystemRenderer renderer = system.GetComponent<ParticleSystemRenderer>();
+        if (renderer == null)
+            return;
+
+        if (renderer.renderMode != ParticleSystemRenderMode.VerticalBillboard)
         {
-            if (system.gameObject.name != EmberSystemName)
-                continue;
+            renderer.renderMode = ParticleSystemRenderMode.VerticalBillboard;
+            EditorUtility.SetDirty(renderer);
+        }
 
-            ParticleSystem.EmissionModule emission = system.emission;
-            if (Mathf.Approximately(emission.rateOverTime.constant, FlameEmberRate))
-                continue;
-
-            emission.rateOverTime = FlameEmberRate;
-            EditorUtility.SetDirty(system);
+        // y 는 남긴다 — 그것이 <b>"불꽃이 심지에서 위로 뻗는다"</b> 를 만드는 값이다.
+        Vector3 pivot = renderer.pivot;
+        if (!Mathf.Approximately(pivot.x, 0f) || !Mathf.Approximately(pivot.z, 0f))
+        {
+            renderer.pivot = new Vector3(0f, pivot.y, 0f);
+            EditorUtility.SetDirty(renderer);
         }
     }
 
-    const string FlamePrefabPath =
-        "Assets/Environment/MedCastle/Source/Fire VFX/Prefabs/LargeFlames.prefab";
+    /// <summary>
+    /// 불씨 방출량을 이 씬 규모로 낮춘다. <b>인스턴스에서만 고친다</b>(규칙 5).
+    ///
+    /// <para>원본은 초당 60개를 뿜는데 수명이 3초라 하나당 180개가 상주한다. 이 씬의 광원 수를
+    /// 곱하면 수천 개가 되고, WebGL 에서 그것은 불씨 하나가 화면에 기여하는 몫에 비해 명백히
+    /// 과하다. 원본이 그래도 됐던 이유는 데모 씬의 불그릇이 <b>화면을 채우는 주역</b>이었기
+    /// 때문이고, 우리 불그릇은 배경이다.</para>
+    /// </summary>
+    static void TuneFlameEmbers(ParticleSystem system)
+    {
+        ParticleSystem.EmissionModule emission = system.emission;
+        if (Mathf.Approximately(emission.rateOverTime.constant, FlameEmberRate))
+            return;
 
-    /// <summary>광원 자식으로 심는 불꽃의 이름. <b>멱등 재사용의 열쇠다.</b></summary>
-    const string FlameChildName = "Flame";
+        emission.rateOverTime = FlameEmberRate;
+        EditorUtility.SetDirty(system);
+    }
+
+    /// <summary>불을 원래 갖고 있는 프롭 — 불그릇·화로.</summary>
+    const string BrazierPrefab = "SM_bowlwfire";
+
+    /// <summary>불을 원래 갖고 있는 프롭 — 벽걸이 횃불.</summary>
+    const string WallTorchPrefab = "SM_CastleTorch1";
 
     /// <summary>
-    /// 불꽃 크기. 원본 파티클의 <c>startSize</c> 가 3(=3m)이라 <b>데모의 큰 불그릇 기준</b>이다.
+    /// 불그릇 불꽃의 크기. <b>프리팹 값 0.275 에서 올렸다.</b>
     ///
-    /// <para><b>물리적으로 맞는 값과 화면에 보이는 값이 어긋난다.</b> 등불 mesh 는
-    /// 0.19 × 2.17 × 0.19m 라 랜턴 폭이 <b>19cm</b> 이고, 거기 맞는 불꽃(약 0.15m)은 쿼터뷰
-    /// 25.7m 거리에서 <b>4px</b> 라 화면에 사실상 존재하지 않는다. 처음 넣은 0.1(=0.3m,
-    /// 7.5px)도 같은 이유로 보이지 않았다(실측 — 붙였는데 화면이 그대로였다).</para>
+    /// <para><see cref="NarrowFlameSizeSpread"/> 가 <c>startSize</c> 를 1~2 로 좁히므로 실제
+    /// 불꽃은 <b>0.48~0.96m</b> 가 된다(0.275 일 때는 0.28~0.83m). 상한이 그릇 지름 0.94m 와
+    /// 맞아 <b>그릇을 가득 채우되 넘치지 않는다.</b> 예전 값은 불꽃이 그릇을 넘지 못해
+    /// 테두리에 가려졌다 — 안 보이던 원인의 절반이다.</para>
     ///
-    /// <para>그래서 <b>가시성을 택했다</b> — 0.22(=0.66m, 약 16px)면 랜턴보다 크지만 화면에서
-    /// 불이 타는 것으로 읽힌다. 쿼터뷰에서 작은 광원은 이 절충을 피할 수 없다. 반대로
-    /// <b>불그릇·화로처럼 원래 큰 불은 이 값을 쓰지 말아야 한다</b> — 그쪽은 프롭 자체가 커서
-    /// 물리적 크기와 가시성이 어긋나지 않는다.</para>
+    /// <para><b>물리적 크기로 읽지 말 것.</b> <see cref="StandFlameUpright"/> 가 세운 빌보드는
+    /// 쿼터뷰에서 세로가 눌려 보이므로, 화면에서의 높이는 이 값이 말하는 것보다 작다. 값을
+    /// 만질 때는 <b>play mode 게임 화면</b>에서 보고 정한다 — 0.62 는 확대해서 보면 알맞았지만
+    /// 게임플레이 화면에서 <b>그릇을 벗어나 보였다</b>(실측).</para>
     /// </summary>
-    const float FlameScale = 0.22f;
+    const float BrazierFlameScale = 0.48f;
 
-    /// <summary>불씨 방출량(초당). 원본 60 에서 낮춘 값 — 근거는 <see cref="ConfigureFlameParticles"/>.</summary>
+    /// <summary>
+    /// 불그릇 불꽃의 높이(프롭 로컬). <b>프리팹 값 0.198 에서 올렸다.</b>
+    ///
+    /// <para>빌보드는 <b>파티클 위치를 기준으로</b> 그려지므로, 원점이 그릇 바닥 근처면 불꽃이
+    /// 그릇 속에 잠긴다. 그릇 높이(0.66m)의 중턱으로 올리면 같은 크기로도 불꽃이 그릇
+    /// <b>위에 선다.</b></para>
+    ///
+    /// <para><b>크기와 둘 다 필요하다</b> — 하나만 올리면 각각 "그릇 속의 큰 불꽃"과
+    /// "공중에 뜬 작은 불꽃"이 된다(실측 A/B). <see cref="StandFlameUpright"/> 가 남기는
+    /// pivot.y 가 크기에 비례해 불꽃을 더 밀어 올리므로, <b>크기를 올리면 이 값은 내려야</b>
+    /// 밑동이 그릇에 붙는다 — 0.45 → 0.35 로 내린 것이 그 몫이다.</para>
+    /// </summary>
+    const float BrazierFlameHeight = 0.35f;
+
+    /// <summary>
+    /// 벽걸이 횃불 불꽃의 크기. 프리팹 값 0.09 에서 올려 실제 <b>0.32~0.64m</b> 가 된다
+    /// (<see cref="NarrowFlameSizeSpread"/> 가 좁힌 1~2 기준).
+    ///
+    /// <para>불그릇보다 작게 두는 것이 맞다 — 브래킷이 지름 0.2m 남짓이라 같은 배율로 키우면
+    /// <b>횃불이 아니라 모닥불</b>이 된다.</para>
+    ///
+    /// <para><b>여기가 하한이다.</b> 0.22 로 내려 봤더니 게임플레이 거리(약 19m)에서 <b>불꽃이
+    /// 사라졌다</b>(실측) — 브래킷 자체가 라이트맵에 하얗게 구워져 있어서, 불꽃이 브래킷보다
+    /// 확실히 크지 않으면 그 흰 덩어리에 묻힌다. 브래킷보다 큰 것이 어색해 보이지 않는 이유는
+    /// <b>실제 횃불도 불꽃이 심지보다 크기 때문</b>이다.</para>
+    /// </summary>
+    const float WallTorchFlameScale = 0.32f;
+
+    /// <summary>벽걸이 횃불 불꽃의 높이(프롭 로컬). 프리팹 값 0.593 에서 브래킷 위로 올렸다.</summary>
+    const float WallTorchFlameHeight = 0.60f;
+
+    /// <summary>
+    /// 몸통 불꽃의 방출량(초당). <b>원본 1 에서 올렸다.</b>
+    ///
+    /// <para>수명이 4초라 1 이면 <b>상주 4개</b>뿐이고, 빌보드 사이가 벌어져 불이
+    /// <b>깜박이는 조각</b>으로 보인다. 4 면 16개가 겹쳐 연속된 불꽃이 된다. 불씨
+    /// (<see cref="FlameEmberRate"/> 8 × 수명 3초 = 24개)보다 여전히 적어 WebGL 비용은
+    /// 불씨 쪽이 지배한다.</para>
+    /// </summary>
+    const float FlameBodyRate = 4f;
+
+    /// <summary>몸통 파티클의 시작 크기 하한. 근거는 <see cref="NarrowFlameSizeSpread"/>.</summary>
+    const float FlameSizeMin = 1f;
+
+    /// <summary>
+    /// 몸통 파티클의 시작 크기 상한. <b>원본 3 에서 좁혔다</b> — 근거는
+    /// <see cref="NarrowFlameSizeSpread"/>. 이 값이 <see cref="BrazierFlameScale"/> 과 곱해져
+    /// <b>불꽃의 최대 크기</b>를 정하므로, 프롭 크기를 넘기지 않는지 함께 보고 정한다.
+    /// </summary>
+    const float FlameSizeMax = 2f;
+
+    /// <summary>불씨 방출량(초당). 원본 60 에서 낮춘 값 — 근거는 <see cref="TuneFlameEmbers"/>.</summary>
     const float FlameEmberRate = 8f;
+
+    /// <summary>불꽃 프리팹 안에서 <b>몸통</b>을 담당하는 파티클의 이름. 프리팹 루트와 같다.</summary>
+    const string FlameBodyName = "LargeFlames";
 
     /// <summary>불꽃 프리팹 안에서 <b>불씨</b>를 담당하는 파티클의 이름.</summary>
     const string EmberSystemName = "FireEmbers";
+
+    /// <summary>예전 판이 광원 자식으로 심던 불꽃의 이름. 이제는 <b>지울 대상의 표식</b>이다.</summary>
+    const string PlantedFlameName = "Flame";
 
     /// <summary>
     /// 인스턴스의 콜라이더를 전부 끈다.
