@@ -34,6 +34,10 @@ public enum AugmentEffectType
     QStunRadiusPercent,
     QStunDurationPercent,
     EWaveStage,
+    MonkDamageResonanceStage,
+    MonkRushRechargeStage,
+    MonkQRangeStage,
+    MonkERangeStage,
 }
 
 public enum AugmentOperation

@@ -68,6 +68,7 @@ public sealed class EnemyAnimator : MonoBehaviour
     float[] deathClipLengths = Array.Empty<float>();
     float[] damageClipLengths = Array.Empty<float>();
     float attackPlaybackRate = 1f;
+    float attackSpeedMultiplier = 1f;
     float chargeWindupClipLength;
     float spawnClipLength;
 
@@ -112,8 +113,12 @@ public sealed class EnemyAnimator : MonoBehaviour
     /// </summary>
     public float AttackDuration =>
         HasAnimator && attackClipLength > 0f
-            ? attackClipLength / attackPlaybackRate
+            ? attackClipLength / EffectiveAttackPlaybackRate
             : 0f;
+
+    float EffectiveAttackPlaybackRate => Mathf.Max(
+        0.1f,
+        attackPlaybackRate * attackSpeedMultiplier);
 
     void Awake()
     {
@@ -268,7 +273,23 @@ public sealed class EnemyAnimator : MonoBehaviour
             return;
 
         attackPlaybackRate = Mathf.Max(1f, attackClipLength / seconds);
-        animator.SetFloat(AttackSpeedParameter, attackPlaybackRate);
+        ApplyAttackPlaybackRate();
+    }
+
+    public void SetAttackSpeedMultiplier(float multiplier)
+    {
+        attackSpeedMultiplier = Mathf.Clamp(multiplier, 0.1f, 1f);
+        ApplyAttackPlaybackRate();
+    }
+
+    void ApplyAttackPlaybackRate()
+    {
+        if (animator != null)
+        {
+            animator.SetFloat(
+                AttackSpeedParameter,
+                EffectiveAttackPlaybackRate);
+        }
     }
 
     public void PlayAttack()
@@ -284,7 +305,9 @@ public sealed class EnemyAnimator : MonoBehaviour
         // 죽는 모션만 any-state 전이라 살아난다). 공격하는 순간에 걸면 확실하다.
         // <see cref="attackPlaybackRate"/> 는 C# 필드라 Rebind 에 안 지워지고 항상
         // 유효하다(기본 1).
-        animator.SetFloat(AttackSpeedParameter, attackPlaybackRate);
+        animator.SetFloat(
+            AttackSpeedParameter,
+            EffectiveAttackPlaybackRate);
         animator.ResetTrigger(AttackParameter);
         animator.SetTrigger(AttackParameter);
     }
@@ -511,6 +534,7 @@ public sealed class EnemyAnimator : MonoBehaviour
 
         crowdControlStunned = false;
         speedBeforeCrowdControlStun = 1f;
+        attackSpeedMultiplier = 1f;
         animator.speed = 1f;
         animator.Rebind();
         animator.SetFloat(SpawnSpeedParameter, 1f);

@@ -27,6 +27,13 @@ public static class MonkRuntimeSetup
     public const float PrimaryAttackHitFrameRate = 60f;
     public const float PrimaryFirstHitDamage = 14f;
     public const float PrimarySecondHitDamage = 14f;
+    public const float PrimarySwingSfxVolume = 0.8f;
+    public const float PrimaryImpactSfxVolume = 0.45f;
+    public const float WalkFootstepSfxVolume = 0.18f;
+    public const float RunFootstepSfxVolume = 0.24f;
+    public const float DodgeSfxVolume = 0.25f;
+    public const float HurtVocalSfxVolume = 0.55f;
+    public const float DeathVocalSfxVolume = 0.7f;
     public const string PrimarySlashTextureResourceRoot =
         "VFX/SlashTrail/Monk/Textures/";
     public const string PrimarySlashRibbonTexturePath =
@@ -38,6 +45,7 @@ public static class MonkRuntimeSetup
     public const float PrimarySlashRibbonTipScale = 1.25f;
     public const float PrimarySlashEmissionIntensity = 4f;
     public const float RightClickPlaybackDuration = 0.78f;
+    public const float RightClickRushSfxVolume = 0.9f;
     public const float RightClickMaximumTargetRange = 7f;
     public const float RightClickUntargetedTravelDistance = 2.6f;
     public const float RightClickStoppingDistance = 0.7f;
@@ -68,6 +76,7 @@ public static class MonkRuntimeSetup
     public const float IceSpikeEndpointHitRadius = 1.65f;
     public const float IceSpikeDamage = 28f;
     public const float IceSpikeFreezeDuration = 2.25f;
+    public const float ElementSkillSfxVolume = 0.9f;
     public const int IceSpikeReleaseFrame = MonkIceSpikeSkill.ReleaseFrame;
     public const float TempleBellForwardDistance = 2f;
     public const float TempleBellLifetime = 10f;
@@ -80,6 +89,10 @@ public static class MonkRuntimeSetup
     public const float TempleBellElementCrowdControlChance = 0.2f;
     public const float TempleBellLightningStunDuration = 1.5f;
     public const float TempleBellIceFreezeDuration = 2.25f;
+    public const float TempleBellStrikeSfxVolume = 0.375f;
+    public const float TempleBellElementStrikeSfxVolume = 0.75f;
+    public const float TempleBellDropImpactSfxVolume = 0.9f;
+    public const float TempleBellDropImpactTime = 1.35f;
     public static readonly Vector2Int PrimaryFirstHitFrames =
         new(11, 26);
     public static readonly Vector2Int PrimarySecondHitFrames =
@@ -145,6 +158,51 @@ public static class MonkRuntimeSetup
         "Monk@HeavyWeaponSwing_43_86_BellSummon.anim";
     public const string TempleBellModelPath =
         RootFolder + "/Models/Default/SM_TempleBell.fbx";
+    public const string TempleBellStrikeSfxPath =
+        "Assets/Audio/Monk/temple_bell_hit.wav";
+    public const string PrimaryFirstSwingSfxPath =
+        "Assets/Audio/Monk/lmb2.wav";
+    public const string PrimarySecondSwingSfxPath =
+        "Assets/Audio/Monk/lmb2.wav";
+    public const string PrimaryFirstImpactSfxPath =
+        "Assets/Audio/Monk/Skills/Monk_LMB_Impact_01.wav";
+    public const string PrimarySecondImpactSfxPath =
+        "Assets/Audio/Monk/Skills/Monk_LMB_Impact_02.wav";
+    public const string RightClickRushSfxPath =
+        "Assets/Audio/Monk/Skills/Monk_RMB_Rush.wav";
+    public const string TempleBellLightningStrikeSfxPath =
+        "Assets/Audio/Monk/Skills/Monk_Bell_Lightning.wav";
+    public const string TempleBellIceStrikeSfxPath =
+        "Assets/Audio/Monk/Skills/Monk_Bell_Ice.wav";
+    public const string LightningElementSkillSfxPath =
+        "Assets/Audio/Monk/Skills/Monk_E_Lightning.wav";
+    public const string IceElementSkillSfxPath =
+        "Assets/Audio/Monk/Skills/Monk_E_Ice.wav";
+    public const string TempleBellDropImpactSfxPath =
+        "Assets/Audio/Monk/large_bell_10m_drop_impact.wav";
+    public const string PlayerSfxPath =
+        "Assets/Data/Player/PlayerSfx_Monk.asset";
+    public static readonly string[] FootstepSfxPaths =
+    {
+        "Assets/Audio/Monk/Movement/Monk_Footstep_01.wav",
+        "Assets/Audio/Monk/Movement/Monk_Footstep_02.wav",
+        "Assets/Audio/Monk/Movement/Monk_Footstep_03.wav",
+        "Assets/Audio/Monk/Movement/Monk_Footstep_04.wav",
+    };
+    public static readonly string[] DodgeSfxPaths =
+    {
+        "Assets/Audio/Monk/roll1.WAV",
+        "Assets/Audio/Monk/roll2.WAV",
+    };
+    public static readonly string[] HurtVocalSfxPaths =
+    {
+        "Assets/Audio/Monk/hit1.WAV",
+        "Assets/Audio/Monk/hit2.WAV",
+    };
+    public static readonly string[] DeathVocalSfxPaths =
+    {
+        "Assets/Audio/Monk/die.WAV",
+    };
     public const string IceSpikeCrystalModelPath =
         RootFolder + "/Resources/VFX/IceMagic/IceSpike/Mesh/" +
         "SM_Ice_Magic_Crystal3.fbx";
@@ -188,6 +246,7 @@ public static class MonkRuntimeSetup
     [MenuItem("NAN2026/Characters/Apply Monk Runtime Setup")]
     public static void Apply()
     {
+        PlayerSfxSet playerSfx = EnsurePlayerSfxSet();
         GameObject template =
             AssetDatabase.LoadAssetAtPath<GameObject>(RuntimeTemplatePath);
         if (template == null)
@@ -218,15 +277,59 @@ public static class MonkRuntimeSetup
             LoadAnimationClip(BellSummonAnimationPath);
         AnimationClip iceSpikeClip =
             LoadAnimationClip(IceSpikeAnimationPath);
+        AudioClip templeBellStrikeClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                TempleBellStrikeSfxPath);
+        AudioClip primaryFirstSwingClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                PrimaryFirstSwingSfxPath);
+        AudioClip primarySecondSwingClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                PrimarySecondSwingSfxPath);
+        AudioClip primaryFirstImpactClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                PrimaryFirstImpactSfxPath);
+        AudioClip primarySecondImpactClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                PrimarySecondImpactSfxPath);
+        AudioClip rightClickRushClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                RightClickRushSfxPath);
+        AudioClip templeBellLightningStrikeClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                TempleBellLightningStrikeSfxPath);
+        AudioClip templeBellIceStrikeClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                TempleBellIceStrikeSfxPath);
+        AudioClip lightningElementSkillClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                LightningElementSkillSfxPath);
+        AudioClip iceElementSkillClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                IceElementSkillSfxPath);
+        AudioClip templeBellDropImpactClip =
+            AssetDatabase.LoadAssetAtPath<AudioClip>(
+                TempleBellDropImpactSfxPath);
         if (smashClip == null ||
             upperBodyIdleClip == null ||
             rightClickClip == null ||
             bellSummonClip == null ||
-            iceSpikeClip == null)
+            iceSpikeClip == null ||
+            templeBellStrikeClip == null ||
+            primaryFirstSwingClip == null ||
+            primarySecondSwingClip == null ||
+            primaryFirstImpactClip == null ||
+            primarySecondImpactClip == null ||
+            rightClickRushClip == null ||
+            templeBellLightningStrikeClip == null ||
+            templeBellIceStrikeClip == null ||
+            lightningElementSkillClip == null ||
+            iceElementSkillClip == null ||
+            templeBellDropImpactClip == null)
         {
             throw new MissingReferenceException(
-                "A Monk attack, idle, rush, or bell animation " +
-                "is missing.");
+                "A Monk attack, idle, rush, bell animation, or bell " +
+                "strike/drop SFX is missing.");
         }
         AnimationClip[] attackClips =
             { smashClip, rightClickClip, iceSpikeClip };
@@ -333,6 +436,21 @@ public static class MonkRuntimeSetup
                 WorldMovementDistanceScale);
             locomotion.ConfigureDirectionalWorldMovementDistanceScales(
                 DirectionalMovementDistanceScales);
+            PlayerFootstepAudio footstepAudio =
+                root.GetComponent<PlayerFootstepAudio>();
+            if (footstepAudio == null)
+                footstepAudio = root.AddComponent<PlayerFootstepAudio>();
+            footstepAudio.ConfigureAudio(playerSfx);
+            EditorUtility.SetDirty(footstepAudio);
+            MonkDamageVoiceAudio damageVoiceAudio =
+                root.GetComponent<MonkDamageVoiceAudio>();
+            if (damageVoiceAudio == null)
+            {
+                damageVoiceAudio =
+                    root.AddComponent<MonkDamageVoiceAudio>();
+            }
+            damageVoiceAudio.ConfigureAudio(playerSfx);
+            EditorUtility.SetDirty(damageVoiceAudio);
             MixamoPlayerDeathSetup.Configure(root);
             SerializedObject serializedLocomotion = new(locomotion);
             serializedLocomotion.FindProperty(
@@ -349,6 +467,14 @@ public static class MonkRuntimeSetup
                 PrimarySecondHitFrames,
                 PrimaryFirstHitDamage,
                 PrimarySecondHitDamage);
+            combat.ConfigurePrimaryAttackAudio(
+                primaryFirstSwingClip,
+                primarySecondSwingClip,
+                PrimarySwingSfxVolume);
+            combat.ConfigurePrimaryAttackImpactAudio(
+                primaryFirstImpactClip,
+                primarySecondImpactClip,
+                PrimaryImpactSfxVolume);
             combat.ConfigureBasicAttackFollowUp(
                 new Vector2(0.33f, 0.78f),
                 16f);
@@ -406,7 +532,9 @@ public static class MonkRuntimeSetup
                 RightClickUntargetedTravelDistance,
                 RightClickStoppingDistance,
                 RightClickTravelStartNormalized,
-                RightClickTravelEndNormalized);
+                RightClickTravelEndNormalized,
+                rightClickRushClip,
+                RightClickRushSfxVolume);
             EditorUtility.SetDirty(targetRush);
 
             MonkRushAfterimageVfx rushAfterimageVfx =
@@ -466,6 +594,11 @@ public static class MonkRuntimeSetup
                 IceSpikeEndpointHitRadius,
                 IceSpikeDamage,
                 IceSpikeFreezeDuration);
+            iceSpikeSkill.ConfigureAudio(
+                lightningElementSkillClip,
+                ElementSkillSfxVolume,
+                iceElementSkillClip,
+                ElementSkillSfxVolume);
             EditorUtility.SetDirty(iceSpikeSkill);
 
             MonkTempleBellSkill templeBellSkill =
@@ -485,7 +618,15 @@ public static class MonkRuntimeSetup
                 TempleBellShockwaveExpansionDuration,
                 TempleBellElementCrowdControlChance,
                 TempleBellLightningStunDuration,
-                TempleBellIceFreezeDuration);
+                TempleBellIceFreezeDuration,
+                templeBellStrikeClip,
+                TempleBellStrikeSfxVolume,
+                templeBellLightningStrikeClip,
+                templeBellIceStrikeClip,
+                TempleBellElementStrikeSfxVolume,
+                templeBellDropImpactClip,
+                TempleBellDropImpactSfxVolume,
+                TempleBellDropImpactTime);
             EditorUtility.SetDirty(templeBellSkill);
 
             // This optional LateUpdate solver was authored for the existing
@@ -591,6 +732,19 @@ public static class MonkRuntimeSetup
             visualPrefab.GetComponent<MonkIceSpikeSkill>();
         MonkTempleBellSkill templeBellSkill =
             visualPrefab.GetComponent<MonkTempleBellSkill>();
+        PlayerFootstepAudio footstepAudio =
+            visualPrefab.GetComponent<PlayerFootstepAudio>();
+        MonkDamageVoiceAudio damageVoiceAudio =
+            visualPrefab.GetComponent<MonkDamageVoiceAudio>();
+        PlayerSfxSet expectedPlayerSfx =
+            AssetDatabase.LoadAssetAtPath<PlayerSfxSet>(PlayerSfxPath);
+        UnityEngine.Object configuredPlayerSfx = null;
+        if (footstepAudio != null)
+        {
+            SerializedObject serializedFootstepAudio = new(footstepAudio);
+            configuredPlayerSfx = serializedFootstepAudio.FindProperty(
+                "sfx").objectReferenceValue;
+        }
         TwoHandWeaponGrip grip = visualPrefab.GetComponent<TwoHandWeaponGrip>();
         if (animator == null ||
             visualPrefab.GetComponentInChildren<SkinnedMeshRenderer>(true) == null ||
@@ -654,6 +808,22 @@ public static class MonkRuntimeSetup
             !Mathf.Approximately(
                 combat.SecondHitDamage,
                 PrimarySecondHitDamage) ||
+            !combat.HasValidPrimarySwingClips ||
+            AssetDatabase.GetAssetPath(combat.FirstSwingClip) !=
+                PrimaryFirstSwingSfxPath ||
+            AssetDatabase.GetAssetPath(combat.SecondSwingClip) !=
+                PrimarySecondSwingSfxPath ||
+            !Mathf.Approximately(
+                combat.SwingVolume,
+                PrimarySwingSfxVolume) ||
+            !combat.HasValidPrimaryImpactClips ||
+            AssetDatabase.GetAssetPath(combat.ImpactClip) !=
+                PrimaryFirstImpactSfxPath ||
+            AssetDatabase.GetAssetPath(combat.AlternateImpactClip) !=
+                PrimarySecondImpactSfxPath ||
+            !Mathf.Approximately(
+                combat.ImpactVolume,
+                PrimaryImpactSfxVolume) ||
             elementSelection == null ||
             lightningAura == null ||
             lightningAura.LightningAtlas == null ||
@@ -709,6 +879,12 @@ public static class MonkRuntimeSetup
             !Mathf.Approximately(
                 targetRush.TravelEndNormalized,
                 RightClickTravelEndNormalized) ||
+            !targetRush.HasValidRushClip ||
+            AssetDatabase.GetAssetPath(targetRush.RushClip) !=
+                RightClickRushSfxPath ||
+            !Mathf.Approximately(
+                targetRush.RushVolume,
+                RightClickRushSfxVolume) ||
             rushAfterimageVfx == null ||
             rushAfterimageVfx.HologramColor != RightClickHologramColor ||
             !Mathf.Approximately(
@@ -766,9 +942,47 @@ public static class MonkRuntimeSetup
             !Mathf.Approximately(
                 iceSpikeSkill.FreezeDuration,
                 IceSpikeFreezeDuration) ||
+            !iceSpikeSkill.HasValidElementAudio ||
+            AssetDatabase.GetAssetPath(
+                iceSpikeSkill.LightningCastClip) !=
+                LightningElementSkillSfxPath ||
+            AssetDatabase.GetAssetPath(iceSpikeSkill.IceCastClip) !=
+                IceElementSkillSfxPath ||
+            !Mathf.Approximately(
+                iceSpikeSkill.LightningCastVolume,
+                ElementSkillSfxVolume) ||
+            !Mathf.Approximately(
+                iceSpikeSkill.IceCastVolume,
+                ElementSkillSfxVolume) ||
             templeBellSkill == null ||
             !templeBellSkill.HasValidBellPrefab ||
             !templeBellSkill.HasValidSummonAnimation ||
+            !templeBellSkill.HasValidBellStrikeClip ||
+            AssetDatabase.GetAssetPath(templeBellSkill.BellStrikeClip) !=
+                TempleBellStrikeSfxPath ||
+            !Mathf.Approximately(
+                templeBellSkill.BellStrikeVolume,
+                TempleBellStrikeSfxVolume) ||
+            !templeBellSkill.HasValidElementalStrikeClips ||
+            AssetDatabase.GetAssetPath(
+                templeBellSkill.BellLightningStrikeClip) !=
+                TempleBellLightningStrikeSfxPath ||
+            AssetDatabase.GetAssetPath(
+                templeBellSkill.BellIceStrikeClip) !=
+                TempleBellIceStrikeSfxPath ||
+            !Mathf.Approximately(
+                templeBellSkill.BellElementalStrikeVolume,
+                TempleBellElementStrikeSfxVolume) ||
+            !templeBellSkill.HasValidBellDropImpactClip ||
+            AssetDatabase.GetAssetPath(
+                templeBellSkill.BellDropImpactClip) !=
+                TempleBellDropImpactSfxPath ||
+            !Mathf.Approximately(
+                templeBellSkill.BellDropImpactVolume,
+                TempleBellDropImpactSfxVolume) ||
+            !Mathf.Approximately(
+                templeBellSkill.BellDropImpactTime,
+                TempleBellDropImpactTime) ||
             AssetDatabase.GetAssetPath(
                 templeBellSkill.SummonAnimation) !=
                 BellSummonAnimationPath ||
@@ -803,6 +1017,11 @@ public static class MonkRuntimeSetup
             !Mathf.Approximately(
                 templeBellSkill.IceFreezeDuration,
                 TempleBellIceFreezeDuration) ||
+            footstepAudio == null ||
+            damageVoiceAudio == null ||
+            expectedPlayerSfx == null ||
+            configuredPlayerSfx != expectedPlayerSfx ||
+            damageVoiceAudio.Sfx != expectedPlayerSfx ||
             grip == null ||
             grip.enabled)
         {
@@ -925,6 +1144,68 @@ public static class MonkRuntimeSetup
             .OfType<AnimationClip>()
             .FirstOrDefault(clip =>
                 !clip.name.StartsWith("__preview__", StringComparison.Ordinal));
+    }
+
+    static PlayerSfxSet EnsurePlayerSfxSet()
+    {
+        PlayerSfxSet playerSfx =
+            AssetDatabase.LoadAssetAtPath<PlayerSfxSet>(PlayerSfxPath);
+        if (playerSfx == null)
+        {
+            playerSfx = ScriptableObject.CreateInstance<PlayerSfxSet>();
+            playerSfx.name = "PlayerSfx_Monk";
+            AssetDatabase.CreateAsset(playerSfx, PlayerSfxPath);
+        }
+
+        AudioClip[] footsteps = FootstepSfxPaths
+            .Select(AssetDatabase.LoadAssetAtPath<AudioClip>)
+            .ToArray();
+        AudioClip[] dodges = DodgeSfxPaths
+            .Select(AssetDatabase.LoadAssetAtPath<AudioClip>)
+            .ToArray();
+        AudioClip[] hurtVocals = HurtVocalSfxPaths
+            .Select(AssetDatabase.LoadAssetAtPath<AudioClip>)
+            .ToArray();
+        AudioClip[] deathVocals = DeathVocalSfxPaths
+            .Select(AssetDatabase.LoadAssetAtPath<AudioClip>)
+            .ToArray();
+        if (footsteps.Any(clip => clip == null) ||
+            dodges.Any(clip => clip == null) ||
+            hurtVocals.Any(clip => clip == null) ||
+            deathVocals.Any(clip => clip == null))
+        {
+            throw new MissingReferenceException(
+                "One or more Monk movement or voice clips are missing.");
+        }
+
+        playerSfx.dodge.clips = dodges;
+        playerSfx.dodge.volume = DodgeSfxVolume;
+        playerSfx.dodge.pitch = 1f;
+        playerSfx.dodge.pitchJitter = 0.025f;
+        playerSfx.dodge.chance = 1f;
+        playerSfx.hurtVocal.clips = hurtVocals;
+        playerSfx.hurtVocal.volume = HurtVocalSfxVolume;
+        playerSfx.hurtVocal.pitch = 1f;
+        playerSfx.hurtVocal.pitchJitter = 0.02f;
+        playerSfx.hurtVocal.chance = 1f;
+        playerSfx.deathVocal.clips = deathVocals;
+        playerSfx.deathVocal.volume = DeathVocalSfxVolume;
+        playerSfx.deathVocal.pitch = 1f;
+        playerSfx.deathVocal.pitchJitter = 0.01f;
+        playerSfx.deathVocal.chance = 1f;
+        playerSfx.walkFootstep.clips = footsteps;
+        playerSfx.walkFootstep.volume = WalkFootstepSfxVolume;
+        playerSfx.walkFootstep.pitch = 1f;
+        playerSfx.walkFootstep.pitchJitter = 0.025f;
+        playerSfx.walkFootstep.chance = 1f;
+        playerSfx.runFootstep.clips = footsteps;
+        playerSfx.runFootstep.volume = RunFootstepSfxVolume;
+        playerSfx.runFootstep.pitch = 1.02f;
+        playerSfx.runFootstep.pitchJitter = 0.025f;
+        playerSfx.runFootstep.chance = 1f;
+        EditorUtility.SetDirty(playerSfx);
+        AssetDatabase.SaveAssets();
+        return playerSfx;
     }
 
     static void EnsureCyanLightningAtlas()

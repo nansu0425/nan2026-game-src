@@ -17,6 +17,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     const float LightningWallStopPadding = 0.08f;
     const float LightningMinimumStoppedDistance = 0.12f;
     const float LightningWallNormalUpLimit = 0.65f;
+    const float BaseIceVisualSpacing = 0.135f;
 
     static readonly RaycastHit[] LightningWallHits =
         new RaycastHit[LightningWallHitCapacity];
@@ -41,6 +42,12 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         ~((1 << 7) | (1 << 8));
     [SerializeField, Min(0f)] float groundOffset = 0.025f;
 
+    [Header("Element audio")]
+    [SerializeField] AudioClip lightningCastClip;
+    [SerializeField] AudioClip iceCastClip;
+    [SerializeField, Range(0f, 1f)] float lightningCastVolume = 0.9f;
+    [SerializeField, Range(0f, 1f)] float iceCastVolume = 0.9f;
+
     [Header("Extracted Ice Magic assets")]
     [SerializeField] GameObject crystalModel;
     [SerializeField] Texture2D noiseTexture;
@@ -55,6 +62,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     WebGLTestPlayerController playerController;
     MonkElementSelection elementSelection;
     MonkVfxPool vfxPool;
+    PlayerAugmentStats augmentStats;
 
     public int CastCount { get; private set; }
     public int EffectSpawnCount { get; private set; }
@@ -72,9 +80,38 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     public MonkElementNoneSmokeVfx LastNoneSmokeEffect { get; private set; }
     public MonkLightningTripleSweepVfx LastLightningEffect { get; private set; }
     public float MaximumRange => maximumRange;
+    public float EffectiveMaximumRange
+    {
+        get
+        {
+            ResolveOwner();
+            return Mathf.Max(minimumRange, maximumRange) *
+                (augmentStats != null
+                    ? augmentStats.MonkERangeMultiplier
+                    : 1f);
+        }
+    }
+    public float EffectiveIceVisualSpacing
+    {
+        get
+        {
+            ResolveOwner();
+            return BaseIceVisualSpacing *
+                (augmentStats != null
+                    ? augmentStats.MonkERangeMultiplier
+                    : 1f);
+        }
+    }
     public float TravelDuration => travelDuration;
     public float Damage => damage;
     public float FreezeDuration => freezeDuration;
+    public bool HasValidElementAudio =>
+        lightningCastClip != null && iceCastClip != null;
+    public AudioClip LightningCastClip => lightningCastClip;
+    public AudioClip IceCastClip => iceCastClip;
+    public float LightningCastVolume =>
+        Mathf.Clamp01(lightningCastVolume);
+    public float IceCastVolume => Mathf.Clamp01(iceCastVolume);
     public MonkElement CurrentElement
     {
         get
@@ -121,6 +158,12 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         activeLightningStrikes.Clear();
     }
 
+    void OnValidate()
+    {
+        lightningCastVolume = Mathf.Clamp01(lightningCastVolume);
+        iceCastVolume = Mathf.Clamp01(iceCastVolume);
+    }
+
     public void Configure(
         GameObject extractedCrystalModel,
         Texture2D extractedNoiseTexture,
@@ -157,6 +200,18 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         damage = Mathf.Max(0f, impactDamage);
         freezeDuration = Mathf.Max(0f, impactFreezeDuration);
         EnsureVfxPool();
+    }
+
+    public void ConfigureAudio(
+        AudioClip lightningClip,
+        float lightningVolume,
+        AudioClip iceClip,
+        float iceVolume)
+    {
+        lightningCastClip = lightningClip;
+        lightningCastVolume = Mathf.Clamp01(lightningVolume);
+        iceCastClip = iceClip;
+        iceCastVolume = Mathf.Clamp01(iceVolume);
     }
 
     public bool TryCast(
@@ -203,7 +258,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             castDirection,
             castDistance,
             travelDuration,
-            primarySpikeSpacing,
+            EffectiveIceVisualSpacing,
             endpointSpikeCount,
             groundLayers,
             groundOffset);
@@ -213,6 +268,11 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
                 vfxPool.Release(effect);
             return false;
         }
+
+        PlayElementCastSound(
+            iceCastClip,
+            IceCastVolume,
+            castOrigin);
 
         LastEffect = effect;
         LastCastOrigin = castOrigin;
@@ -334,6 +394,11 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             return false;
         }
 
+        PlayElementCastSound(
+            lightningCastClip,
+            LightningCastVolume,
+            castOrigin);
+
         LastLightningEffect = effect;
         LastCastOrigin = castOrigin;
         LastCastDirection = castDirection;
@@ -346,6 +411,24 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             effect));
         LightningCastCount++;
         return true;
+    }
+
+    void PlayElementCastSound(
+        AudioClip clip,
+        float volume,
+        Vector3 position)
+    {
+        if (clip == null || volume <= 0f)
+            return;
+
+        SfxPlayer.Play(
+            clip,
+            position,
+            SfxCategory.Action,
+            volume,
+            1f,
+            0.01f,
+            gameObject.GetInstanceID());
     }
 
     void ResolveCastGeometry(
@@ -381,7 +464,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         // Niagara's disabled REF sprite still drives the effect at a fixed
         // 1000 cm/s for one second. Cursor/target input chooses direction;
         // both the Ice chain and the None smoke travel the configured range.
-        castDistance = Mathf.Max(minimumRange, maximumRange);
+        castDistance = EffectiveMaximumRange;
         castOrigin = ResolveGroundPoint(
             ownerPosition + castDirection * 0.62f);
     }
@@ -699,6 +782,8 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         }
         if (elementSelection == null)
             elementSelection = GetComponent<MonkElementSelection>();
+        augmentStats ??= GetComponentInParent<PlayerAugmentStats>();
+        augmentStats ??= FindFirstObjectByType<PlayerAugmentStats>();
     }
 
     void EnsureVfxPool()

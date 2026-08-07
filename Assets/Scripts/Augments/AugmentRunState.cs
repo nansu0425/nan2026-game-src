@@ -72,6 +72,16 @@ public sealed class AugmentRunState : MonoBehaviour
             : 0;
     }
 
+    public int GetStack(string augmentId)
+    {
+        if (string.IsNullOrWhiteSpace(augmentId))
+            return 0;
+
+        return stacks.TryGetValue(augmentId, out int value)
+            ? value
+            : 0;
+    }
+
     public int GetStack(AugmentCategory category)
     {
         if (catalog == null || catalog.Definitions == null)
@@ -84,6 +94,18 @@ public sealed class AugmentRunState : MonoBehaviour
                 total += GetStack(definition);
         }
         return total;
+    }
+
+    public bool IsDefinitionAvailable(AugmentDefinition definition)
+    {
+        if (definition == null ||
+            !definition.IsAvailableFor(activeCharacter))
+        {
+            return false;
+        }
+
+        return definition.Scope != AugmentScope.Common ||
+               !HasCharacterSpecificDefinition(definition.Category);
     }
 
     public void GenerateOffers()
@@ -213,7 +235,7 @@ public sealed class AugmentRunState : MonoBehaviour
         foreach (AugmentDefinition definition in catalog.Definitions)
         {
             if (definition == null ||
-                !definition.IsAvailableFor(activeCharacter) ||
+                !IsDefinitionAvailable(definition) ||
                 GetStack(definition) >= definition.MaxStack)
             {
                 continue;
@@ -221,6 +243,29 @@ public sealed class AugmentRunState : MonoBehaviour
 
             eligibleBuffer.Add(definition);
         }
+    }
+
+    bool HasCharacterSpecificDefinition(AugmentCategory category)
+    {
+        if (activeCharacter == null ||
+            catalog == null ||
+            catalog.Definitions == null)
+        {
+            return false;
+        }
+
+        foreach (AugmentDefinition definition in catalog.Definitions)
+        {
+            if (definition != null &&
+                definition.Scope == AugmentScope.Character &&
+                definition.OwnerCharacter == activeCharacter &&
+                definition.Category == category)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     void BuildCategoryBuffer()

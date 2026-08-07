@@ -173,6 +173,18 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
         Mathf.Max(0f, crowdControlStunUntil - Time.time);
     public int CrowdControlStunAppliedCount =>
         crowdControlStunAppliedCount;
+    public bool IsMovementSlowed => Time.time < movementSlowUntil;
+    public float MovementSlowRemaining =>
+        Mathf.Max(0f, movementSlowUntil - Time.time);
+    public float MovementSlowPercent => IsMovementSlowed
+        ? 1f - movementSpeedMultiplier
+        : 0f;
+    public bool IsAttackSpeedSlowed => Time.time < attackSpeedSlowUntil;
+    public float AttackSpeedSlowRemaining =>
+        Mathf.Max(0f, attackSpeedSlowUntil - Time.time);
+    public float AttackSpeedSlowPercent => IsAttackSpeedSlowed
+        ? 1f - attackSpeedMultiplier
+        : 0f;
     public bool HasTemporaryTarget => temporaryTargetOwner != null;
     public bool IsSpawning => state == State.Spawning;
 
@@ -195,6 +207,10 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
     UnityEngine.Object temporaryTargetOwner;
     State state = State.Dead;
     float nextAttackAt;
+    float movementSlowUntil;
+    float movementSpeedMultiplier = 1f;
+    float attackSpeedSlowUntil;
+    float attackSpeedMultiplier = 1f;
 
     /// <summary>공격 Animation Event 가 아직 실제 판정을 전달해야 하는가.</summary>
     bool attackImpactPending;
@@ -407,6 +423,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
         mover?.Warp(transform.position);
         enemyAnimator?.SetAttackInterval(definition.attackInterval);
         ClearCrowdControlStun(false);
+        ClearMovementSlow();
+        ClearAttackSpeedSlow();
         crowdControlStunAppliedCount = 0;
         state = State.Idle;
     }
@@ -503,6 +521,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
             UpdateDead();
             return;
         }
+
+        UpdateMovementSlow();
+        UpdateAttackSpeedSlow();
 
         if (state == State.Spawning)
         {
@@ -705,7 +726,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
         // 도착하자마자 즉시 때리지 않는다 — 첫 타격 전에 짧은 틈을 줘서
         // 플레이어가 반응(회피)할 수 있게 한다.
         nextAttackAt = Time.time +
-            definition.attackInterval * firstAttackDelayRatio;
+            EffectiveAttackInterval * firstAttackDelayRatio;
     }
 
     void UpdateAttack()
@@ -746,7 +767,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
         if (UsesMeleeArc && AngleToTargetForward() > MeleeCommitAngle)
             return;
 
-        nextAttackAt = Time.time + definition.attackInterval;
+        nextAttackAt = Time.time + EffectiveAttackInterval;
         attackImpactPending = true;
         enemyAnimator?.PlayAttack();
 
@@ -1068,6 +1089,136 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
     /// 현재 행동·공격 이벤트·애니메이션 진행도를 보존한 채 멈춘다.
     /// 같은 제어가 다시 들어오면 남은 시간보다 길 때만 연장한다.
     /// </summary>
+    public bool ApplyMovementSlow(float slowPercent, float duration)
+    {
+        ResolveComponents();
+        slowPercent = Mathf.Clamp(slowPercent, 0f, 0.95f);
+        duration = Mathf.Max(0f, duration);
+        if (slowPercent <= 0f ||
+            duration <= 0f ||
+            definition == null ||
+            Health == null ||
+            Health.IsDead ||
+            state == State.Dead)
+        {
+            return false;
+        }
+
+        float nextMultiplier = 1f - slowPercent;
+        if (!IsMovementSlowed)
+            movementSpeedMultiplier = nextMultiplier;
+        else
+            movementSpeedMultiplier = Mathf.Min(
+                movementSpeedMultiplier,
+                nextMultiplier);
+
+        movementSlowUntil = Mathf.Max(
+            movementSlowUntil,
+            Time.time + duration);
+        ApplyMovementSpeedMultiplier();
+        return true;
+    }
+
+    public bool ApplyAttackSpeedSlow(float slowPercent, float duration)
+    {
+        ResolveComponents();
+        slowPercent = Mathf.Clamp(slowPercent, 0f, 0.9f);
+        duration = Mathf.Max(0f, duration);
+        if (slowPercent <= 0f ||
+            duration <= 0f ||
+            definition == null ||
+            Health == null ||
+            Health.IsDead ||
+            state == State.Dead)
+        {
+            return false;
+        }
+
+        float previousMultiplier = IsAttackSpeedSlowed
+            ? attackSpeedMultiplier
+            : 1f;
+        float nextMultiplier = Mathf.Min(
+            previousMultiplier,
+            1f - slowPercent);
+        RescalePendingAttackTimes(previousMultiplier, nextMultiplier);
+        attackSpeedMultiplier = nextMultiplier;
+        attackSpeedSlowUntil = Mathf.Max(
+            attackSpeedSlowUntil,
+            Time.time + duration);
+        ApplyAttackSpeedMultiplier();
+        return true;
+    }
+
+    void UpdateMovementSlow()
+    {
+        if (movementSlowUntil <= 0f || IsMovementSlowed)
+            return;
+
+        ClearMovementSlow();
+    }
+
+    void ClearMovementSlow()
+    {
+        movementSlowUntil = 0f;
+        movementSpeedMultiplier = 1f;
+        ApplyMovementSpeedMultiplier();
+    }
+
+    void ApplyMovementSpeedMultiplier()
+    {
+        if (definition == null)
+            return;
+
+        mover?.SetMoveSpeed(
+            Mathf.Max(0f, definition.moveSpeed) * movementSpeedMultiplier);
+    }
+
+    void UpdateAttackSpeedSlow()
+    {
+        if (attackSpeedSlowUntil <= 0f || IsAttackSpeedSlowed)
+            return;
+
+        ClearAttackSpeedSlow();
+    }
+
+    void ClearAttackSpeedSlow()
+    {
+        float previousMultiplier = attackSpeedMultiplier;
+        attackSpeedSlowUntil = 0f;
+        attackSpeedMultiplier = 1f;
+        RescalePendingAttackTimes(previousMultiplier, attackSpeedMultiplier);
+        ApplyAttackSpeedMultiplier();
+    }
+
+    void ApplyAttackSpeedMultiplier()
+    {
+        enemyAnimator?.SetAttackSpeedMultiplier(attackSpeedMultiplier);
+    }
+
+    void RescalePendingAttackTimes(
+        float previousMultiplier,
+        float nextMultiplier)
+    {
+        previousMultiplier = Mathf.Max(0.1f, previousMultiplier);
+        nextMultiplier = Mathf.Max(0.1f, nextMultiplier);
+        float scale = previousMultiplier / nextMultiplier;
+        if (nextAttackAt > Time.time)
+        {
+            nextAttackAt = Time.time +
+                (nextAttackAt - Time.time) * scale;
+        }
+        if (attackRecoverAt > Time.time)
+        {
+            attackRecoverAt = Time.time +
+                (attackRecoverAt - Time.time) * scale;
+        }
+    }
+
+    float EffectiveAttackInterval => definition != null
+        ? Mathf.Max(0.1f, definition.attackInterval) /
+          Mathf.Max(0.1f, attackSpeedMultiplier)
+        : 0.1f;
+
     public bool ApplyCrowdControlStun(
         float duration,
         EnemyCrowdControlMode mode = EnemyCrowdControlMode.Interrupt)
@@ -1272,6 +1423,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
     {
         state = State.Dead;
         ClearCrowdControlStun(false);
+        ClearMovementSlow();
+        ClearAttackSpeedSlow();
 
         // 시체는 포위 슬롯을 점유하지 않고(EnemySeparation 은 Target 유무를 본다),
         // 예약된 타격도 무효다.
@@ -1335,6 +1488,12 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
         crowdControlPreservesState = false;
         crowdControlStartedAt = 0f;
         crowdControlStunAppliedCount = 0;
+        movementSlowUntil = 0f;
+        movementSpeedMultiplier = 1f;
+        ApplyMovementSpeedMultiplier();
+        attackSpeedSlowUntil = 0f;
+        attackSpeedMultiplier = 1f;
+        ApplyAttackSpeedMultiplier();
         enemyAnimator?.SetCrowdControlStunned(false);
 
         // 돌진 — 스테이지 재시작이 이 경로를 탄다. 쿨다운이 남아 있으면 부활한
@@ -1357,6 +1516,8 @@ public sealed class EnemyController : MonoBehaviour, IPoolable,
     {
         EndSpawnEntrance(false);
         ClearCrowdControlStun(false);
+        ClearMovementSlow();
+        ClearAttackSpeedSlow();
         target = null;
         targetDamageable = null;
         primaryTarget = null;

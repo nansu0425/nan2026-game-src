@@ -14,9 +14,16 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
     const float CrystalLifetime = 2f;
     const float ShatterParticleMaximumLifetime = 1.05f;
     const float EndpointStagger = 0.12f;
-    const float MinimumCrystalLength = 0.4f;
-    const float MaximumCrystalLength = 1f;
-    const float EndpointOuterHalfWidth = 1.225f;
+    const float MinimumVisualSpacing = 0.135f;
+    const float Stone1DiscRadius = 0.3f;
+    const float Stone2DiscRadius = 1f;
+    const float Stone1UniformScaleMinimum = 0.8f;
+    const float Stone1UniformScaleMaximum = 1.6f;
+    const float Stone2UniformScaleMinimum = 1.5f;
+    const float Stone2UniformScaleMaximum = 3f;
+    const float RotationVectorTiltTurns = 0.1f;
+    const float RotationVectorYawTurns = 1f;
+    const float EndpointOuterHalfWidth = Stone2DiscRadius;
     const float SmokeExtraFullConeAngle = 20f;
 
     static readonly int VisibilityId =
@@ -298,7 +305,12 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         directionalSmokeHalfAngle =
             Mathf.Atan2(EndpointOuterHalfWidth, safeDistance) *
             Mathf.Rad2Deg + SmokeExtraFullConeAngle * 0.5f;
-        float safeSpacing = Mathf.Max(0.04f, primarySpacing);
+        // The authored spacing is also used by older prefab data and is much
+        // denser than this silhouette needs. Keep the gameplay configuration
+        // intact, but cap the visual density to a readable crystal chain.
+        float safeSpacing = Mathf.Max(
+            MinimumVisualSpacing,
+            primarySpacing);
         PrimarySpikeCount = Mathf.Max(
             4,
             Mathf.CeilToInt(safeDistance / safeSpacing));
@@ -311,44 +323,25 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         {
             float lineProgress =
                 (index + 1f) / (PrimarySpikeCount + 1f);
-            float coneHalfWidth = Mathf.Lerp(
-                0.04f,
-                1.2f,
-                Mathf.Pow(lineProgress, 0.92f));
-            float coneSample =
-                Mathf.Repeat(index * 0.6180339f, 1f) * 2f - 1f;
-            coneSample = Mathf.Lerp(
-                coneSample,
-                RandomRange(random, -1f, 1f),
-                0.72f);
-            float lateral = coneHalfWidth * Mathf.Clamp(
-                coneSample + RandomRange(random, -0.05f, 0.05f),
-                -1f,
-                1f);
-            float longitudinal = Mathf.Clamp(
-                safeDistance * lineProgress +
-                    RandomRange(
-                        random,
-                        -safeSpacing * 0.7f,
-                        safeSpacing * 0.7f),
-                0.02f,
-                safeDistance - safeSpacing * 0.35f);
+            // NS_Ice_Magic_IceSpike's Stone1 emitter samples a random point
+            // from a 30 cm disc around every REF location event. The radius
+            // is fixed along the whole path; it is not a widening cone.
+            Vector2 discOffset = RandomPointInDisc(
+                random,
+                Stone1DiscRadius);
             Vector3 localPosition = new(
-                lateral,
+                discOffset.x,
                 0f,
-                longitudinal);
+                safeDistance * lineProgress + discOffset.y);
             Vector3 worldPosition = transform.TransformPoint(localPosition);
             worldPosition = ProjectToGround(
                 worldPosition,
                 groundLayers,
                 groundOffset);
-            float size = EvaluateSpikeSize(
-                localPosition.z,
-                safeDistance);
-            size = Mathf.Clamp(
-                size * RandomRange(random, 0.72f, 1.08f),
-                MinimumCrystalLength,
-                MaximumCrystalLength);
+            float uniformScale = RandomRange(
+                random,
+                Stone1UniformScaleMinimum,
+                Stone1UniformScaleMaximum);
             float spawnTime = Mathf.Clamp(
                 Mathf.Lerp(
                     0.03f,
@@ -361,55 +354,36 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
                 crystalSourceGeometry.Bounds,
                 worldPosition,
                 spawnTime,
-                size,
+                uniformScale,
                 false,
                 random);
         }
 
-        int endpointColumns = Mathf.CeilToInt(
-            EndpointSpikeCount * 0.5f);
         for (int index = 0; index < EndpointSpikeCount; index++)
         {
-            int row = index / endpointColumns;
-            int column = index % endpointColumns;
-            float columnProgress = endpointColumns <= 1
-                ? 0.5f
-                : column / (endpointColumns - 1f);
-            float rowHalfWidth = row == 0
-                ? EndpointOuterHalfWidth
-                : 1.025f;
-            float lateral = Mathf.Clamp(
-                Mathf.Lerp(
-                    -rowHalfWidth,
-                    rowHalfWidth,
-                    columnProgress) +
-                    RandomRange(random, -0.14f, 0.14f),
-                -rowHalfWidth,
-                rowHalfWidth);
-            float longitudinal = Mathf.Clamp(
-                safeDistance - (row == 0 ? 0f : 0.38f) +
-                    RandomRange(random, -0.12f, 0.04f),
-                0f,
-                safeDistance);
+            // Stone2 receives the REF death event and samples its terminal
+            // crystals from a separate one-metre disc.
+            Vector2 discOffset = RandomPointInDisc(
+                random,
+                Stone2DiscRadius);
             Vector3 worldPosition = ProjectToGround(
                 transform.TransformPoint(new Vector3(
-                    lateral,
+                    discOffset.x,
                     0f,
-                    longitudinal)),
+                    safeDistance + discOffset.y)),
                 groundLayers,
                 groundOffset);
             float spawnTime = travelDuration +
                 RandomRange(random, 0f, EndpointStagger);
-            float endpointLength = Mathf.Clamp(
-                EvaluateSpikeSize(longitudinal, safeDistance) *
-                    RandomRange(random, 0.78f, 1.06f),
-                MinimumCrystalLength,
-                MaximumCrystalLength);
+            float uniformScale = RandomRange(
+                random,
+                Stone2UniformScaleMinimum,
+                Stone2UniformScaleMaximum);
             RegisterSpike(
                 crystalSourceGeometry.Bounds,
                 worldPosition,
                 spawnTime,
-                endpointLength,
+                uniformScale,
                 true,
                 random);
         }
@@ -538,32 +512,39 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         Bounds sourceBounds,
         Vector3 worldPosition,
         float spawnTime,
-        float targetLength,
+        float authoredUniformScale,
         bool endpoint,
         System.Random random)
     {
-        float horizontalAngle = endpoint
-            ? RandomRange(random, -38f, 38f)
-            : RandomRange(random, -30f, 30f);
-        Quaternion localRotation = Quaternion.AngleAxis(
-            horizontalAngle,
-            Vector3.up);
-        float sourceLength = Mathf.Max(
-            sourceBounds.size.x,
-            sourceBounds.size.y,
-            sourceBounds.size.z);
-        float uniformScale = Mathf.Max(0.0001f, targetLength) /
-            Mathf.Max(0.0001f, sourceLength);
-        Vector3 groundedWorldPosition = worldPosition +
-            Vector3.up * (-sourceBounds.min.y * uniformScale);
-        Vector3 localPosition = transform.InverseTransformPoint(
-            groundedWorldPosition);
+        Vector3 localGrowthPivot = transform.InverseTransformPoint(
+            worldPosition);
+        Quaternion localRotation = RandomNiagaraRotation(random);
+
+        // Unreal's authored Mesh Scale is (1.5, 1.0, 1.5). Map its
+        // Z-up mesh axes into Unity's Y-up mesh axes, then apply the
+        // emitter's Random Uniform scale range.
+        Vector3 localScale = new(
+            authoredUniformScale * 1.5f,
+            authoredUniformScale * 1.5f,
+            authoredUniformScale);
+        Matrix4x4 surfaceMatrix = Matrix4x4.TRS(
+            localGrowthPivot,
+            localRotation,
+            localScale);
+        float highestBaseY = CalculateHighestBaseY(
+            sourceBounds,
+            surfaceMatrix);
+        float embedDepth = endpoint ? 0.12f : 0.07f;
+        float verticalCorrection =
+            localGrowthPivot.y - embedDepth - highestBaseY;
+        Vector3 localPosition = localGrowthPivot +
+            Vector3.up * verticalCorrection;
         Bounds localBounds = TransformBounds(
             sourceBounds,
             Matrix4x4.TRS(
                 localPosition,
                 localRotation,
-                Vector3.one * uniformScale));
+                localScale));
         Bounds worldBounds = TransformBounds(
             localBounds,
             transform.localToWorldMatrix);
@@ -579,12 +560,19 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         }
         spike.Index = activeSpikeVisualCount;
         spike.LocalPosition = localPosition;
+        spike.LocalGrowthPivot = localGrowthPivot;
         spike.LocalRotation = localRotation;
-        spike.UniformScale = uniformScale;
+        spike.LocalScale = localScale;
         spike.WorldBounds = worldBounds;
         spike.SpawnTime = spawnTime;
-        spike.SizeFactor = Mathf.Clamp01(
-            targetLength / MaximumCrystalLength);
+        spike.SizeFactor = Mathf.InverseLerp(
+            endpoint
+                ? Stone2UniformScaleMinimum
+                : Stone1UniformScaleMinimum,
+            endpoint
+                ? Stone2UniformScaleMaximum
+                : Stone1UniformScaleMaximum,
+            authoredUniformScale);
         spike.GrowDuration = RandomRange(random, 0.14f, 0.25f);
         spike.Seed = RandomRange(random, 0f, 100f);
         spike.Endpoint = endpoint;
@@ -624,13 +612,13 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
             Matrix4x4 crystalToEffect = Matrix4x4.TRS(
                 spike.LocalPosition,
                 spike.LocalRotation,
-                Vector3.one * spike.UniformScale);
+                spike.LocalScale);
             Matrix4x4 normalMatrix = crystalToEffect.inverse.transpose;
             float handedness = crystalToEffect.determinant < 0f ? -1f : 1f;
             Vector4 packedData0 = new(
-                spike.LocalPosition.x,
-                spike.LocalPosition.y,
-                spike.LocalPosition.z,
+                spike.LocalGrowthPivot.x,
+                spike.LocalGrowthPivot.y,
+                spike.LocalGrowthPivot.z,
                 spike.SpawnTime);
             Vector4 packedData1 = new(
                 spike.GrowDuration,
@@ -907,7 +895,7 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
                 ActivatedSpikeCount++;
                 MonkTempleBellRadialSmoke.EmitDirectionalPuff(
                     directionalSmokeParticles,
-                    transform.TransformPoint(spike.LocalPosition),
+                    transform.TransformPoint(spike.LocalGrowthPivot),
                     transform.forward,
                     spike.SizeFactor,
                     spike.Endpoint,
@@ -1673,17 +1661,67 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         return result;
     }
 
-    static float EvaluateSpikeSize(
-        float distance,
-        float maximumDistance)
+    static float CalculateHighestBaseY(
+        Bounds source,
+        Matrix4x4 matrix)
     {
-        float normalizedDistance = Mathf.Clamp01(
-            distance / Mathf.Max(0.01f, maximumDistance));
-        float quadraticGrowth = normalizedDistance * normalizedDistance;
-        return Mathf.Lerp(
-            MinimumCrystalLength,
-            MaximumCrystalLength,
-            quadraticGrowth);
+        float highestBaseY = float.NegativeInfinity;
+        for (int x = -1; x <= 1; x += 2)
+        {
+            for (int z = -1; z <= 1; z += 2)
+            {
+                Vector3 baseCorner = new(
+                    source.center.x + source.extents.x * x,
+                    source.min.y,
+                    source.center.z + source.extents.z * z);
+                highestBaseY = Mathf.Max(
+                    highestBaseY,
+                    matrix.MultiplyPoint3x4(baseCorner).y);
+            }
+        }
+        return highestBaseY;
+    }
+
+    static Vector2 RandomPointInDisc(
+        System.Random random,
+        float radius)
+    {
+        float angle = RandomRange(random, 0f, Mathf.PI * 2f);
+        float distance = Mathf.Sqrt((float)random.NextDouble()) * radius;
+        return new Vector2(
+            Mathf.Cos(angle) * distance,
+            Mathf.Sin(angle) * distance);
+    }
+
+    static Quaternion RandomNiagaraRotation(System.Random random)
+    {
+        // InitialMeshOrientation consumes this as a rotation vector: its
+        // direction is the rotation axis and its magnitude is measured in
+        // turns. For this imported mesh UE X stays Unity X, UE Y maps to
+        // Unity Z, and UE Z maps to Unity Y.
+        Vector3 unrealRotationVector = new(
+            RandomRange(
+                random,
+                -RotationVectorTiltTurns,
+                RotationVectorTiltTurns),
+            RandomRange(
+                random,
+                -RotationVectorTiltTurns,
+                RotationVectorTiltTurns),
+            RandomRange(
+                random,
+                -RotationVectorYawTurns,
+                RotationVectorYawTurns));
+        Vector3 unityRotationVector = new(
+            unrealRotationVector.x,
+            unrealRotationVector.z,
+            unrealRotationVector.y);
+        float turns = unityRotationVector.magnitude;
+        if (turns <= 0.00001f)
+            return Quaternion.identity;
+        return Quaternion.AngleAxis(
+            turns * 360f,
+            unityRotationVector / turns);
     }
 
     static float RandomRange(
@@ -1711,8 +1749,9 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
     {
         public int Index;
         public Vector3 LocalPosition;
+        public Vector3 LocalGrowthPivot;
         public Quaternion LocalRotation;
-        public float UniformScale;
+        public Vector3 LocalScale;
         public Bounds WorldBounds;
         public float SpawnTime;
         public float SizeFactor;

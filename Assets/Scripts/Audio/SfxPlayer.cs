@@ -223,6 +223,10 @@ public static class SfxPlayer
             }
         }
 
+        float resolvedPitch = Mathf.Max(
+            0.01f,
+            pitch + Random.Range(-pitchJitter, pitchJitter));
+
         // ② 같은 개체의 목소리 하나 규칙. 이 개체가 이미 목소리를 내고 있으면 —
         //    발견 발성이 울리는 도중에 돌진 포효가 오는 경우처럼 — <b>새 목소리를
         //    내보내지 않는다</b>. 먼저 시작한 목소리가 끝까지 나는 쪽이 자연스럽다.
@@ -237,7 +241,7 @@ public static class SfxPlayer
                     return;
 
                 StartVoice(mine, clip, position, category, policy, now, ownerId,
-                           volume, pitch, pitchJitter);
+                           Mathf.Min(1f, volume), resolvedPitch);
                 return;
             }
         }
@@ -254,8 +258,36 @@ public static class SfxPlayer
         if (voice == null)
             return;
 
-        StartVoice(voice, clip, position, category, policy, now, ownerId,
-                   volume, pitch, pitchJitter);
+        float layeredVolume = Mathf.Min(2f, volume);
+        StartVoice(
+            voice,
+            clip,
+            position,
+            category,
+            policy,
+            now,
+            ownerId,
+            Mathf.Min(1f, layeredVolume),
+            resolvedPitch);
+
+        float remainingVolume = layeredVolume - 1f;
+        if (remainingVolume <= 0f || IsVoice(category))
+            return;
+
+        Voice layer = Acquire(category, policy, now);
+        if (layer == null || layer == voice)
+            return;
+
+        StartVoice(
+            layer,
+            clip,
+            position,
+            category,
+            policy,
+            now,
+            ownerId,
+            remainingVolume,
+            resolvedPitch);
     }
 
     /// <summary>
@@ -313,7 +345,7 @@ public static class SfxPlayer
     static void StartVoice(
         Voice voice, AudioClip clip, Vector3 position, SfxCategory category,
         Policy policy, float now, int ownerId,
-        float volume, float pitch, float pitchJitter)
+        float volume, float resolvedPitch)
     {
         lastClipAt[clip.GetInstanceID()] = now;
         lastCategoryAt[category] = now;
@@ -330,7 +362,7 @@ public static class SfxPlayer
         source.priority = policy.Priority;
 
         // ⚠ 0 이하는 WebGL 에서 재생되지 않는다(양수 피치만 지원).
-        source.pitch = Mathf.Max(0.01f, pitch + Random.Range(-pitchJitter, pitchJitter));
+        source.pitch = resolvedPitch;
         source.Play();
     }
 

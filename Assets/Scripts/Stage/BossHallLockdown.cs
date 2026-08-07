@@ -18,9 +18,15 @@ using UnityEngine;
 /// 통째로 사라진다. 껍질을 높이는 방법도 있었지만 그러면 플레이어가 방 가장자리에
 /// 섰을 때 <b>카메라와 플레이어 사이</b>에 껍질이 들어와 플레이어를 가린다.</para>
 ///
-/// <para><b>불은 여섯만 바뀐다.</b> 이름이 <see cref="soulPrefix"/> 로 시작하는 광원만
-/// 라임으로 보간하므로 문턱 등불·벽 횃불은 주황으로 남고, 그 대비가 "문턱까지는 성,
-/// 그 안은 다른 것"을 만든다.</para>
+/// <para><b>방 안의 불은 여섯만 남는다.</b> 이름이 <see cref="soulPrefix"/> 로 시작하는
+/// 불은 광원도 불꽃도 라임으로 넘어가고, <b>나머지 주황 불은 꺼진다</b> — 벽 횃불 여섯과 문 안쪽
+/// 등불 둘이다(<see cref="CacheDoused"/>). 둘 다 남겨 두면 라임과 주황이 같은 방에서
+/// 섞여 "불이 바뀌었다"가 아니라 "초록 조명이 하나 더 켜졌다"로 읽힌다 — 봉쇄가
+/// 방의 성격을 바꾸는 사건이 되려면 <b>먼저 있던 불이 죽어야</b> 한다.</para>
+///
+/// <para><b>방 밖은 이 목록에 없다.</b> 밖은 <see cref="CacheOutside"/> 가 통째로 끄므로
+/// 문턱 등불도 함께 사라진다 — "문턱까지는 성"이라는 대비는 봉쇄 <b>전</b>에만 있고,
+/// 봉쇄 뒤에는 방 하나만 남는다.</para>
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class BossHallLockdown : MonoBehaviour
@@ -45,11 +51,31 @@ public sealed class BossHallLockdown : MonoBehaviour
     [Tooltip("이 반지름 밖의 렌더러·광원을 잠길 때 끈다")]
     [SerializeField] float roomRadius = 13f;
 
+    [Tooltip("구역 로컬 기준 돌문 바깥면의 x. 이보다 통로 쪽(x 가 큰 쪽)은 반지름과 무관하게 방 밖")]
+    [SerializeField] float doorOuterX;
+
     [Tooltip("구역 전체를 덮는 바닥. 잠길 때 렌더러만 끈다(콜라이더는 그대로)")]
     [SerializeField] Renderer fullFloor;
 
     [Tooltip("보스 홀만 덮는 바닥. 잠길 때 켠다")]
     [SerializeField] Renderer bossFloor;
+
+    [Header("바닥 문양")]
+    [Tooltip("보스 홀 바닥의 원형 문양. 봉쇄 전에는 발광이 꺼져 있다")]
+    [SerializeField] Renderer sigil;
+
+    /// <remarks>
+    /// 3 으로 시작했다가 0.6 으로 내렸다(2026-08-07, play mode 실측). 3 에서는 중앙 로제트가
+    /// 하얗게 타서 <b>그 위에 선 플레이어가 묻혔고</b> 룬도 라임이 아니라 흰색으로 포화됐다 —
+    /// 보스방 한가운데는 보스와 플레이어가 겹치는 자리라 여기가 타면 전투가 안 보인다.
+    /// 정착값이 0.6 이어도 <see cref="sigilOvershoot"/> 가 차오르는 중에 1.5배까지 밀어
+    /// 올리므로 등장 순간은 충분히 세다.
+    /// </remarks>
+    [Tooltip("발광 세기(HDR 배수). 0 이면 문양이 끝까지 죽어 있다")]
+    [SerializeField] float sigilIntensity = 0.6f;
+
+    [Tooltip("차오르는 중의 최대 초과분. 0 이면 오버슈트 없이 곧장 정착한다")]
+    [SerializeField] float sigilOvershoot = 2f;
 
     [Header("불")]
     [Tooltip("이 접두사로 시작하는 프롭의 광원·불꽃만 색이 바뀐다")]
@@ -60,6 +86,45 @@ public sealed class BossHallLockdown : MonoBehaviour
 
     [Tooltip("색이 넘어가는 데 걸리는 시간(초)")]
     [SerializeField] float tintSeconds = 1.2f;
+
+    /// <remarks>
+    /// 방 안 광원 열넷 중 여덟이 빠지므로 그냥 두면 방이 <b>어두워지기만</b> 한다.
+    /// 남는 여섯을 밀어 올려야 "불이 줄었다"가 아니라 "여섯 기둥이 방을 넘겨받았다"가 된다.
+    /// </remarks>
+    [Tooltip("봉쇄 뒤 불기둥 광원의 세기 배율. 1 이면 원래 세기 그대로다")]
+    [SerializeField] float soulIntensityBoost = 1.6f;
+
+    /// <remarks>
+    /// <b>왜 파티클 색만으로는 안 되는가.</b> 불꽃 몸통 텍스처(<c>LargeFlame01</c>)의 밝은
+    /// 부분이 <b>주황</b>이고(실측 — 색상 17.7° · 채도 0.98) 셰이더가 곱셈이라, <see
+    /// cref="soulColor"/> 를 아무리 라임으로 줘도 곱한 결과에는 텍스처의 붉은 채널이 그대로
+    /// 남는다. 그래서 광원만 라임이고 <b>불꽃은 주황</b>이었다. 곱셈으로는 텍스처에 없는
+    /// 초록을 만들 수 없다.
+    ///
+    /// <para>그 붉은 채널을 <b>렌더러 쪽에서</b> 누른다 — 텍스처의 밝기 구조(밝은 심지 ·
+    /// 옅은 가장자리)는 그대로 남으므로 색만 바뀌고 <b>여전히 불로 읽힌다.</b> 셰이더의
+    /// ColorMode 를 Color 로 바꾸는 길도 있었지만, 그쪽은 명도만 텍스처에서 가져오고
+    /// 채도를 균일하게 덮어써 <b>창백하게 씻긴 연기</b>가 됐다(실측 A/B).</para>
+    /// </remarks>
+    [Tooltip("봉쇄 뒤 불꽃 몸통에 곱하는 색 배율. 붉은 채널을 눌러 텍스처의 주황을 걷어낸다")]
+    [SerializeField] Color soulFlameTintScale = new(0.25f, 2f, 2f, 1f);
+
+    /// <remarks>
+    /// 이 이름의 파티클에는 색 배율을 걸지 않는다 — 불씨 텍스처는 중립이라
+    /// (<c>Default-Particle</c>) <see cref="soulColor"/> 를 곱하는 것만으로 이미 라임이 되고,
+    /// 여기에 배율까지 곱하면 타 버린다. 생성기의 <c>BattleStageDressing.EmberSystemName</c>
+    /// 과 같아야 한다.
+    /// </remarks>
+    [Tooltip("불씨 파티클의 이름. 이쪽은 색 배율에서 빠진다")]
+    [SerializeField] string emberSystemName = "FireEmbers";
+
+    /// <remarks>
+    /// <see cref="tintSeconds"/> 보다 짧게 둔다 — 주황이 먼저 죽고 라임이 그 자리를
+    /// 채우는 순서라야 <b>넘겨받는</b> 것으로 읽힌다. 같으면 그냥 색이 섞인다.
+    /// </remarks>
+    [Header("꺼지는 불")]
+    [Tooltip("방 안의 주황 불이 꺼지는 데 걸리는 시간(초)")]
+    [SerializeField] float douseSeconds = 0.8f;
 
     /// <summary>전멸이 있었는가. <see cref="Arm"/> 가 세운다.</summary>
     bool armed;
@@ -74,11 +139,59 @@ public sealed class BossHallLockdown : MonoBehaviour
 
     readonly List<Light> soulLights = new();
     readonly List<Color> soulLightFrom = new();
+    readonly List<float> soulLightIntensityFrom = new();
     readonly List<ParticleSystem> soulFlames = new();
     readonly List<Color> soulFlameFrom = new();
 
+    /// <summary>불꽃 <b>몸통</b> 렌더러와 그 머티리얼의 원래 색. 불씨는 여기 없다.</summary>
+    readonly List<ParticleSystemRenderer> soulFlameBodies = new();
+    readonly List<Color> soulFlameBodyFrom = new();
+
+    /// <summary>봉쇄와 함께 꺼질 방 안의 주황 광원과 그 원래 세기.</summary>
+    readonly List<Light> dousedLights = new();
+    readonly List<float> dousedLightFrom = new();
+
+    /// <summary>같은 프롭의 불꽃. 광원과 <b>같은 곡선</b>으로 사라진다.</summary>
+    readonly List<ParticleSystem> dousedFlames = new();
+    readonly List<ParticleSystemRenderer> dousedFlameRenderers = new();
+    readonly List<Color> dousedFlameTintFrom = new();
+
     Renderer[] outsideRenderers;
     Light[] outsideLights;
+
+    /// <summary>
+    /// 불꽃 렌더러에 얹는 색. <b>인스턴스 머티리얼을 만들지 않으려고</b> 프로퍼티 블록을
+    /// 쓴다 — 여기서 바꾸는 것은 키워드가 아니라 값 하나뿐이라 문양
+    /// (<see cref="sigilMaterial"/>) 이 사본을 떠야 했던 이유가 여기에는 없다.
+    /// </summary>
+    MaterialPropertyBlock flameTint;
+
+    static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    static readonly int LegacyColorId = Shader.PropertyToID("_Color");
+
+    /// <summary>
+    /// 문양 발광을 얹을 <b>런타임 사본</b>. <see cref="Renderer.material"/> 은 첫 접근에서
+    /// 사본을 만들어 주므로 공유 에셋은 더러워지지 않는다 — 플레이 중에 바꾼 값이 씬을
+    /// 나가도 남거나 git diff 로 새어 나가지 않는다.
+    ///
+    /// <para><b>프로퍼티 블록으로는 안 된다.</b> emission 은 <c>_EMISSION</c> 키워드가 꺼져
+    /// 있으면 셰이더가 계산 자체를 건너뛰는데, 그 키워드는 <b>머티리얼에 달려 있어</b>
+    /// 프로퍼티 블록으로 켤 수 없다. 게다가 URP 의 머티리얼 후처리가 에디터에서 이 키워드를
+    /// 반복해서 도로 끄므로(2026-08-07 실측 — 켜서 저장해도 잠시 뒤 다시 꺼져 있었다)
+    /// 에셋 쪽 상태를 믿을 수 없다. 사본에서 직접 켜면 <b>에디터의</b> 그 불안정성과
+    /// 무관해진다.</para>
+    ///
+    /// <para><b>빌드는 별개다 — 여기서 켠다고 켜지지 않는다.</b> <c>_EMISSION</c> 은
+    /// <c>shader_feature_local_fragment</c> 라, 빌드에는 머티리얼 에셋이 켜 놓은 조합만
+    /// 들어간다. 런타임에만 켜는 이 방식은 그 수집을 빠져나가므로 variant 가 통째로
+    /// stripping 되고, 그러면 아래 <see cref="EnableKeyword"/> 가 <b>켤 대상이 없어</b>
+    /// 에디터에서만 빛나고 빌드에서는 문양이 검게 남는다(2026-08-07 WebGL 배포본에서 실제로
+    /// 그랬다). 그 variant 는 <c>Assets/Settings/BattleShaderVariants.shadervariants</c> 가
+    /// 붙잡아 둔다 — 이 연출은 그 등록에 의존하므로, 지우거나 조명 구성을 바꾸면 같이
+    /// 다시 수집해야 한다.</para>
+    /// </summary>
+    Material sigilMaterial;
 
     public bool Locked => locked;
 
@@ -99,8 +212,42 @@ public sealed class BossHallLockdown : MonoBehaviour
         if (shade != null)
             shade.enabled = false;
 
+        if (sigil != null)
+        {
+            sigilMaterial = sigil.material;
+            sigilMaterial.EnableKeyword("_EMISSION");
+            sigilMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        }
+
+        // 꺼진 채로 시작한다 — 문양은 새겨져 있을 뿐이고, 깨어나는 것은 봉쇄 때다.
+        ApplySigilGlow(0f);
+
+        // 불꽃 색을 얹는 통로. 라임으로 넘어가는 쪽과 꺼지는 쪽이 <b>같은 방식</b>을 쓴다 —
+        // 둘 다 이미 떠 있는 불씨까지 바꿔야 하고, 그것은 렌더러 쪽에서만 된다.
+        flameTint = new MaterialPropertyBlock();
+
         CacheSoulFires();
         CacheOutside();
+        CacheDoused();
+    }
+
+    void OnDestroy()
+    {
+        if (sigilMaterial != null)
+            Destroy(sigilMaterial);
+    }
+
+    /// <summary>
+    /// 문양 발광을 <paramref name="glow"/> (0 = 꺼짐, 1 = 정착) 세기로 대입한다.
+    /// 색은 <see cref="soulColor"/> 를 그대로 쓴다 — 불과 바닥이 같은 색으로 같은 순간에
+    /// 넘어가야 문·불·바닥이 <b>세 가지 일이 아니라 하나의 사건</b>으로 읽힌다.
+    /// </summary>
+    void ApplySigilGlow(float glow)
+    {
+        if (sigilMaterial == null)
+            return;
+
+        sigilMaterial.SetColor(EmissionColorId, soulColor * (sigilIntensity * glow));
     }
 
     /// <summary>
@@ -124,13 +271,172 @@ public sealed class BossHallLockdown : MonoBehaviour
             {
                 soulLights.Add(light);
                 soulLightFrom.Add(light.color);
+                soulLightIntensityFrom.Add(light.intensity);
             }
 
             foreach (ParticleSystem flame in child.GetComponentsInChildren<ParticleSystem>(true))
             {
                 soulFlames.Add(flame);
                 soulFlameFrom.Add(flame.main.startColor.color);
+
+                if (flame.gameObject.name == emberSystemName)
+                    continue;
+
+                ParticleSystemRenderer renderer = flame.GetComponent<ParticleSystemRenderer>();
+                if (renderer == null)
+                    continue;
+
+                soulFlameBodies.Add(renderer);
+                soulFlameBodyFrom.Add(FlameTint(renderer));
             }
+        }
+    }
+
+    /// <summary>프롭 컨테이너 이름 — 생성기(<c>BattleStageDressing</c>)가 쓰는 것과 같아야 한다.</summary>
+    const string DressingName = "Dressing";
+
+    /// <summary>
+    /// 봉쇄와 함께 <b>꺼질</b> 불을 미리 추린다 — 방 안(<see cref="Outside"/> 가 false)에
+    /// 있으면서 <see cref="soulPrefix"/> 가 아닌 프롭의 광원·불꽃 전부다. 실측으로 원형
+    /// 벽 횃불 여섯(<c>Torch_Boss*</c>)과 문 안쪽 등불 둘(<c>Lantern_BossInner*</c>) 이
+    /// 걸린다. 방 <b>밖</b>은 여기 없다 — 그쪽은 <see cref="CacheOutside"/> 가 통째로 끈다.
+    ///
+    /// <para><b>프롭 컨테이너 안에서만 고른다.</b> 방 안에는 켜 둬야 하는 광원이 하나 더
+    /// 있다 — 출구 포탈이다(<c>Interactions/StagePortal</c> 의 <c>PortalLight</c>, 보라).
+    /// 그것까지 끄면 <b>봉쇄가 나갈 곳을 지운다.</b> 컨테이너로 자르면 "끄는 것은 프롭의
+    /// 불뿐"이 규칙이 되어, 방 안에 장치가 하나 더 생겨도 말려들지 않는다.</para>
+    ///
+    /// <para>접두사는 <b>직계 자식</b>에서만 본다 — 이 층의 이름 하나가 데이터 한 줄이기
+    /// 때문이다(<c>BattleStageDressingLayouts</c> 가 낳는다).</para>
+    /// </summary>
+    void CacheDoused()
+    {
+        Transform area = transform.parent != null ? transform.parent.parent : transform.root;
+        Transform dressing = area != null ? area.Find(DressingName) : null;
+        if (dressing == null)
+            return;
+
+        foreach (Transform prop in dressing)
+        {
+            if (prop.name.StartsWith(soulPrefix) || Outside(prop.position, area))
+                continue;
+
+            foreach (Light light in prop.GetComponentsInChildren<Light>(true))
+            {
+                dousedLights.Add(light);
+                dousedLightFrom.Add(light.intensity);
+            }
+
+            foreach (ParticleSystem flame in prop.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                ParticleSystemRenderer renderer = flame.GetComponent<ParticleSystemRenderer>();
+                if (renderer == null)
+                    continue;
+
+                dousedFlames.Add(flame);
+                dousedFlameRenderers.Add(renderer);
+                dousedFlameTintFrom.Add(FlameTint(renderer));
+            }
+        }
+    }
+
+    /// <summary>
+    /// 불꽃 머티리얼의 색. URP 파티클 셰이더는 <c>_BaseColor</c> 를 쓰지만 옛 이름
+    /// <c>_Color</c> 만 가진 것도 있어 둘 다 본다.
+    /// </summary>
+    static Color FlameTint(ParticleSystemRenderer renderer)
+    {
+        Material material = renderer.sharedMaterial;
+        if (material == null)
+            return Color.white;
+
+        if (material.HasProperty(BaseColorId))
+            return material.GetColor(BaseColorId);
+
+        if (material.HasProperty(LegacyColorId))
+            return material.GetColor(LegacyColorId);
+
+        return Color.white;
+    }
+
+    /// <summary>
+    /// 꺼지는 불에 <paramref name="douse"/> (0 = 그대로, 1 = 완전히 꺼짐) 를 대입한다.
+    ///
+    /// <para><b>불꽃은 방출만 끊어서는 안 꺼진다.</b> 파티클 수명이 2~4초라
+    /// (<c>LargeFlames</c> 실측) 광원이 죽은 뒤에도 주황 불씨가 몇 초 더 떠 있다 —
+    /// 그러면 정작 "꺼졌다"가 보이지 않는다. <see cref="ParticleSystem.MainModule.startColor"/>
+    /// 는 <b>태어날 때</b> 한 번 읽히므로 이미 뜬 불씨에는 닿지 않고, 그래서 렌더러
+    /// 쪽 색을 낮춘다 — 살아 있는 불씨까지 한꺼번에 사라진다. 두 머티리얼 다
+    /// <c>_ColorMode</c> 가 Multiply 이고 <c>_EMISSION</c> 키워드가 꺼져 있어(실측)
+    /// 이 색 하나가 화면에 남는 전부다.</para>
+    /// </summary>
+    void ApplyDouse(float douse)
+    {
+        float keep = 1f - douse;
+
+        for (int i = 0; i < dousedLights.Count; i++)
+        {
+            if (dousedLights[i] == null)
+                continue;
+
+            dousedLights[i].intensity = dousedLightFrom[i] * keep;
+            if (douse >= 1f)
+                dousedLights[i].enabled = false;
+        }
+
+        for (int i = 0; i < dousedFlameRenderers.Count; i++)
+        {
+            ParticleSystemRenderer renderer = dousedFlameRenderers[i];
+            if (renderer == null)
+                continue;
+
+            if (douse >= 1f)
+            {
+                renderer.enabled = false;
+                continue;
+            }
+
+            // 알파도 같은 배율로 함께 내려간다 — 두 머티리얼 다 SrcAlpha 로 섞으므로
+            // 알파 하나만으로도 사라지지만, rgb 까지 내려야 블렌드 모드에 기대지 않는다.
+            Color tint = dousedFlameTintFrom[i] * keep;
+            renderer.GetPropertyBlock(flameTint);
+            flameTint.SetColor(BaseColorId, tint);
+            flameTint.SetColor(LegacyColorId, tint);
+            renderer.SetPropertyBlock(flameTint);
+        }
+    }
+
+    /// <summary>
+    /// 불기둥 <b>불꽃 몸통</b>의 색을 <paramref name="tint"/> 만큼 라임 쪽으로 민다.
+    /// 0 = 원래 주황, 1 = 정착.
+    ///
+    /// <para>파티클 색(<see cref="ParticleSystem.MainModule.startColor"/>)과 <b>같은 시계로
+    /// 함께</b> 움직인다 — 그쪽은 태어나는 불씨의 색이고 이쪽은 텍스처에서 붉은 채널을 걷어내는
+    /// 배율이라, 둘이 곱해져야 라임이 된다. 이미 떠 있는 불씨는 파티클 색이 닿지 않으므로
+    /// (태어날 때 한 번 읽힌다) 사실상 <b>이 배율이 그것들을 바꾼다.</b></para>
+    ///
+    /// <para>배율의 근거는 <see cref="soulFlameTintScale"/> 주석에 있다.</para>
+    /// </summary>
+    void ApplySoulFlameTint(float tint)
+    {
+        for (int i = 0; i < soulFlameBodies.Count; i++)
+        {
+            ParticleSystemRenderer renderer = soulFlameBodies[i];
+            if (renderer == null)
+                continue;
+
+            Color from = soulFlameBodyFrom[i];
+            Color to = new(
+                from.r * soulFlameTintScale.r,
+                from.g * soulFlameTintScale.g,
+                from.b * soulFlameTintScale.b,
+                from.a);
+
+            Color now = Color.Lerp(from, to, tint);
+            renderer.GetPropertyBlock(flameTint);
+            flameTint.SetColor(BaseColorId, now);
+            flameTint.SetColor(LegacyColorId, now);
+            renderer.SetPropertyBlock(flameTint);
         }
     }
 
@@ -156,6 +462,8 @@ public sealed class BossHallLockdown : MonoBehaviour
                 renderers.Add(renderer);
         }
 
+        // 광원도 같은 기준으로 끈다. 문턱 등불이 비추던 것은 돌문의 통로 쪽 면인데, 그 면은
+        // 검은 껍질(<c>EnsureSlabShell</c>)이라 빛을 받지 않는다 — 켜 둘 이유가 없다.
         List<Light> lights = new();
         foreach (Light light in area.GetComponentsInChildren<Light>(true))
         {
@@ -167,10 +475,25 @@ public sealed class BossHallLockdown : MonoBehaviour
         outsideLights = lights.ToArray();
     }
 
-    /// <summary>여유 <c>1.5m</c> 를 두는 것은 벽·껍질이 원 바로 밖에 서기 때문이다.</summary>
+    /// <summary>
+    /// 여유 <c>1.5m</c> 를 두는 것은 벽·껍질이 원 바로 밖에 서기 때문이다.
+    ///
+    /// <para><b>문턱 쪽은 원만으로 가릴 수 없다.</b> 통로가 원에 붙어 있어 문 바로 밖의
+    /// 물건이 그 여유 안에 든다 — 실측으로 회복 물약이 16.00m, 문턱 등불 둘이 16.18m 인데
+    /// 기준은 16.5m 였다. 그래서 봉쇄된 뒤에도 돌문 너머로 그것들이 남아 보였다.
+    /// 반지름을 줄이는 것으로는 못 고친다: 방 <b>안쪽</b> 벽 dressing 이 15.9m 까지 나가 있어
+    /// 같이 꺼지면 벽이 사라진다.</para>
+    ///
+    /// <para>그래서 <b>돌문 바깥면으로 한 번 더 자른다</b>. 그 면보다 통로 쪽은 반지름과
+    /// 무관하게 방 밖이다 — 문 평면은 원과 문 폭에서 유도되므로(<c>BossHallDoorCenter</c>)
+    /// 여기에 좌표를 또 적지 않고 생성기가 넣어 준다(<see cref="EditorAssign"/>).</para>
+    /// </summary>
     bool Outside(Vector3 worldPosition, Transform area)
     {
         Vector3 local = area.InverseTransformPoint(worldPosition);
+        if (local.x > doorOuterX)
+            return true;
+
         return new Vector2(local.x - roomCenter.x, local.z - roomCenter.y).magnitude
             > roomRadius + 1.5f;
     }
@@ -200,6 +523,14 @@ public sealed class BossHallLockdown : MonoBehaviour
         foreach (Light light in outsideLights)
             light.enabled = false;
 
+        // 방 안에서 꺼질 불은 여기서 <b>방출만</b> 먼저 끊는다. 사라지는 동안에도 새
+        // 불씨가 태어나면 색을 아무리 낮춰도 불이 계속 살아 있는 것으로 보인다.
+        foreach (ParticleSystem flame in dousedFlames)
+        {
+            if (flame != null)
+                flame.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+        }
+
         // 지면은 구역에 메시가 하나뿐이라 부분만 끌 수 없다 — 통째로 끄고 보스 홀만
         // 덮는 판으로 갈아 끼운다. 콜라이더는 원본에 그대로 있으므로 발밑 판정은 그대로다.
         if (fullFloor != null)
@@ -225,10 +556,25 @@ public sealed class BossHallLockdown : MonoBehaviour
 
         float tint = tintSeconds > 0f ? Mathf.Clamp01(elapsed / tintSeconds) : 1f;
 
+        // 문양은 불과 <b>같은 시계</b>를 쓰되 한 번 넘쳤다 정착한다. 곧장 목표값으로 가면
+        // 조명이 밝아진 것처럼만 보이는데, 넘쳤다 내려오면 <b>깨어났다</b>로 읽힌다.
+        // sin 은 양 끝에서 0 이므로 시작(0)과 정착(1)은 그대로다.
+        ApplySigilGlow(tint * (1f + sigilOvershoot * Mathf.Sin(tint * Mathf.PI)));
+
+        // 주황 불은 라임보다 먼저 죽는다 — 넘겨받는 순서다(douseSeconds 주석).
+        ApplyDouse(douseSeconds > 0f ? Mathf.Clamp01(elapsed / douseSeconds) : 1f);
+
         for (int i = 0; i < soulLights.Count; i++)
         {
-            if (soulLights[i] != null)
-                soulLights[i].color = Color.Lerp(soulLightFrom[i], soulColor, tint);
+            if (soulLights[i] == null)
+                continue;
+
+            soulLights[i].color = Color.Lerp(soulLightFrom[i], soulColor, tint);
+            // 남는 여섯이 나간 여덟의 몫을 떠맡는다 — 안 올리면 방이 어두워지기만 한다.
+            soulLights[i].intensity = Mathf.Lerp(
+                soulLightIntensityFrom[i],
+                soulLightIntensityFrom[i] * soulIntensityBoost,
+                tint);
         }
 
         for (int i = 0; i < soulFlames.Count; i++)
@@ -240,7 +586,10 @@ public sealed class BossHallLockdown : MonoBehaviour
             main.startColor = Color.Lerp(soulFlameFrom[i], soulColor, tint);
         }
 
-        if (tint >= 1f && (slab == null || Mathf.Approximately(slab.localPosition.y, slabUp.y)))
+        ApplySoulFlameTint(tint);
+
+        if (tint >= 1f && elapsed >= douseSeconds
+            && (slab == null || Mathf.Approximately(slab.localPosition.y, slabUp.y)))
             enabled = false;
     }
 
@@ -251,15 +600,21 @@ public sealed class BossHallLockdown : MonoBehaviour
         Renderer sealShade,
         Vector2 center,
         float radius,
+        float doorOuterLocalX,
+        float rise,
         Renderer stageFloor,
-        Renderer roomFloor)
+        Renderer roomFloor,
+        Renderer roomSigil)
     {
         slab = sealSlab;
         shade = sealShade;
         roomCenter = center;
         roomRadius = radius;
+        doorOuterX = doorOuterLocalX;
+        slabRise = rise;
         fullFloor = stageFloor;
         bossFloor = roomFloor;
+        sigil = roomSigil;
     }
 #endif
 }

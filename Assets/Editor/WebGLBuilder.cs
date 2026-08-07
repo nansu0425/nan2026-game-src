@@ -48,7 +48,9 @@ public static class WebGLBuilder
         // ProjectSettings 에 커밋된 값과 같아야 CI(기본 빌드) 와 로컬 빌드가 갈리지 않는다.
         PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
         PlayerSettings.WebGL.decompressionFallback = false;
-        PlayerSettings.WebGL.template = "APPLICATION:Default";
+        // Assets/WebGLTemplates/FullWindow — 캔버스가 브라우저 창을 전부 채운다(여백·푸터
+        // 없음). ProjectSettings 에 커밋된 값과 같아야 CI 배포본과 로컬 빌드가 갈리지 않는다.
+        PlayerSettings.WebGL.template = "PROJECT:FullWindow";
 
         // WebGL 이 활성 빌드 타깃이 아니면 전환한다(로컬 편의; CI 는 unity-builder 가 처리).
         if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL)

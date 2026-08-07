@@ -28,6 +28,14 @@ public sealed class MonkStaffCombat :
     [SerializeField, Min(0f)] float firstHitDamage = 14f;
     [SerializeField, Min(0f)] float secondHitDamage = 14f;
 
+    [Header("Primary attack audio")]
+    [SerializeField] AudioClip firstSwingClip;
+    [SerializeField] AudioClip secondSwingClip;
+    [SerializeField, Range(0f, 1f)] float swingVolume = 0.8f;
+    [SerializeField] AudioClip impactClip;
+    [SerializeField] AudioClip alternateImpactClip;
+    [SerializeField, Range(0f, 1f)] float impactVolume = 0.45f;
+
     [Header("Attack windows (normalized)")]
     [SerializeField] Vector2[] hitWindows =
     {
@@ -67,6 +75,7 @@ public sealed class MonkStaffCombat :
 
     MannyMarkerSyncedLocomotion attackSource;
     WebGLTestPlayerController playerController;
+    MonkDamageResonance damageResonance;
     Transform leftHand;
     Transform rightHand;
     Transform staff;
@@ -82,6 +91,11 @@ public sealed class MonkStaffCombat :
     float previousAttackSourceTime;
     float previousNormalizedTime;
     bool wasAttacking;
+    bool firstSwingSoundPlayed;
+    bool secondSwingSoundPlayed;
+    bool impactSoundPlayedInWindow;
+    bool resonanceRolledInWindow;
+    AudioClip lastImpactClip;
     bool hasPreviousStaffPose;
     Vector3 previousStaffBase;
     Vector3 previousStaffTip;
@@ -99,6 +113,16 @@ public sealed class MonkStaffCombat :
         new(secondHitStartFrame, secondHitEndFrame);
     public float FirstHitDamage => Mathf.Max(0f, firstHitDamage);
     public float SecondHitDamage => Mathf.Max(0f, secondHitDamage);
+    public bool HasValidPrimarySwingClips =>
+        firstSwingClip != null && secondSwingClip != null;
+    public AudioClip FirstSwingClip => firstSwingClip;
+    public AudioClip SecondSwingClip => secondSwingClip;
+    public float SwingVolume => Mathf.Clamp01(swingVolume);
+    public AudioClip ImpactClip => impactClip;
+    public AudioClip AlternateImpactClip => alternateImpactClip;
+    public float ImpactVolume => Mathf.Clamp01(impactVolume);
+    public bool HasValidPrimaryImpactClips =>
+        impactClip != null && alternateImpactClip != null;
     public float PrimaryAttackStaffLength =>
         Mathf.Max(0.1f, virtualStaffLength);
     public float HitRadius => Mathf.Max(0.01f, hitRadius);
@@ -133,6 +157,27 @@ public sealed class MonkStaffCombat :
             secondHitFrames.y);
         firstHitDamage = Mathf.Max(0f, firstDamage);
         secondHitDamage = Mathf.Max(0f, secondDamage);
+    }
+
+    public void ConfigurePrimaryAttackAudio(
+        AudioClip firstClip,
+        AudioClip secondClip,
+        float volume)
+    {
+        firstSwingClip = firstClip;
+        secondSwingClip = secondClip;
+        swingVolume = Mathf.Clamp01(volume);
+    }
+
+    public void ConfigurePrimaryAttackImpactAudio(
+        AudioClip firstClip,
+        AudioClip secondClip,
+        float volume)
+    {
+        impactClip = firstClip;
+        alternateImpactClip = secondClip;
+        impactVolume = Mathf.Clamp01(volume);
+        lastImpactClip = null;
     }
 
     public void ConfigureBasicAttackFollowUp(
@@ -191,10 +236,23 @@ public sealed class MonkStaffCombat :
         if (restarted)
         {
             activeHitWindow = -1;
+            firstSwingSoundPlayed = false;
+            secondSwingSoundPlayed = false;
+            impactSoundPlayedInWindow = false;
+            resonanceRolledInWindow = false;
             hitEnemies.Clear();
             hitBells.Clear();
             hasPreviousStaffPose = false;
             ClearDebugSweepTrail();
+        }
+
+        if (isPrimaryAttack)
+        {
+            PlayPrimarySwingSounds(
+                sourceTime,
+                hasCurrentSegment
+                    ? (currentBase + currentTip) * 0.5f
+                    : transform.position);
         }
 
         int hitWindow = GetHitWindow(
@@ -206,6 +264,8 @@ public sealed class MonkStaffCombat :
             activeHitWindow = hitWindow;
             hitEnemies.Clear();
             hitBells.Clear();
+            impactSoundPlayedInWindow = false;
+            resonanceRolledInWindow = false;
             hasPreviousStaffPose = false;
             ClearDebugSweepTrail();
         }
@@ -223,7 +283,8 @@ public sealed class MonkStaffCombat :
                 hasPreviousStaffPose ? previousStaffTip : currentTip,
                 currentBase,
                 currentTip,
-                DamageFor(attackIndex, hitWindow));
+                DamageFor(attackIndex, hitWindow),
+                isPrimaryAttack);
             previousStaffBase = currentBase;
             previousStaffTip = currentTip;
             hasPreviousStaffPose = true;
@@ -261,6 +322,8 @@ public sealed class MonkStaffCombat :
             secondHitEndFrame);
         firstHitDamage = Mathf.Max(0f, firstHitDamage);
         secondHitDamage = Mathf.Max(0f, secondHitDamage);
+        swingVolume = Mathf.Clamp01(swingVolume);
+        impactVolume = Mathf.Clamp01(impactVolume);
     }
 
     void ResolveDependencies()
@@ -268,6 +331,9 @@ public sealed class MonkStaffCombat :
         attackSource ??= GetComponent<MannyMarkerSyncedLocomotion>();
         playerController ??=
             GetComponentInParent<WebGLTestPlayerController>();
+        damageResonance ??=
+            GetComponent<MonkDamageResonance>() ??
+            gameObject.AddComponent<MonkDamageResonance>();
         ResolveHands();
         ResolveStaff();
     }
@@ -483,12 +549,43 @@ public sealed class MonkStaffCombat :
             : fallbackDamage;
     }
 
+    void PlayPrimarySwingSounds(float sourceTime, Vector3 position)
+    {
+        float frame = sourceTime * PrimaryAttackFrameRate;
+        if (!firstSwingSoundPlayed && frame >= firstHitStartFrame)
+        {
+            firstSwingSoundPlayed = true;
+            PlaySwingSound(firstSwingClip, position);
+        }
+        if (!secondSwingSoundPlayed && frame >= secondHitStartFrame)
+        {
+            secondSwingSoundPlayed = true;
+            PlaySwingSound(secondSwingClip, position);
+        }
+    }
+
+    void PlaySwingSound(AudioClip clip, Vector3 position)
+    {
+        if (clip == null || SwingVolume <= 0f)
+            return;
+
+        SfxPlayer.Play(
+            clip,
+            position,
+            SfxCategory.Action,
+            SwingVolume,
+            1f,
+            0.025f,
+            gameObject.GetInstanceID());
+    }
+
     void ApplySweep(
         Vector3 previousBase,
         Vector3 previousTip,
         Vector3 currentBase,
         Vector3 currentTip,
-        float attackDamage)
+        float attackDamage,
+        bool isPrimaryAttack)
     {
         if (attackDamage <= 0f)
             return;
@@ -561,15 +658,70 @@ public sealed class MonkStaffCombat :
                 Vector3 direction = currentTip - previousTip;
                 if (direction.sqrMagnitude <= 0.0001f)
                     direction = currentTip - currentBase;
+                Vector3 hitPoint = candidate.ClosestPoint(currentTip);
+                if (!impactSoundPlayedInWindow)
+                {
+                    PlayStaffImpactSound(hitPoint);
+                    impactSoundPlayedInWindow = true;
+                }
                 enemy.TakeDamage(
                     attackDamage,
                     new DamageInfo(
                         playerController.gameObject,
                         currentTip,
-                        candidate.ClosestPoint(currentTip),
-                        direction));
+                        hitPoint,
+                        direction,
+                        DamageType.Physical,
+                        suppressHitAudio: true));
+                if (isPrimaryAttack && !resonanceRolledInWindow)
+                {
+                    resonanceRolledInWindow =
+                        damageResonance != null &&
+                        damageResonance.TryRollOnPrimaryHit(enemy, hitPoint);
+                }
             }
         }
+    }
+
+    void PlayStaffImpactSound(Vector3 position)
+    {
+        AudioClip selectedClip = SelectImpactClip();
+        if (selectedClip == null || ImpactVolume <= 0f)
+            return;
+
+        SfxPlayer.Play(
+            selectedClip,
+            position,
+            SfxCategory.Impact,
+            ImpactVolume,
+            1f,
+            0.025f,
+            gameObject.GetInstanceID());
+    }
+
+    AudioClip SelectImpactClip()
+    {
+        if (impactClip == null)
+            return alternateImpactClip;
+        if (alternateImpactClip == null || alternateImpactClip == impactClip)
+            return impactClip;
+
+        AudioClip selectedClip;
+        if (lastImpactClip == null)
+        {
+            selectedClip = UnityEngine.Random.value < 0.5f
+                ? impactClip
+                : alternateImpactClip;
+        }
+        else
+        {
+            selectedClip = lastImpactClip == impactClip
+                ? alternateImpactClip
+                : impactClip;
+        }
+
+        lastImpactClip = selectedClip;
+        return selectedClip;
     }
 
     void EndAttack()
@@ -578,6 +730,10 @@ public sealed class MonkStaffCombat :
         wasAttacking = false;
         previousAttackIndex = -1;
         activeHitWindow = -1;
+        firstSwingSoundPlayed = false;
+        secondSwingSoundPlayed = false;
+        impactSoundPlayedInWindow = false;
+        resonanceRolledInWindow = false;
         previousAttackSourceTime = 0f;
         previousNormalizedTime = 0f;
         hasPreviousStaffPose = false;

@@ -43,6 +43,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     static readonly int TintId = Shader.PropertyToID("_Tint");
     static readonly int AtlasStId = Shader.PropertyToID("_AtlasST");
     static readonly int OpacityId = Shader.PropertyToID("_Opacity");
+    static SorceressChainLightningCombat externalStrikeVisual;
 
     [Header("Combat")]
     [SerializeField, Min(0f)] float firstHitDamage = 22f;
@@ -131,6 +132,64 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
         sfx = sorceressSfx;
     }
 
+    /// <summary>
+    /// 다른 전투 시스템이 소서리스 RMB의 하늘 낙뢰 연출만 재사용할 때 호출한다.
+    /// 피해와 연쇄 판정은 호출자가 소유하며, 이 메서드는 시각 효과만 재생한다.
+    /// </summary>
+    public static void PrewarmExternalSkyStrike(
+        WebGLTestPlayerController owner = null)
+    {
+        EnsureExternalStrikeVisual(owner);
+    }
+
+    public static bool PlayExternalSkyStrike(
+        Vector3 hitPoint,
+        EnemyHealth struckEnemy = null,
+        WebGLTestPlayerController owner = null)
+    {
+        SorceressChainLightningCombat visual =
+            EnsureExternalStrikeVisual(owner);
+        if (visual == null || !visual.resourcesReady)
+            return false;
+
+        visual.transform.position = hitPoint;
+        int sequence = ++visual.castSequence;
+        Vector3 strikeStart =
+            hitPoint + Vector3.up * Mathf.Max(0.5f, visual.firstStrikeHeight);
+        visual.SpawnBolt(
+            strikeStart,
+            hitPoint,
+            visual.boltWidth * 1.18f,
+            visual.firstBoltLifetime,
+            sequence);
+        visual.SpawnStrikeEffects(
+            hitPoint,
+            visual.firstImpactSize,
+            sequence,
+            true);
+        visual.PlayShockFlash(struckEnemy);
+        return true;
+    }
+
+    static SorceressChainLightningCombat EnsureExternalStrikeVisual(
+        WebGLTestPlayerController owner)
+    {
+        if (externalStrikeVisual == null)
+        {
+            GameObject effectRoot = new("ExternalSkyLightningVfx")
+            {
+                hideFlags = HideFlags.DontSave,
+            };
+            externalStrikeVisual =
+                effectRoot.AddComponent<SorceressChainLightningCombat>();
+        }
+
+        if (owner != null)
+            externalStrikeVisual.playerController = owner;
+        externalStrikeVisual.EnsureResources();
+        return externalStrikeVisual;
+    }
+
     sealed class BoltSlot
     {
         public GameObject GameObject;
@@ -214,6 +273,8 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
 
     void OnDestroy()
     {
+        if (externalStrikeVisual == this)
+            externalStrikeVisual = null;
         if (sharedMaterial != null)
             Destroy(sharedMaterial);
         if (sharedQuad != null)

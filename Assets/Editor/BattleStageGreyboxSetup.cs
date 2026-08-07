@@ -698,8 +698,12 @@ public static class BattleStageGreyboxSetup
     /// <summary>
     /// 껍질 판 하나. <see cref="EnsureBox"/> 와 달리 <b>콜라이더를 붙이지 않고</b>
     /// 그림자·라이트맵·프로브에서 전부 뺀다 — 이 판이 하는 일은 가리는 것뿐이다.
+    ///
+    /// <para><paramref name="batchingStatic"/> 를 끄는 것은 <b>움직이는 판</b>일 때다
+    /// (봉쇄로 솟는 돌문 뚜껑). 정적 배칭은 월드 좌표를 구워 두므로 켜 두면 안 따라 올라온다.</para>
     /// </summary>
-    static GameObject EnsureShellBox(Transform parent, string name, Material material)
+    static GameObject EnsureShellBox(
+        Transform parent, string name, Material material, bool batchingStatic = true)
     {
         GameObject box = EnsureChild(parent, name);
 
@@ -717,7 +721,8 @@ public static class BattleStageGreyboxSetup
         renderer.lightProbeUsage = LightProbeUsage.Off;
         renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
 
-        GameObjectUtility.SetStaticEditorFlags(box, StaticEditorFlags.BatchingStatic);
+        GameObjectUtility.SetStaticEditorFlags(
+            box, batchingStatic ? StaticEditorFlags.BatchingStatic : 0);
         return box;
     }
 
@@ -1102,7 +1107,10 @@ public static class BattleStageGreyboxSetup
                 : StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic);
 
         if (layout.Indoor && layout.Index == BossHallStageIndex)
+        {
             EnsureBossHallGround(root, layout, material);
+            EnsureBossHallSigil(root);
+        }
     }
 
     /// <summary>
@@ -1143,6 +1151,399 @@ public static class BattleStageGreyboxSetup
     }
 
     const string BossHallGroundName = "Ground_BossHall";
+
+    // ---- 보스 홀 바닥 문양 ---------------------------------------------------
+
+    const string BossSigilName = "Ground_BossSigil";
+
+    /// <summary>
+    /// 문양 소스 — fal 로 생성한 원형 인장 한 장(2026-08-07, 1024²). 룬이 라임으로 빛나는
+    /// 그림이지만 <b>그 빛은 albedo 에서 걷어내고 emission 으로 옮긴다</b>
+    /// (<see cref="EnsureBossSigilTextures"/>) — 평소에는 죽어 있어야 봉쇄 때 깨어나는
+    /// 것이 사건이 된다.
+    /// </summary>
+    const string BossSigilSourcePath = MaterialFolder + "/T_BossSigil_Source.png";
+
+    const string BossSigilAlbedoPath = MaterialFolder + "/T_BossSigil.png";
+    const string BossSigilNormalPath = MaterialFolder + "/T_BossSigil_Normal.png";
+    const string BossSigilEmissionPath = MaterialFolder + "/T_BossSigil_Emission.png";
+    const string BossSigilMaterialPath = MaterialFolder + "/M_BossSigil.mat";
+
+    /// <summary>
+    /// 문양의 바깥 링이 소스 그림에서 차지하는 반지름(프레임 절반 = 1). 프레임 중심에서
+    /// 방사 방향 평균 밝기를 재어 얻었다 — 0.90 부터는 값이 평평해지고 그 바깥은 배경
+    /// 판석이다. 이 비율만 잘라 쓰므로 <b>원판 메시 가장자리에 바깥 링이 정확히 닿는다.</b>
+    /// </summary>
+    const float BossSigilSourceFill = 0.895f;
+
+    /// <summary>
+    /// 문양이 방 반지름에서 차지하는 비율.
+    ///
+    /// <para><b>방을 꽉 채우면 안 된다</b> — 방이 15m 로 넓어진 뒤 문양을 13m 로 두었더니
+    /// 카메라에는 <b>가운데 빈 판만</b> 들어차고 룬 띠가 통째로 화면 밖으로 밀렸다
+    /// (2026-08-07 play mode 실측). 0.6 이면 방 15m 에서 9m 라 문양 전체가 한 화면에
+    /// 들어오고, 바깥에 판석이 남아 <b>"바닥에 놓인 원"</b>으로 읽힌다.</para>
+    ///
+    /// <para><b>흐림도 이걸로 풀렸다.</b> 텍셀 밀도는 지름에 반비례하므로 1024² 가
+    /// 지름 18m 에서 <b>57px/m</b> 다 — 화면 밀도(~52px/m, <see cref="KeepFloorBake"/> 주석)를
+    /// 넘는다. 13m 일 때는 39px/m 라 바로 옆 판석(128px/m)보다 3배 낮아 문양만 흐렸다.</para>
+    ///
+    /// <para>절대 거리가 아니라 비율인 이유는 이 값의 근거가 <b>화면 구도</b>이기 때문이다.
+    /// 방이 커지면 카메라가 담는 넓이도 함께 커지므로 문양도 비례해야 한다.</para>
+    /// </summary>
+    const float BossSigilRadiusRatio = 0.6f;
+
+    /// <summary>
+    /// 문양 반지름(m). <b>보스 홀 반지름에서 파생한다 — 좌표를 따로 적지 않는다.</b>
+    /// 방 크기가 바뀌어도 <c>Generate</c> 만 다시 돌리면 따라온다.
+    /// </summary>
+    static float BossSigilRadius =>
+        Mathf.Max(1f, BattleStageLayouts.BossHallRadius * BossSigilRadiusRatio);
+
+    /// <summary>바닥 위로 띄우는 높이(m) — z-fighting 만 피하면 되는 최소값이다.</summary>
+    const float BossSigilLift = 0.02f;
+
+    /// <summary>
+    /// 보스 홀 바닥 문양. 판석 바닥은 그대로 두고 그 <b>위에 원판 하나를 얹는다.</b>
+    ///
+    /// <para><b>왜 바닥 메시를 가르지 않는가.</b> 실내 바닥은 경계 폴리곤을 칸으로 채워
+    /// 굽는 한 덩어리라(<see cref="EnsureIndoorFloorMesh"/>) 원형으로 도려내려면 그
+    /// 격자 로직을 통째로 원 대응으로 바꿔야 한다. 얹는 판은 그 전부를 건드리지 않고,
+    /// 봉쇄 때 갈아 끼우는 <see cref="EnsureBossHallGround"/> 와도 서로를 모른다.</para>
+    ///
+    /// <para><b>layer 는 <c>Ground(6)</c>.</b> 균열 스텐실 패스가 이 layer 만 모으므로
+    /// (<see cref="BuildGround"/> 주석), 여기 두어야 E 스킬 균열이 문양 위도 갈라 놓는다.
+    /// 다른 layer 면 문양 판만 멀쩡히 남아 균열이 그 밑을 지나간 것처럼 보인다.</para>
+    ///
+    /// <para>콜라이더는 없다 — 발밑 판정은 원본 <c>Ground</c> 가 그대로 한다.</para>
+    /// </summary>
+    static void EnsureBossHallSigil(Transform root)
+    {
+        EnsureBossSigilTextures();
+
+        Vector2 center = BattleStageLayouts.BossHallCenter;
+        float radius = BossSigilRadius;
+
+        GameObject sigil = EnsureChild(root, BossSigilName);
+        sigil.layer = GroundLayer;
+        sigil.transform.localPosition = new Vector3(center.x, BossSigilLift, center.y);
+        sigil.transform.localRotation = Quaternion.identity;
+
+        // 메시는 반지름 1 의 단위 원판이고 <b>크기는 스케일이 준다.</b> 그래야 방 반지름이
+        // 바뀌어도 구운 메시 에셋은 한 바이트도 달라지지 않고 씬의 스케일 한 줄만 바뀐다.
+        sigil.transform.localScale = new Vector3(radius, 1f, radius);
+
+        Mesh mesh = EnsureBossSigilMesh();
+        MeshFilter filter = EnsureComponent<MeshFilter>(sigil);
+        if (filter.sharedMesh != mesh)
+            filter.sharedMesh = mesh;
+
+        Material material = EnsureBossSigilMaterial();
+        MeshRenderer renderer = EnsureComponent<MeshRenderer>(sigil);
+        if (renderer.sharedMaterial != material)
+            renderer.sharedMaterial = material;
+        renderer.enabled = true;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+
+        // 실내 바닥과 같은 이유로 라이트맵에서 뺀다 — uv2 가 없어 남의 자리를 샘플한다
+        // (<see cref="BuildGround"/> 의 긴 주석).
+        renderer.lightmapIndex = -1;
+        renderer.lightmapScaleOffset = new Vector4(1f, 1f, 0f, 0f);
+        EnsureComponent<BattleStageIndoorFloorLightmap>(sigil);
+
+        GameObjectUtility.SetStaticEditorFlags(sigil, StaticEditorFlags.BatchingStatic);
+    }
+
+    const int BossSigilSegments = 64;
+
+    /// <summary>
+    /// 반지름 1 의 원판(삼각 팬). UV 는 중심이 (0.5, 0.5) 이고 가장자리가 프레임에
+    /// 내접하므로, <see cref="EnsureBossSigilTextures"/> 가 잘라 둔 문양이 판을 꽉 채운다.
+    ///
+    /// <para>감김은 <see cref="EnsureIndoorFloorMesh"/> 와 같은 규약(위에서 볼 때 각도가
+    /// 줄어드는 순서)이라 노멀이 +Y 다.</para>
+    /// </summary>
+    static Mesh EnsureBossSigilMesh()
+    {
+        int ring = BossSigilSegments;
+        Vector3[] vertices = new Vector3[ring + 1];
+        Vector3[] normals = new Vector3[ring + 1];
+        Vector2[] uv = new Vector2[ring + 1];
+        int[] triangles = new int[ring * 3];
+
+        vertices[0] = Vector3.zero;
+        normals[0] = Vector3.up;
+        uv[0] = new Vector2(0.5f, 0.5f);
+
+        for (int i = 0; i < ring; i++)
+        {
+            float angle = Mathf.PI * 2f * i / ring;
+            float x = Mathf.Cos(angle);
+            float z = Mathf.Sin(angle);
+
+            vertices[i + 1] = new Vector3(x, 0f, z);
+            normals[i + 1] = Vector3.up;
+            uv[i + 1] = new Vector2(0.5f + x * 0.5f, 0.5f + z * 0.5f);
+
+            int t = i * 3;
+            triangles[t + 0] = 0;
+            triangles[t + 1] = 1 + (i + 1) % ring;
+            triangles[t + 2] = 1 + i;
+        }
+
+        string path = $"{SceneDataFolder}/Sigil_BossHall.asset";
+        Mesh mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        bool created = mesh == null;
+        if (created)
+        {
+            EnsureFolder(SceneDataFolder);
+            mesh = new Mesh();
+            AssetDatabase.CreateAsset(mesh, path);
+        }
+
+        // 같은 데이터면 같은 바이트가 나오도록 매번 통째로 다시 쓴다(규칙 18 ①).
+        mesh.Clear();
+        mesh.name = "Sigil_BossHall";
+        mesh.vertices = vertices;
+        mesh.normals = normals;
+        mesh.uv = uv;
+        mesh.triangles = triangles;
+        mesh.RecalculateBounds();
+
+        EditorUtility.SetDirty(mesh);
+        return mesh;
+    }
+
+    /// <summary>
+    /// 문양 머티리얼. 지면과 <b>같은 셰이더</b>를 쓴다 — 균열 스텐실 패스가 이 셰이더의
+    /// 것만 잘라내므로 다른 셰이더면 문양 판만 균열을 무시한다.
+    ///
+    /// <para><b><c>_EmissionColor</c> 는 검은색으로 둔다.</b> 봉쇄 때 켜는 것은
+    /// <see cref="BossHallLockdown"/> 이고, 그쪽은 <c>Renderer.material</c> 사본에 쓰므로
+    /// 이 에셋은 런타임에 더러워지지 않는다. <b>키워드도 여기서 켜지 않는다</b> — 이유와
+    /// 그 대가는 <see cref="EnsureBossSigilMaterial"/> 안의 주석을 볼 것.</para>
+    /// </summary>
+    static Material EnsureBossSigilMaterial()
+    {
+        Shader shader = Shader.Find(CrevasseCuttableLitShaderName);
+        if (shader == null)
+        {
+            throw new InvalidOperationException(
+                CrevasseCuttableLitShaderName + " 셰이더를 찾지 못했습니다.");
+        }
+
+        Material material = AssetDatabase.LoadAssetAtPath<Material>(BossSigilMaterialPath);
+        bool created = material == null;
+        if (created)
+        {
+            EnsureFolder(MaterialFolder);
+            material = new Material(shader);
+            AssetDatabase.CreateAsset(material, BossSigilMaterialPath);
+        }
+        else if (material.shader != shader)
+        {
+            material.shader = shader;
+        }
+
+        material.SetTexture(
+            "_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(BossSigilAlbedoPath));
+        material.SetTextureScale("_BaseMap", Vector2.one);
+
+        Texture2D normal = AssetDatabase.LoadAssetAtPath<Texture2D>(BossSigilNormalPath);
+        if (normal != null)
+        {
+            material.EnableKeyword("_NORMALMAP");
+            material.SetTexture("_BumpMap", normal);
+            material.SetTextureScale("_BumpMap", Vector2.one);
+        }
+
+        // emission 맵만 걸어 두고 <b>켜는 일은 런타임에 맡긴다.</b> 여기서 <c>_EMISSION</c> 을
+        // 켜 봐야 URP 의 머티리얼 후처리가 다음 import 에 도로 끈다(2026-08-07 실측 — 켜서
+        // 저장한 직후에는 켜져 있지만 잠시 뒤 다시 꺼져 있었다). 그래서
+        // <see cref="BossHallLockdown"/> 이 자기 머티리얼 사본에서 직접 켠다.
+        //
+        // <b>그 대가는 빌드에 있다.</b> _EMISSION 은 shader_feature_local_fragment 라 빌드에는
+        // "머티리얼 에셋이 켜 놓은 키워드 조합"만 들어간다 — 런타임에만 켜는 키워드는 그 수집을
+        // 통째로 빠져나간다. 그래서 에디터에서는 멀쩡한데(셰이더를 그때그때 컴파일하므로)
+        // 빌드에서만 문양이 죽는다. 2026-08-07 실측: 빌드에 들어간 이 셰이더 variant 200개 중
+        // _EMISSION 을 가진 것이 0개였고, WebGL 배포본에서 룬과 중앙 문양만 검게 남았다.
+        // 그 조합은 Assets/Settings/BattleShaderVariants.shadervariants 가 붙잡아 둔다
+        // (Preloaded Shaders 에 물려 있어 stripping 을 막고 첫 로딩에 미리 컴파일한다).
+        // <b>조명 구성을 바꾸면 그 등록도 다시 수집해야 한다</b> — 키워드 조합이 달라지면
+        // 등록해 둔 variant 가 빗나가 같은 증상이 돌아온다.
+        material.SetTexture(
+            "_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture2D>(BossSigilEmissionPath));
+        material.SetTextureScale("_EmissionMap", Vector2.one);
+
+        // GI 에는 넣지 않는다 — 이 판은 라이트맵에서 빠져 있고, 색이 런타임에 바뀐다.
+        material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+
+        material.SetTexture("_DetailAlbedoMap", null);
+        material.SetTexture("_DetailNormalMap", null);
+        material.DisableKeyword("_DETAIL_MULX2");
+
+        // 색은 만들 때만 넣는다 — URP 가 import 마다 legacy 별칭을 gamma 왕복으로 다시
+        // 계산해, 매번 덮어쓰면 실행할 때마다 diff 가 난다(<see cref="EnsureGroundMaterial"/>).
+        if (created)
+        {
+            material.SetColor("_BaseColor", Color.white);
+            material.SetColor("_EmissionColor", Color.black);
+            material.SetFloat("_Smoothness", 0.12f);
+            material.SetFloat("_Metallic", 0f);
+        }
+
+        EditorUtility.SetDirty(material);
+        AssetDatabase.SaveAssets();
+        if (created)
+            AssetDatabase.ImportAsset(BossSigilMaterialPath, ImportAssetOptions.ForceUpdate);
+
+        return AssetDatabase.LoadAssetAtPath<Material>(BossSigilMaterialPath);
+    }
+
+    const int BossSigilBakeSize = 1024;
+
+    /// <summary>이 아래의 초록기는 발광이 아니라 소스의 색 번짐이다 — 잘라 버린다.</summary>
+    const float BossSigilGlowFloor = 0.05f;
+
+    /// <summary>남은 초록기를 발광 마스크로 펴는 배수.</summary>
+    const float BossSigilGlowGain = 2.2f;
+
+    /// <summary>문양 홈의 normal 세기. 크면 벽면이 가팔라 그림자가 짙어진다.</summary>
+    const float BossSigilReliefStrength = 3f;
+
+    /// <summary>
+    /// albedo 를 무채색으로 미는 정도(1 = 완전 회색). <b>초록 채널만 눌러서는 안 된다</b> —
+    /// 라임은 파랑이 낮아, 초록을 빨강까지 내리면 남는 것이 <b>노란 룬</b>이다(첫 굽기 실측).
+    /// 채도를 통째로 빼야 돌이 된다. 소스 바탕돌이 원래 청회색이라 1 이 아니라 조금 남긴다.
+    /// </summary>
+    const float BossSigilDesaturate = 0.9f;
+
+    /// <summary>발광이 있던 자리를 albedo 에서 어둡게 하는 배수 — 꺼져 있을 때 <b>파인 홈</b>이 된다.</summary>
+    const float BossSigilGrooveDarken = 0.4f;
+
+    /// <summary>
+    /// 문양 텍스처 세 장(albedo·normal·emission)을 굽는다 — 없을 때만(멱등·결정적).
+    ///
+    /// <para><b>소스의 초록 발광을 albedo 에서 emission 으로 옮기는 것이 핵심이다.</b>
+    /// 생성 그림은 룬이 이미 라임으로 빛나게 그려져 있어 그대로 깔면 <b>보스가 오기 전부터</b>
+    /// 바닥이 빛난다. 그러면 봉쇄 순간에 켤 것이 남지 않는다. 그래서 초록이 나머지 두 채널을
+    /// 넘어선 만큼(<c>g − min(r, b)</c>)을 발광 세기로 떼어 내고, albedo 에서는 초록을 두 채널
+    /// 중 높은 쪽까지 눌러 <b>파인 자국</b>만 남긴다 — 꺼져 있을 때 룬이 조각된 홈으로 읽힌다.</para>
+    ///
+    /// <para><b>소스는 <see cref="BossSigilSourceFill"/> 만큼만 잘라 쓴다.</b> 그림에는 문양
+    /// 바깥에 배경 판석이 함께 그려져 있는데, 그 배경은 이 씬의 판석과 다르므로 원판 안에
+    /// 들어오면 두 종류의 바닥이 겹쳐 보인다. 문양의 바깥 링까지만 잘라 원판에 꽉 채운다.</para>
+    ///
+    /// <para><b>normal 은 albedo 밝기에서 만든다</b>(판석과 같은 방법 —
+    /// <see cref="EnsureFlagstoneGroundTextures"/>). 다만 이쪽은 tileable 이 아니므로 미분이
+    /// wrap 하지 않고 <b>가장자리에서 멈춘다</b> — wrap 하면 원판 반대편 무늬가 끌려와
+    /// 테두리에 없는 굴곡이 생긴다.</para>
+    /// </summary>
+    static void EnsureBossSigilTextures()
+    {
+        if (File.Exists(BossSigilAlbedoPath)
+            && File.Exists(BossSigilNormalPath)
+            && File.Exists(BossSigilEmissionPath))
+        {
+            return;
+        }
+
+        if (!File.Exists(BossSigilSourcePath))
+        {
+            throw new InvalidOperationException(
+                "보스 문양 소스를 찾지 못했습니다: " + BossSigilSourcePath);
+        }
+
+        EnsureFolder(MaterialFolder);
+
+        Color[] src = LoadPngPixels(BossSigilSourcePath, out int sw, out int sh);
+
+        int size = BossSigilBakeSize;
+        Color[] albedo = new Color[size * size];
+        Color[] emission = new Color[size * size];
+        float[] height = new float[size * size];
+
+        for (int py = 0; py < size; py++)
+        {
+            for (int px = 0; px < size; px++)
+            {
+                float u = (px + 0.5f) / size;
+                float v = (py + 0.5f) / size;
+
+                Color c = SampleBilinearWrapped(
+                    src, sw, sh,
+                    0.5f + (u - 0.5f) * BossSigilSourceFill,
+                    0.5f + (v - 0.5f) * BossSigilSourceFill);
+
+                float raw = c.g - Mathf.Min(c.r, c.b);
+                float glow = Mathf.Clamp01((raw - BossSigilGlowFloor) * BossSigilGlowGain);
+
+                // 채도를 빼서 돌로 되돌리고(초록 번짐까지 함께 사라진다), 빛나던 자리는
+                // 어둡게 눌러 홈으로 남긴다.
+                float lum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
+                float fade = Mathf.Lerp(1f, BossSigilGrooveDarken, glow);
+                Color stone = new(
+                    Mathf.Lerp(c.r, lum, BossSigilDesaturate) * fade,
+                    Mathf.Lerp(c.g, lum, BossSigilDesaturate) * fade,
+                    Mathf.Lerp(c.b, lum, BossSigilDesaturate) * fade,
+                    1f);
+
+                int i = py * size + px;
+                albedo[i] = stone;
+                emission[i] = new Color(glow, glow, glow, 1f);
+                height[i] = stone.r * 0.299f + stone.g * 0.587f + stone.b * 0.114f;
+            }
+        }
+
+        Color[] normal = new Color[size * size];
+        for (int py = 0; py < size; py++)
+        {
+            int row = py * size;
+            int up = Mathf.Min(py + 1, size - 1) * size;
+            int down = Mathf.Max(py - 1, 0) * size;
+
+            for (int px = 0; px < size; px++)
+            {
+                int right = Mathf.Min(px + 1, size - 1);
+                int left = Mathf.Max(px - 1, 0);
+
+                float dx = (height[row + right] - height[row + left]) * BossSigilReliefStrength;
+                float dy = (height[up + px] - height[down + px]) * BossSigilReliefStrength;
+
+                Vector3 n = new Vector3(-dx, -dy, 1f).normalized;
+                normal[row + px] = new Color(
+                    n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
+            }
+        }
+
+        WriteBakedPng(albedo, size, BossSigilAlbedoPath);
+        WriteBakedPng(normal, size, BossSigilNormalPath);
+        WriteBakedPng(emission, size, BossSigilEmissionPath);
+
+        AssetDatabase.ImportAsset(BossSigilAlbedoPath, ImportAssetOptions.ForceUpdate);
+        AssetDatabase.ImportAsset(BossSigilNormalPath, ImportAssetOptions.ForceUpdate);
+        AssetDatabase.ImportAsset(BossSigilEmissionPath, ImportAssetOptions.ForceUpdate);
+
+        // 원판 하나를 덮는 텍스처라 <b>반복하지 않는다</b> — Repeat 이면 가장자리 보간이
+        // 반대편 픽셀을 물어 테두리에 한 줄이 생긴다.
+        ApplySigilImport(BossSigilAlbedoPath, TextureImporterType.Default, size);
+        ApplySigilImport(BossSigilNormalPath, TextureImporterType.NormalMap, size / 2);
+        ApplySigilImport(BossSigilEmissionPath, TextureImporterType.Default, size);
+    }
+
+    static void ApplySigilImport(string path, TextureImporterType type, int maxSize)
+    {
+        TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        if (importer == null)
+            return;
+
+        importer.textureType = type;
+        importer.wrapMode = TextureWrapMode.Clamp;
+        importer.maxTextureSize = maxSize;
+        if (type == TextureImporterType.Default)
+            importer.sRGBTexture = true;
+        importer.SaveAndReimport();
+    }
 
     /// <summary>
     /// 지면 텍스처 한 장이 덮는 실제 거리(m). 타일링과 실내 UV 굽기가 <b>같은 값</b>을 써야
@@ -1310,6 +1711,24 @@ public static class BattleStageGreyboxSetup
 
                 tiles.Add(Rect.MinMaxRect(xs[c], zs[r], xs[end + 1], zs[r + 1]));
                 c = end + 1;
+            }
+        }
+
+        // 봉쇄용 바닥은 <b>돌문 바깥면에서 자른다.</b> 다른 변에서는 벽 밑동이 넘긴 몫
+        // (<see cref="BattleStageLayouts.IndoorFloorOutset"/> = 1m)을 가려 주지만, 문은 경계
+        // 폴리곤의 <b>구멍</b>이라 가릴 벽이 없다 — 실측으로 0.40m 가 돌문 너머로 남아
+        // "봉쇄됐는데 바닥이 이어져 보인다"가 됐다. 자르는 자리가 곧 돌문 바깥면이므로
+        // 돌문이 그 끝을 덮는다. 문에서 먼 변은 원이 이 평면까지 오지 않아 영향이 없다.
+        if (bossHallOnly)
+        {
+            float cut = BossSealOuterX;
+            for (int i = tiles.Count - 1; i >= 0; i--)
+            {
+                Rect tile = tiles[i];
+                if (tile.xMin >= cut)
+                    tiles.RemoveAt(i);
+                else if (tile.xMax > cut)
+                    tiles[i] = Rect.MinMaxRect(tile.xMin, tile.yMin, cut, tile.yMax);
             }
         }
 
@@ -2100,8 +2519,29 @@ public static class BattleStageGreyboxSetup
     const string BossSealName = "BossSeal";
 
     /// <summary>
-    /// ⑥ 보스 홀의 <b>봉쇄 장치</b> — 올라오는 돌문과 그 뒤의 검은 판, 그리고 방 전체를
-    /// 덮는 진입 트리거를 한 오브젝트에 담는다.
+    /// 봉쇄 돌문의 두께. <b>바닥 메시가 이 값을 함께 쓴다</b> — 문 앞 바닥을 돌문 바깥면에서
+    /// 자르기 때문이다(<see cref="BuildIndoorFloorTiles"/>). 두 곳에 따로 적으면 어긋난다.
+    /// </summary>
+    const float BossSealThickness = 1.2f;
+
+    /// <summary>구역 로컬 기준 돌문 <b>바깥면</b>(통로 쪽)의 x.</summary>
+    static float BossSealOuterX =>
+        BattleStageLayouts.BossHallDoorCenter.x + BossSealThickness * 0.5f;
+
+    /// <summary>
+    /// 돌문의 검은 바깥면을 문 평면에서 얼마나 밀어낼지. <b>돌문 두께로는 모자라다</b> —
+    /// 문기둥 dressing(<c>KeepWall_28</c>·<c>KeepWall_45</c>)이 문 평면 밖 <b>1.09m</b>
+    /// (끝 x −29.79, 높이 4.05m)까지 나와 있어, 판을 돌문에 붙여 세우면 그 기둥이 판
+    /// <b>앞</b>에 서서 봉쇄 뒤에도 환하게 남는다(실측). 기둥 끝보다 바깥에 세워야 덮인다.
+    ///
+    /// <para>기둥을 <b>끄는</b> 방법은 못 쓴다 — 그 조각은 문 평면에 걸쳐 있어 끄면 방
+    /// 안쪽에서 보이는 문기둥까지 사라져 벽에 구멍이 난다.</para>
+    /// </summary>
+    const float BossSealShellOutset = 1.7f;
+
+    /// <summary>
+    /// ⑥ 보스 홀의 <b>봉쇄 장치</b> — 올라오는 돌문과 방 전체를 덮는 진입 트리거를
+    /// 한 오브젝트에 담는다.
     ///
     /// <para><b>돌문은 내려간 상태로 만든다.</b> 이 씬에는 천장이 없으므로
     /// (<see cref="BuildWallShell"/> 은 변마다 바깥면과 벽선 위 좁은 뚜껑만 만든다)
@@ -2109,11 +2549,13 @@ public static class BattleStageGreyboxSetup
     /// 내려다보아 높이 있는 것은 멀수록 화면 위로 밀리므로, 하강 동작의 앞부분이
     /// 화면 밖이라 정작 "내려온다"가 안 보인다. 바닥에서 솟으면 전 구간이 프레임 안이다.</para>
     ///
-    /// <para><b>검은 판은 돌문보다 훨씬 높다 — 그래도 벽이 아니다.</b> 통로 6.4m 를
-    /// 시야에서 지우려면 문 높이로는 2.2m 밖에 못 가린다(사선 기울기 1.81). 이 판은
-    /// 둘레 벽이 아니라 <b>문 구멍을 덮는 가림막</b>이고, 서쪽에 서므로 — 카메라는 언제나
-    /// 남동이다 — 아무리 높아도 플레이어를 가리지 않는다. 둘레 벽 자체는 전 구간
-    /// 한 키 그대로다.</para>
+    /// <para><b>검은 판(Shade)은 두지 않는다 — 방이 서쪽에 있는 지금은 소용이 없다</b>
+    /// (2026-08-07). 예전(방이 동쪽·통로가 서쪽)에는 잠긴 뒤에도 통로 바닥이 카메라
+    /// 사선에 남아 문 뒤 16m 판이 그것을 막았다. 지금은 통로가 방의 <b>동쪽 = 카메라
+    /// 쪽</b>이라 판이 막을 사선 자체가 없고 — 통로 바닥은 바닥 교체
+    /// (<c>fullFloor</c>→<c>bossFloor</c>)가 이미 지운다 — 오히려 판이 카메라와
+    /// 봉쇄된 문 근처 플레이어 <b>사이</b>에 서서 플레이어를 가린다.
+    /// <c>BossHallLockdown.shade</c> 는 null 을 허용한다.</para>
     ///
     /// <para><b>트리거가 방 전체인 이유.</b> 조건이 "플레이어가 방 안에 있을 때"이므로
     /// 문턱만 보면 원거리로 밖에서 정리하고 걸어 들어온 경우를 놓친다.</para>
@@ -2123,9 +2565,18 @@ public static class BattleStageGreyboxSetup
         Vector2 door = BattleStageLayouts.BossHallDoorCenter;
         Vector2 center = BattleStageLayouts.BossHallCenter;
 
-        const float slabThickness = 1.2f;
+        const float slabThickness = BossSealThickness;
         const float slabHeight = 4.4f;
-        const float shadeHeight = 16f;
+
+        // 올라온 뒤에도 바닥에 이만큼 박혀 있게 한다 — 밑동에 틈이 보이지 않게.
+        const float slabEmbed = 0.1f;
+
+        // 내려간 상태에서는 <b>껍질까지</b> 바닥 밑에 잠겨야 한다. 예전에는 박히는 깊이
+        // 0.1m 가 곧 여유의 전부였는데 그 위에 두께 0.1m 짜리 검은 뚜껑이 얹히면서
+        // 뚜껑 윗면이 정확히 바닥 높이가 됐다 — 봉쇄 전 문 앞 바닥에 z-fighting 얼룩이
+        // 생긴 원인이다. 껍질 두께만큼 더 내리고 그만큼 더 올린다.
+        float slabSink = slabEmbed + BattleStageLayouts.WallShellThickness;
+        float slabRise = slabHeight + slabEmbed;
 
         GameObject seal = EnsureChild(parent, BossSealName);
         seal.transform.localPosition = new Vector3(door.x, 0f, door.y);
@@ -2144,49 +2595,128 @@ public static class BattleStageGreyboxSetup
         // 돌문 — 바닥 아래에 숨어 있다가 런타임에 solidHeight 만큼 솟는다.
         // <b>막는 것은 이 박스이고 보이는 것은 그 자식 프리팹이다</b>(엄폐물과 같은 규약).
         GameObject slab = EnsureBox(seal.transform, "Slab", materials.Wall);
-        slab.transform.localPosition = new Vector3(0f, -slabHeight * 0.5f - 0.1f, 0f);
+        slab.transform.localPosition = new Vector3(0f, -slabHeight * 0.5f - slabSink, 0f);
         slab.transform.localRotation = Quaternion.identity;
         slab.transform.localScale = new Vector3(
             slabThickness, slabHeight, BattleStageLayouts.BossHallDoorWidth + 0.6f);
         slab.GetComponent<MeshRenderer>().enabled = false;
 
         EnsureSlabVisual(slab.transform);
+        EnsureSlabShell(slab.transform);
+        EnsureSlabStandoff(slab.transform, slab.transform.localPosition.y + slabRise);
 
-        // 검은 판 — 통로 쪽(서)에 서고, 잠길 때만 렌더러를 켠다. 콜라이더는 없다.
-        GameObject shade = EnsureChild(seal.transform, "Shade");
-        shade.transform.localPosition = new Vector3(-1.1f, shadeHeight * 0.5f, 0f);
-        shade.transform.localRotation = Quaternion.identity;
-        shade.transform.localScale = new Vector3(
-            0.2f, shadeHeight, BattleStageLayouts.BossHallDoorWidth + 2.4f);
-
-        MeshFilter shadeFilter = EnsureComponent<MeshFilter>(shade);
-        Mesh cube = GetPrimitiveMesh(PrimitiveType.Cube);
-        if (shadeFilter.sharedMesh != cube)
-            shadeFilter.sharedMesh = cube;
-
-        MeshRenderer shadeRenderer = EnsureComponent<MeshRenderer>(shade);
-        Material shadeMaterial = EnsureWallShellMaterial();
-        if (shadeRenderer.sharedMaterial != shadeMaterial)
-            shadeRenderer.sharedMaterial = shadeMaterial;
-        shadeRenderer.enabled = false;
-        shadeRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        shadeRenderer.receiveShadows = false;
-        shadeRenderer.lightProbeUsage = LightProbeUsage.Off;
-        shadeRenderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        // 예전 검은 판을 치운다 — 위 주석 참조. 남겨 두면 잠길 때 켜져 플레이어를 가린다.
+        DestroyChild(seal.transform, "Shade");
 
         Transform stageRoot = parent.parent;
         Transform fullGround = stageRoot != null ? stageRoot.Find(GroundObjectName) : null;
         Transform roomGround = stageRoot != null ? stageRoot.Find(BossHallGroundName) : null;
+        Transform roomSigil = stageRoot != null ? stageRoot.Find(BossSigilName) : null;
 
         BossHallLockdown lockdown = EnsureComponent<BossHallLockdown>(seal);
         lockdown.EditorAssign(
             slab.transform,
-            shadeRenderer,
+            null,
             center,
             BattleStageLayouts.BossHallRadius,
+            BossSealOuterX,
+            slabRise,
             fullGround != null ? fullGround.GetComponent<MeshRenderer>() : null,
-            roomGround != null ? roomGround.GetComponent<MeshRenderer>() : null);
+            roomGround != null ? roomGround.GetComponent<MeshRenderer>() : null,
+            roomSigil != null ? roomSigil.GetComponent<MeshRenderer>() : null);
         EditorUtility.SetDirty(lockdown);
+    }
+
+    /// <summary>
+    /// 돌문의 <b>검은 껍질</b> — 윗면 뚜껑과 통로 쪽 바깥면. 둘레 벽은
+    /// <see cref="BuildWallShell"/> 이 이 둘을 덮는데, 문은 경계 폴리곤의 <b>구멍</b>이라
+    /// 그 자리에 벽이 없어 껍질도 없었다. 그래서 봉쇄로 솟은 돌문만 윗면이 환한 성벽
+    /// 통로로, 바깥면이 환한 성벽으로 보여 다른 벽과 따로 놀았다.
+    ///
+    /// <para><b>어느 면이 "바깥"인가.</b> 둘레 벽은 방에서 보면 <b>안쪽 면</b>(석재)이고
+    /// 검은 껍질은 반대편이라 눈에 안 띈다. 돌문도 같은 규약을 그대로 쓴다 — 방 쪽은 석재,
+    /// 통로 쪽은 검정이다. 플레이어가 방 안쪽에 있으면 카메라도 방 안이라 석재 면을 보고,
+    /// 문에 바짝 붙었을 때만 카메라가 통로 쪽으로 넘어가 검은 면을 본다. 둘레 벽 바깥으로
+    /// 나갈 수 있었다면 보였을 것과 같은 그림이다.</para>
+    ///
+    /// <para><b>가림판이 아니다.</b> 이 검은 면은 통로에 있는 물건을 가리지 못한다 — 통로가
+    /// 카메라 쪽이라(<see cref="BattleStageLayouts.CameraEye"/> 의 x 가 양수다) 그 물건들이
+    /// 이 면보다 앞에 놓이기 때문이다. 예전 <c>Shade</c> 를 없앤 이유가 그것이고, 통로를
+    /// 지우는 일은 <see cref="BossHallLockdown"/> 의 렌더러 끄기가 맡는다. 이 면이 하는 일은
+    /// <b>돌문 자신</b>을 다른 벽처럼 보이게 하는 것뿐이다.</para>
+    ///
+    /// <para><b>돌문의 자식</b>이라 함께 솟는다 — 봉쇄 전에는 돌문과 같이 바닥 아래에 있다.
+    /// 그래서 정적 배칭을 끈다.</para>
+    /// </summary>
+    static void EnsureSlabShell(Transform slab)
+    {
+        Vector3 box = slab.localScale;   // 돌문은 문 크기로 눌린 1×1×1 정육면체다.
+        Material material = EnsureWallShellMaterial();
+        float thickness = BattleStageLayouts.WallShellThickness;
+        float span = box.z + BattleStageLayouts.WallShellCornerOverlap * 2f;
+
+        // ① 윗면 — 정육면체 윗면이 local y 0.5 다. 그 바로 위에 얹는다.
+        GameObject cap = EnsureShellBox(slab, "Cap", material, batchingStatic: false);
+        cap.transform.localRotation = Quaternion.identity;
+        cap.transform.localScale = new Vector3(
+            BattleStageLayouts.WallShellCapWidth / box.x, thickness / box.y, span / box.z);
+        cap.transform.localPosition = new Vector3(
+            0f, 0.5f + thickness * 0.5f / box.y, 0f);
+
+        // ② 바깥면 — 통로 쪽(+x)에 세운다. 돌문에 붙이지 않고 문기둥 끝보다 바깥으로
+        // 밀어내는 이유는 <see cref="BossSealShellOutset"/> 에 적었다. 높이는 돌문과 같아
+        // 기둥(4.05m)을 넘긴다.
+        GameObject face = EnsureShellBox(slab, "Face", material, batchingStatic: false);
+        face.transform.localRotation = Quaternion.identity;
+        face.transform.localScale = new Vector3(thickness / box.x, 1f, span / box.z);
+        face.transform.localPosition = new Vector3(BossSealShellOutset / box.x, 0f, 0f);
+    }
+
+    /// <summary>
+    /// 봉쇄 뒤 <b>돌문 앞을 비우는 낮은 턱</b>. 보이지 않고 <b>막기만</b> 한다 — 메시 없이
+    /// 콜라이더뿐이다.
+    ///
+    /// <para><b>왜 필요한가.</b> 솟은 돌문(4.3m)이 카메라와 플레이어 사이에 서면서 문 안쪽
+    /// <b>1.9m</b> 가 사각이 됐다(실측 — 게임 카메라에서 가슴 높이로 raycast). 둘레 벽에
+    /// 붙지 못하게 하는 차단 띠(<c>BattleStageLayouts.AddBossHallBand</c>)와 같은 일을
+    /// 문 앞에서 한다. 깊이는 그 1.9m 에 플레이어 반경 여유를 더한 값이다.</para>
+    ///
+    /// <para><b>왜 띠가 아니라 돌문의 자식인가.</b> 띠로 두면 봉쇄 전에도 서 있어 진입로
+    /// 6m 를 다시 막는다. 돌문에 매달면 봉쇄 전에는 바닥 아래에 있다가 문과 함께 솟는다 —
+    /// <b>막는 시점이 곧 필요해지는 시점</b>이다. 봉쇄는 전멸 뒤에만 걸리므로 적 이동·NavMesh
+    /// 와도 무관하다.</para>
+    /// </summary>
+    static void EnsureSlabStandoff(Transform slab, float raisedCenterY)
+    {
+        const float depth = 2.2f;
+        float height = BattleStageLayouts.CoverHeight;
+        Vector3 box = slab.localScale;
+
+        GameObject standoff = EnsureChild(slab, "Standoff");
+
+        // 그리지 않는다 — 이 상자가 하는 일은 막는 것뿐이다. 옛 실행이 남긴 겉모습을 걷어낸다.
+        MeshRenderer renderer = standoff.GetComponent<MeshRenderer>();
+        if (renderer != null)
+            UnityEngine.Object.DestroyImmediate(renderer);
+        MeshFilter filter = standoff.GetComponent<MeshFilter>();
+        if (filter != null)
+            UnityEngine.Object.DestroyImmediate(filter);
+
+        BoxCollider collider = EnsureComponent<BoxCollider>(standoff);
+        collider.isTrigger = false;
+        collider.center = Vector3.zero;
+        collider.size = Vector3.one;
+
+        // 돌문과 함께 움직이므로 정적 배칭을 걸지 않는다.
+        GameObjectUtility.SetStaticEditorFlags(standoff, 0);
+
+        standoff.transform.localRotation = Quaternion.identity;
+        standoff.transform.localScale = new Vector3(depth / box.x, height / box.y, 1f);
+        // 방 쪽(−x) 으로 돌문 안쪽면에 붙이고, <b>올라온 상태에서</b> 밑면이 바닥에 닿게 한다.
+        standoff.transform.localPosition = new Vector3(
+            -(0.5f + depth * 0.5f / box.x),
+            (height * 0.5f - raisedCenterY) / box.y,
+            0f);
     }
 
     /// <summary>
@@ -2194,18 +2724,25 @@ public static class BattleStageGreyboxSetup
     /// 엄폐물이 <c>Cover</c> 박스와 그 위 프롭으로 갈리는 것과 같은 규약이다.
     ///
     /// <para>부모 박스가 이미 문 크기로 눌려 있으므로 자식은 <b>스케일 1 의 정육면체 안에서
-    /// 채워지도록</b> 프리팹 자체 크기의 역수로 맞춘다.</para>
+    /// 채워지도록</b> 프리팹 자체 bounds 의 역수로 맞추고, bounds 중심을 원점으로 되돌린다.</para>
     /// </summary>
     static void EnsureSlabVisual(Transform slab)
     {
         const string path = "Assets/Environment/MedCastle/Prefabs/SM_CastleWall.prefab";
-        // SM_CastleWall 실측 크기 (W, H, D). 부모 박스가 1×1×1 로 정규화돼 있으므로
-        // 이 값의 역수가 곧 자식 스케일이다.
-        Vector3 prefabSize = new(14.23f, 5.90f, 4.18f);
 
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
         if (prefab == null)
             return;
+
+        // 크기를 손으로 적어 두지 않는다 — <b>중심</b>도 필요해졌고(피벗 보정), 프리팹이
+        // 바뀌면 따라와야 한다. 실측값: 크기 (14.235, 5.904, 4.182) · 중심 (-7.090, 2.910, 1.941).
+        if (!TryGetLocalRenderBounds(prefab, out Bounds bounds))
+        {
+            Debug.LogWarning(
+                $"NAN2026_BATTLE_STAGE: {path} 에서 렌더 bounds 를 못 읽어 돌문 겉모습을 " +
+                "맞추지 못했습니다.");
+            return;
+        }
 
         Transform existing = slab.Find("Visual");
         GameObject visual = existing != null ? existing.gameObject : null;
@@ -2217,13 +2754,67 @@ public static class BattleStageGreyboxSetup
         }
 
         // yaw 90 으로 눕히면 프리팹의 긴 축(X)이 문 폭(Z)을 덮는다.
-        visual.transform.localPosition = Vector3.zero;
-        visual.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
-        visual.transform.localScale = new Vector3(
-            1f / prefabSize.z, 1f / prefabSize.y, 1f / prefabSize.x);
+        Quaternion rotation = Quaternion.Euler(0f, 90f, 0f);
+
+        // <b>축을 섞지 않는다.</b> localScale 은 회전 <b>전</b> 자기 축에 적용되므로, yaw 90
+        // 뒤의 축 대응을 미리 반영해 x·z 를 맞바꾸면 긴 축과 두께 축이 서로의 배율을 받는다 —
+        // 그렇게 해서 두께 0.35m 에 길이 22.5m 인 벽이 문 밖으로 뻗어 나갔다.
+        Vector3 scale = new(
+            1f / bounds.size.x, 1f / bounds.size.y, 1f / bounds.size.z);
+
+        // <b>피벗이 중심에 없다.</b> SM_CastleWall 은 밑동 모서리가 원점이라 그대로 두면 메시가
+        // 부모 한가운데에서 한쪽으로만 뻗는다 — 바닥 위 2.07m 까지 솟아 봉쇄 전에도 보였다.
+        // 줄이고 돌린 뒤의 bounds 중심을 원점으로 되돌려야 부모 정육면체에 맞는다.
+        visual.transform.localPosition = -(rotation * Vector3.Scale(scale, bounds.center));
+        visual.transform.localRotation = rotation;
+        visual.transform.localScale = scale;
 
         foreach (Collider collider in visual.GetComponentsInChildren<Collider>(true))
             collider.enabled = false;
+    }
+
+    /// <summary>
+    /// 프리팹 <b>루트 기준</b> 렌더 bounds. 크기만이 아니라 <b>중심</b>도 돌려주는 것이 요점이다 —
+    /// 피벗이 중심에 없는 에셋은 크기를 맞춰도 자리가 어긋나기 때문이다.
+    /// </summary>
+    static bool TryGetLocalRenderBounds(GameObject prefabRoot, out Bounds bounds)
+    {
+        bounds = default;
+        bool any = false;
+        Matrix4x4 toRoot = prefabRoot.transform.worldToLocalMatrix;
+
+        foreach (MeshFilter filter in prefabRoot.GetComponentsInChildren<MeshFilter>(true))
+        {
+            Mesh mesh = filter.sharedMesh;
+            if (mesh == null)
+                continue;
+
+            Matrix4x4 toPrefab = toRoot * filter.transform.localToWorldMatrix;
+            Bounds local = mesh.bounds;
+
+            // 자식이 돌아 있을 수 있으므로 여덟 꼭짓점을 옮겨 감싼다.
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 sign = new(
+                    (corner & 1) == 0 ? -1f : 1f,
+                    (corner & 2) == 0 ? -1f : 1f,
+                    (corner & 4) == 0 ? -1f : 1f);
+                Vector3 point = toPrefab.MultiplyPoint3x4(
+                    local.center + Vector3.Scale(local.extents, sign));
+
+                if (any)
+                {
+                    bounds.Encapsulate(point);
+                }
+                else
+                {
+                    bounds = new Bounds(point, Vector3.zero);
+                    any = true;
+                }
+            }
+        }
+
+        return any;
     }
 
     /// <summary>
