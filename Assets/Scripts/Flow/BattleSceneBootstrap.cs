@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -25,11 +26,22 @@ public sealed class BattleSceneBootstrap : MonoBehaviour
     [SerializeField] GameFlowController flow;
     [SerializeField] string titleSceneName = "TitleSceneNanSu";
 
+    [Header("Shader warm-up")]
+    [Tooltip("전투 셰이더 variant 컬렉션. 이 직렬화 참조가 SVC 를 빌드에 싣고" +
+        "(stripping 방지) 전투 씬 로드와 함께 메모리로 올린다 — Preloaded Shaders" +
+        " 목록에서 뺀 SVC 는 빌드에서 다른 어떤 경로로도 잡을 수 없다(WEB_BUILD.md).")]
+    [SerializeField] ShaderVariantCollection battleShaderVariants;
+
     bool subscribed;
     bool returningToTitle;
 
+    /// <summary>전투 씬과 함께 올라온 셰이더 variant 컬렉션. 없으면 null.</summary>
+    public ShaderVariantCollection BattleShaderVariants => battleShaderVariants;
+
     void Start()
     {
+        StartCoroutine(FinishShaderWarmup());
+
         if (flow == null)
             flow = FindFirstObjectByType<GameFlowController>();
 
@@ -55,6 +67,24 @@ public sealed class BattleSceneBootstrap : MonoBehaviour
             flow.StateChanged -= OnStateChanged;
     }
 
+    /// <summary>
+    /// 정상 경로에서는 아무것도 하지 않는다 — <see cref="BattleSceneLoader"/> 가
+    /// 활성화 전에 다 데워 두므로 첫 검사에서 곧바로 끝난다. 로더가 타임아웃으로
+    /// 조기 진입한 드문 경우에만, 남은 variant 를 전투 중에 한 개씩 마저 데워
+    /// 첫 사용 히칭을 줄인다.
+    /// </summary>
+    IEnumerator FinishShaderWarmup()
+    {
+        if (battleShaderVariants == null ||
+            battleShaderVariants.isWarmedUp)
+        {
+            yield break;
+        }
+
+        while (!battleShaderVariants.WarmUpProgressively(1))
+            yield return null;
+    }
+
     void OnStateChanged(GameState state)
     {
         // 결과 화면의 "타이틀로". 재시작(Restart)은 Title 을 거치지 않으므로
@@ -75,10 +105,14 @@ public sealed class BattleSceneBootstrap : MonoBehaviour
 
 #if UNITY_EDITOR
     /// <summary>에디터 셋업 스크립트가 참조를 채워 넣는 통로.</summary>
-    public void EditorAssign(GameFlowController flowController, string titleScene)
+    public void EditorAssign(
+        GameFlowController flowController,
+        string titleScene,
+        ShaderVariantCollection shaderVariants)
     {
         flow = flowController;
         titleSceneName = titleScene;
+        battleShaderVariants = shaderVariants;
     }
 #endif
 }

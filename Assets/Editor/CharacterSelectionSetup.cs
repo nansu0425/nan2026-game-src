@@ -24,6 +24,8 @@ public static class CharacterSelectionSetup
     const string DevelopmentScenePath =
         "Assets/Scenes/SampleSceneChanpago.unity";
     const string TitleSceneName = "TitleSceneNanSu";
+    const string BattleShaderVariantsPath =
+        "Assets/Settings/BattleShaderVariants.shadervariants";
     static readonly string[] ScenePaths =
     {
         DevelopmentScenePath,
@@ -305,6 +307,11 @@ public static class CharacterSelectionSetup
     /// <summary>
     /// 전투 씬이 단독으로 올라왔을 때 판을 시작시키는 부품. 예전에는 이 씬의
     /// 타이틀 화면이 <c>StartGame()</c> 을 불러 주었다.
+    ///
+    /// <para>전투 셰이더 variant 컬렉션도 여기서 직렬화 참조로 매단다 — Preloaded
+    /// Shaders 목록에서 뺀 SVC 는 빌드 런타임에서 다른 어떤 경로로도 잡을 수
+    /// 없으므로(WEB_BUILD.md 실측), 이 참조가 SVC 를 빌드에 싣고 전투 씬 로드와
+    /// 함께 메모리로 올리는 유일한 통로다.</para>
     /// </summary>
     static void ConfigureBattleBootstrap()
     {
@@ -316,12 +323,22 @@ public static class CharacterSelectionSetup
                 "GameFlowController was not found in the battle scene.");
         }
 
+        ShaderVariantCollection battleShaderVariants =
+            AssetDatabase.LoadAssetAtPath<ShaderVariantCollection>(
+                BattleShaderVariantsPath);
+        if (battleShaderVariants == null)
+        {
+            throw new FileNotFoundException(
+                "Battle shader variant collection was not found.",
+                BattleShaderVariantsPath);
+        }
+
         BattleSceneBootstrap bootstrap =
             flow.GetComponent<BattleSceneBootstrap>();
         if (bootstrap == null)
             bootstrap = Undo.AddComponent<BattleSceneBootstrap>(flow.gameObject);
 
-        bootstrap.EditorAssign(flow, TitleSceneName);
+        bootstrap.EditorAssign(flow, TitleSceneName, battleShaderVariants);
         EditorUtility.SetDirty(bootstrap);
     }
 

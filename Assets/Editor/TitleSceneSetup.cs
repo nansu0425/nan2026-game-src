@@ -17,8 +17,17 @@ using UnityEngine.SceneManagement;
 /// 특히 캐릭터 프리팹·스테이지 프롭·적으로 이어지는 직렬화 참조를 만들지 않는다
 /// (<see cref="CharacterVisualLibrary"/> 주석 참조).</para>
 ///
-/// <para>전투 씬은 <see cref="BattleSceneLoader"/> 가 이 씬이 떠 있는 동안 뒤에서
-/// 올린다.</para>
+/// <para>전투 씬은 캐릭터가 확정된 뒤 <see cref="BattleSceneLoader"/> 가 로딩 화면을
+/// 덮고 로드한다(셰이더 warm-up 포함). 이 씬이 떠 있는 동안에는 아무것도 미리 로드하지
+/// 않는다 — WebGL 은 스레드가 없어 "뒤에서"가 곧 "타이틀을 끊어 가며"이기 때문이다.</para>
+///
+/// <para><b>타이틀이 쓰는 셰이더는 첫 로딩(로딩바 안)에서 데운다.</b> 이 씬의 셰이더
+/// 사용면은 작다 — uGUI 의 <c>UI/Default</c>(±<c>UNITY_UI_CLIP_RECT</c>)와 타이틀 배경
+/// 커스텀 셰이더 3개. <see cref="EnsureTitleShaderVariants"/> 가 그 목록을 코드로 만들어
+/// Graphics Settings 의 Preloaded Shaders 에 <b>이것만</b> 넣고, preload 타이밍을
+/// <c>-1</c>(첫 씬 앞)로 둔다. 전투 셰이더(<c>BattleShaderVariants</c>)는 이 목록에
+/// <b>넣지 않는다</b> — 넣으면 Unity 가 첫 씬 언저리에서 한 덩어리(cold 실측 ~33초)로
+/// 데워 버린다. 그 컬렉션은 전투 씬의 <c>BattleSceneBootstrap</c> 직렬화 참조가 싣는다.</para>
 /// </summary>
 public static class TitleSceneSetup
 {
@@ -27,6 +36,20 @@ public static class TitleSceneSetup
         "Assets/Scenes/BattleSceneNanSu.unity";
     const string BattleSceneName = "BattleSceneNanSu";
     const string TitleSystemName = "Title System";
+    const string TitleShaderVariantsPath =
+        "Assets/Settings/TitleShaderVariants.shadervariants";
+
+    /// <summary>타이틀 씬이 실제로 그리는 셰이더들. 여기 없는 것을 타이틀에서 새로
+    /// 쓰기 시작하면 첫 사용 순간 히칭이 생긴다 — 목록에 함께 올릴 것.</summary>
+    static readonly (string shader, string[] keywords)[] TitleShaderVariants =
+    {
+        ("UI/Default", new string[0]),
+        // 캐릭터 선택 카드의 RectMask2D 가 켠다.
+        ("UI/Default", new[] { "UNITY_UI_CLIP_RECT" }),
+        ("NAN2026/UI/Title Character Motion", new string[0]),
+        ("NAN2026/UI/Title Backdrop Atmosphere", new string[0]),
+        ("NAN2026/UI/Title Sorceress Lightning", new string[0]),
+    };
 
     [MenuItem("NAN2026/Flow/Setup Title Scene")]
     public static void Setup()
@@ -56,12 +79,14 @@ public static class TitleSceneSetup
             throw new IOException($"Failed to save {ScenePath}.");
 
         ConfigureBuildSettings();
+        ConfigureShaderPreload();
         Validate(scene);
 
         Debug.Log(
             "[TitleSceneSetup] TitleSceneNanSu 를 만들고 빌드 인덱스 0 번으로 " +
             "등록했습니다. 전투 씬은 1 번이고, 개발·테스트 씬은 빌드에서 " +
-            "빠졌습니다.");
+            "빠졌습니다. Preloaded Shaders 는 TitleShaderVariants 하나이고 " +
+            "타이밍은 첫 씬 앞(-1)입니다.");
     }
 
     static Scene OpenOrCreateScene()
@@ -179,6 +204,74 @@ public static class TitleSceneSetup
         EditorBuildSettings.scenes = ordered.ToArray();
     }
 
+    /// <summary>
+    /// 타이틀 셰이더 컬렉션을 데이터에서 만들고 Preloaded Shaders 를 그것 하나로
+    /// 맞춘다. 텍스트로 고친 .shadervariants 는 Unity 가 무시하므로 반드시 API
+    /// (<see cref="ShaderVariantCollection.Add"/>)로 만든다.
+    /// </summary>
+    static void EnsureTitleShaderVariants(
+        out ShaderVariantCollection collection)
+    {
+        collection =
+            AssetDatabase.LoadAssetAtPath<ShaderVariantCollection>(
+                TitleShaderVariantsPath);
+        if (collection == null)
+        {
+            collection = new ShaderVariantCollection();
+            AssetDatabase.CreateAsset(collection, TitleShaderVariantsPath);
+        }
+
+        collection.Clear();
+        foreach ((string shaderName, string[] keywords) in TitleShaderVariants)
+        {
+            Shader shader = Shader.Find(shaderName);
+            if (shader == null)
+            {
+                Debug.LogWarning(
+                    $"[TitleSceneSetup] 셰이더 '{shaderName}' 을 찾지 못해 " +
+                    "타이틀 preload 목록에서 뺐습니다.");
+                continue;
+            }
+
+            try
+            {
+                collection.Add(new ShaderVariantCollection.ShaderVariant(
+                    shader, PassType.Normal, keywords));
+            }
+            catch (System.ArgumentException error)
+            {
+                Debug.LogWarning(
+                    $"[TitleSceneSetup] '{shaderName}' variant 등록 실패: " +
+                    error.Message);
+            }
+        }
+
+        EditorUtility.SetDirty(collection);
+    }
+
+    static void ConfigureShaderPreload()
+    {
+        EnsureTitleShaderVariants(
+            out ShaderVariantCollection titleVariants);
+
+        Object[] settings =
+            AssetDatabase.LoadAllAssetsAtPath(
+                "ProjectSettings/GraphicsSettings.asset");
+        SerializedObject serialized = new(settings[0]);
+
+        SerializedProperty preloaded =
+            serialized.FindProperty("m_PreloadedShaders");
+        preloaded.arraySize = 1;
+        preloaded.GetArrayElementAtIndex(0).objectReferenceValue =
+            titleVariants;
+
+        // -1 = 첫 씬을 보여주기 전에 데운다(로딩바 안). 양수는 "첫 씬 뒤 한 덩어리"라
+        // 타이틀이 뜨자마자 멈춘다 — 실측 ①: 이 값은 덩어리를 쪼개지 않는다.
+        serialized.FindProperty("m_PreloadShadersBatchTimeLimit").intValue = -1;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+        AssetDatabase.SaveAssets();
+    }
+
     static void Validate(Scene scene)
     {
         CharacterSelectionScreen selection =
@@ -221,6 +314,27 @@ public static class TitleSceneSetup
         {
             throw new System.InvalidOperationException(
                 "Build settings do not start with the title and battle scenes.");
+        }
+
+        // Preloaded Shaders 는 타이틀 컬렉션 하나·타이밍 -1 이어야 한다.
+        // BattleShaderVariants 를 여기 되돌리면 첫 로딩이 cold ~33초 덩어리로
+        // 돌아간다(stripping 방지는 목록이 아니라 전투 씬의 직렬화 참조가 한다).
+        Object[] graphics = AssetDatabase.LoadAllAssetsAtPath(
+            "ProjectSettings/GraphicsSettings.asset");
+        SerializedObject graphicsSerialized = new(graphics[0]);
+        SerializedProperty preloaded =
+            graphicsSerialized.FindProperty("m_PreloadedShaders");
+        Object preloadedFirst = preloaded.arraySize == 1
+            ? preloaded.GetArrayElementAtIndex(0).objectReferenceValue
+            : null;
+        if (preloadedFirst == null ||
+            preloadedFirst.name != "TitleShaderVariants" ||
+            graphicsSerialized
+                .FindProperty("m_PreloadShadersBatchTimeLimit").intValue != -1)
+        {
+            throw new System.InvalidOperationException(
+                "Preloaded Shaders must contain only TitleShaderVariants " +
+                "with preload batch time limit -1.");
         }
 
         // 이 씬이 캐릭터 프리팹을 끌고 들어오면 분리한 의미가 없다. 자동으로 잡는다.
