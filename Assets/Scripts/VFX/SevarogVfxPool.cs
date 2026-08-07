@@ -57,10 +57,9 @@ public sealed class SevarogVfxPool : MonoBehaviour
             if (instance != null)
                 return instance;
 
-            GameObject host = new("Sevarog VFX Pool")
-            {
-                hideFlags = HideFlags.DontSave,
-            };
+            // 플래그 없이 만든다 — DontSave 는 플레이 종료 시 파괴까지 막아
+            // 에디터에 풀이 계속 쌓인다.
+            GameObject host = new("Sevarog VFX Pool");
             instance = host.AddComponent<SevarogVfxPool>();
             return instance;
         }
@@ -207,10 +206,7 @@ public sealed class SevarogVfxPool : MonoBehaviour
     {
         if (poolRoot != null)
             return;
-        GameObject root = new("Sevarog VFX Pool (idle)")
-        {
-            hideFlags = HideFlags.DontSave,
-        };
+        GameObject root = new("Sevarog VFX Pool (idle)");
         poolRoot = root.transform;
     }
 
