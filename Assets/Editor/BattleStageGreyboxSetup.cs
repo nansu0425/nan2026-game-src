@@ -484,6 +484,7 @@ public static class BattleStageGreyboxSetup
             BuildMarkers(stageRoot.transform, layout);
             BuildInteractions(stageRoot.transform, layout, flow, materials);
             BuildPlacedEnemies(stageRoot.transform, layout);
+            BuildBoss(stageRoot.transform, layout);
 
             problemCount += ReportLayout(layout);
         }
@@ -1000,6 +1001,122 @@ public static class BattleStageGreyboxSetup
         enemy.transform.localPosition = localPosition;
         enemy.transform.localRotation = localRotation;
         enemy.transform.localScale = Vector3.one;
+    }
+
+    // ---- 보스 ---------------------------------------------------------------
+
+    const string BossContainerName = "Boss";
+    const string BossObjectName = "SevarogBoss";
+
+    const string BossPrefabPath =
+        "Assets/Characters/Sevarog/Prefabs/Gameplay/SevarogBoss.prefab";
+
+    /// <summary>
+    /// 보스가 방에 서서 <b>보는 방향</b>. 문 쪽이다 — 플레이어가 들어오는 곳이고, 봉쇄가
+    /// 잠기는 순간 돌문이 올라오는 곳이라 등장 연출과 문이 한 화면에 든다.
+    ///
+    /// <para>각도를 적지 않고 <b>두 점에서 구한다</b> — 방 중심과 문은 이미 데이터이고
+    /// (<c>BossHallCenter</c>·<c>BossHallDoorCenter</c>), 방이 옮겨지면 각도도 따라와야
+    /// 한다. 따로 적으면 그때 어긋난다.</para>
+    /// </summary>
+    static float BossFacingYaw
+    {
+        get
+        {
+            Vector2 toDoor = BattleStageLayouts.BossHallDoorCenter
+                - BattleStageLayouts.BossHallCenter;
+            return Mathf.Atan2(toDoor.x, toDoor.y) * Mathf.Rad2Deg;
+        }
+    }
+
+    /// <summary>
+    /// ⑥ 보스 홀 한가운데에 보스를 <b>꺼진 채로</b> 놓는다. 깨우는 것은 런타임의
+    /// <see cref="BossHallEncounter"/> 이고, 그 시점은 봉쇄가 잠기는 순간이다.
+    ///
+    /// <para><b>자리는 <see cref="BattleStageLayouts.BossHallCenter"/> 다</b> — 그 점이
+    /// 원의 중심이자 불기둥 고리의 중심이고, 데이터 주석이 처음부터 "보스가 서는 자리"로
+    /// 적어 둔 곳이다. 좌표를 여기에 또 적지 않는다.</para>
+    ///
+    /// <para><b><c>PlacedEnemies</c> 밖에 두는 것이 요점이다.</b> 그 컨테이너 안에 있으면
+    /// <see cref="PlacedEnemyManager"/> 의 수집 대상이 될 여지가 생기고, 그러면 "전멸해야
+    /// 보스가 나오는데 보스가 전멸 집계에 든다"는 순환이 된다(BOSS_DESIGN §5 가 구현 시
+    /// 필수로 짚은 항목). 컨테이너를 가르면 그 순환이 <b>구조적으로</b> 불가능해진다.</para>
+    ///
+    /// <para><b>꺼진 채로 두는 이유.</b> 켜 두면 플레이어가 방에 들어서기 전부터 보스가
+    /// 서 있는 것이 보이고(원형 방이라 문에서 중심이 그대로 보인다), 등장 연출이 "나타남"이
+    /// 아니라 "움직이기 시작함"이 된다. 게다가 <c>CombatHud</c> 가 활성 보스를 찾아 체력바를
+    /// 띄우므로 봉쇄 전에 보스 체력바가 먼저 뜬다.</para>
+    /// </summary>
+    static void BuildBoss(Transform stageRoot, BattleStageLayouts.Layout layout)
+    {
+        if (layout.Index != BossHallStageIndex)
+        {
+            // 보스 홀은 한 구역에만 있다. 다른 구역에 남아 있으면 치운다 — 보스 방이
+            // 옮겨 갔을 때 옛 자리에 유령이 남지 않게.
+            DestroyChild(stageRoot, BossContainerName);
+            return;
+        }
+
+        GameObject root = EnsureChild(stageRoot, BossContainerName);
+        ResetLocal(root.transform);
+        EnsureComponent<BossHallEncounter>(root);
+
+        Vector2 center = BattleStageLayouts.BossHallCenter;
+        EnsureBoss(
+            root.transform,
+            BossObjectName,
+            new Vector3(center.x, 0f, center.y),
+            Quaternion.Euler(0f, BossFacingYaw, 0f));
+
+        PruneChildren(root.transform, new HashSet<string> { BossObjectName });
+    }
+
+    /// <summary>
+    /// 보스 프리팹 인스턴스를 <b>재사용한다</b> — 이유는 <see cref="EnsureEnemy"/> 와 같다
+    /// (매번 새로 만들면 씬 fileID 가 바뀌어 재실행마다 diff 가 난다, 규칙 18 ①).
+    /// </summary>
+    static void EnsureBoss(
+        Transform parent,
+        string name,
+        Vector3 localPosition,
+        Quaternion localRotation)
+    {
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(BossPrefabPath);
+        if (prefab == null)
+        {
+            throw new InvalidOperationException(
+                "보스 프리팹을 찾지 못했습니다: " + BossPrefabPath);
+        }
+
+        Transform existing = parent.Find(name);
+        if (existing != null)
+        {
+            string existingPath =
+                PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(existing.gameObject);
+            if (existingPath == BossPrefabPath)
+            {
+                existing.localPosition = localPosition;
+                existing.localRotation = localRotation;
+                existing.localScale = Vector3.one;
+                existing.gameObject.SetActive(false);
+                return;
+            }
+
+            UnityEngine.Object.DestroyImmediate(existing.gameObject);
+        }
+
+        GameObject boss = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+        if (boss == null)
+        {
+            throw new InvalidOperationException(
+                "보스 프리팹 인스턴스를 만들지 못했습니다: " + BossPrefabPath);
+        }
+
+        boss.name = name;
+        boss.transform.localPosition = localPosition;
+        boss.transform.localRotation = localRotation;
+        boss.transform.localScale = Vector3.one;
+        boss.SetActive(false);
     }
 
     // ---- 지면 ---------------------------------------------------------------
@@ -3594,6 +3711,11 @@ public static class BattleStageGreyboxSetup
             if (enemiesRoot == null)
                 continue;
 
+            // 조우를 <b>먼저</b> 배선한다 — 매니저가 그 참조를 받아야 "전멸이 출구를 열지
+            // 않는다"를 알 수 있고, 조우가 없는 구역에서는 null 이 그대로 넘어간다.
+            BossHallEncounter encounter = WireBossEncounter(
+                stageRoot, player != null ? player.transform : null, flow);
+
             PlacedEnemyManager manager =
                 EnsureComponent<PlacedEnemyManager>(enemiesRoot.gameObject);
             manager.EditorAssign(
@@ -3602,7 +3724,8 @@ public static class BattleStageGreyboxSetup
                 layout.LootDropCount,
                 lootDrop,
                 FindStageExitGate(stageRoot),
-                FindBossHallLockdown(stageRoot));
+                FindBossHallLockdown(stageRoot),
+                encounter);
             manager.EditorAssignPotion(
                 layout.PotionCarrierIndex,
                 HealthPotionSetup.LoadOrCreatePrefab());
@@ -3616,6 +3739,44 @@ public static class BattleStageGreyboxSetup
         Transform portal =
             interactions != null ? interactions.Find(StagePortalName) : null;
         return portal != null ? portal.GetComponent<TempStageTrigger>() : null;
+    }
+
+    /// <summary>
+    /// 보스 조우의 참조를 씬 상태에서 다시 계산해 채운다. 보스가 없는 구역에서는
+    /// <c>null</c> 을 돌려주고, 그러면 그 구역은 지금까지와 똑같이 <b>전멸이 곧 출구</b>다.
+    ///
+    /// <para><b>체력 컴포넌트를 따로 넘긴다</b> — 조우가 죽음을 듣는 대상인데, 보스는 꺼진
+    /// 채로 시작해 <c>SevarogBossController.Health</c> 가 아직 null 이기 때문이다
+    /// (<c>Awake</c> 가 안 돌았다). 컴포넌트 참조 자체는 꺼진 오브젝트에서도 잡힌다.</para>
+    /// </summary>
+    static BossHallEncounter WireBossEncounter(
+        Transform stageRoot, Transform player, GameFlowController flow)
+    {
+        Transform root = stageRoot.Find(BossContainerName);
+        if (root == null)
+            return null;
+
+        Transform bossObject = root.Find(BossObjectName);
+        if (bossObject == null)
+        {
+            Debug.LogWarning(
+                $"[BattleStage] {BossContainerName} 안에 {BossObjectName} 이 없습니다 — " +
+                "보스 조우를 배선하지 못했습니다.", root);
+        }
+
+        BossHallEncounter encounter =
+            EnsureComponent<BossHallEncounter>(root.gameObject);
+        encounter.EditorAssign(
+            FindBossHallLockdown(stageRoot),
+            bossObject != null
+                ? bossObject.GetComponent<SevarogBossController>()
+                : null,
+            bossObject != null ? bossObject.GetComponent<EnemyHealth>() : null,
+            player,
+            FindStageExitGate(stageRoot),
+            flow);
+        EditorUtility.SetDirty(encounter);
+        return encounter;
     }
 
     /// <summary>보스 홀이 없는 구역에서는 <c>null</c> 이고, 그러면 전멸이 아무것도 무장하지 않는다.</summary>
