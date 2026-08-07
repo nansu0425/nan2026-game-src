@@ -582,8 +582,14 @@ public sealed class BattleSceneLoader : MonoBehaviour
 
     // 두 패널의 자리. 진행바(y=-382)와 제목(y=396) 사이를 나눠 쓴다.
     const float PanelTop = 250f;
-    const float ControlPanelX = -448f;
-    const float SkillPanelX = 348f;
+
+    // 두 패널을 <b>묶어서</b> 화면 가운데에 놓는다. 각 패널이 실제로 차지하는 폭은
+    // 헤딩 밑 구분선 560 이고 그 왼쪽 끝이 RowLeft 이므로, 묶음 전체는
+    // [Control+RowLeft, Skill+RowLeft+560] 이다. 이것이 0 을 중심으로 대칭이 되려면
+    // 두 X 의 합이 -2*RowLeft-560 = 112 여야 한다. 한쪽만 옮기면 묶음이 다시
+    // 치우치므로 값을 고칠 때는 합을 지킨다.
+    const float ControlPanelX = -342f;
+    const float SkillPanelX = 454f;
     const float ControlRowHeight = 92f;
     const float SkillRowHeight = 104f;
 
