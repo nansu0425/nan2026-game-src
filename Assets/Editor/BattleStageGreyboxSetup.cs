@@ -1319,9 +1319,9 @@ public static class BattleStageGreyboxSetup
     /// 것만 잘라내므로 다른 셰이더면 문양 판만 균열을 무시한다.
     ///
     /// <para><b><c>_EmissionColor</c> 는 검은색으로 둔다.</b> 봉쇄 때 켜는 것은
-    /// <see cref="BossHallLockdown"/> 이고, 그쪽은 <c>MaterialPropertyBlock</c> 으로 바꾸므로
-    /// 이 에셋은 런타임에 더러워지지 않는다. 키워드만 미리 켜 둔다 — 꺼져 있으면 셰이더가
-    /// emission 계산을 통째로 건너뛰어 색을 넣어도 아무 일도 일어나지 않는다.</para>
+    /// <see cref="BossHallLockdown"/> 이고, 그쪽은 <c>Renderer.material</c> 사본에 쓰므로
+    /// 이 에셋은 런타임에 더러워지지 않는다. <b>키워드도 여기서 켜지 않는다</b> — 이유와
+    /// 그 대가는 <see cref="EnsureBossSigilMaterial"/> 안의 주석을 볼 것.</para>
     /// </summary>
     static Material EnsureBossSigilMaterial()
     {
@@ -1361,6 +1361,16 @@ public static class BattleStageGreyboxSetup
         // 켜 봐야 URP 의 머티리얼 후처리가 다음 import 에 도로 끈다(2026-08-07 실측 — 켜서
         // 저장한 직후에는 켜져 있지만 잠시 뒤 다시 꺼져 있었다). 그래서
         // <see cref="BossHallLockdown"/> 이 자기 머티리얼 사본에서 직접 켠다.
+        //
+        // <b>그 대가는 빌드에 있다.</b> _EMISSION 은 shader_feature_local_fragment 라 빌드에는
+        // "머티리얼 에셋이 켜 놓은 키워드 조합"만 들어간다 — 런타임에만 켜는 키워드는 그 수집을
+        // 통째로 빠져나간다. 그래서 에디터에서는 멀쩡한데(셰이더를 그때그때 컴파일하므로)
+        // 빌드에서만 문양이 죽는다. 2026-08-07 실측: 빌드에 들어간 이 셰이더 variant 200개 중
+        // _EMISSION 을 가진 것이 0개였고, WebGL 배포본에서 룬과 중앙 문양만 검게 남았다.
+        // 그 조합은 Assets/Settings/BattleShaderVariants.shadervariants 가 붙잡아 둔다
+        // (Preloaded Shaders 에 물려 있어 stripping 을 막고 첫 로딩에 미리 컴파일한다).
+        // <b>조명 구성을 바꾸면 그 등록도 다시 수집해야 한다</b> — 키워드 조합이 달라지면
+        // 등록해 둔 variant 가 빗나가 같은 증상이 돌아온다.
         material.SetTexture(
             "_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture2D>(BossSigilEmissionPath));
         material.SetTextureScale("_EmissionMap", Vector2.one);
