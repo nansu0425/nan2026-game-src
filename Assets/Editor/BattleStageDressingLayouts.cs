@@ -1077,6 +1077,14 @@ public static class BattleStageDressingLayouts
                     // <b>성 안 무덤방에 나무 궤짝이 쌓인다.</b>
                     AddLowWall(plan, "Tomb_" + suffix, cover);
                     continue;
+
+                case BattleStageLayouts.CoverKind.Bare:
+                    // 겉모습은 드레싱의 다른 곳이 이미 세웠다 — 여기서 한 겹 더 얹으면
+                    // 한 자리에 물건이 둘이 된다. 박스를 숨기는 일만 남는데, 그것을
+                    // 여기서 해야 하는 이유는 나머지 가지가 전부 <see cref="AddLowWall"/>
+                    // 같은 생성 함수 안에서 숨김을 등록하기 때문이다.
+                    plan.HiddenGreybox.Add(cover.Name);
+                    continue;
             }
 
             float longSide = Mathf.Max(cover.Size.x, cover.Size.y);
