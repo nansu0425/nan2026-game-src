@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -150,14 +151,28 @@ public sealed class BossHallLockdown : MonoBehaviour
     /// <summary>봉쇄와 함께 꺼질 방 안의 주황 광원과 그 원래 세기.</summary>
     readonly List<Light> dousedLights = new();
     readonly List<float> dousedLightFrom = new();
+    readonly List<bool> dousedLightEnabledFrom = new();
 
     /// <summary>같은 프롭의 불꽃. 광원과 <b>같은 곡선</b>으로 사라진다.</summary>
     readonly List<ParticleSystem> dousedFlames = new();
     readonly List<ParticleSystemRenderer> dousedFlameRenderers = new();
     readonly List<Color> dousedFlameTintFrom = new();
+    readonly List<bool> dousedFlameEnabledFrom = new();
 
     Renderer[] outsideRenderers;
     Light[] outsideLights;
+
+    /// <summary>
+    /// 방 밖 렌더러·광원이 <b>봉쇄 전에 켜져 있었는가</b>. 되감을 때 이 값으로 되돌린다.
+    ///
+    /// <para><b>일괄로 켜면 안 된다.</b> 여기 모인 것 중에는 <b>원래부터 꺼져 있어야 하는
+    /// 것</b>이 있다 — MedCastle 프리팹이 덮은 자리의 greybox 상자를 <c>BattleStageDressing</c>
+    /// 이 꺼 두기 때문이다(실측: 스테이지 3 에 158개). 잠글 때는 전부 끄면 그만이라 이 구분이
+    /// 필요 없었지만, 되감을 때 <c>true</c> 를 일괄 대입하면 그 76개가 되살아나 성벽·엄폐물
+    /// 프리팹 앞에 민짜 상자가 다시 그려진다.</para>
+    /// </summary>
+    bool[] outsideRendererEnabledFrom;
+    bool[] outsideLightEnabledFrom;
 
     /// <summary>
     /// 불꽃 렌더러에 얹는 색. <b>인스턴스 머티리얼을 만들지 않으려고</b> 프로퍼티 블록을
@@ -196,10 +211,28 @@ public sealed class BossHallLockdown : MonoBehaviour
     public bool Locked => locked;
 
     /// <summary>
+    /// 방이 <b>잠기는 순간</b> 1회 발행된다. 봉쇄는 이 방에서 일어나는 다른 일의 신호이기도
+    /// 하다 — <see cref="BossHallEncounter"/> 가 이것을 보스 등장의 방아쇠로 쓴다.
+    ///
+    /// <para><see cref="Locked"/> 를 매 프레임 보는 것과 다르다. 이 컴포넌트는 재도전에
+    /// 대비해 <see cref="ResetLockdown"/> 로 되감기므로, 상태를 폴링하면 "잠겨 있다"와
+    /// "방금 잠겼다"를 구분하지 못한다. 방아쇠가 필요한 쪽은 <b>전이</b>를 봐야 한다.</para>
+    /// </summary>
+    public event Action LockedDown;
+
+    /// <summary>
     /// 적이 전멸했다 — <b>잠글 준비만 한다.</b> 실제 봉쇄는 플레이어가 방에 들어올 때다.
     /// <see cref="PlacedEnemyManager"/> 가 부른다.
     /// </summary>
     public void Arm() => armed = true;
+
+    /// <summary>
+    /// <see cref="Awake"/> 의 수집이 끝났는가. <see cref="ResetLockdown"/> 이 <b>수집보다
+    /// 먼저</b> 불릴 수 있어서 필요하다 — 구역 루트가 켜질 때 이 컴포넌트의 <c>Awake</c> 와
+    /// 다른 컴포넌트의 <c>OnEnable</c> 사이 순서는 보장되지 않는다. 아직이면 되감을 것도
+    /// 없다(<c>Awake</c> 가 곧 처음 상태를 만든다).
+    /// </summary>
+    bool cached;
 
     void Awake()
     {
@@ -229,6 +262,101 @@ public sealed class BossHallLockdown : MonoBehaviour
         CacheSoulFires();
         CacheOutside();
         CacheDoused();
+        cached = true;
+    }
+
+    /// <summary>
+    /// 봉쇄를 <b>없던 일로 되감는다</b> — 스테이지 3 을 다시 밟을 때 부른다
+    /// (<see cref="BossHallEncounter"/>).
+    ///
+    /// <para><b>왜 필요한가.</b> 이 컴포넌트가 바꾸는 것은 전부 <b>씬 오브젝트의 상태</b>지
+    /// 자기 필드가 아니다 — 렌더러 on/off · 광원 세기 · 돌문 위치 · 머티리얼 색. 구역 루트를
+    /// 껐다 켜는 것만으로는 그것들이 돌아오지 않아, 판을 다시 시작하면 <b>이미 잠긴 보스방</b>
+    /// 에서 출발하게 된다. 게다가 그때는 <see cref="LockedDown"/> 이 다시 발행될 일이
+    /// 없으므로 보스도 영영 나오지 않는다.</para>
+    ///
+    /// <para><see cref="Awake"/> 가 찍어 둔 원래 값으로 되돌린다 — 그 수집은 방이 아직
+    /// 깨끗할 때 한 번만 돌기 때문에 여기서 다시 모으지 않는다.</para>
+    /// </summary>
+    public void ResetLockdown()
+    {
+        if (!cached)
+            return;
+
+        armed = false;
+        locked = false;
+
+        if (slab != null)
+            slab.localPosition = slabDown;
+
+        if (shade != null)
+            shade.enabled = false;
+
+        // <b>찍어 둔 값으로 돌린다 — true 를 일괄 대입하지 않는다.</b> 이유는
+        // <see cref="outsideRendererEnabledFrom"/> 주석에 있다.
+        for (int i = 0; i < outsideRenderers.Length; i++)
+        {
+            if (outsideRenderers[i] != null)
+                outsideRenderers[i].enabled = outsideRendererEnabledFrom[i];
+        }
+
+        for (int i = 0; i < outsideLights.Length; i++)
+        {
+            if (outsideLights[i] != null)
+                outsideLights[i].enabled = outsideLightEnabledFrom[i];
+        }
+
+        if (fullFloor != null)
+            fullFloor.enabled = true;
+
+        if (bossFloor != null)
+            bossFloor.enabled = false;
+
+        // 꺼졌던 불을 되살린다. 세기·색은 아래 ApplyDouse(0) 이 원래 값으로 되돌리므로
+        // 여기서는 <b>다시 켜는 것</b>과 <b>다시 뿜게 하는 것</b>만 한다.
+        for (int i = 0; i < dousedLights.Count; i++)
+        {
+            if (dousedLights[i] != null)
+                dousedLights[i].enabled = dousedLightEnabledFrom[i];
+        }
+
+        for (int i = 0; i < dousedFlameRenderers.Count; i++)
+        {
+            if (dousedFlameRenderers[i] != null)
+                dousedFlameRenderers[i].enabled = dousedFlameEnabledFrom[i];
+        }
+
+        for (int i = 0; i < dousedFlames.Count; i++)
+        {
+            // 원래 안 그리던 불은 되살리지 않는다 — 렌더러와 같은 기준을 쓴다.
+            if (dousedFlames[i] != null && dousedFlameEnabledFrom[i])
+                dousedFlames[i].Play(true);
+        }
+
+        ApplyDouse(0f);
+        ApplySoulFlameTint(0f);
+        ApplySigilGlow(0f);
+
+        for (int i = 0; i < soulLights.Count; i++)
+        {
+            if (soulLights[i] == null)
+                continue;
+
+            soulLights[i].color = soulLightFrom[i];
+            soulLights[i].intensity = soulLightIntensityFrom[i];
+        }
+
+        for (int i = 0; i < soulFlames.Count; i++)
+        {
+            if (soulFlames[i] == null)
+                continue;
+
+            ParticleSystem.MainModule main = soulFlames[i].main;
+            main.startColor = soulFlameFrom[i];
+        }
+
+        // 잠긴 뒤 연출이 끝나면 스스로 꺼졌다(Update 끝). 되감았으니 다시 돌아야 한다.
+        enabled = true;
     }
 
     void OnDestroy()
@@ -325,6 +453,7 @@ public sealed class BossHallLockdown : MonoBehaviour
             {
                 dousedLights.Add(light);
                 dousedLightFrom.Add(light.intensity);
+                dousedLightEnabledFrom.Add(light.enabled);
             }
 
             foreach (ParticleSystem flame in prop.GetComponentsInChildren<ParticleSystem>(true))
@@ -336,6 +465,7 @@ public sealed class BossHallLockdown : MonoBehaviour
                 dousedFlames.Add(flame);
                 dousedFlameRenderers.Add(renderer);
                 dousedFlameTintFrom.Add(FlameTint(renderer));
+                dousedFlameEnabledFrom.Add(renderer.enabled);
             }
         }
     }
@@ -473,6 +603,16 @@ public sealed class BossHallLockdown : MonoBehaviour
 
         outsideRenderers = renderers.ToArray();
         outsideLights = lights.ToArray();
+
+        // 봉쇄 전의 켜짐 여부를 함께 찍어 둔다 — 되감을 때 이 값으로 돌린다
+        // (<see cref="outsideRendererEnabledFrom"/> 에 왜 일괄로 켜면 안 되는지 적었다).
+        outsideRendererEnabledFrom = new bool[outsideRenderers.Length];
+        for (int i = 0; i < outsideRenderers.Length; i++)
+            outsideRendererEnabledFrom[i] = outsideRenderers[i].enabled;
+
+        outsideLightEnabledFrom = new bool[outsideLights.Length];
+        for (int i = 0; i < outsideLights.Length; i++)
+            outsideLightEnabledFrom[i] = outsideLights[i].enabled;
     }
 
     /// <summary>
@@ -538,6 +678,10 @@ public sealed class BossHallLockdown : MonoBehaviour
 
         if (bossFloor != null)
             bossFloor.enabled = true;
+
+        // 봉쇄는 이 방의 <b>다른 일</b>을 여는 신호이기도 하다 — 지금은 보스 등장이다.
+        // 연출 상태를 전부 대입한 뒤에 알린다: 듣는 쪽이 이미 잠긴 방을 보게 된다.
+        LockedDown?.Invoke();
     }
 
     void Update()
