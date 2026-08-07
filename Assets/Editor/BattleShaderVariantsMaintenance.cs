@@ -142,10 +142,23 @@ static class BattleShaderVariantsMaintenance
         BattleShaderVariantsScope.CollectCollectionVariantKeys(
             BattleShaderVariantsScope.TitleCollectionPath, null, covered);
 
+        // 빌드 덤프에 variant 가 하나라도 있는 셰이더 — "데울 수 있는" 셰이더의
+        // ground truth. 에디터 의존성 걷기는 FBX material remap 처럼 renderer 가
+        // 실제로 안 쓰는 머티리얼도 물어 오는데(실증: SKNight_03/05/06), 그 셰이더는
+        // 빌드에 variant 0개라 데울 수도, 런타임에 요청될 수도 없다.
+        HashSet<string> dumpShaders = null;
+        HashSet<string> dumpKeys = BattleShaderVariantsScope.ReadDumpKeys();
+        if (dumpKeys != null)
+        {
+            dumpShaders = new HashSet<string>(
+                dumpKeys.Select(BattleShaderVariantsScope.ShaderNameOfKey));
+        }
+
         // 셰이더 → 그 셰이더를 쓰는 전투 머티리얼들. variant 단위가 아니라 셰이더
         // 단위인 이유: "하나도 안 데워진 셰이더"가 위험한 놓침(콘텐츠 통째 누락)이고,
         // 키워드 조합 차이는 플레이 병합이 채우는 몫이다.
-        var uncovered = new Dictionary<string, List<string>>();
+        var actionable = new Dictionary<string, List<string>>();
+        var deadSuspect = new Dictionary<string, List<string>>();
         foreach (Material material in
                  BattleShaderVariantsScope.CollectBattleMaterials())
         {
@@ -153,34 +166,55 @@ static class BattleShaderVariantsMaintenance
             if (covered.Contains(shaderName))
                 continue;
 
+            Dictionary<string, List<string>> bucket =
+                dumpShaders != null && !dumpShaders.Contains(shaderName)
+                    ? deadSuspect
+                    : actionable;
             List<string> users;
-            if (!uncovered.TryGetValue(shaderName, out users))
+            if (!bucket.TryGetValue(shaderName, out users))
             {
                 users = new List<string>();
-                uncovered[shaderName] = users;
+                bucket[shaderName] = users;
             }
             users.Add(material.name);
         }
 
-        if (uncovered.Count == 0)
+        if (actionable.Count == 0 && deadSuspect.Count == 0)
         {
             report.AppendLine("전투 머티리얼 전부가 SVC 에 항목이 있다");
             return;
         }
 
-        report.AppendLine(
-            $"SVC 에 variant 가 하나도 없는 셰이더 {uncovered.Count}개 — " +
-            "이 콘텐츠가 나오는 순간 런타임 컴파일이 일어난다. " +
-            "그 상황을 에디터에서 한 번 플레이하면 자동 병합이 채운다:");
+        if (actionable.Count > 0)
+        {
+            report.AppendLine(
+                $"SVC 에 variant 가 하나도 없는 셰이더 {actionable.Count}개 — " +
+                "이 콘텐츠가 나오는 순간 런타임 컴파일이 일어난다. " +
+                "그 상황을 에디터에서 한 번 플레이하면 자동 병합이 채운다:");
+            AppendBucket(report, actionable);
+            Debug.LogWarning(
+                "[BattleShaderVariantsMaintenance] warm-up 에서 통째로 빠진 셰이더 " +
+                $"{actionable.Count}개 — 자세한 목록은 리포트 참조.");
+        }
+
+        if (deadSuspect.Count > 0)
+        {
+            report.AppendLine(
+                $"빌드에 variant 가 0개인 셰이더 {deadSuspect.Count}개 — 에디터 " +
+                "의존성에만 걸리는 죽은 참조(FBX remap 등) 의심. 데울 수 없고 " +
+                "런타임 요청도 불가하니 경고 아님. 정리하면 의존성 걷기에서 사라진다:");
+            AppendBucket(report, deadSuspect);
+        }
+    }
+
+    static void AppendBucket(
+        System.Text.StringBuilder report, Dictionary<string, List<string>> bucket)
+    {
         foreach (KeyValuePair<string, List<string>> pair in
-                 uncovered.OrderBy(p => p.Key, System.StringComparer.Ordinal))
+                 bucket.OrderBy(p => p.Key, System.StringComparer.Ordinal))
         {
             report.AppendLine(
                 $"  {pair.Key}  (머티리얼: {string.Join(", ", pair.Value)})");
         }
-
-        Debug.LogWarning(
-            "[BattleShaderVariantsMaintenance] warm-up 에서 통째로 빠진 셰이더 " +
-            $"{uncovered.Count}개 — 자세한 목록은 리포트 참조.");
     }
 }
