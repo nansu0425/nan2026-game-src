@@ -1149,8 +1149,9 @@ void BuildCompactBossHealth()
                  SevarogBossController.Pattern.CounterDash ||
              activeBoss.CurrentPattern ==
                  SevarogBossController.Pattern.CounterCast);
-        bool show = bossHealthShown && counterPattern &&
-            activeBoss.CounterSuccessCount == 0;
+        // 카운터 패턴이 나올 때마다 매번 띄운다. 첫 성공 뒤에 감추면 오랜만에
+        // 다시 만난 플레이어가 대응을 놓친다.
+        bool show = bossHealthShown && counterPattern;
 
         float duration = show
             ? counterHintFadeInSeconds
