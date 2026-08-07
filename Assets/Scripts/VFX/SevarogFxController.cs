@@ -166,8 +166,14 @@ public sealed class SevarogFxController : MonoBehaviour
             float visualScale = areaRadius /
                 Mathf.Max(0.1f, fallingStrikeReferenceRadius) *
                 fallingStrikeRadiusScale;
-            instance.AddComponent<SevarogFallingFogEffect>()
-                .Configure(
+            // ⚠ 풀에서 재사용되므로 AddComponent 를 그대로 두면 꺼낼 때마다
+            // 컴포넌트가 쌓인다. 있으면 다시 쓴다.
+            if (!instance.TryGetComponent(
+                    out SevarogFallingFogEffect fog))
+            {
+                fog = instance.AddComponent<SevarogFallingFogEffect>();
+            }
+            fog.Configure(
                     impactPoint,
                     height,
                     duration,
@@ -300,19 +306,33 @@ public sealed class SevarogFxController : MonoBehaviour
         if (prefab == null)
             return null;
 
-        GameObject instance = Instantiate(prefab, position, rotation);
-        activeOneShots.RemoveAll(item => item == null);
-        activeOneShots.Add(instance);
-        BindSocketEffects(instance);
+        // 수명은 프리팹의 파티클 설정에서 읽는다 — 인스턴스를 만들기 전에 재야
+        // 풀에 넘길 반납 시각을 정할 수 있다.
         float lifetime = 0f;
-        foreach (ParticleSystem ps in instance.GetComponentsInChildren<ParticleSystem>(true))
+        foreach (ParticleSystem ps in
+                 prefab.GetComponentsInChildren<ParticleSystem>(true))
         {
             ParticleSystem.MainModule main = ps.main;
             lifetime = Mathf.Max(lifetime,
-                main.duration + main.startDelay.constantMax + main.startLifetime.constantMax);
+                main.duration + main.startDelay.constantMax +
+                main.startLifetime.constantMax);
+        }
+        float totalLifetime = Mathf.Max(
+            minimumLifetime, Mathf.Max(0.25f, lifetime + 0.25f));
+
+        GameObject instance = SevarogVfxPool.Spawn(
+            prefab, position, rotation, totalLifetime);
+        if (instance == null)
+            return null;
+
+        activeOneShots.RemoveAll(item => item == null);
+        activeOneShots.Add(instance);
+        BindSocketEffects(instance);
+        foreach (ParticleSystem ps in
+                 instance.GetComponentsInChildren<ParticleSystem>(true))
+        {
             ps.Play(true);
         }
-        Destroy(instance, Mathf.Max(minimumLifetime, Mathf.Max(0.25f, lifetime + 0.25f)));
         return instance;
     }
 
@@ -385,8 +405,8 @@ public sealed class SevarogFxController : MonoBehaviour
         {
             if (instance != null)
             {
-                instance.SetActive(false);
-                Destroy(instance);
+                // 파괴하면 풀에서 영영 빠진다 — 돌려보내야 다음에 재사용된다.
+                SevarogVfxPool.Despawn(instance);
             }
         }
         activeOneShots.Clear();

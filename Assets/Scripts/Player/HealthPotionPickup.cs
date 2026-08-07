@@ -28,6 +28,9 @@ public sealed class HealthPotionPickup : MonoBehaviour
     [SerializeField, Range(0f, 1f)] float promptScreenY = 0.72f;
     [SerializeField, Min(1)] int promptFontSize = 18;
 
+    /// <summary>글자 좌우로 남기는 여백. 상자가 글자에 딱 붙으면 답답하다.</summary>
+    const float PromptPadding = 36f;
+
     const float ContactMemorySeconds = 0.2f;
     float lastPlayerContactAt = float.NegativeInfinity;
     Vector3 visualStartPosition;
@@ -142,16 +145,29 @@ public sealed class HealthPotionPickup : MonoBehaviour
             font = RuntimeUiFont.Get(),
             fontSize = promptFontSize,
             fontStyle = FontStyle.Bold,
+            // 한 줄로 못 담으면 줄바꿈 대신 상자를 넓힌다 — 아래에서 실제
+            // 글자 폭을 재서 상자 크기를 맞춘다.
+            wordWrap = false,
             normal = { textColor = new Color(1f, 0.86f, 0.68f) },
         };
 
         float uiScale = Mathf.Max(0.01f, Screen.width / Mathf.Max(1f, promptReferenceWidth));
         float virtualWidth = Screen.width / uiScale;
         float virtualHeight = Screen.height / uiScale;
+
+        string message = nearbyInventory.IsFull
+            ? "회복 물약 소지량이 가득 찼습니다"
+            : $"[{interactKey}]  회복 물약 획득";
+
+        // ⚠ 상자 폭을 고정하면 <b>폰트에 따라</b> 글자가 삐져나와 줄바꿈된다.
+        // 실제 렌더 폭을 재서 넓은 쪽을 쓴다 — 폰트를 바꿔도 안 깨진다.
+        float textWidth =
+            promptStyle.CalcSize(new GUIContent(message)).x + PromptPadding;
+        float boxWidth = Mathf.Max(promptSize.x, textWidth);
         Rect box = new(
-            (virtualWidth - promptSize.x) * 0.5f,
+            (virtualWidth - boxWidth) * 0.5f,
             virtualHeight * promptScreenY,
-            promptSize.x,
+            boxWidth,
             promptSize.y);
 
         Matrix4x4 previousMatrix = GUI.matrix;
@@ -160,9 +176,6 @@ public sealed class HealthPotionPickup : MonoBehaviour
         GUI.color = new Color(0.05f, 0.015f, 0.02f, 0.88f);
         GUI.Box(box, GUIContent.none);
         GUI.color = previousColor;
-        string message = nearbyInventory.IsFull
-            ? "회복 물약 소지량이 가득 찼습니다"
-            : $"[{interactKey}]  회복 물약 획득";
         GUI.Label(box, message, promptStyle);
         GUI.matrix = previousMatrix;
     }
