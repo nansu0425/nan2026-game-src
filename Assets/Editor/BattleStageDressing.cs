@@ -1470,6 +1470,11 @@ public static class BattleStageDressing
     /// 것이었다. 그래서 emission 을 올리는 길은 <b>역효과다</b>: 이미 흰 그릇 위에 더 흰 것을
     /// 얹는 셈이라 대비가 생기지 않는다. 값은 <see cref="BrazierFlameScale"/> ·
     /// <see cref="BrazierFlameHeight"/> 를 보라.</para>
+    ///
+    /// <para><b>키우면 자리가 어긋난다 — 그래서 세우는 일이 따라온다.</b> 이 파티클의 pivot 은
+    /// <b>크기에 비례하는</b> 화면 공간 오프셋이라, 크게 만든 만큼 불꽃이 그릇 밖으로 밀려
+    /// 나갔다. <see cref="StandFlameUpright"/> 가 빌보드를 월드 수직으로 세워 그 오프셋을
+    /// 제자리로 돌린다 — <b>크기와 정렬은 한 벌로 움직인다.</b></para>
     /// </summary>
     static void EnsureFlames(GameObject instance, string prefab)
     {
@@ -1550,11 +1555,14 @@ public static class BattleStageDressing
     }
 
     /// <summary>
-    /// 불꽃 몸통을 프롭 위로 <b>키워 올린다.</b> 근거는 <see cref="EnsureFlames"/> 요약에 있다.
+    /// 불꽃 몸통을 프롭 위로 <b>키워 올리고, 똑바로 세운다.</b> 크기 근거는
+    /// <see cref="EnsureFlames"/> 요약에, 세우는 근거는 <see cref="StandFlameUpright"/> 에 있다.
     /// </summary>
     static void TuneFlameBody(ParticleSystem system, float scale, float height)
     {
         Transform body = system.transform;
+
+        StandFlameUpright(system);
 
         Vector3 wantedScale = Vector3.one * scale;
         if (body.localScale != wantedScale)
@@ -1577,6 +1585,49 @@ public static class BattleStageDressing
         {
             emission.rateOverTime = FlameBodyRate;
             EditorUtility.SetDirty(system);
+        }
+    }
+
+    /// <summary>
+    /// 불꽃을 <b>월드 수직으로 세우고</b> 좌우 pivot 을 없앤다.
+    ///
+    /// <para><b>불꽃이 그릇 밖으로 흘러나가 보이던 원인이 여기다.</b> 이 파티클 렌더러는
+    /// <c>pivot</c> 이 <c>(−0.1, 0.45, 0)</c> 인데, Unity 의 pivot 은 <b>파티클 크기의
+    /// 배수</b>다. 그래서 <see cref="BrazierFlameScale"/> 로 크기를 키우자 <b>오프셋도 같은
+    /// 배로 커졌다</b> — 크기를 올린 만큼 불꽃이 자리에서 밀려난 것이다.</para>
+    ///
+    /// <para><b>게다가 그 오프셋은 빌보드 공간 기준이다.</b> 기본 <c>Billboard</c> 는 화면에
+    /// 정렬되므로 pivot 의 "위"가 <b>월드 위가 아니라 화면 위</b>가 된다. 쿼터뷰에서 화면 위는
+    /// 지면 기준으로 <b>비스듬히 뒤쪽</b>이라, 불꽃이 그릇에서 <b>옆으로 미끄러져</b> 나갔다.
+    /// 카메라를 돌리면 새는 방향까지 따라 도는, 자리에 매이지 않은 불이었다.</para>
+    ///
+    /// <para><c>VerticalBillboard</c> 는 <b>월드 Y 를 지키고 카메라 쪽으로 y 회전만</b> 한다.
+    /// 그러면 pivot 의 "위"가 진짜 위가 되어 <b>불이 심지에서 곧게 타오르고</b>, 어느 각도에서
+    /// 봐도 그릇 위에 머문다(실측 A/B). x 는 0 으로 지운다 — 좌우 오프셋은 어느 축을 기준으로
+    /// 삼든 <b>불꽃을 그릇 밖으로 미는 일만</b> 한다.</para>
+    ///
+    /// <para>대가는 크기다. 세운 빌보드는 내려다보는 각도만큼 세로가 눌려
+    /// (<c>sin 55° ≈ 0.82</c>) 같은 값이 더 작아 보인다 — <see cref="BrazierFlameScale"/> 이
+    /// 그만큼 큰 값인 이유다.</para>
+    /// </summary>
+    static void StandFlameUpright(ParticleSystem system)
+    {
+        ParticleSystemRenderer renderer = system.GetComponent<ParticleSystemRenderer>();
+        if (renderer == null)
+            return;
+
+        if (renderer.renderMode != ParticleSystemRenderMode.VerticalBillboard)
+        {
+            renderer.renderMode = ParticleSystemRenderMode.VerticalBillboard;
+            EditorUtility.SetDirty(renderer);
+        }
+
+        // y 는 남긴다 — 그것이 <b>"불꽃이 심지에서 위로 뻗는다"</b> 를 만드는 값이다.
+        Vector3 pivot = renderer.pivot;
+        if (!Mathf.Approximately(pivot.x, 0f) || !Mathf.Approximately(pivot.z, 0f))
+        {
+            renderer.pivot = new Vector3(0f, pivot.y, 0f);
+            EditorUtility.SetDirty(renderer);
         }
     }
 
@@ -1607,34 +1658,40 @@ public static class BattleStageDressing
     /// <summary>
     /// 불그릇 불꽃의 크기. <b>프리팹 값 0.275 에서 올렸다.</b>
     ///
-    /// <para>파티클의 <c>startSize</c> 가 1~3 이라 실제 불꽃은 <b>0.45~1.35m</b> 가 된다
+    /// <para>파티클의 <c>startSize</c> 가 1~3 이라 실제 불꽃은 <b>0.62~1.86m</b> 가 된다
     /// (0.275 일 때는 0.28~0.83m). 그릇이 지름 0.94m 라 예전 값은 불꽃이 <b>그릇을 넘지 못해</b>
     /// 테두리에 가려졌다 — 안 보이던 원인의 절반이다.</para>
+    ///
+    /// <para><b>물리적 크기로 읽지 말 것.</b> <see cref="StandFlameUpright"/> 가 세운 빌보드는
+    /// 쿼터뷰에서 세로가 눌려 보이므로, 화면에서의 높이는 이 값이 말하는 것보다 작다. 값을
+    /// 만질 때는 <b>play mode 게임 화면</b>에서 보고 정한다.</para>
     /// </summary>
-    const float BrazierFlameScale = 0.45f;
+    const float BrazierFlameScale = 0.62f;
 
     /// <summary>
     /// 불그릇 불꽃의 높이(프롭 로컬). <b>프리팹 값 0.198 에서 올렸다.</b>
     ///
-    /// <para>빌보드는 <b>파티클 위치를 중심으로</b> 그려지므로, 원점이 그릇 바닥 근처면 아래
-    /// 절반이 그릇 속에 잠긴다. 그릇 높이(0.66m)의 테두리 언저리로 올리면 같은 크기로도
-    /// 불꽃이 그릇 <b>위에 선다.</b></para>
+    /// <para>빌보드는 <b>파티클 위치를 기준으로</b> 그려지므로, 원점이 그릇 바닥 근처면 불꽃이
+    /// 그릇 속에 잠긴다. 그릇 높이(0.66m)의 중턱으로 올리면 같은 크기로도 불꽃이 그릇
+    /// <b>위에 선다.</b></para>
     ///
     /// <para><b>크기와 둘 다 필요하다</b> — 하나만 올리면 각각 "그릇 속의 큰 불꽃"과
-    /// "공중에 뜬 작은 불꽃"이 된다(실측 A/B).</para>
+    /// "공중에 뜬 작은 불꽃"이 된다(실측 A/B). <see cref="StandFlameUpright"/> 가 남기는
+    /// pivot.y 가 크기에 비례해 불꽃을 더 밀어 올리므로, <b>크기를 올리면 이 값은 내려야</b>
+    /// 밑동이 그릇에 붙는다 — 0.45 → 0.35 로 내린 것이 그 몫이다.</para>
     /// </summary>
-    const float BrazierFlameHeight = 0.45f;
+    const float BrazierFlameHeight = 0.35f;
 
     /// <summary>
-    /// 벽걸이 횃불 불꽃의 크기. 프리팹 값 0.09 에서 올려 실제 <b>0.18~0.54m</b> 가 된다.
+    /// 벽걸이 횃불 불꽃의 크기. 프리팹 값 0.09 에서 올려 실제 <b>0.32~0.96m</b> 가 된다.
     ///
     /// <para>불그릇보다 작게 두는 것이 맞다 — 브래킷이 지름 0.2m 남짓이라 같은 배율로 키우면
     /// <b>횃불이 아니라 모닥불</b>이 된다.</para>
     /// </summary>
-    const float WallTorchFlameScale = 0.18f;
+    const float WallTorchFlameScale = 0.32f;
 
     /// <summary>벽걸이 횃불 불꽃의 높이(프롭 로컬). 프리팹 값 0.593 에서 브래킷 위로 올렸다.</summary>
-    const float WallTorchFlameHeight = 0.70f;
+    const float WallTorchFlameHeight = 0.60f;
 
     /// <summary>
     /// 몸통 불꽃의 방출량(초당). <b>원본 1 에서 올렸다.</b>
