@@ -9,11 +9,24 @@ public sealed class SevarogBossAnimationRelay : MonoBehaviour
 {
     SevarogBossController controller;
     SevarogFxController fx;
+    SevarogBossAudio bossAudio;
 
     void Awake()
     {
         controller = GetComponentInParent<SevarogBossController>();
         fx = GetComponentInParent<SevarogFxController>();
+        bossAudio = GetComponentInParent<SevarogBossAudio>();
+    }
+
+    /// <summary>
+    /// 인트로에서 <b>보스가 망치를 잡는 프레임</b>에 걸어 둔 이벤트. 등장 발성이
+    /// 이 순간에 터져야 "일어나서 무기를 든다"와 소리가 맞는다.
+    /// </summary>
+    public void SpawnVocal()
+    {
+        if (bossAudio == null)
+            bossAudio = GetComponentInParent<SevarogBossAudio>();
+        bossAudio?.PlaySpawnVocal();
     }
 
     public void PatternImpact()

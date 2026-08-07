@@ -16,10 +16,21 @@ public sealed class SevarogBossAudio : MonoBehaviour
     SevarogBossMinionSummoner minionSummoner;
     AudioSource sustainedSource;
     AudioSource summonSource;
+
+    /// <summary>
+    /// 보스 발성 전용. 한 번에 하나만 나가므로 새 발성이 이전 발성을 끊는다 —
+    /// 카운터 준비 중에 카운터를 맞으면 준비 발성이 잘리고 그로기 발성이 나야
+    /// 한다는 규칙이 이 단일 소스로 자연히 성립한다.
+    /// </summary>
+    AudioSource vocalSource;
     AudioSource[] offsetOneShotSources;
     int nextOffsetSource;
     float summonStopAt = -1f;
     float summonBaseVolume;
+
+    /// <summary>돌진 발성을 예비→발진 전이 프레임에 한 번만 내기 위한 기억.</summary>
+    bool wasLongChargePreparing;
+
 
     const float SummonFadeSeconds = 0.25f;
 
@@ -45,6 +56,7 @@ public sealed class SevarogBossAudio : MonoBehaviour
         minionSummoner = GetComponent<SevarogBossMinionSummoner>();
         sustainedSource = CreateLocalSource("Boss Pattern Sustained Audio");
         summonSource = CreateLocalSource("Boss Summon Sustained Audio");
+        vocalSource = CreateLocalSource("Boss Vocal Audio");
         offsetOneShotSources = new[]
         {
             CreateLocalSource("Boss Pattern Offset Audio 1"),
@@ -91,7 +103,35 @@ public sealed class SevarogBossAudio : MonoBehaviour
             StopSustained();
         }
 
+        UpdateLongChargeVocal();
         UpdateSummonAudio();
+    }
+
+    /// <summary>
+    /// 인트로 애니메이션 이벤트(망치를 잡는 프레임)가 부른다 —
+    /// <see cref="SevarogBossAnimationRelay.SpawnVocal"/>.
+    /// </summary>
+    public void PlaySpawnVocal()
+    {
+        PlayVocal(PatternSfx?.spawnVocal);
+    }
+
+    /// <summary>
+    /// 예비가 끝나고 실제로 튀어 나가는 그 프레임에 돌진 발성을 낸다. 컨트롤러에
+    /// 전이 이벤트가 없으므로 상태를 관찰한다.
+    /// </summary>
+    void UpdateLongChargeVocal()
+    {
+        if (controller == null)
+            return;
+
+        bool preparing = controller.IsLongChargePreparing;
+        if (wasLongChargePreparing && !preparing &&
+            controller.IsLongChargeMoving)
+        {
+            PlayVocal(PatternSfx?.longChargeDashVocal);
+        }
+        wasLongChargePreparing = preparing;
     }
 
     public void BeginTripleDonutCharge()
@@ -128,7 +168,7 @@ public sealed class SevarogBossAudio : MonoBehaviour
             info.HasContact ? info.HitPoint : Origin,
             SfxCategory.Impact);
         if (!info.SuppressHitVocal)
-            Play(Sfx?.hitVocal, Origin, SfxCategory.Vocal);
+            PlayVocalIfIdle(PatternSfx?.hitVocal);
     }
 
     void OnDied(EnemyHealth _, DamageInfo info)
@@ -228,12 +268,13 @@ public sealed class SevarogBossAudio : MonoBehaviour
     bool TryResolve(
         EnemySfxSet.Entry entry,
         out AudioClip clip,
-        out float resolvedPitch)
+        out float resolvedPitch,
+        bool ignoreChance = false)
     {
         clip = null;
         resolvedPitch = 1f;
         if (entry == null ||
-            entry.chance < 1f && Random.value > entry.chance)
+            !ignoreChance && entry.chance < 1f && Random.value > entry.chance)
         {
             return false;
         }
@@ -276,6 +317,48 @@ public sealed class SevarogBossAudio : MonoBehaviour
         StopSustained();
         StopOffsetOneShot();
         StopSummonAudio();
+        StopVocal();
+    }
+
+    /// <summary>
+    /// 발성을 시작한다. 이전 발성은 무조건 끊긴다 — 보스는 입이 하나다.
+    /// </summary>
+    void PlayVocal(EnemySfxSet.Entry entry, bool ignoreChance = false)
+    {
+        if (vocalSource == null ||
+            !TryResolve(entry, out AudioClip clip, out float pitch,
+                ignoreChance))
+        {
+            // 확률에 걸러졌거나 클립이 없다 — 나던 발성을 끊지 않는다.
+            return;
+        }
+
+        StopVocal();
+
+        vocalSource.clip = clip;
+        vocalSource.volume = Mathf.Clamp01(entry.volume);
+        vocalSource.pitch = pitch;
+        vocalSource.time = 0f;
+        vocalSource.Play();
+    }
+
+    /// <summary>
+    /// 다른 발성이 나고 있지 않을 때만 낸다. 피격 신음이 패턴 예고 발성을 끊으면
+    /// 플레이어가 <b>다음 공격의 단서를 잃는다</b> — 신음은 버려도 되는 정보다.
+    /// </summary>
+    void PlayVocalIfIdle(EnemySfxSet.Entry entry)
+    {
+        if (vocalSource != null && vocalSource.isPlaying)
+            return;
+        PlayVocal(entry);
+    }
+
+    void StopVocal()
+    {
+        if (vocalSource == null)
+            return;
+        vocalSource.Stop();
+        vocalSource.clip = null;
     }
 
     void OnPatternStarted(SevarogBossController.Pattern pattern)
@@ -291,9 +374,17 @@ public sealed class SevarogBossAudio : MonoBehaviour
                     PatternSfx != null
                         ? PatternSfx.hammerGrowChargeStartSeconds
                         : 0f);
+                PlayVocal(PatternSfx?.longChargePrepVocal);
                 break;
             case SevarogBossController.Pattern.SummonMinions:
                 StartSummonAudio();
+                PlayVocal(PatternSfx?.summonVocal);
+                break;
+            // 장판 계열은 한 소리로 묶는다 — 바닥을 봐야 한다는 같은 신호다.
+            case SevarogBossController.Pattern.TripleDonut:
+            case SevarogBossController.Pattern.SoulSiphon:
+            case SevarogBossController.Pattern.CounterCast:
+                PlayVocal(PatternSfx?.areaSkillVocal);
                 break;
         }
     }
@@ -326,8 +417,26 @@ public sealed class SevarogBossAudio : MonoBehaviour
                 ? PatternSfx.hammerGrowChargeStartSeconds
                 : 0f;
             StartSustained(charge, startSeconds);
+            // 망치를 키우는 구간이 곧 카운터 근접(F2)의 준비다.
+            if (controller.CurrentPattern ==
+                SevarogBossController.Pattern.CounterDash)
+            {
+                PlayVocal(PatternSfx?.counterChargeVocal);
+            }
             return;
         }
+
+        // 등장 발성은 여기서 내지 않는다 — 인트로 클립의 애니메이션 이벤트가
+        // 망치를 잡는 프레임에 PlaySpawnVocal 을 부른다.
+        //
+        // 다만 지면이 열리는 소리는 인트로가 시작되는 순간부터 깔린다. 소환진이
+        // 열릴 때와 같은 소리를 쓴다 — 같은 "땅이 열린다" 신호이기 때문이다.
+        if (state == SevarogBossController.BossState.Intro)
+            Play(PatternSfx?.summonPortalOpen, Origin, SfxCategory.Action);
+
+        // 카운터에 맞아 그로기로 들어가는 순간. PlayVocal 이 준비 발성을 끊는다.
+        if (state == SevarogBossController.BossState.GroggyStart)
+            PlayVocal(PatternSfx?.stunnedVocal);
 
         if (state == SevarogBossController.BossState.Dead ||
             state == SevarogBossController.BossState.GroggyStart ||
@@ -335,6 +444,12 @@ public sealed class SevarogBossAudio : MonoBehaviour
             state == SevarogBossController.BossState.Recovering)
         {
             StopSustained();
+        }
+
+        if (state == SevarogBossController.BossState.Dead ||
+            state == SevarogBossController.BossState.Dormant)
+        {
+            StopVocal();
         }
     }
 
@@ -393,11 +508,15 @@ public sealed class SevarogBossAudio : MonoBehaviour
                 PlayOffset(
                     PatternSfx.GetMeleeSwing(hitIndex),
                     PatternSfx.GetMeleeSwingStartSeconds(hitIndex));
+                // 1·2·3타 순서대로. 매 타 나면 지치므로 항목의 chance 로 거른다.
+                PlayVocal(PatternSfx.GetAttackVocal(hitIndex));
                 break;
             case SevarogBossController.Pattern.DashSwing:
                 PlayOffset(
                     PatternSfx.meleeSwing1,
                     PatternSfx.meleeSwing1StartSeconds);
+                // 단발이라 겹쳐 지칠 일이 없다 — 확률로 거르지 않고 항상 낸다.
+                PlayVocal(PatternSfx.attackVocal1, ignoreChance: true);
                 break;
             case SevarogBossController.Pattern.CounterDash:
                 if (!controller.IsCounterDashReleasing)
