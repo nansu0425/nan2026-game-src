@@ -19,6 +19,8 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     [SerializeField] AnimationClip rushAnimation;
 
     [Header("Audio")]
+    [Tooltip("몽크 사운드 데이터 에셋. 넣으면 아래 클립·음량을 덮어쓴다.")]
+    [SerializeField] MonkSfxSet sfxSet;
     [SerializeField] AudioClip rushClip;
     [SerializeField, Range(0f, 1f)] float rushVolume = 0.9f;
 
@@ -341,6 +343,8 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
 
     void Awake()
     {
+        if (sfxSet != null)
+            MonkSfxSet.Apply(sfxSet.rush, ref rushClip, ref rushVolume);
         ResolveRushAfterimageVfx();
         ResolveElementSelection();
         ResolveAugmentDependencies();
