@@ -1,6 +1,5 @@
 using System.Collections;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -28,7 +27,7 @@ using UnityEngine.UI;
 /// 찾아 <see cref="ShaderVariantCollection.WarmUpProgressively"/> 로 나눠 데운 뒤 활성화를
 /// 넘긴다 — 활성화 후 bootstrap 이 보는 것은 이미 데워진 같은 오브젝트다(실측 확인).</para>
 ///
-/// <para><b>다 됐다고 곧바로 넘기지 않는다.</b> 준비가 끝나면 "전투 시작"을 띄우고
+/// <para><b>다 됐다고 곧바로 넘기지 않는다.</b> 준비가 끝나면 시작 안내를 띄우고
 /// 사람이 누를 때까지 기다린다(<see cref="waitForPlayerToEnter"/>). 30초를 기다린
 /// 사람이 자리를 비웠다가 이미 시작된 전투로 돌아오는 일을 막고, 시작 시점을 사람이
 /// 쥐게 한다.</para>
@@ -46,9 +45,6 @@ public sealed class BattleSceneLoader : MonoBehaviour
         "UI/TitleScreen/Animated/title-background-clean";
     const string BackdropSpriteResource =
         "UI/TitleScreen/title-background-fallen-citadel";
-    const string StartButtonFrameResource =
-        "UI/TitleScreen/title-start-button-frame";
-
     // 조작 안내 전용 아이콘. 전투 HUD 자산을 빌려 오지 않고 이 화면을 위해 따로 그린
     // 한 벌이라 키보드와 마우스가 같은 선 굵기·같은 테두리를 갖는다. 흰색 + 알파로
     // 저장돼 있어 색은 여기서 tint 한다.
@@ -111,7 +107,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
     GameObject overlayRoot;
     GameObject progressGroup;
     GameObject enterPrompt;
-    Button enterButton;
+    Text enterPromptText;
     RectTransform progressFill;
     Text percentText;
     Text statusText;
@@ -305,6 +301,10 @@ public sealed class BattleSceneLoader : MonoBehaviour
                 if (PollEnterInput())
                     enterRequested = true;
 
+                // 이 루프에서는 진행률이 더 움직이지 않지만, 안내 글자의 밝기는
+                // 계속 오르내려야 한다 — 버튼을 없앤 뒤로 이것이 화면에 남은
+                // 유일한 "기다리는 중" 신호다.
+                UpdateEnterPromptPulse();
                 yield return null;
             }
         }
@@ -315,7 +315,9 @@ public sealed class BattleSceneLoader : MonoBehaviour
     }
 
     /// <summary>
-    /// 사람이 시작을 눌렀다. 버튼·키보드·클릭·패드가 모두 여기로 모인다.
+    /// 사람이 시작을 눌렀다. 화면 안에 이것을 부르는 것은 없다 —
+    /// <see cref="PollEnterInput"/> 이 입력을 직접 읽기 때문이다. 바깥(테스트·디버그
+    /// 도구)에서 진입을 대신 트리거할 통로로 남겨 둔다.
     /// </summary>
     public void RequestEnter()
     {
@@ -442,10 +444,6 @@ public sealed class BattleSceneLoader : MonoBehaviour
         readyToEnter = true;
         progressGroup?.SetActive(false);
         enterPrompt?.SetActive(true);
-
-        if (enterButton != null && EventSystem.current != null)
-            EventSystem.current.SetSelectedGameObject(enterButton.gameObject);
-
         UpdateOverlay();
     }
 
@@ -456,6 +454,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
 
         TryResolveCombatIcons();
         UpdateIconReveal();
+        UpdateEnterPromptPulse();
 
         float progress = Progress;
         if (progressFill != null)
@@ -614,6 +613,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
     // 패널 제목은 배경 일러스트 위에 놓이므로 본문보다 밝아야 읽힌다 — 처음 쓴
     // (0.74,0.62,0.38) 은 성벽 그림에 묻혀 글자가 없는 것처럼 보였다(play mode 확인).
     static readonly Color PanelHeadingColor = new(0.92f, 0.80f, 0.54f, 1f);
+    static readonly Color EnterPromptColor = new(0.95f, 0.86f, 0.66f, 1f);
 
     /// <summary>
     /// 왼쪽 — 직업과 무관한 조작. 캐릭터를 몰라도 그릴 수 있으므로 여기서 값까지
@@ -1021,72 +1021,44 @@ public sealed class BattleSceneLoader : MonoBehaviour
     }
 
     /// <summary>
-    /// 시작 버튼과 안내. 타이틀의 "게임 시작"과 같은 프레임·호버를 쓴다 — 같은 몸짓을
-    /// 두 번째로 하는 것이므로 다르게 생길 이유가 없다.
+    /// 진입 안내. <b>버튼을 두지 않는다.</b>
+    ///
+    /// <para>버튼이 있던 자리인데, 그 버튼은 기능이 없었다 — <see cref="PollEnterInput"/>
+    /// 이 좌클릭을 직접 받으므로 배경 아무 곳을 눌러도 같은 프레임에 진입했고, 버튼의
+    /// <c>onClick</c> 은 그것과 중복이었다. 그러면서 460×141 을 차지해, 정작 이 화면이
+    /// 보여 주려는 조작·스킬 안내보다 눈에 먼저 들어왔다. 남길 것은 "지금 누르면
+    /// 시작된다"는 사실 하나뿐이라 글자로 줄였다.</para>
+    ///
+    /// <para>버튼이 사라지면 "상호작용할 수 있다"는 신호도 함께 사라지므로, 대신 글자를
+    /// 은은하게 밝기 조절한다(<see cref="UpdateEnterPromptPulse"/>).</para>
     /// </summary>
     void BuildEnterPrompt(Transform parent)
     {
-        Sprite frameSprite = Resources.Load<Sprite>(StartButtonFrameResource);
-        Image frame = CreateImage(
-            "EnterButton",
-            parent,
-            frameSprite != null
-                ? Color.white
-                : new Color(0.16f, 0.13f, 0.09f, 0.96f));
-        frame.sprite = frameSprite;
-        frame.preserveAspect = false;
-        frame.raycastTarget = true;
-        Place(
-            frame.rectTransform,
-            new Vector2(0f, -378f),
-            new Vector2(460f, 141f));
-
-        GameObject buttonObject = frame.gameObject;
-        enterButton = buttonObject.AddComponent<Button>();
-        enterButton.targetGraphic = frame;
-        ColorBlock colors = enterButton.colors;
-        colors.normalColor = Color.white;
-        colors.highlightedColor = Color.white;
-        colors.selectedColor = Color.white;
-        colors.pressedColor = new Color(0.74f, 0.68f, 0.58f, 1f);
-        colors.fadeDuration = 0.12f;
-        enterButton.colors = colors;
-        enterButton.onClick.AddListener(RequestEnter);
-
-        Image hoverGlow = CreateImage(
-            "HoverGlow",
-            buttonObject.transform,
-            new Color(1f, 0.62f, 0.18f, 0f));
-        hoverGlow.sprite = frameSprite;
-        hoverGlow.preserveAspect = false;
-        Stretch(hoverGlow.rectTransform);
-
-        Text label = CreateText(
-            "Label",
-            buttonObject.transform,
-            "전투 시작",
-            26,
-            FontStyle.Bold,
-            new Color(0.94f, 0.87f, 0.72f),
-            Vector2.zero,
-            Vector2.zero);
-        Stretch(label.rectTransform);
-        AddShadow(label);
-
-        TitleStartButtonHover hover =
-            buttonObject.AddComponent<TitleStartButtonHover>();
-        hover.Configure(frame, hoverGlow, label);
-
-        Text hint = CreateText(
+        enterPromptText = CreateText(
             "EnterHint",
             parent,
-            "Enter 또는 클릭",
-            16,
-            FontStyle.Normal,
-            new Color(0.62f, 0.6f, 0.58f),
-            new Vector2(0f, -470f),
-            new Vector2(360f, 30f));
-        AddShadow(hint);
+            "클릭하거나 Enter 를 눌러 전투 시작",
+            26,
+            FontStyle.Bold,
+            EnterPromptColor,
+            new Vector2(0f, -386f),
+            new Vector2(760f, 40f));
+        AddShadow(enterPromptText, new Vector2(2f, -2f));
+    }
+
+    /// <summary>
+    /// 진입 안내 글자의 밝기를 천천히 오르내리게 한다. 버튼의 호버 반응을 대신해
+    /// "이 화면이 아직 입력을 기다린다"를 알리는 유일한 움직임이다.
+    /// </summary>
+    void UpdateEnterPromptPulse()
+    {
+        if (enterPromptText == null || !readyToEnter)
+            return;
+
+        float wave = 0.78f + 0.22f * Mathf.Sin(Time.unscaledTime * 2.6f);
+        Color color = EnterPromptColor;
+        enterPromptText.color = new Color(
+            color.r, color.g, color.b, color.a * wave);
     }
 
     static GameObject CreateGroup(string name, Transform parent)
