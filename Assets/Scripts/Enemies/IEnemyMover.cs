@@ -44,6 +44,27 @@ public interface IEnemyMover
     void StartCharging(Vector3 worldDirection, float speed);
 
     /// <summary>
+    /// NavMesh 경로를 따라 목적지까지 전력 돌진한다. <see cref="StartCharging"/> 과
+    /// 달리 <b>장애물을 돌아간다</b> — 지면 직선 텔레그래프가 없는 근접 진입기
+    /// (대시 스윙류)용이며, 직선 궤적이 약속된 돌진에는 쓰면 안 된다.
+    ///
+    /// <para><paramref name="arrivalDistance"/> 반경 안에 들어오면 도달로 판정한다.
+    /// 경로가 막혀 더 진행하지 못하는 경우에도 짧은 유예 후 도달로 처리한다 —
+    /// 호출자의 패턴 진행이 벽에 낀 채 멈추지 않게 하기 위해서다.</para>
+    /// </summary>
+    void StartChargingTo(
+        Vector3 worldDestination, float speed, float arrivalDistance = 0f);
+
+    /// <summary>
+    /// 진행 중인 경로 추종 돌진의 목적지를 갱신한다(추적 돌진용). 매 프레임 불러도
+    /// 되며, 재탐색 비용 통제는 구현체가 맡는다. 경로 추종 돌진 중이 아니면
+    /// 아무 일도 하지 않는다.
+    /// </summary>
+    void UpdateChargeDestination(Vector3 worldDestination);
+
+    bool HasReachedChargeDestination { get; }
+
+    /// <summary>
     /// 돌진을 끝낸다. 멈추기만 하며 추격을 재개하지는 않는다 —
     /// 후딜(무방비)이 끝난 뒤 <see cref="ResumeMoving"/> 을 부르는 것은 호출자 몫이다.
     /// </summary>

@@ -40,8 +40,12 @@ public sealed class ChargePathTelegraph : MonoBehaviour
     /// <summary>
     /// 채움의 불투명도 배수. 테두리와 같은 알파로 칠하면 지면이 안 보여 캐릭터의
     /// 발밑을 가린다 — 어디까지 오는지만 읽히면 된다.
+    /// F2 부채꼴 텔레그래프(SevarogBossAreaTelegraph)의 채움 농도와 맞춘 값.
     /// </summary>
-    const float FillAlphaScale = 0.3f;
+    const float FillAlphaScale = 0.23f;
+
+    /// <summary>테두리 두께. 모든 예고 표시가 F2 스타일(0.03)로 통일돼 있다.</summary>
+    const float OutlineWidth = 0.03f;
 
     public static ChargePathTelegraph Create(Transform parent, string objectName)
     {
@@ -131,7 +135,7 @@ public sealed class ChargePathTelegraph : MonoBehaviour
         if (outlineRenderer != null)
             return;
 
-        outlineRenderer = CreateRenderer(gameObject, 0.07f);
+        outlineRenderer = CreateRenderer(gameObject, OutlineWidth);
 
         // ⚠ 한 GameObject 에 Renderer 는 하나뿐이다 — 채움은 자식으로 나눠야 한다.
         GameObject fillObject = new("Fill") { hideFlags = HideFlags.DontSave };

@@ -54,6 +54,18 @@ public static class DarkKnightImpactDistortionRuntime
     static Camera warmupCamera;
     static bool warmupRequested;
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetRuntimeState()
+    {
+        current = default;
+        hasCurrent = false;
+        renderedFrameCount = 0;
+        lastRenderedCenter = new Vector2(0.5f, 0.5f);
+        lastRenderedProgress = 0f;
+        warmupCamera = null;
+        warmupRequested = false;
+    }
+
     public static bool HasActivePulse => hasCurrent;
     public static int RenderedFrameCount => renderedFrameCount;
     public static Vector2 LastRenderedCenter => lastRenderedCenter;

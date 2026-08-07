@@ -117,9 +117,17 @@ public sealed class PlayerHealth : MonoBehaviour, IDamageable, IDamageImmunity
         HealthChanged?.Invoke(Current, Max);
     }
 
-    public void TakeDamage(float amount, DamageInfo info)
+    public void TakeDamage(float amount, DamageInfo info) =>
+        TakeDamage(amount, info, ignoreDodgeInvulnerability: false);
+
+    /// <summary>
+    /// 장판(지면 지속 피해)용 오버로드 — 구르기 무적을 무시한다. 장판은 무적
+    /// 타이밍이 아니라 <b>위치 이탈</b>로 피하는 공격이라는 규칙을 지키기 위해서다.
+    /// </summary>
+    public void TakeDamage(
+        float amount, DamageInfo info, bool ignoreDodgeInvulnerability)
     {
-        if (IsDead || IsInvulnerable)
+        if (IsDead || (IsInvulnerable && !ignoreDodgeInvulnerability))
             return;
 
         Current = Mathf.Max(0f, Current - Mathf.Max(0f, amount));

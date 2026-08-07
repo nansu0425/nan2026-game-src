@@ -23,6 +23,12 @@ public sealed class SevarogAssetPostprocessor : AssetPostprocessor
     const string Root = "Assets/Characters/Sevarog/";
     const string AnimationRoot = Root + "Animations/";
     const string ImportMarker = "NAN2026_SEVAROG_IMPORT_V1";
+    const string UltimateAnimationPath =
+        AnimationRoot + "Default/Sevarog@Ultimate_Swing_120fps.fbx";
+    const string SubjugationAnimationPath =
+        AnimationRoot + "Default/Sevarog@Subjugation.fbx";
+    const string TravelModeStartAnimationPath =
+        AnimationRoot + "Default/Sevarog@Travel_Mode_Start.fbx";
 
     /// <summary>
     /// 텍스처 상한. <b>규칙 10 의 512 를 그대로 쓴다</b> — 캐릭터가 3.24m 로 크지만
@@ -77,6 +83,7 @@ public sealed class SevarogAssetPostprocessor : AssetPostprocessor
             importer.animationCompression =
                 ModelImporterAnimationCompression.Optimal;
             importer.resampleCurves = true;
+            ConfigureBossClipSplits(importer);
             return;
         }
 
@@ -85,6 +92,114 @@ public sealed class SevarogAssetPostprocessor : AssetPostprocessor
         importer.isReadable = false;
         importer.optimizeMeshPolygons = true;
         importer.optimizeMeshVertices = true;
+    }
+
+    /// <summary>
+    /// The counter patterns need controllable hold phases. Keep their boundaries in
+    /// the importer so the Animator uses real clips instead of pausing a whole take.
+    /// Frames were chosen from Unity pose captures and per-frame motion deltas.
+    /// </summary>
+    void ConfigureBossClipSplits(ModelImporter importer)
+    {
+        if (assetPath == TravelModeStartAnimationPath)
+        {
+            importer.clipAnimations = new[]
+            {
+                // F8 preparation stays in place; gameplay movement begins only
+                // after the warning finishes and the charge state starts.
+                CreateClip("Travel_Mode_Start", 0f, 36f, false),
+            };
+            return;
+        }
+
+        if (assetPath == UltimateAnimationPath)
+        {
+            importer.clipAnimations = new[]
+            {
+                CreateClip("Ultimate_Windup_Raise", 0f, 18f, false),
+                // Hold the exact highest frame. The previous 16-18 loop visibly
+                // dipped the arm before returning to the charged pose.
+                CreateClip("Ultimate_Windup_Loop", 18f, 19f, false),
+                CreateClip(
+                    "Ultimate_Release", 18f, 79f, false,
+                    9f / 61f, 1f / 61f, 14f / 61f),
+            };
+            return;
+        }
+
+        if (assetPath == SubjugationAnimationPath)
+        {
+            importer.clipAnimations = new[]
+            {
+                // The open casting hand reaches the intended high, forward pose
+                // around frames 18-21. Keep only that stable apex in the hold;
+                // frames 22+ already begin the downward strike.
+                CreateClip("Cast_Raise", 0f, 18f, false),
+                CreateClip("Cast_Hold_Loop", 18f, 21f, true),
+                // Restart from the hold's first frame so leaving the loop blends
+                // into the original follow-through without a pose discontinuity.
+                // The hammer reaches the floor at source frame 30.
+                CreateClip("Cast_Slam", 18f, 86f, false, 12f / 68f),
+            };
+            return;
+        }
+
+    }
+
+    static ModelImporterClipAnimation CreateClip(
+        string name,
+        float firstFrame,
+        float lastFrame,
+        bool loop,
+        float impactEventNormalizedTime = -1f,
+        float trailStartNormalizedTime = -1f,
+        float trailEndNormalizedTime = -1f)
+    {
+        ModelImporterClipAnimation clip = new ModelImporterClipAnimation
+        {
+            name = name,
+            takeName = "Unreal Take",
+            firstFrame = firstFrame,
+            lastFrame = lastFrame,
+            loopTime = loop,
+            loopPose = loop,
+            keepOriginalOrientation = true,
+            keepOriginalPositionY = true,
+            keepOriginalPositionXZ = true,
+            lockRootRotation = true,
+            lockRootHeightY = true,
+            lockRootPositionXZ = true,
+        };
+        if (impactEventNormalizedTime >= 0f ||
+            trailStartNormalizedTime >= 0f)
+        {
+            var events = new System.Collections.Generic.List<AnimationEvent>();
+            if (impactEventNormalizedTime >= 0f)
+            {
+                events.Add(new AnimationEvent
+                {
+                    functionName = "PatternImpact",
+                    time = impactEventNormalizedTime,
+                });
+            }
+            if (trailStartNormalizedTime >= 0f &&
+                trailEndNormalizedTime > trailStartNormalizedTime)
+            {
+                events.Add(new AnimationEvent
+                {
+                    functionName = "WeaponTrailOn",
+                    time = trailStartNormalizedTime,
+                    floatParameter = 0.22f,
+                });
+                events.Add(new AnimationEvent
+                {
+                    functionName = "WeaponTrailOff",
+                    time = trailEndNormalizedTime,
+                });
+            }
+            clip.events = events.ToArray();
+        }
+        return clip;
     }
 
     void OnPreprocessTexture()

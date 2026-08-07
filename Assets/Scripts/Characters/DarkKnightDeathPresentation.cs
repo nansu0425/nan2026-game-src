@@ -81,7 +81,7 @@ public sealed class DarkKnightDeathPresentation : MonoBehaviour
     void OnDisable()
     {
         Unsubscribe();
-        ResetPresentation();
+        ResetPresentation(gameObject.activeInHierarchy);
     }
 
     void Update()
@@ -317,7 +317,7 @@ public sealed class DarkKnightDeathPresentation : MonoBehaviour
         swordReleased = true;
     }
 
-    void ResetPresentation()
+    void ResetPresentation(bool restoreSwordParent = true)
     {
         locomotion?.CancelDeath();
 
@@ -341,7 +341,7 @@ public sealed class DarkKnightDeathPresentation : MonoBehaviour
             if (swordCollider != null)
                 swordCollider.enabled = false;
 
-            if (swordOriginalParent != null)
+            if (restoreSwordParent && swordOriginalParent != null)
             {
                 sword.SetParent(swordOriginalParent, false);
                 sword.localPosition = swordOriginalLocalPosition;

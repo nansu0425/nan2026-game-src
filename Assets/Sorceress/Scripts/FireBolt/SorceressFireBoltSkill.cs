@@ -184,7 +184,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
     {
         Vector3 castDirection =
             NormalizeCastDirection(worldDirection);
-        EnemyController hoveredTarget = GetHoveredTarget();
+        EnemyHealth hoveredTarget = GetHoveredTarget();
         MannyMarkerSyncedLocomotion locomotion =
             playerController?.MarkerSyncedLocomotion;
         bool animationStarted =
@@ -210,7 +210,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
 
     IEnumerator ReleaseProjectileAtCastFrame(
         Vector3 castDirection,
-        EnemyController hoveredTarget)
+        EnemyHealth hoveredTarget)
     {
         yield return new WaitForSeconds(
             ScaleActionDuration(
@@ -222,7 +222,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
 
     SorceressFireBoltProjectile SpawnProjectile(
         Vector3 worldDirection,
-        EnemyController hoveredTarget)
+        EnemyHealth hoveredTarget)
     {
         ResolveCastingHand();
 
@@ -408,7 +408,7 @@ public sealed class SorceressFireBoltSkill : MonoBehaviour
         return worldDirection.normalized;
     }
 
-    EnemyController GetHoveredTarget()
+    EnemyHealth GetHoveredTarget()
     {
         return
             playerController != null

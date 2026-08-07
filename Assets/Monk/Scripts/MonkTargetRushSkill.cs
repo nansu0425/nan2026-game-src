@@ -31,7 +31,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     [SerializeField, Range(0.05f, 1f)]
     float travelEndNormalized = 0.55f;
 
-    EnemyController activeTarget;
+    EnemyHealth activeTarget;
     MonkRushAfterimageVfx rushAfterimageVfx;
     MonkElementSelection elementSelection;
     WebGLTestPlayerController playerController;
@@ -83,7 +83,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     public bool IsRushing { get; private set; }
     public bool IsDirectionalRush => IsRushing && ActiveTarget == null;
     public bool WasMovementBlocked => movementBlocked;
-    public EnemyController ActiveTarget =>
+    public EnemyHealth ActiveTarget =>
         EnemyHoverTargetRuntime.IsTargetable(activeTarget)
             ? activeTarget
             : null;
@@ -148,7 +148,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     }
 
     public bool CanRushTarget(
-        EnemyController target,
+        EnemyHealth target,
         Vector3 playerPosition)
     {
         return
@@ -163,7 +163,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     }
 
     public bool CanBeginRush(
-        EnemyController target,
+        EnemyHealth target,
         Vector3 playerPosition,
         Vector3 requestedDirection)
     {
@@ -183,7 +183,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     }
 
     public bool TryBeginRush(
-        EnemyController target,
+        EnemyHealth target,
         Vector3 playerPosition,
         Vector3 requestedDirection)
     {
@@ -487,7 +487,7 @@ public sealed class MonkTargetRushSkill : MonoBehaviour
     }
 
     static bool TryGetTargetMetrics(
-        EnemyController target,
+        EnemyHealth target,
         Vector3 playerPosition,
         out Vector3 direction,
         out float surfaceDistance)

@@ -44,6 +44,12 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
 
     static int nextInstanceIndex;
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetRuntimeState()
+    {
+        nextInstanceIndex = 0;
+    }
+
     NavMeshAgent agentField;
     Transform target;
     int instanceIndex;
@@ -60,6 +66,43 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     bool charging;
     Vector3 chargeDirection;
     float chargeSpeed;
+    Vector3 chargeDestination;
+    bool chargeUsesDestination;
+    bool chargeDestinationReached;
+
+    /// <summary>
+    /// 목적지 돌진이 NavMesh 경로를 따라가는가. 켜져 있으면 조향(에이전트가 경로를
+    /// 계산해 스스로 이동·회전)을 쓰고, 꺼져 있으면 기존처럼 직선 변위를 넣는다.
+    /// </summary>
+    bool chargeFollowsPath;
+    float chargeArrivalDistance = ChargeArrivalDistance;
+    float chargeStuckSince = -1f;
+    bool chargeTuningSaved;
+    float preChargeSpeed;
+    float preChargeAngularSpeed;
+    float preChargeAcceleration;
+    float preChargeStoppingDistance;
+    const float ChargeArrivalDistance = 0.025f;
+
+    /// <summary>경로가 막혀 이 시간 동안 진행이 없으면 도달로 간주한다.</summary>
+    const float ChargeStuckTimeout = 0.4f;
+
+    float chargeNextRepathAt;
+
+    /// <summary>마지막으로 SetDestination 에 실제로 넘긴 지점. 재탐색 필요 판정은
+    /// 이것과 비교해야 한다 — 갱신되는 chargeDestination 과 비교하면 프레임당
+    /// 이동량(수 cm)만 보게 되어 문턱을 영영 못 넘는다.</summary>
+    Vector3 chargeLastPathDestination;
+
+    /// <summary>추적 돌진의 재탐색 간격. 일반 추격(0.3초)보다 짧아야 따라붙는
+    /// 맛이 살지만, 매 프레임 SetDestination 은 §6-5 위반이다.</summary>
+    const float ChargeRepathInterval = 0.15f;
+
+    /// <summary>목적지가 이만큼도 안 움직였으면 재탐색하지 않는다.</summary>
+    const float ChargeRepathMinMove = 0.25f;
+
+    public bool HasReachedChargeDestination =>
+        chargeUsesDestination && chargeDestinationReached;
 
     /// <summary>이만큼(도) 넘게 각도가 바뀌어야 즉시 재탐색한다.</summary>
     const float RepathAngleThreshold = 12f;
@@ -215,6 +258,8 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         // 시체가 초속 12m 로 계속 미끄러진다.
         charging = false;
         chargeSpeed = 0f;
+        chargeFollowsPath = false;
+        RestoreChargeAgentTuning();
 
         if (!agent.isOnNavMesh)
             return;
@@ -295,6 +340,8 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         chargeDirection = flat.normalized;
         chargeSpeed = Mathf.Max(0f, speed);
         charging = true;
+        chargeUsesDestination = false;
+        chargeDestinationReached = false;
 
         // 조향이 우리 변위와 싸우지 않도록 완전히 끈다. moving 을 내리는 것은
         // Update 최상단 분기가 돌진을 먼저 처리하므로 형식적이지만, 돌진이 끝난 뒤
@@ -308,6 +355,75 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         agent.velocity = Vector3.zero;
     }
 
+    public void StartChargingTo(
+        Vector3 worldDestination, float speed, float arrivalDistance = 0f)
+    {
+        Vector3 flat = worldDestination - transform.position;
+        flat.y = 0f;
+        chargeDestination = worldDestination;
+        chargeDestination.y = transform.position.y;
+        chargeUsesDestination = true;
+        chargeFollowsPath = true;
+        chargeArrivalDistance =
+            Mathf.Max(ChargeArrivalDistance, arrivalDistance);
+        chargeDestinationReached = flat.sqrMagnitude <=
+            chargeArrivalDistance * chargeArrivalDistance;
+        chargeStuckSince = -1f;
+
+        if (chargeDestinationReached)
+        {
+            charging = true;
+            chargeSpeed = 0f;
+            moving = false;
+            if (agent.isOnNavMesh)
+            {
+                agent.isStopped = true;
+                agent.velocity = Vector3.zero;
+            }
+            return;
+        }
+
+        chargeDirection = flat.normalized;
+        chargeSpeed = Mathf.Max(0f, speed);
+        charging = true;
+        moving = false;
+        if (!agent.isOnNavMesh)
+            return;
+
+        // 돌진답게 붙도록 조향 수치를 끌어올린다. 원래 값은 돌진이 끝날 때 복구한다.
+        SaveChargeAgentTuning();
+        agent.speed = chargeSpeed;
+        agent.angularSpeed = Mathf.Max(agent.angularSpeed, 720f);
+        agent.acceleration = Mathf.Max(agent.acceleration, chargeSpeed * 10f);
+        agent.stoppingDistance = 0f;
+        agent.isStopped = false;
+        agent.SetDestination(chargeDestination);
+        chargeLastPathDestination = chargeDestination;
+        chargeNextRepathAt = Time.time + ChargeRepathInterval;
+    }
+
+    public void UpdateChargeDestination(Vector3 worldDestination)
+    {
+        if (!charging || !chargeFollowsPath || chargeDestinationReached)
+            return;
+
+        worldDestination.y = transform.position.y;
+        chargeDestination = worldDestination;
+
+        Vector3 moved = worldDestination - chargeLastPathDestination;
+        moved.y = 0f;
+        if (Time.time < chargeNextRepathAt ||
+            moved.sqrMagnitude < ChargeRepathMinMove * ChargeRepathMinMove)
+            return;
+
+        if (!agent.isOnNavMesh)
+            return;
+
+        chargeNextRepathAt = Time.time + ChargeRepathInterval;
+        chargeLastPathDestination = chargeDestination;
+        agent.SetDestination(chargeDestination);
+    }
+
     void UpdateCharge()
     {
         if (!agent.isOnNavMesh)
@@ -316,7 +432,102 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
             return;
         }
 
+        if (chargeUsesDestination)
+        {
+            if (chargeFollowsPath)
+            {
+                UpdateNavCharge();
+                return;
+            }
+
+            Vector3 remaining = chargeDestination - transform.position;
+            remaining.y = 0f;
+            float distance = remaining.magnitude;
+            if (distance <= ChargeArrivalDistance)
+            {
+                chargeDestinationReached = true;
+                chargeSpeed = 0f;
+                agent.velocity = Vector3.zero;
+                return;
+            }
+
+            float step = Mathf.Min(chargeSpeed * Time.deltaTime, distance);
+            agent.Move(remaining.normalized * step);
+            return;
+        }
+
         agent.Move(chargeDirection * (chargeSpeed * Time.deltaTime));
+    }
+
+    void UpdateNavCharge()
+    {
+        if (chargeDestinationReached)
+            return;
+
+        if (agent.pathPending)
+        {
+            chargeStuckSince = -1f;
+            return;
+        }
+
+        Vector3 remaining = chargeDestination - transform.position;
+        remaining.y = 0f;
+
+        // 부분 경로(목적지가 도달 불가)면 remainingDistance 는 경로 끝까지의
+        // 거리다 — 그 끝에 닿으면 갈 수 있는 만큼 간 것이므로 도달로 본다.
+        bool arrived =
+            remaining.sqrMagnitude <=
+                chargeArrivalDistance * chargeArrivalDistance ||
+            (agent.hasPath &&
+             agent.remainingDistance <= chargeArrivalDistance);
+
+        if (!arrived)
+        {
+            Vector3 velocity = agent.velocity;
+            velocity.y = 0f;
+            if (velocity.sqrMagnitude < 0.01f)
+            {
+                if (chargeStuckSince < 0f)
+                    chargeStuckSince = Time.time;
+                else if (Time.time - chargeStuckSince >= ChargeStuckTimeout)
+                    arrived = true;
+            }
+            else
+                chargeStuckSince = -1f;
+        }
+
+        if (!arrived)
+            return;
+
+        chargeDestinationReached = true;
+        chargeSpeed = 0f;
+        agent.isStopped = true;
+        agent.velocity = Vector3.zero;
+        RestoreChargeAgentTuning();
+    }
+
+    void SaveChargeAgentTuning()
+    {
+        if (chargeTuningSaved)
+            return;
+
+        chargeTuningSaved = true;
+        preChargeSpeed = agent.speed;
+        preChargeAngularSpeed = agent.angularSpeed;
+        preChargeAcceleration = agent.acceleration;
+        preChargeStoppingDistance = agent.stoppingDistance;
+    }
+
+    void RestoreChargeAgentTuning()
+    {
+        if (!chargeTuningSaved)
+            return;
+
+        chargeTuningSaved = false;
+        agent.speed = preChargeSpeed;
+        agent.angularSpeed = preChargeAngularSpeed;
+        agent.acceleration = preChargeAcceleration;
+        agent.stoppingDistance = preChargeStoppingDistance;
     }
 
     public void StopCharging()
@@ -326,9 +537,17 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
 
         charging = false;
         chargeSpeed = 0f;
+        chargeUsesDestination = false;
+        chargeDestinationReached = false;
+        chargeFollowsPath = false;
+        chargeStuckSince = -1f;
+        RestoreChargeAgentTuning();
 
         if (agent.isOnNavMesh)
+        {
+            agent.isStopped = true;
             agent.velocity = Vector3.zero;
+        }
 
         // 돌진으로 위치가 크게 바뀌었다. 다음 갱신 주기를 기다리면 지나쳐 온 자리를
         // 향해 한 박자 되돌아가는 것처럼 보인다.
@@ -348,7 +567,16 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
                 return 0f;
 
             if (charging)
+            {
+                // 경로 추종 돌진은 벽·코너에서 실제 속도가 목표 속도와 다르다.
+                if (chargeFollowsPath && agent.isOnNavMesh)
+                {
+                    Vector3 chargeVelocity = agent.velocity;
+                    chargeVelocity.y = 0f;
+                    return chargeVelocity.magnitude;
+                }
                 return chargeSpeed;
+            }
 
             if (!agent.isOnNavMesh)
                 return 0f;
@@ -411,6 +639,8 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         // 풀 재사용 직후 이전 판의 돌진·경로·타이밍이 남지 않게 한다.
         charging = false;
         chargeSpeed = 0f;
+        chargeFollowsPath = false;
+        RestoreChargeAgentTuning();
         nextRepathAt = Time.time +
             repathInterval * (instanceIndex % 7) / 7f;
         warnedOffNavMesh = false;

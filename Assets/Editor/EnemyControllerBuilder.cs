@@ -25,6 +25,10 @@ using UnityEngine;
 /// </summary>
 public sealed class EnemyControllerBuilder
 {
+    const string DefaultSpawnSourcePath =
+        "Assets/Characters/SkeletonKnight/Animations/Default/X Bot@Freehang Climb.fbx";
+    const string DefaultSpawnClipPath =
+        "Assets/Characters/SkeletonKnight/Animations/Default/Freehang Climb.anim";
     /// <summary>
     /// 클립을 찾는 폴더. <b>Human 팩이 반드시 들어간다</b> — 사격 클립뿐 아니라
     /// 피격·사망 변형도 그 팩에서 온다(2026-07-29). 기사 셋업은 이 루트가 빠져 있어
@@ -102,6 +106,8 @@ public sealed class EnemyControllerBuilder
     /// <summary>유형이 갈리는 유일한 클립.</summary>
     public string AttackClipName;
 
+    public string SpawnClipPath = DefaultSpawnClipPath;
+
     public string[] DamageClipNames = DefaultDamageClipNames;
     public string[] DeathClipNames = DefaultDeathClipNames;
 
@@ -162,6 +168,8 @@ public sealed class EnemyControllerBuilder
     public AnimatorController Build()
     {
         ValidateSettings();
+        if (SpawnClipPath == DefaultSpawnClipPath)
+            EnsureInPlaceSpawnClip();
         EnemySetupShared.EnsureParentFolder(ControllerPath);
 
         controller =
@@ -199,6 +207,7 @@ public sealed class EnemyControllerBuilder
         controller.AddParameter(
             "DamageVariant", AnimatorControllerParameterType.Int);
         controller.AddParameter("Dead", AnimatorControllerParameterType.Bool);
+        controller.AddParameter("SpawnSpeed", AnimatorControllerParameterType.Float);
         controller.AddParameter(
             "DeathVariant", AnimatorControllerParameterType.Int);
 
@@ -220,6 +229,7 @@ public sealed class EnemyControllerBuilder
         machine.defaultState = locomotion;
 
         AnimatorState attack = CreateAttackState(machine, locomotion);
+        CreateSpawnState(machine);
 
         // ★ 사망을 피격보다 먼저 만든다. 둘 다 AnyState 전이라 등록 순서가 곧
         // 우선순위이고, 같은 프레임에 피격 트리거와 사망이 겹치면 <b>사망이 이겨야</b>
@@ -275,6 +285,74 @@ public sealed class EnemyControllerBuilder
 
     AnimationClip Clip(string clipName) =>
         EnemySetupShared.FindRequiredClip(clipName, ClipSearchRoots);
+
+    void CreateSpawnState(AnimatorStateMachine machine)
+    {
+        AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(
+            SpawnClipPath);
+        if (clip == null)
+            throw new InvalidOperationException($"Spawn clip not found: {SpawnClipPath}");
+        AnimatorState state = machine.AddState("Summon");
+        state.motion = clip;
+        state.speedParameterActive = true;
+        state.speedParameter = "SpawnSpeed";
+    }
+
+    static void EnsureInPlaceSpawnClip()
+    {
+        AnimationClip source = null;
+        foreach (UnityEngine.Object asset in
+                 AssetDatabase.LoadAllAssetsAtPath(DefaultSpawnSourcePath))
+        {
+            if (asset is AnimationClip clip &&
+                !clip.name.StartsWith("__preview__", StringComparison.Ordinal))
+            {
+                source = clip;
+                break;
+            }
+        }
+        if (source == null)
+        {
+            throw new InvalidOperationException(
+                $"Spawn source clip not found: {DefaultSpawnSourcePath}");
+        }
+
+        AnimationClip output =
+            AssetDatabase.LoadAssetAtPath<AnimationClip>(DefaultSpawnClipPath);
+        if (output == null)
+        {
+            output = UnityEngine.Object.Instantiate(source);
+            output.name = "Freehang Climb";
+            AssetDatabase.CreateAsset(output, DefaultSpawnClipPath);
+        }
+        else
+        {
+            EditorUtility.CopySerialized(source, output);
+            output.name = "Freehang Climb";
+        }
+
+        foreach (EditorCurveBinding binding in
+                 AnimationUtility.GetCurveBindings(output))
+        {
+            if (binding.propertyName != "RootT.x" &&
+                binding.propertyName != "RootT.y" &&
+                binding.propertyName != "RootT.z")
+            {
+                continue;
+            }
+
+            AnimationCurve sourceCurve =
+                AnimationUtility.GetEditorCurve(output, binding);
+            float value = sourceCurve != null
+                ? sourceCurve.Evaluate(0f)
+                : 0f;
+            AnimationCurve inPlace = new(
+                new Keyframe(0f, value),
+                new Keyframe(output.length, value));
+            AnimationUtility.SetEditorCurve(output, binding, inPlace);
+        }
+        EditorUtility.SetDirty(output);
+    }
 
     /// <summary>
     /// Idle 과 Walk 를 <c>Speed</c>(m/s)로 섞는다. 같은 걷기 클립을 배율 1 과

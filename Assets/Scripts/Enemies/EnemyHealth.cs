@@ -29,6 +29,8 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
     public float Current { get; private set; }
     public float Max { get; private set; }
     public bool IsDead => Current <= 0f;
+    public bool IsInvulnerable { get; private set; }
+    public float DamageTakenMultiplier { get; private set; } = 1f;
 
     /// <summary>
     /// 스폰(풀에서 꺼낼 때)마다 호출한다. 엘리트 배율(§6-3)은 스폰하는 쪽이 곱해서
@@ -38,15 +40,28 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
     {
         Max = Mathf.Max(1f, maxHealth);
         Current = Max;
+        DamageTakenMultiplier = 1f;
+        IsInvulnerable = false;
         HealthChanged?.Invoke(Current, Max);
     }
 
+    /// <summary>
+    /// Runtime damage-received modifier. Normal enemies leave this at 1; boss
+    /// groggy windows can raise it without teaching every attack about boss types.
+    /// </summary>
+    public void SetDamageTakenMultiplier(float multiplier) =>
+        DamageTakenMultiplier = Mathf.Max(0f, multiplier);
+
+    public void SetInvulnerable(bool invulnerable) =>
+        IsInvulnerable = invulnerable;
+
     public void TakeDamage(float amount, DamageInfo info)
     {
-        if (IsDead)
+        if (IsDead || IsInvulnerable)
             return;
 
-        Current = Mathf.Max(0f, Current - Mathf.Max(0f, amount));
+        float appliedDamage = Mathf.Max(0f, amount) * DamageTakenMultiplier;
+        Current = Mathf.Max(0f, Current - appliedDamage);
         HealthChanged?.Invoke(Current, Max);
 
         if (Current <= 0f)

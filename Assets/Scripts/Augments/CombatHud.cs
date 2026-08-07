@@ -22,6 +22,10 @@ public sealed class CombatHud : MonoBehaviour
 
     [SerializeField] GameFlowController flow;
     [SerializeField] AugmentRunState runState;
+
+    [Header("Preview")]
+    [SerializeField] bool showWithoutGameFlowForBossTest;
+
     [Header("Artwork")]
     [SerializeField] Sprite panelFrame;
     [SerializeField] Sprite vitalityIcon;
@@ -40,6 +44,8 @@ public sealed class CombatHud : MonoBehaviour
     PlayerHealthPotionInventory potionInventory;
     WebGLTestPlayerController playerController;
     PlayerCharacterHost characterHost;
+    SevarogBossController activeBoss;
+    EnemyHealth bossHealth;
     MonkElementSelection monkElementSelection;
     PlacedEnemyManager activeEnemyManager;
     Font uiFont;
@@ -52,6 +58,10 @@ public sealed class CombatHud : MonoBehaviour
     RectTransform healthLagRect;
     float displayedHealthLag = -1f;
     float healthLagDelay;
+    GameObject bossHealthRoot;
+    Image bossHealthFill;
+    Text bossHealthPercent;
+
     Text healthValue;
     Text potionCount;
     Text potionHealingInfo;
@@ -68,6 +78,8 @@ public sealed class CombatHud : MonoBehaviour
     readonly Dictionary<AugmentCategory, StackView> stackViews = new();
 
     public bool IsVisible => hudRoot != null && hudRoot.activeSelf;
+    public float DisplayedBossHealthNormalized { get; private set; }
+
     public float DisplayedHealthNormalized { get; private set; }
     public int DisplayedPotionCount { get; private set; }
     public int DisplayedEnemyCount { get; private set; }
@@ -123,23 +135,35 @@ public sealed class CombatHud : MonoBehaviour
         Unsubscribe();
     }
 
-    void Update()
+void Update()
     {
         RemoveStaleRuntimeCanvases();
         ResolveDependencies();
 
-        bool shouldShow = flow != null && flow.State == GameState.Battle;
+        bool shouldShow = ShouldShowHud();
         if (hudRoot != null && hudRoot.activeSelf != shouldShow)
             hudRoot.SetActive(shouldShow);
         if (!shouldShow)
             return;
 
+        RefreshBossHealthVisibility();
         RefreshCooldowns();
         RefreshHealthLag();
         RefreshStageAndEnemies();
     }
 
-    void ResolveDependencies()
+bool ShouldShowHud()
+    {
+        if (flow != null && flow.State == GameState.Battle)
+            return true;
+
+        return showWithoutGameFlowForBossTest &&
+            activeBoss != null &&
+            activeBoss.gameObject.activeInHierarchy;
+    }
+
+
+void ResolveDependencies()
     {
         if (flow == null)
             flow = FindFirstObjectByType<GameFlowController>();
@@ -176,6 +200,22 @@ public sealed class CombatHud : MonoBehaviour
             if (subscribed && potionInventory != null)
                 potionInventory.ChargesChanged += OnPotionChargesChanged;
             RefreshPotion();
+        }
+
+        SevarogBossController nextBoss =
+            FindFirstObjectByType<SevarogBossController>();
+        EnemyHealth nextBossHealth = nextBoss != null
+            ? nextBoss.Health
+            : null;
+        if (nextBoss != activeBoss || nextBossHealth != bossHealth)
+        {
+            if (subscribed && bossHealth != null)
+                bossHealth.HealthChanged -= OnBossHealthChanged;
+            activeBoss = nextBoss;
+            bossHealth = nextBossHealth;
+            if (subscribed && bossHealth != null)
+                bossHealth.HealthChanged += OnBossHealthChanged;
+            RefreshBossHealth();
         }
     }
 
@@ -223,13 +263,15 @@ public sealed class CombatHud : MonoBehaviour
             playerHealth.HealthChanged += OnHealthChanged;
         if (potionInventory != null)
             potionInventory.ChargesChanged += OnPotionChargesChanged;
+        if (bossHealth != null)
+            bossHealth.HealthChanged += OnBossHealthChanged;
         if (characterHost != null)
             characterHost.CharacterSelected += OnCharacterSelected;
         if (monkElementSelection != null)
             monkElementSelection.ElementChanged += OnMonkElementChanged;
     }
 
-    void Unsubscribe()
+void Unsubscribe()
     {
         if (!subscribed)
             return;
@@ -248,6 +290,8 @@ public sealed class CombatHud : MonoBehaviour
             playerHealth.HealthChanged -= OnHealthChanged;
         if (potionInventory != null)
             potionInventory.ChargesChanged -= OnPotionChargesChanged;
+        if (bossHealth != null)
+            bossHealth.HealthChanged -= OnBossHealthChanged;
         if (characterHost != null)
             characterHost.CharacterSelected -= OnCharacterSelected;
         if (monkElementSelection != null)
@@ -267,6 +311,12 @@ public sealed class CombatHud : MonoBehaviour
         RefreshHealth();
         RefreshPotion();
     }
+
+void OnBossHealthChanged(float _, float __)
+    {
+        RefreshBossHealth();
+    }
+
 
     void OnPotionChargesChanged(int _, int __)
     {
@@ -303,8 +353,9 @@ public sealed class CombatHud : MonoBehaviour
         if (hudRoot == null)
             return;
 
-        hudRoot.SetActive(flow != null && flow.State == GameState.Battle);
+        hudRoot.SetActive(ShouldShowHud());
         RefreshHealth();
+        RefreshBossHealth();
         RefreshPotion();
         RefreshCharacterArtwork();
         RefreshCooldowns();
@@ -343,6 +394,39 @@ public sealed class CombatHud : MonoBehaviour
                 $"{Mathf.CeilToInt(current)} / {Mathf.CeilToInt(maximum)}";
         }
     }
+
+void RefreshBossHealth()
+    {
+        float current = bossHealth != null ? bossHealth.Current : 0f;
+        float maximum = bossHealth != null ? bossHealth.Max : 0f;
+        DisplayedBossHealthNormalized = maximum > 0f
+            ? Mathf.Clamp01(current / maximum)
+            : 0f;
+
+        if (bossHealthFill != null)
+            bossHealthFill.fillAmount = DisplayedBossHealthNormalized;
+        if (bossHealthPercent != null)
+        {
+            bossHealthPercent.text =
+                $"{Mathf.CeilToInt(DisplayedBossHealthNormalized * 100f)}%";
+        }
+
+        RefreshBossHealthVisibility();
+    }
+
+    void RefreshBossHealthVisibility()
+    {
+        if (bossHealthRoot == null)
+            return;
+
+        bool visible = activeBoss != null &&
+            activeBoss.gameObject.activeInHierarchy &&
+            (showWithoutGameFlowForBossTest ||
+             activeBoss.State != SevarogBossController.BossState.Dormant);
+        if (bossHealthRoot.activeSelf != visible)
+            bossHealthRoot.SetActive(visible);
+    }
+
 
     void RefreshPotion()
     {
@@ -599,6 +683,8 @@ public sealed class CombatHud : MonoBehaviour
 
         BuildCompactHealth();
         BuildCompactPotion();
+        BuildCompactBossHealth();
+
         BuildCompactStage();
         BuildCompactStacks();
         BuildCompactActions();
@@ -818,6 +904,55 @@ public sealed class CombatHud : MonoBehaviour
             new Vector2(64f, 12f), new Vector2(186f, 22f),
             Vector2.zero, Vector2.zero, Vector2.zero);
     }
+
+void BuildCompactBossHealth()
+    {
+        bossHealthRoot = CreatePanel(
+            "BossHealth", hudRoot.transform, Color.clear);
+        Place(bossHealthRoot.GetComponent<RectTransform>(),
+            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -14f),
+            new Vector2(760f, 128f));
+
+        Image frame = CreateIcon(
+            "Frame", bossHealthRoot.transform,
+            Resources.Load<Sprite>("UI/CombatHud/boss-health-frame"),
+            Vector2.zero, Vector2.zero,
+            Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
+        Stretch(frame.rectTransform);
+        frame.preserveAspect = false;
+
+        bossHealthFill = CreateIcon(
+            "Fill", bossHealthRoot.transform,
+            Resources.Load<Sprite>("UI/CombatHud/boss-health-fill"),
+            Vector2.zero, Vector2.zero,
+            Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
+        Stretch(bossHealthFill.rectTransform);
+        bossHealthFill.preserveAspect = false;
+        bossHealthFill.type = Image.Type.Filled;
+        bossHealthFill.fillMethod = Image.FillMethod.Horizontal;
+        bossHealthFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+        bossHealthFill.fillAmount = 1f;
+
+        CreateText(
+            "BossName", bossHealthRoot.transform, "군림한 패왕",
+            24, FontStyle.Normal, TextAnchor.MiddleCenter,
+            new Color(0.96f, 0.88f, 0.72f),
+            new Vector2(0f, -18f), new Vector2(310f, 32f),
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f));
+
+        bossHealthPercent = CreateText(
+            "Percent", bossHealthRoot.transform, "100%",
+            22, FontStyle.Normal, TextAnchor.MiddleRight,
+            new Color(0.96f, 0.9f, 0.8f),
+            new Vector2(286f, -18f), new Vector2(92f, 30f),
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f));
+
+        bossHealthRoot.SetActive(false);
+    }
+
 
     void BuildCompactStacks()
     {

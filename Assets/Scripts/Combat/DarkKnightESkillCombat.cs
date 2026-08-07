@@ -439,6 +439,9 @@ public sealed class DarkKnightESkillCombat : MonoBehaviour
 
             shockwaveHitEnemies.Add(enemy);
 
+            // Knight E may stun regular enemies, but it is not a boss counter.
+            // Counter windows are intentionally reserved for explicit counter CC
+            // such as Knight Q.
             EnemyController enemyController =
                 enemy.GetComponent<EnemyController>();
             bool stunApplied =

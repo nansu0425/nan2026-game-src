@@ -22,7 +22,8 @@ public enum EnemyCrowdControlMode
 /// 이 클래스가 알지 않는다 — 같은 GameObject 에 붙은 Mover 구현체를 Awake 에서 찾는다.</para>
 /// </summary>
 [RequireComponent(typeof(EnemyHealth))]
-public sealed class EnemyController : MonoBehaviour, IPoolable
+public sealed class EnemyController : MonoBehaviour, IPoolable,
+    ICrowdControlReceiver
 {
     enum State
     {
@@ -53,6 +54,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         /// <summary>돌진 후딜 — 무방비. 플레이어의 반격 창이다.</summary>
         ChargeRecover,
+
+        /// <summary>지하에서 등장하는 동안 이동·공격·피격이 잠긴 상태.</summary>
+        Spawning,
 
         /// <summary>죽었다. 풀로 돌아가기를 기다린다.</summary>
         Dead,
@@ -107,8 +111,9 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     [SerializeField, Min(0f)] float chargeAimFreezeSeconds = 0.3f;
 
     [Header("돌진 경로 표시 (Charger — 디버그가 아니라 게임의 일부)")]
+    [Tooltip("보스 예고 장판(F2 스타일)과 통일된 경고색.")]
     [SerializeField] Color chargeTelegraphColor =
-        new(1f, 0.35f, 0.1f, 0.9f);
+        new(0.78f, 0.12f, 0.08f, 0.95f);
 
     [Header("PIE attack hitbox debug")]
     [SerializeField] bool showAttackHitbox = true;
@@ -163,6 +168,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     public EnemyHealth Health { get; private set; }
     public bool IsCrowdControlStunned =>
         Time.time < crowdControlStunUntil;
+    public Transform CrowdControlTransform => transform;
     public float CrowdControlStunRemaining =>
         Mathf.Max(0f, crowdControlStunUntil - Time.time);
     public int CrowdControlStunAppliedCount =>
@@ -180,6 +186,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         ? 1f - attackSpeedMultiplier
         : 0f;
     public bool HasTemporaryTarget => temporaryTargetOwner != null;
+    public bool IsSpawning => state == State.Spawning;
 
     /// <summary>
     /// 지금 <b>교전 중인</b>(추격·공격) 대상. 대기 중이거나 살아 있지 않으면
@@ -243,6 +250,12 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     bool crowdControlPreservesState;
     float crowdControlStartedAt;
     int crowdControlStunAppliedCount;
+    Transform spawnVisualRoot;
+    Vector3 spawnVisualBaseLocalPosition;
+    float spawnStartedAt;
+    float spawnEndsAt;
+    float spawnDepth;
+    float spawnEndDepth;
 
     CombatArcDebugRenderer attackDebugRenderer;
 
@@ -512,6 +525,12 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         UpdateMovementSlow();
         UpdateAttackSpeedSlow();
 
+        if (state == State.Spawning)
+        {
+            UpdateSpawnEntrance();
+            return;
+        }
+
         // 타깃이 없어도 스턴 종료 처리는 반드시 탄다. 이 순서가 뒤집히면 풀에서
         // 대기하는 적에게 걸린 스턴의 Animator.speed 가 영구히 0으로 남는다.
         if (IsCrowdControlStunned)
@@ -577,6 +596,76 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
         if (state != State.Attack)
             HideAttackHitboxDebug();
+    }
+
+    public void BeginSpawnEntrance(float duration, float depth, float endDepth)
+    {
+        ResolveComponents();
+        duration = Mathf.Max(0.05f, duration);
+        spawnVisualRoot = enemyAnimator != null
+            ? enemyAnimator.VisualRoot
+            : null;
+        if (spawnVisualRoot != null)
+        {
+            spawnVisualBaseLocalPosition = spawnVisualRoot.localPosition;
+            spawnDepth = Mathf.Max(0f, depth);
+            spawnEndDepth = Mathf.Clamp(endDepth, 0f, spawnDepth);
+            spawnVisualRoot.localPosition = spawnVisualBaseLocalPosition -
+                Vector3.up * spawnDepth;
+        }
+
+        attackImpactPending = false;
+        mover?.StopMoving();
+        mover?.SetPositionLocked(true);
+        if (bodyCollider != null)
+            bodyCollider.enabled = false;
+        Health?.SetInvulnerable(true);
+        enemyAnimator?.PlaySpawn(duration);
+        spawnStartedAt = Time.time;
+        spawnEndsAt = Time.time + duration;
+        state = State.Spawning;
+    }
+
+    void UpdateSpawnEntrance()
+    {
+        float duration = Mathf.Max(0.0001f, spawnEndsAt - spawnStartedAt);
+        float t = Mathf.Clamp01((Time.time - spawnStartedAt) / duration);
+        t = t * t * (3f - 2f * t);
+        if (spawnVisualRoot != null)
+        {
+            float currentDepth = Mathf.Lerp(spawnDepth, spawnEndDepth, t);
+            spawnVisualRoot.localPosition = spawnVisualBaseLocalPosition -
+                Vector3.up * currentDepth;
+        }
+        if (Time.time < spawnEndsAt)
+            return;
+
+        EndSpawnEntrance(true);
+    }
+
+    void EndSpawnEntrance(bool enterCombat)
+    {
+        if (spawnVisualRoot != null)
+            spawnVisualRoot.localPosition = spawnVisualBaseLocalPosition;
+        spawnVisualRoot = null;
+        spawnStartedAt = 0f;
+        spawnEndsAt = 0f;
+        spawnDepth = 0f;
+        spawnEndDepth = 0f;
+        Health?.SetInvulnerable(false);
+        if (bodyCollider != null)
+            bodyCollider.enabled = true;
+        mover?.SetPositionLocked(false);
+
+        if (!enterCombat || target == null)
+        {
+            state = State.Idle;
+            return;
+        }
+
+        enemyAnimator?.CompleteSpawn();
+        ForceChaseCurrentTarget();
+        Aggroed?.Invoke(this);
     }
 
     /// <summary>
@@ -1139,7 +1228,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
         if (duration <= 0f ||
             Health == null ||
             Health.IsDead ||
-            state == State.Dead)
+            (state == State.Dead || state == State.Spawning))
         {
             return false;
         }
@@ -1381,6 +1470,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
     {
         // Initialize 와 같은 이유로 여기서도 보장한다 — 배치 복원은 이 호출이 먼저다.
         ResolveComponents();
+        EndSpawnEntrance(false);
 
         // 실제 초기화는 Initialize 가 한다 — 풀은 대상을 모른다. 여기서는 죽으면서
         // 꺼 둔 것들만 되살린다.
@@ -1424,6 +1514,7 @@ public sealed class EnemyController : MonoBehaviour, IPoolable
 
     public void OnReturnedToPool()
     {
+        EndSpawnEntrance(false);
         ClearCrowdControlStun(false);
         ClearMovementSlow();
         ClearAttackSpeedSlow();
