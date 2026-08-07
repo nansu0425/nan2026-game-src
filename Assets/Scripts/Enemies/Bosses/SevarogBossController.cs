@@ -80,6 +80,12 @@ public sealed class SevarogBossController : MonoBehaviour,
     const float ChargeUpperSwingTransitionDuration = 0.06f;
     const float ChargeUpperSwingCompletionTolerance = 0.03f;
 
+    /// <summary>
+    /// 다음 휘두름이 이어받는 지점(정규화 시간). 마지막을 뺀 휘두름은 여기까지만
+    /// 재생되므로, 전체 시간을 계산할 때 이 비율로 세야 한다.
+    /// </summary>
+    const float ChargeUpperSwingAdvanceRatio = 0.94f;
+
     [SerializeField] SevarogBossDefinition definition;
     [SerializeField] Animator animator;
     [SerializeField] MonoBehaviour moverComponent;
@@ -1202,7 +1208,14 @@ void UpdateDeath()
         // 몰아치는 쪽이 돌진에 어울린다(1.6초 / 0.458초 → 4회).
         int swingCount = Mathf.Max(
             1, Mathf.CeilToInt(remaining / swingDuration));
-        float speedFactor = swingCount * swingDuration / remaining;
+
+        // ⚠ 마지막을 뺀 휘두름은 <b>끝까지 재생되지 않는다</b> — 다음 휘두름이
+        // 94% 지점에서 이어받으므로 실제로 소비하는 시간은 그만큼 짧다. 이걸
+        // 빼먹으면 휘두르기가 돌진보다 매번 조금씩 일찍 끝난다.
+        float consumedSwings =
+            (swingCount - 1) * ChargeUpperSwingAdvanceRatio + 1f;
+        float targetDuration = remaining / consumedSwings;
+        float speedFactor = swingDuration / targetDuration;
         animator.SetFloat(
             ChargeUpperSpeedParameter,
             Mathf.Max(
@@ -1239,7 +1252,7 @@ void UpdateDeath()
         // 돌진 시간에 딱 맞는 횟수와 속도를 정한다.
         if (!longChargeSwingPlanned && state.length > 0.01f)
             PlanLongChargeSwingSpeed(state.length);
-        if (state.normalizedTime < 0.94f)
+        if (state.normalizedTime < ChargeUpperSwingAdvanceRatio)
             return;
 
         float remainingChargeTime = stateEndsAt - Time.time;
