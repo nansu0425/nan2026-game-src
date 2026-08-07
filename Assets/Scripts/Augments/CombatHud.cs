@@ -59,8 +59,11 @@ public sealed class CombatHud : MonoBehaviour
     float displayedHealthLag = -1f;
     float healthLagDelay;
     GameObject bossHealthRoot;
+    Image bossHealthLag;
     Image bossHealthFill;
     Text bossHealthPercent;
+    float displayedBossHealthLag = -1f;
+    float bossHealthLagDelay;
 
     Text healthValue;
     Text potionCount;
@@ -149,6 +152,7 @@ void Update()
         RefreshBossHealthVisibility();
         RefreshCooldowns();
         RefreshHealthLag();
+        RefreshBossHealthLag();
         RefreshStageAndEnemies();
     }
 
@@ -213,6 +217,8 @@ void ResolveDependencies()
                 bossHealth.HealthChanged -= OnBossHealthChanged;
             activeBoss = nextBoss;
             bossHealth = nextBossHealth;
+            displayedBossHealthLag = -1f;
+            bossHealthLagDelay = 0f;
             if (subscribed && bossHealth != null)
                 bossHealth.HealthChanged += OnBossHealthChanged;
             RefreshBossHealth();
@@ -405,6 +411,17 @@ void RefreshBossHealth()
 
         if (bossHealthFill != null)
             bossHealthFill.fillAmount = DisplayedBossHealthNormalized;
+        if (bossHealthLag != null &&
+            (displayedBossHealthLag < 0f ||
+             DisplayedBossHealthNormalized >= displayedBossHealthLag))
+        {
+            displayedBossHealthLag = DisplayedBossHealthNormalized;
+            bossHealthLag.fillAmount = displayedBossHealthLag;
+        }
+        else if (DisplayedBossHealthNormalized < displayedBossHealthLag)
+        {
+            bossHealthLagDelay = 0.28f;
+        }
         if (bossHealthPercent != null)
         {
             bossHealthPercent.text =
@@ -483,6 +500,23 @@ void RefreshBossHealth()
             DisplayedHealthNormalized,
             Time.unscaledDeltaTime * 0.42f);
         healthLagRect.anchorMax = new Vector2(displayedHealthLag, 1f);
+    }
+
+    void RefreshBossHealthLag()
+    {
+        if (bossHealthLag == null || displayedBossHealthLag < 0f)
+            return;
+        if (bossHealthLagDelay > 0f)
+        {
+            bossHealthLagDelay -= Time.unscaledDeltaTime;
+            return;
+        }
+
+        displayedBossHealthLag = Mathf.MoveTowards(
+            displayedBossHealthLag,
+            DisplayedBossHealthNormalized,
+            Time.unscaledDeltaTime * 0.34f);
+        bossHealthLag.fillAmount = displayedBossHealthLag;
     }
 
     void RefreshCooldowns()
@@ -921,6 +955,19 @@ void BuildCompactBossHealth()
             Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
         Stretch(frame.rectTransform);
         frame.preserveAspect = false;
+
+        bossHealthLag = CreateIcon(
+            "DamageTrail", bossHealthRoot.transform,
+            Resources.Load<Sprite>("UI/CombatHud/boss-health-fill"),
+            Vector2.zero, Vector2.zero,
+            Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
+        Stretch(bossHealthLag.rectTransform);
+        bossHealthLag.preserveAspect = false;
+        bossHealthLag.type = Image.Type.Filled;
+        bossHealthLag.fillMethod = Image.FillMethod.Horizontal;
+        bossHealthLag.fillOrigin = (int)Image.OriginHorizontal.Left;
+        bossHealthLag.fillAmount = 1f;
+        bossHealthLag.color = new Color(1f, 0.62f, 0.2f, 0.95f);
 
         bossHealthFill = CreateIcon(
             "Fill", bossHealthRoot.transform,
