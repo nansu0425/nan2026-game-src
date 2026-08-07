@@ -935,10 +935,10 @@ void BuildCompactBossHealth()
         bossHealthFill.fillAmount = 1f;
 
         CreateText(
-            "BossName", bossHealthRoot.transform, "군림한 패왕",
+            "BossName", bossHealthRoot.transform, "군림한 지배자",
             24, FontStyle.Normal, TextAnchor.MiddleCenter,
             new Color(0.96f, 0.88f, 0.72f),
-            new Vector2(0f, -18f), new Vector2(310f, 32f),
+            new Vector2(0f, -8f), new Vector2(310f, 22f),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
             new Vector2(0.5f, 0.5f));
 
@@ -946,7 +946,7 @@ void BuildCompactBossHealth()
             "Percent", bossHealthRoot.transform, "100%",
             22, FontStyle.Normal, TextAnchor.MiddleRight,
             new Color(0.96f, 0.9f, 0.8f),
-            new Vector2(286f, -18f), new Vector2(92f, 30f),
+            new Vector2(256f, -8f), new Vector2(62f, 20f),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
             new Vector2(0.5f, 0.5f));
 
