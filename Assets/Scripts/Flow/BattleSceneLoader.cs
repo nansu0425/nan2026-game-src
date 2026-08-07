@@ -596,6 +596,11 @@ public sealed class BattleSceneLoader : MonoBehaviour
     /// <summary>패널 안의 왼쪽 기준선. 헤딩·키캡·아이콘이 모두 여기서 시작한다.</summary>
     const float RowLeft = -336f;
 
+    // 키캡은 높이를 통일하고 폭은 스프라이트 비율에서 구한다(CreateKeyCap 주석 참조).
+    // 간격은 WASD 넉 장이 들어간 줄이 설명 글 시작점(-80)을 넘지 않도록 잡았다.
+    const float KeyCapHeight = 54f;
+    const float KeyCapGap = 6f;
+
     /// <summary>제목·설명 글상자의 폭. 기준선에서 시작해 패널 오른쪽 끝을 넘지 않는다.</summary>
     const float RowTextWidth = 420f;
 
@@ -634,9 +639,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
             for (int key = 0; key < entry.Keys.Length; key++)
             {
                 bool wide = entry.Icon == CharacterControlGuide.Glyph.WideKey;
-                float width = wide ? 116f : 54f;
-                CreateKeyCap(row, entry.Keys[key], cursor + width * 0.5f, width);
-                cursor += width + 8f;
+                cursor += CreateKeyCap(row, entry.Keys[key], cursor, wide) + KeyCapGap;
             }
 
             CreateRowText(row, entry.Title, entry.Detail, -80f, 22, 17);
@@ -760,21 +763,38 @@ public sealed class BattleSceneLoader : MonoBehaviour
         return new[] { titleText, detailText };
     }
 
-    void CreateKeyCap(Transform row, string label, float x, float width)
+    /// <summary>
+    /// 키캡 한 장을 <paramref name="left"/> 에서 시작하도록 놓고, 그린 폭을 돌려준다.
+    ///
+    /// <para><b>폭을 스프라이트 비율에서 구하는 이유.</b> <see cref="Image.preserveAspect"/>
+    /// 는 그림을 rect <b>안에서 가운데</b> 맞춘다. 그래서 rect 를 그림보다 넓게 잡으면
+    /// 남는 여백이 좌우로 갈려 그림의 왼쪽 가장자리가 rect 왼쪽보다 안으로 들어간다 —
+    /// 넓은 키(Shift·Space)만 오른쪽으로 밀려 보였던 것이 이것이다. 높이를 통일하고
+    /// 폭을 비율로 맞추면 여백이 0 이라 왼쪽 가장자리가 기준선에 그대로 선다.</para>
+    /// </summary>
+    float CreateKeyCap(Transform row, string label, float left, bool wide)
     {
         Sprite sprite = Resources.Load<Sprite>(
-            width > 80f ? WideKeyCapResource : KeyCapResource);
+            wide ? WideKeyCapResource : KeyCapResource);
+
+        float width = sprite != null && sprite.rect.height > 0f
+            ? KeyCapHeight * (sprite.rect.width / sprite.rect.height)
+            : KeyCapHeight * (wide ? 1.6f : 1f);
 
         Image cap = CreateImage("KeyCap", row, GoldTint);
         cap.sprite = sprite;
         cap.preserveAspect = true;
-        Place(cap.rectTransform, new Vector2(x, 0f), new Vector2(width, 54f));
+        Place(
+            cap.rectTransform,
+            new Vector2(left + width * 0.5f, 0f),
+            new Vector2(width, KeyCapHeight));
 
         Text text = CreateText(
             "Label", cap.transform, label, label.Length > 2 ? 17 : 21,
             FontStyle.Bold, TitleColor, Vector2.zero, Vector2.zero);
         Stretch(text.rectTransform);
         AddShadow(text);
+        return width;
     }
 
     /// <summary>
