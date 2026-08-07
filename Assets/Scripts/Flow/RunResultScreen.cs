@@ -26,6 +26,9 @@ public sealed class RunResultScreen : MonoBehaviour
     [Header("Game Over")]
     [SerializeField, Min(0f)] float gameOverRevealDelay = 3f;
     [Header("Artwork")]
+    [Tooltip("캐릭터별 증강·스킬 아이콘. CharacterDefinition 에 두면 타이틀 씬이 " +
+             "전투 아이콘까지 첫 로딩에 지고 간다")]
+    [SerializeField] CharacterCombatIcons combatIcons;
     [SerializeField] Sprite panelFrame;
     [SerializeField] Sprite vitalityIcon;
     [SerializeField] Sprite damageIcon;
@@ -505,20 +508,21 @@ public sealed class RunResultScreen : MonoBehaviour
         CharacterDefinition character = runState != null
             ? runState.ActiveCharacter
             : null;
-        if (character != null)
+        if (character != null && combatIcons != null)
         {
+            CharacterCombatIcons.Entry icons = combatIcons.Get(character.Id);
             if (category == AugmentCategory.Damage &&
-                character.DamageAugmentIcon != null)
-                return character.DamageAugmentIcon;
+                icons.DamageAugment != null)
+                return icons.DamageAugment;
             if (category == AugmentCategory.Agility &&
-                character.AgilityAugmentIcon != null)
-                return character.AgilityAugmentIcon;
+                icons.AgilityAugment != null)
+                return icons.AgilityAugment;
             if (category == AugmentCategory.QSkill &&
-                character.QSkillIcon != null)
-                return character.QSkillIcon;
+                icons.QSkill != null)
+                return icons.QSkill;
             if (category == AugmentCategory.ESkill &&
-                character.ESkillIcon != null)
-                return character.ESkillIcon;
+                icons.ESkill != null)
+                return icons.ESkill;
         }
 
         return category switch

@@ -162,10 +162,12 @@ public static class SorceressRuntimeSetup
 
         ValidateVisualPrefab(visualPrefab);
 
-        SerializedObject serializedDefinition = new(definition);
-        serializedDefinition.FindProperty("visualPrefab").objectReferenceValue =
-            visualPrefab;
-        serializedDefinition.ApplyModifiedPropertiesWithoutUndo();
+        // 프리팹 참조는 CharacterDefinition 이 아니라 CharacterVisualLibrary 가
+        // 들고 있다 — 정의는 타이틀 씬의 선택 UI 가 참조하므로 프리팹이 붙으면
+        // 캐릭터 에셋 전부가 첫 로딩으로 딸려 들어온다.
+        CharacterVisualLibrarySetup.SetPrefab(
+            PlayerCharacterId.Sorceress,
+            visualPrefab);
         EditorUtility.SetDirty(definition);
 
         AssetDatabase.SaveAssets();

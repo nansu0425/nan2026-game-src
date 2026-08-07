@@ -78,12 +78,21 @@ public sealed class TitleScreen : MonoBehaviour
         root?.SetActive(false);
     }
 
+    /// <summary>
+    /// 타이틀 씬에는 <see cref="GameFlowController"/> 가 없다 — 판의 상태 기계는 전투
+    /// 씬과 함께 올라오고, 그때 <see cref="BattleSceneBootstrap"/> 이 판을 시작시킨다.
+    /// 그래서 흐름이 있으면 예전처럼 밀어 주고, 없으면 화면만 넘긴다.
+    /// </summary>
     void BeginCharacterSelection()
     {
-        if (flow == null || flow.State != GameState.Title)
-            return;
+        if (flow != null)
+        {
+            if (flow.State != GameState.Title)
+                return;
 
-        flow.StartGame();
+            flow.StartGame();
+        }
+
         Hide();
         characterSelection?.Show();
     }
