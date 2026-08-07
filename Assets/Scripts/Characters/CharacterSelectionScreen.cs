@@ -133,6 +133,16 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// 고른 캐릭터의 표시 데이터를 준다. 로딩 화면이 캐릭터 이름을 쓰기 위한 통로다 —
+    /// 이름을 다른 곳에 옮겨 적으면 <see cref="CharacterDefinition"/> 과 갈리므로
+    /// 명부를 이미 들고 있는 이 화면이 대신 찾아 준다.
+    /// </summary>
+    public CharacterDefinition Resolve(PlayerCharacterId id)
+    {
+        return ResolveRoster()?.Find(id);
+    }
+
     CharacterRoster ResolveRoster()
     {
         if (roster != null)

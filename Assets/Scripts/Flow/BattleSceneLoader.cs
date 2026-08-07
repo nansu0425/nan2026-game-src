@@ -49,6 +49,14 @@ public sealed class BattleSceneLoader : MonoBehaviour
     const string StartButtonFrameResource =
         "UI/TitleScreen/title-start-button-frame";
 
+    // 조작 안내 전용 아이콘. 전투 HUD 자산을 빌려 오지 않고 이 화면을 위해 따로 그린
+    // 한 벌이라 키보드와 마우스가 같은 선 굵기·같은 테두리를 갖는다. 흰색 + 알파로
+    // 저장돼 있어 색은 여기서 tint 한다.
+    const string KeyCapResource = "UI/LoadingScreen/control-key";
+    const string WideKeyCapResource = "UI/LoadingScreen/control-key-wide";
+    const string MouseLeftResource = "UI/LoadingScreen/control-mouse-left";
+    const string MouseRightResource = "UI/LoadingScreen/control-mouse-right";
+
     // 배경 일러스트의 원본 비율과 타이틀이 주는 기본 줌. 같은 값이어야 타이틀에서
     // 로딩 화면으로 넘어갈 때 잘려 나가는 범위가 같아 그림이 튀지 않는다.
     const float BackdropWidth = 1672f;
@@ -108,6 +116,28 @@ public sealed class BattleSceneLoader : MonoBehaviour
     Text percentText;
     Text statusText;
     Font uiFont;
+
+    Text skillHeading;
+    SkillRow[] skillRows;
+    PlayerCharacterId chosenCharacter;
+    bool hasChosenCharacter;
+    CharacterCombatIcons combatIcons;
+    float nextIconLookupAt;
+    float iconRevealStartedAt = -1f;
+
+    /// <summary>
+    /// 스킬 한 줄에서 나중에 채워 넣어야 하는 것들. 캐릭터는 로딩 화면이 뜨는 순간
+    /// 정해지지만 아이콘은 전투 씬이 올라온 뒤에야 잡히므로 둘의 시점이 다르다.
+    /// </summary>
+    struct SkillRow
+    {
+        public Image Icon;
+        public Image IconPlaceholder;
+        public Image Glyph;
+        public Text KeyLabel;
+        public Text Title;
+        public Text Detail;
+    }
 
     /// <summary>전투 씬 에셋이 다 올라왔는가(활성화 전).</summary>
     public bool IsSceneLoaded =>
@@ -190,6 +220,9 @@ public sealed class BattleSceneLoader : MonoBehaviour
 
     void OnCharacterChosen(PlayerCharacterId id)
     {
+        chosenCharacter = id;
+        hasChosenCharacter = true;
+        ApplyCharacterGuide(id);
         BeginTransition();
     }
 
@@ -421,6 +454,9 @@ public sealed class BattleSceneLoader : MonoBehaviour
         if (overlayRoot == null || !overlayRoot.activeSelf)
             return;
 
+        TryResolveCombatIcons();
+        UpdateIconReveal();
+
         float progress = Progress;
         if (progressFill != null)
             progressFill.anchorMax = new Vector2(Mathf.Clamp01(progress), 1f);
@@ -456,8 +492,10 @@ public sealed class BattleSceneLoader : MonoBehaviour
         Canvas canvas = canvasObject.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.pixelPerfect = true;
-        // 타이틀(32000)·캐릭터 선택(30000) 위에 덮는다.
-        canvas.sortingOrder = 33000;
+        // 타이틀(32000)·캐릭터 선택(30000) 위에 덮는다. 이 값은 short 로 잘리므로
+        // 32767 을 넘길 수 없다 — 33000 을 넣으면 -32536 이 되어 도리어 둘 다의 아래로
+        // 깔린다(play mode 확인).
+        canvas.sortingOrder = 32500;
 
         CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -484,9 +522,12 @@ public sealed class BattleSceneLoader : MonoBehaviour
             44,
             FontStyle.Bold,
             new Color(0.92f, 0.84f, 0.68f),
-            new Vector2(0f, 90f),
+            new Vector2(0f, 396f),
             new Vector2(900f, 70f));
         AddShadow(heading, new Vector2(2f, -2f));
+
+        BuildControlPanel(overlayRoot.transform);
+        BuildSkillPanel(overlayRoot.transform);
 
         statusText = CreateText(
             "Status",
@@ -495,7 +536,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
             22,
             FontStyle.Normal,
             new Color(0.76f, 0.72f, 0.66f),
-            new Vector2(0f, 30f),
+            new Vector2(0f, -334f),
             new Vector2(900f, 40f));
         AddShadow(statusText);
 
@@ -507,7 +548,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
             new Color(0.09f, 0.08f, 0.07f, 0.92f)).gameObject;
         Place(
             track.GetComponent<RectTransform>(),
-            new Vector2(0f, -40f),
+            new Vector2(0f, -382f),
             new Vector2(720f, 10f));
 
         Image fill = CreateImage(
@@ -528,13 +569,349 @@ public sealed class BattleSceneLoader : MonoBehaviour
             20,
             FontStyle.Bold,
             new Color(0.66f, 0.63f, 0.6f),
-            new Vector2(0f, -80f),
+            new Vector2(0f, -420f),
             new Vector2(300f, 34f));
         AddShadow(percentText);
 
         enterPrompt = CreateGroup("EnterPrompt", overlayRoot.transform);
         BuildEnterPrompt(enterPrompt.transform);
         enterPrompt.SetActive(false);
+    }
+
+    // ---- 조작 안내 --------------------------------------------------------
+
+    // 두 패널의 자리. 진행바(y=-382)와 제목(y=396) 사이를 나눠 쓴다.
+    const float PanelTop = 250f;
+    const float ControlPanelX = -448f;
+    const float SkillPanelX = 348f;
+    const float ControlRowHeight = 92f;
+    const float SkillRowHeight = 104f;
+
+    /// <summary>패널 안의 왼쪽 기준선. 헤딩·키캡·아이콘이 모두 여기서 시작한다.</summary>
+    const float RowLeft = -336f;
+
+    /// <summary>제목·설명 글상자의 폭. 기준선에서 시작해 패널 오른쪽 끝을 넘지 않는다.</summary>
+    const float RowTextWidth = 420f;
+
+    // 스킬 줄: [전투 HUD 아이콘 74] [키·마우스 글리프 48] [이름 / 효과]
+    const float SkillIconX = RowLeft + 37f;
+    const float SkillGlyphX = RowLeft + 74f + 10f + 24f;
+
+    static readonly Color GoldTint = new(0.86f, 0.73f, 0.45f, 1f);
+    static readonly Color TitleColor = new(0.93f, 0.88f, 0.76f, 1f);
+    static readonly Color DetailColor = new(0.68f, 0.64f, 0.58f, 1f);
+    // 패널 제목은 배경 일러스트 위에 놓이므로 본문보다 밝아야 읽힌다 — 처음 쓴
+    // (0.74,0.62,0.38) 은 성벽 그림에 묻혀 글자가 없는 것처럼 보였다(play mode 확인).
+    static readonly Color PanelHeadingColor = new(0.92f, 0.80f, 0.54f, 1f);
+
+    /// <summary>
+    /// 왼쪽 — 직업과 무관한 조작. 캐릭터를 몰라도 그릴 수 있으므로 여기서 값까지
+    /// 다 채운다.
+    /// </summary>
+    void BuildControlPanel(Transform parent)
+    {
+        GameObject panel = CreatePanel("ControlPanel", parent, ControlPanelX);
+        CreatePanelHeading(panel.transform, "조작");
+
+        for (int index = 0; index < CharacterControlGuide.Common.Length; index++)
+        {
+            CharacterControlGuide.Entry entry =
+                CharacterControlGuide.Common[index];
+            Transform row = CreateRow(
+                panel.transform,
+                "Control" + index,
+                PanelTop - 78f - index * ControlRowHeight);
+
+            // 패널 헤딩과 같은 왼쪽 기준선에서 키캡을 늘어놓는다. WASD 는 네 장이라
+            // 이 줄이 가장 넓고, 설명 글의 시작점은 그 폭에 맞춰 잡혀 있다.
+            float cursor = RowLeft;
+            for (int key = 0; key < entry.Keys.Length; key++)
+            {
+                bool wide = entry.Icon == CharacterControlGuide.Glyph.WideKey;
+                float width = wide ? 116f : 54f;
+                CreateKeyCap(row, entry.Keys[key], cursor + width * 0.5f, width);
+                cursor += width + 8f;
+            }
+
+            CreateRowText(row, entry.Title, entry.Detail, -80f, 22, 17);
+        }
+    }
+
+    /// <summary>
+    /// 오른쪽 — 고른 캐릭터의 스킬. 캐릭터가 정해지기 전에 만들어지므로 뼈대만 세우고
+    /// 글자는 <see cref="ApplyCharacterGuide"/>, 아이콘은 <see cref="ApplySkillIcons"/>
+    /// 가 나중에 채운다.
+    /// </summary>
+    void BuildSkillPanel(Transform parent)
+    {
+        GameObject panel = CreatePanel("SkillPanel", parent, SkillPanelX);
+        skillHeading = CreatePanelHeading(panel.transform, string.Empty);
+        skillRows = new SkillRow[4];
+
+        for (int index = 0; index < skillRows.Length; index++)
+        {
+            Transform row = CreateRow(
+                panel.transform,
+                "Skill" + index,
+                PanelTop - 78f - index * SkillRowHeight);
+
+            // 아이콘이 오기 전에도 줄의 뼈대가 보이도록 빈 판을 깔아 둔다.
+            Image placeholder = CreateImage(
+                "IconPlate", row, new Color(0.07f, 0.06f, 0.05f, 0.55f));
+            Place(placeholder.rectTransform, new Vector2(SkillIconX, 0f), new Vector2(74f, 74f));
+
+            Image icon = CreateImage("Icon", row, new Color(1f, 1f, 1f, 0f));
+            icon.preserveAspect = true;
+            Place(icon.rectTransform, new Vector2(SkillIconX, 0f), new Vector2(74f, 74f));
+
+            Image glyph = CreateImage("Glyph", row, GoldTint);
+            glyph.preserveAspect = true;
+            glyph.enabled = false;
+            Place(glyph.rectTransform, new Vector2(SkillGlyphX, 0f), new Vector2(46f, 46f));
+
+            Text keyLabel = CreateText(
+                "KeyLabel", row, string.Empty, 20, FontStyle.Bold,
+                TitleColor, new Vector2(SkillGlyphX, 1f), new Vector2(46f, 30f));
+            AddShadow(keyLabel);
+
+            Text[] texts = CreateRowText(
+                row, string.Empty, string.Empty, -186f, 23, 18, true);
+
+            skillRows[index] = new SkillRow
+            {
+                Icon = icon,
+                IconPlaceholder = placeholder,
+                Glyph = glyph,
+                KeyLabel = keyLabel,
+                Title = texts[0],
+                Detail = texts[1],
+            };
+        }
+    }
+
+    GameObject CreatePanel(string name, Transform parent, float x)
+    {
+        GameObject panel = new(name, typeof(RectTransform));
+        panel.transform.SetParent(parent, false);
+        Place(
+            panel.GetComponent<RectTransform>(),
+            new Vector2(x, 0f),
+            new Vector2(700f, 700f));
+        return panel;
+    }
+
+    Text CreatePanelHeading(Transform parent, string value)
+    {
+        Text heading = CreateText(
+            "PanelHeading", parent, value, 27, FontStyle.Bold,
+            PanelHeadingColor,
+            new Vector2(-56f, PanelTop),
+            new Vector2(560f, 34f));
+        heading.alignment = TextAnchor.MiddleLeft;
+        AddShadow(heading);
+
+        Image rule = CreateImage(
+            "Rule", parent, new Color(0.55f, 0.44f, 0.24f, 0.5f));
+        Place(rule.rectTransform, new Vector2(-56f, PanelTop - 24f), new Vector2(560f, 1f));
+        return heading;
+    }
+
+    static Transform CreateRow(Transform parent, string name, float y)
+    {
+        GameObject row = new(name, typeof(RectTransform));
+        row.transform.SetParent(parent, false);
+        Place(row.GetComponent<RectTransform>(), new Vector2(0f, y), new Vector2(700f, 84f));
+        return row.transform;
+    }
+
+    /// <summary>
+    /// 제목과 설명 두 줄. 설명이 비면 제목을 가운데로 내린다.
+    ///
+    /// <para><paramref name="alwaysTwoLine"/> 은 <b>지금은 비어 있지만 나중에 채워질</b>
+    /// 줄을 위한 것이다. 스킬 줄은 캐릭터가 정해지기 전에 만들어지므로, 생성 시점의
+    /// 빈 문자열을 보고 "설명 없음"으로 판단하면 나중에 채운 두 줄이 같은 자리에
+    /// 겹쳐 그려진다.</para>
+    /// </summary>
+    Text[] CreateRowText(
+        Transform row, string title, string detail, float x, int titleSize, int detailSize,
+        bool alwaysTwoLine = false)
+    {
+        bool hasDetail = alwaysTwoLine || !string.IsNullOrEmpty(detail);
+        float center = x + RowTextWidth * 0.5f;
+
+        Text titleText = CreateText(
+            "Title", row, title, titleSize, FontStyle.Bold, TitleColor,
+            new Vector2(center, hasDetail ? 15f : 0f), new Vector2(RowTextWidth, 32f));
+        titleText.alignment = TextAnchor.MiddleLeft;
+        AddShadow(titleText);
+
+        Text detailText = CreateText(
+            "Detail", row, detail, detailSize, FontStyle.Normal, DetailColor,
+            new Vector2(center, -14f), new Vector2(RowTextWidth, 28f));
+        detailText.alignment = TextAnchor.MiddleLeft;
+        AddShadow(detailText);
+
+        return new[] { titleText, detailText };
+    }
+
+    void CreateKeyCap(Transform row, string label, float x, float width)
+    {
+        Sprite sprite = Resources.Load<Sprite>(
+            width > 80f ? WideKeyCapResource : KeyCapResource);
+
+        Image cap = CreateImage("KeyCap", row, GoldTint);
+        cap.sprite = sprite;
+        cap.preserveAspect = true;
+        Place(cap.rectTransform, new Vector2(x, 0f), new Vector2(width, 54f));
+
+        Text text = CreateText(
+            "Label", cap.transform, label, label.Length > 2 ? 17 : 21,
+            FontStyle.Bold, TitleColor, Vector2.zero, Vector2.zero);
+        Stretch(text.rectTransform);
+        AddShadow(text);
+    }
+
+    /// <summary>
+    /// 고른 캐릭터의 스킬 문구를 채운다. 아이콘은 아직 없다 — 전투 씬이 올라온 뒤에
+    /// <see cref="ApplySkillIcons"/> 가 얹는다.
+    /// </summary>
+    void ApplyCharacterGuide(PlayerCharacterId id)
+    {
+        if (skillRows == null)
+            return;
+
+        CharacterControlGuide.Entry[] entries = CharacterControlGuide.For(id);
+        CharacterDefinition definition = characterSelection != null
+            ? characterSelection.Resolve(id)
+            : null;
+
+        if (skillHeading != null)
+        {
+            skillHeading.text = definition != null
+                ? definition.DisplayName + "  ·  " + definition.ArchetypeLabel
+                : id.ToString();
+        }
+
+        for (int index = 0; index < skillRows.Length; index++)
+        {
+            SkillRow row = skillRows[index];
+            bool has = entries != null && index < entries.Length;
+
+            row.Title.text = has ? entries[index].Title : string.Empty;
+            row.Detail.text = has ? entries[index].Detail : string.Empty;
+            row.IconPlaceholder.enabled = has;
+
+            if (!has)
+            {
+                row.KeyLabel.text = string.Empty;
+                row.Glyph.enabled = false;
+                continue;
+            }
+
+            CharacterControlGuide.Entry entry = entries[index];
+            bool isMouse =
+                entry.Icon == CharacterControlGuide.Glyph.MouseLeft ||
+                entry.Icon == CharacterControlGuide.Glyph.MouseRight;
+
+            if (isMouse)
+            {
+                row.KeyLabel.text = string.Empty;
+                row.Glyph.enabled = true;
+                row.Glyph.sprite = Resources.Load<Sprite>(
+                    entry.Icon == CharacterControlGuide.Glyph.MouseLeft
+                        ? MouseLeftResource
+                        : MouseRightResource);
+                row.Glyph.rectTransform.sizeDelta = new Vector2(44f, 66f);
+            }
+            else
+            {
+                row.KeyLabel.text = entry.Keys.Length > 0 ? entry.Keys[0] : string.Empty;
+                row.Glyph.enabled = true;
+                row.Glyph.sprite = Resources.Load<Sprite>(KeyCapResource);
+                row.Glyph.rectTransform.sizeDelta = new Vector2(48f, 46f);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 전투 HUD 가 쓰는 스킬 아이콘을 <b>런타임에 찾아</b> 얹는다.
+    ///
+    /// <para>직렬화 참조로 들 수 없는 것은 셰이더 컬렉션과 같은 이유다 —
+    /// <see cref="CharacterCombatIcons"/> 를 이 씬이 참조하면 전투에서만 쓰는
+    /// 스프라이트 21장(43 MB)이 타이틀 첫 로딩에 실린다
+    /// (<c>WEB_BUILD.md</c> "첫 화면까지의 시간"). 전투 씬이 이미 값을 치르고 올려 둔
+    /// 것을 그리기만 하므로 이 화면이 더 무거워지지 않는다.</para>
+    ///
+    /// <para>이름이 아니라 <see cref="CharacterCombatIcons.Has"/> 로 고른다 — 고른
+    /// 캐릭터가 등록된 묶음이어야 그릴 것이 있다.</para>
+    /// </summary>
+    void TryResolveCombatIcons()
+    {
+        if (combatIcons != null || !hasChosenCharacter || skillRows == null)
+            return;
+        if (Time.realtimeSinceStartup < nextIconLookupAt)
+            return;
+
+        nextIconLookupAt = Time.realtimeSinceStartup + 0.25f;
+
+        CharacterCombatIcons[] found =
+            Resources.FindObjectsOfTypeAll<CharacterCombatIcons>();
+        for (int index = 0; index < found.Length; index++)
+        {
+            if (found[index] != null && found[index].Has(chosenCharacter))
+            {
+                combatIcons = found[index];
+                ApplySkillIcons();
+                return;
+            }
+        }
+    }
+
+    void ApplySkillIcons()
+    {
+        CharacterCombatIcons.Entry icons = combatIcons.Get(chosenCharacter);
+        Sprite[] sprites =
+        {
+            icons.LightAttack,
+            icons.HeavyAttack,
+            icons.QSkill,
+            icons.ESkill,
+        };
+
+        for (int index = 0; index < skillRows.Length && index < sprites.Length; index++)
+        {
+            if (sprites[index] == null)
+                continue;
+
+            skillRows[index].Icon.sprite = sprites[index];
+        }
+
+        iconRevealStartedAt = Time.realtimeSinceStartup;
+    }
+
+    /// <summary>
+    /// 아이콘이 뜨는 순간을 짧게 덮는다. 씬 로드가 끝나야 잡히므로 로딩 시작 1초쯤 뒤에
+    /// 나타나는데, 그대로 두면 툭 튀어 보인다.
+    /// </summary>
+    void UpdateIconReveal()
+    {
+        if (iconRevealStartedAt < 0f || skillRows == null)
+            return;
+
+        float alpha = Mathf.Clamp01(
+            (Time.realtimeSinceStartup - iconRevealStartedAt) / 0.35f);
+
+        for (int index = 0; index < skillRows.Length; index++)
+        {
+            Image icon = skillRows[index].Icon;
+            if (icon == null || icon.sprite == null)
+                continue;
+
+            icon.color = new Color(1f, 1f, 1f, alpha);
+        }
+
+        if (alpha >= 1f)
+            iconRevealStartedAt = -1f;
     }
 
     /// <summary>
@@ -635,7 +1012,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
         frame.raycastTarget = true;
         Place(
             frame.rectTransform,
-            new Vector2(0f, -80f),
+            new Vector2(0f, -378f),
             new Vector2(460f, 141f));
 
         GameObject buttonObject = frame.gameObject;
@@ -681,7 +1058,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
             16,
             FontStyle.Normal,
             new Color(0.62f, 0.6f, 0.58f),
-            new Vector2(0f, -178f),
+            new Vector2(0f, -470f),
             new Vector2(360f, 30f));
         AddShadow(hint);
     }
@@ -735,6 +1112,10 @@ public sealed class BattleSceneLoader : MonoBehaviour
         text.alignment = TextAnchor.MiddleCenter;
         text.color = color;
         text.raycastTarget = false;
+        // 한글 폰트는 줄 높이가 글자 크기의 1.4배쯤이라, 상자 높이를 글자 크기에 맞춰
+        // 잡으면 Truncate 기본값이 글자를 통째로 지운다 — 색이 아니라 이것 때문에
+        // 패널 제목과 스킬 이름이 아예 그려지지 않았다(play mode 확인).
+        text.verticalOverflow = VerticalWrapMode.Overflow;
         Place(text.rectTransform, position, size);
         return text;
     }
