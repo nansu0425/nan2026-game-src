@@ -92,6 +92,9 @@ public sealed class SevarogBossController : MonoBehaviour,
     public event Action<BossState> StateChanged;
     public event Action<Pattern> PatternStarted;
     public event Action<bool> CounterWindowChanged;
+
+    public event Action<int> LongChargeSwingStarted;
+    public event Action WeaponSwingStarted;
     public event Action<Pattern> PatternImpact;
     public event Action PhaseTwoStarted;
 
@@ -929,6 +932,8 @@ public void Initialize(Transform playerTarget)
 
     public void AnimationEventWeaponSwingStarted()
     {
+        WeaponSwingStarted?.Invoke();
+
         if (CurrentPattern == Pattern.MeleeCombo)
         {
             meleeSwingFacingLocked = true;
@@ -1171,6 +1176,8 @@ void UpdateDeath()
             ChargeUpperSpeedParameter,
             definition.chargeUpperBodyAnimationSpeed);
         animator.SetLayerWeight(chargeUpperBodyLayer, 1f);
+
+        LongChargeSwingStarted?.Invoke(0);
         animator.Play(ChargeUpperSwing1State, chargeUpperBodyLayer, 0f);
     }
 
@@ -1215,6 +1222,8 @@ void UpdateDeath()
         int next = chargeUpperSwingIndex == 0
             ? ChargeUpperSwing1State
             : ChargeUpperSwing2State;
+
+        LongChargeSwingStarted?.Invoke(chargeUpperSwingIndex);
         animator.CrossFadeInFixedTime(
             next,
             ChargeUpperSwingTransitionDuration,

@@ -31,6 +31,8 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
     [SerializeField] bool showCollisionDebug;
 
     [Header("Audio")]
+    [Tooltip("몽크 사운드 데이터 에셋. 넣으면 아래 클립·음량을 덮어쓴다.")]
+    [SerializeField] MonkSfxSet sfxSet;
     [SerializeField] AudioClip bellStrikeClip;
     [SerializeField, Range(0f, 2f)] float bellStrikeVolume = 0.375f;
     [SerializeField] AudioClip bellLightningStrikeClip;
@@ -146,7 +148,9 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
 
     void Awake()
     {
+        ApplySfxSet();
         MonkTempleBellElementImpactVfx.PreloadAssets();
+        // (아래 Preload 들은 원래 순서를 유지한다)
         MonkTempleBellImpactVfx.PreloadAssets();
         MonkTempleBellLightningBurstVfx.PreloadAssets();
         MonkTempleBellIceBurstVfx.PreloadAssets();
@@ -238,10 +242,35 @@ public sealed class MonkTempleBellSkill : MonoBehaviour
         }
 
         pendingSummonDirection = NormalizeFacing(facingDirection);
+        Vector3 predictedOrigin =
+            transform.position +
+            pendingSummonDirection * ForwardDistance;
+        BossCounterUtility.ReserveOpenCounters(
+            predictedOrigin,
+            EffectiveShockwaveRadius);
         pendingSummonElapsed = 0f;
         pendingSummonDuration = Mathf.Max(duration, 0.01f);
         summonPending = true;
         return true;
+    }
+
+    /// <summary>데이터 에셋이 있으면 그 값이 프리팹에 굳은 값을 이긴다.</summary>
+    void ApplySfxSet()
+    {
+        if (sfxSet == null)
+            return;
+
+        MonkSfxSet.Apply(
+            sfxSet.bellStrike, ref bellStrikeClip, ref bellStrikeVolume);
+        MonkSfxSet.Apply(
+            sfxSet.bellElementalStrike,
+            ref bellLightningStrikeClip,
+            ref bellIceStrikeClip,
+            ref bellElementalStrikeVolume);
+        MonkSfxSet.Apply(
+            sfxSet.bellDropImpact,
+            ref bellDropImpactClip,
+            ref bellDropImpactVolume);
     }
 
     void Update()

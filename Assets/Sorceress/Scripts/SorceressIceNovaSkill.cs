@@ -39,7 +39,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     PlayerCharacterHost characterHost;
     PlayerAugmentStats augmentStats;
     readonly List<FreezeTarget> freezeTargets = new();
-    readonly HashSet<EnemyController> frozenEnemies = new();
+    readonly HashSet<EnemyHealth> frozenEnemies = new();
     bool subscribed;
     bool freezeWaveActive;
     float freezeWaveStartedAt;
@@ -167,6 +167,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
             return;
 
         playerController.RoarPerformed += SpawnIceCircle;
+        playerController.RoarStarted += ReserveOpenCounterWindow;
         subscribed = true;
     }
 
@@ -176,8 +177,25 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
             return;
 
         if (playerController != null)
+        {
             playerController.RoarPerformed -= SpawnIceCircle;
+            playerController.RoarStarted -= ReserveOpenCounterWindow;
+        }
         subscribed = false;
+    }
+
+    void ReserveOpenCounterWindow()
+    {
+        ResolveOwner();
+        if (!IsActiveSorceress() || playerController == null)
+            return;
+
+        float radiusMultiplier = augmentStats != null
+            ? augmentStats.QStunRadiusMultiplier
+            : 1f;
+        BossCounterUtility.ReserveOpenCounters(
+            playerController.transform.position,
+            BaseEffectRadius * radiusMultiplier + waveBandThickness);
     }
 
     void SpawnIceCircle()
@@ -245,12 +263,12 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
 
         foreach (FreezeTarget target in freezeTargets)
         {
-            EnemyController enemy = target.Enemy;
-            if (enemy == null || frozenEnemies.Contains(enemy))
+            EnemyHealth health = target.Health;
+            if (health == null || frozenEnemies.Contains(health))
                 continue;
 
             ResolveTargetSurface(
-                enemy,
+                health,
                 target.BodyCollider,
                 out Vector3 hitOrigin,
                 out Vector3 targetCenter);
@@ -267,13 +285,16 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
                 freezeDirection = playerController.transform.forward;
             freezeDirection.Normalize();
 
-            frozenEnemies.Add(enemy);
+            frozenEnemies.Add(health);
             bool stunApplied =
-                enemy.ApplyCrowdControlStun(
+                target.CrowdControl != null &&
+                target.CrowdControl.ApplyCrowdControlStun(
                     EffectiveFreezeDuration,
                     EnemyCrowdControlMode.Freeze);
 
-            if (stunApplied)
+            bool bossHit =
+                target.CrowdControl is SevarogBossController;
+            if (stunApplied || bossHit)
             {
                 PlaySound(
                     sfx?.qFreezeImpact,
@@ -283,13 +304,13 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
             }
 
             bool freezeVisualPlayed = false;
-            if (stunApplied)
+            if (stunApplied && target.Enemy != null)
             {
                 EnemyDirectionalFreezeVfx feedback =
-                    enemy.GetComponent<EnemyDirectionalFreezeVfx>();
+                    target.Enemy.GetComponent<EnemyDirectionalFreezeVfx>();
                 if (feedback == null)
                 {
-                    feedback = enemy.gameObject.AddComponent<
+                    feedback = target.Enemy.gameObject.AddComponent<
                         EnemyDirectionalFreezeVfx>();
                 }
                 freezeVisualPlayed = feedback.Play(
@@ -298,7 +319,6 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
                     freezeDirection);
             }
 
-            EnemyHealth health = enemy.Health;
             if (health != null && !health.IsDead && damage > 0f)
             {
                 float outgoingDamage = playerController != null
@@ -347,24 +367,24 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     void CollectFreezeTargets()
     {
         freezeTargets.Clear();
-        EnemyController[] enemies =
-            FindObjectsByType<EnemyController>(
+        EnemyHealth[] enemies =
+            FindObjectsByType<EnemyHealth>(
                 FindObjectsInactive.Exclude,
                 FindObjectsSortMode.None);
         float maximumRadius = freezeWaveRadius + waveBandThickness;
 
-        foreach (EnemyController enemy in enemies)
+        foreach (EnemyHealth health in enemies)
         {
-            if (enemy == null ||
-                !enemy.gameObject.activeInHierarchy ||
-                (enemy.Health != null && enemy.Health.IsDead))
+            if (health == null ||
+                !health.gameObject.activeInHierarchy ||
+                health.IsDead)
             {
                 continue;
             }
 
-            Collider bodyCollider = FindBodyCollider(enemy);
+            Collider bodyCollider = FindBodyCollider(health);
             ResolveTargetSurface(
-                enemy,
+                health,
                 bodyCollider,
                 out Vector3 hitOrigin,
                 out _);
@@ -373,14 +393,18 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
             if (planarOffset.magnitude > maximumRadius)
                 continue;
 
-            freezeTargets.Add(new FreezeTarget(enemy, bodyCollider));
+            freezeTargets.Add(new FreezeTarget(
+                health,
+                health.GetComponent<EnemyController>(),
+                health.GetComponent<ICrowdControlReceiver>(),
+                bodyCollider));
         }
     }
 
-    static Collider FindBodyCollider(EnemyController enemy)
+    static Collider FindBodyCollider(EnemyHealth health)
     {
         Collider[] colliders =
-            enemy.GetComponentsInChildren<Collider>(false);
+            health.GetComponentsInChildren<Collider>(false);
         foreach (Collider candidate in colliders)
         {
             if (candidate != null &&
@@ -395,7 +419,7 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     }
 
     void ResolveTargetSurface(
-        EnemyController enemy,
+        EnemyHealth health,
         Collider bodyCollider,
         out Vector3 hitOrigin,
         out Vector3 targetCenter)
@@ -412,10 +436,10 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
         }
 
         Renderer[] renderers =
-            enemy.GetComponentsInChildren<Renderer>(false);
+            health.GetComponentsInChildren<Renderer>(false);
         bool hasBounds = false;
         Bounds combinedBounds = new(
-            enemy.transform.position + Vector3.up * 0.9f,
+            health.transform.position + Vector3.up * 0.9f,
             new Vector3(0.6f, 1.8f, 0.6f));
         foreach (Renderer renderer in renderers)
         {
@@ -484,14 +508,20 @@ public sealed class SorceressIceNovaSkill : MonoBehaviour
     readonly struct FreezeTarget
     {
         public FreezeTarget(
+            EnemyHealth health,
             EnemyController enemy,
+            ICrowdControlReceiver crowdControl,
             Collider bodyCollider)
         {
+            Health = health;
             Enemy = enemy;
+            CrowdControl = crowdControl;
             BodyCollider = bodyCollider;
         }
 
+        public EnemyHealth Health { get; }
         public EnemyController Enemy { get; }
+        public ICrowdControlReceiver CrowdControl { get; }
         public Collider BodyCollider { get; }
     }
 }

@@ -26,6 +26,35 @@ public sealed class CombatHud : MonoBehaviour
     [Header("Preview")]
     [SerializeField] bool showWithoutGameFlowForBossTest;
 
+    [Header("Boss health bar reveal")]
+    [Tooltip("보스 등장 시 체력바가 떠오르는 시간(초).")]
+    [SerializeField, Min(0f)] float bossHealthFadeInSeconds = 0.6f;
+
+    [Tooltip("보스 사망 후 체력바가 걷히는 시간(초).")]
+    [SerializeField, Min(0f)] float bossHealthFadeOutSeconds = 1f;
+
+    [Tooltip("보스가 죽은 뒤 이 시간 동안은 체력바를 그대로 둔다 — 0% 가 찍히는 " +
+             "순간을 보여 준 다음 사라져야 처치가 읽힌다.")]
+    [SerializeField, Min(0f)] float bossHealthDeathHoldSeconds = 0.7f;
+
+    [Header("Counter tutorial hint")]
+    [Tooltip("첫 카운터를 성공하기 전까지, 카운터 패턴이 나올 때 보스 체력바 " +
+             "아래에 띄우는 안내 문구.")]
+    [SerializeField]
+    string counterHintMessage =
+        "보스가 큰 공격을 준비합니다! Q 스킬로 카운터 치세요!";
+
+    [SerializeField, Min(0f)] float counterHintFadeInSeconds = 0.2f;
+    [SerializeField, Min(0f)] float counterHintFadeOutSeconds = 0.35f;
+
+    [Header("Damage trail")]
+    [Tooltip("피격 직후 잔상이 그대로 멈춰 있는 시간(초). 이 정지가 있어야 " +
+             "'방금 이만큼 깎였다'가 눈에 남는다. 플레이어·보스 공통.")]
+    [SerializeField, Min(0f)] float damageTrailHoldSeconds = 0.28f;
+
+    [Tooltip("잔상이 실제 체력을 따라 내려가는 속도(체력 비율/초).")]
+    [SerializeField, Min(0.01f)] float damageTrailSpeed = 0.42f;
+
     [Header("Artwork")]
     [SerializeField] Sprite panelFrame;
     [SerializeField] Sprite vitalityIcon;
@@ -59,8 +88,23 @@ public sealed class CombatHud : MonoBehaviour
     float displayedHealthLag = -1f;
     float healthLagDelay;
     GameObject bossHealthRoot;
+    CanvasGroup bossHealthGroup;
+    Image bossHealthLag;
     Image bossHealthFill;
     Text bossHealthPercent;
+    float displayedBossHealthLag = -1f;
+    float bossHealthLagDelay;
+
+    /// <summary>체력바가 지금 떠 있어야 하는가. 알파는 이 값을 향해 흐른다.</summary>
+    bool bossHealthShown;
+    float bossHealthAlpha;
+    float bossHealthDeathHold;
+
+    GameObject counterHintRoot;
+    CanvasGroup counterHintGroup;
+    Text counterHintLabel;
+    float counterHintAlpha;
+    float counterHintAge;
 
     Text healthValue;
     Text potionCount;
@@ -147,8 +191,11 @@ void Update()
             return;
 
         RefreshBossHealthVisibility();
+        UpdateBossHealthFade();
+        UpdateCounterHint();
         RefreshCooldowns();
         RefreshHealthLag();
+        RefreshBossHealthLag();
         RefreshStageAndEnemies();
     }
 
@@ -213,6 +260,8 @@ void ResolveDependencies()
                 bossHealth.HealthChanged -= OnBossHealthChanged;
             activeBoss = nextBoss;
             bossHealth = nextBossHealth;
+            displayedBossHealthLag = -1f;
+            bossHealthLagDelay = 0f;
             if (subscribed && bossHealth != null)
                 bossHealth.HealthChanged += OnBossHealthChanged;
             RefreshBossHealth();
@@ -386,7 +435,7 @@ void OnBossHealthChanged(float _, float __)
         }
         else if (DisplayedHealthNormalized < displayedHealthLag)
         {
-            healthLagDelay = 0.28f;
+            healthLagDelay = damageTrailHoldSeconds;
         }
         if (healthValue != null)
         {
@@ -405,6 +454,17 @@ void RefreshBossHealth()
 
         if (bossHealthFill != null)
             bossHealthFill.fillAmount = DisplayedBossHealthNormalized;
+        if (bossHealthLag != null &&
+            (displayedBossHealthLag < 0f ||
+             DisplayedBossHealthNormalized >= displayedBossHealthLag))
+        {
+            displayedBossHealthLag = DisplayedBossHealthNormalized;
+            bossHealthLag.fillAmount = displayedBossHealthLag;
+        }
+        else if (DisplayedBossHealthNormalized < displayedBossHealthLag)
+        {
+            bossHealthLagDelay = damageTrailHoldSeconds;
+        }
         if (bossHealthPercent != null)
         {
             bossHealthPercent.text =
@@ -414,17 +474,69 @@ void RefreshBossHealth()
         RefreshBossHealthVisibility();
     }
 
+    /// <summary>
+    /// 표시 여부만 정한다. 실제 알파는 <see cref="UpdateBossHealthFade"/> 가
+    /// 프레임당 한 번 흘린다 — 체력 변경 이벤트마다 여기가 불리므로 여기서
+    /// 시간을 진행시키면 한 프레임에 여러 번 흐른다.
+    /// </summary>
     void RefreshBossHealthVisibility()
     {
         if (bossHealthRoot == null)
             return;
 
-        bool visible = activeBoss != null &&
+        bool alive = activeBoss != null &&
             activeBoss.gameObject.activeInHierarchy &&
-            (showWithoutGameFlowForBossTest ||
+            activeBoss.State != SevarogBossController.BossState.Dead &&
+            (bossHealth == null || !bossHealth.IsDead);
+        bool appeared = showWithoutGameFlowForBossTest ||
+            (activeBoss != null &&
              activeBoss.State != SevarogBossController.BossState.Dormant);
-        if (bossHealthRoot.activeSelf != visible)
-            bossHealthRoot.SetActive(visible);
+
+        bossHealthShown = alive && appeared;
+        if (bossHealthShown)
+        {
+            // 살아 있는 동안 계속 재충전해 두면, 죽는 순간의 값이 곧 대기 시간이 된다.
+            bossHealthDeathHold = bossHealthDeathHoldSeconds;
+        }
+        else if (activeBoss == null)
+        {
+            // 보스가 통째로 사라졌다(씬 전환·풀 반납). 붙잡을 대상이 없으므로
+            // 대기 없이 곧바로 걷는다.
+            bossHealthDeathHold = 0f;
+        }
+    }
+
+    void UpdateBossHealthFade()
+    {
+        if (bossHealthRoot == null || bossHealthGroup == null)
+            return;
+
+        // 사망 직후 잠깐 붙잡아 둔다 — 0% 가 찍힌 것을 보여 준 다음 걷는다.
+        if (!bossHealthShown && bossHealthDeathHold > 0f &&
+            bossHealthAlpha > 0f)
+        {
+            bossHealthDeathHold -= Time.unscaledDeltaTime;
+            if (bossHealthDeathHold > 0f)
+                return;
+        }
+
+        float duration = bossHealthShown
+            ? bossHealthFadeInSeconds
+            : bossHealthFadeOutSeconds;
+        float target = bossHealthShown ? 1f : 0f;
+        bossHealthAlpha = duration > 0f
+            ? Mathf.MoveTowards(
+                bossHealthAlpha, target, Time.unscaledDeltaTime / duration)
+            : target;
+
+        bool active = bossHealthAlpha > 0.001f;
+        if (bossHealthRoot.activeSelf != active)
+            bossHealthRoot.SetActive(active);
+        if (active)
+        {
+            bossHealthGroup.alpha =
+                Mathf.SmoothStep(0f, 1f, bossHealthAlpha);
+        }
     }
 
 
@@ -481,8 +593,25 @@ void RefreshBossHealth()
         displayedHealthLag = Mathf.MoveTowards(
             displayedHealthLag,
             DisplayedHealthNormalized,
-            Time.unscaledDeltaTime * 0.42f);
+            Time.unscaledDeltaTime * damageTrailSpeed);
         healthLagRect.anchorMax = new Vector2(displayedHealthLag, 1f);
+    }
+
+    void RefreshBossHealthLag()
+    {
+        if (bossHealthLag == null || displayedBossHealthLag < 0f)
+            return;
+        if (bossHealthLagDelay > 0f)
+        {
+            bossHealthLagDelay -= Time.unscaledDeltaTime;
+            return;
+        }
+
+        displayedBossHealthLag = Mathf.MoveTowards(
+            displayedBossHealthLag,
+            DisplayedBossHealthNormalized,
+            Time.unscaledDeltaTime * damageTrailSpeed);
+        bossHealthLag.fillAmount = displayedBossHealthLag;
     }
 
     void RefreshCooldowns()
@@ -909,6 +1038,12 @@ void BuildCompactBossHealth()
     {
         bossHealthRoot = CreatePanel(
             "BossHealth", hudRoot.transform, Color.clear);
+        // 등장·소멸을 알파로 흘리기 위한 그룹. 자식 이미지 색을 일일이 만지지
+        // 않아도 프레임·게이지·글자가 함께 흐려진다.
+        bossHealthGroup = bossHealthRoot.AddComponent<CanvasGroup>();
+        bossHealthGroup.alpha = 0f;
+        bossHealthGroup.interactable = false;
+        bossHealthGroup.blocksRaycasts = false;
         Place(bossHealthRoot.GetComponent<RectTransform>(),
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
             new Vector2(0.5f, 1f), new Vector2(0f, -14f),
@@ -921,6 +1056,19 @@ void BuildCompactBossHealth()
             Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
         Stretch(frame.rectTransform);
         frame.preserveAspect = false;
+
+        bossHealthLag = CreateIcon(
+            "DamageTrail", bossHealthRoot.transform,
+            Resources.Load<Sprite>("UI/CombatHud/boss-health-fill"),
+            Vector2.zero, Vector2.zero,
+            Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
+        Stretch(bossHealthLag.rectTransform);
+        bossHealthLag.preserveAspect = false;
+        bossHealthLag.type = Image.Type.Filled;
+        bossHealthLag.fillMethod = Image.FillMethod.Horizontal;
+        bossHealthLag.fillOrigin = (int)Image.OriginHorizontal.Left;
+        bossHealthLag.fillAmount = 1f;
+        bossHealthLag.color = new Color(1f, 0.62f, 0.2f, 0.95f);
 
         bossHealthFill = CreateIcon(
             "Fill", bossHealthRoot.transform,
@@ -935,10 +1083,10 @@ void BuildCompactBossHealth()
         bossHealthFill.fillAmount = 1f;
 
         CreateText(
-            "BossName", bossHealthRoot.transform, "군림한 패왕",
+            "BossName", bossHealthRoot.transform, "군림한 지배자",
             24, FontStyle.Normal, TextAnchor.MiddleCenter,
             new Color(0.96f, 0.88f, 0.72f),
-            new Vector2(0f, -18f), new Vector2(310f, 32f),
+            new Vector2(0f, -8f), new Vector2(310f, 22f),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
             new Vector2(0.5f, 0.5f));
 
@@ -946,11 +1094,94 @@ void BuildCompactBossHealth()
             "Percent", bossHealthRoot.transform, "100%",
             22, FontStyle.Normal, TextAnchor.MiddleRight,
             new Color(0.96f, 0.9f, 0.8f),
-            new Vector2(286f, -18f), new Vector2(92f, 30f),
+            new Vector2(256f, -8f), new Vector2(62f, 20f),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
             new Vector2(0.5f, 0.5f));
 
+        BuildCounterHint();
+
         bossHealthRoot.SetActive(false);
+        bossHealthShown = false;
+        bossHealthAlpha = 0f;
+        bossHealthDeathHold = bossHealthDeathHoldSeconds;
+    }
+
+    /// <summary>
+    /// 첫 카운터 성공 전까지만 나오는 안내 문구. 체력바의 자식이므로 보스가
+    /// 사라지면 함께 걷히고, 자체 <see cref="CanvasGroup"/> 으로 독립적으로
+    /// 떠오른다.
+    /// </summary>
+    void BuildCounterHint()
+    {
+        counterHintRoot = CreatePanel(
+            "CounterHint", bossHealthRoot.transform,
+            new Color(0f, 0f, 0f, 0.42f));
+        Place(counterHintRoot.GetComponent<RectTransform>(),
+            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -4f),
+            new Vector2(660f, 38f));
+
+        counterHintGroup = counterHintRoot.AddComponent<CanvasGroup>();
+        counterHintGroup.alpha = 0f;
+        counterHintGroup.interactable = false;
+        counterHintGroup.blocksRaycasts = false;
+
+        counterHintLabel = CreateText(
+            "Message", counterHintRoot.transform, counterHintMessage,
+            22, FontStyle.Normal, TextAnchor.MiddleCenter,
+            new Color(1f, 0.86f, 0.42f),
+            Vector2.zero, Vector2.zero,
+            Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
+        Stretch(counterHintLabel.rectTransform);
+
+        counterHintRoot.SetActive(false);
+    }
+
+    void UpdateCounterHint()
+    {
+        if (counterHintRoot == null || counterHintGroup == null)
+            return;
+
+        // 카운터 패턴이 예고되는 동안(대시 진입·시전 준비 포함) 계속 띄운다 —
+        // 창이 열린 순간에만 띄우면 읽고 누를 시간이 없다.
+        bool counterPattern = activeBoss != null &&
+            (activeBoss.CurrentPattern ==
+                 SevarogBossController.Pattern.CounterDash ||
+             activeBoss.CurrentPattern ==
+                 SevarogBossController.Pattern.CounterCast);
+        // 카운터 패턴이 나올 때마다 매번 띄운다. 첫 성공 뒤에 감추면 오랜만에
+        // 다시 만난 플레이어가 대응을 놓친다.
+        bool show = bossHealthShown && counterPattern;
+
+        float duration = show
+            ? counterHintFadeInSeconds
+            : counterHintFadeOutSeconds;
+        float target = show ? 1f : 0f;
+        counterHintAlpha = duration > 0f
+            ? Mathf.MoveTowards(
+                counterHintAlpha, target, Time.unscaledDeltaTime / duration)
+            : target;
+
+        bool active = counterHintAlpha > 0.001f;
+        if (counterHintRoot.activeSelf != active)
+        {
+            counterHintRoot.SetActive(active);
+            if (active)
+                counterHintAge = 0f;
+        }
+        if (!active)
+            return;
+
+        // 눈이 가도록 천천히 맥동시킨다. 체력바 자체의 페이드와 곱해져 보스가
+        // 사라질 때 함께 걷힌다.
+        counterHintAge += Time.unscaledDeltaTime;
+        float pulse = 0.78f + 0.22f * Mathf.Sin(counterHintAge * 4.2f);
+        counterHintGroup.alpha = counterHintAlpha * pulse;
+        if (counterHintLabel != null &&
+            counterHintLabel.text != counterHintMessage)
+        {
+            counterHintLabel.text = counterHintMessage;
+        }
     }
 
 

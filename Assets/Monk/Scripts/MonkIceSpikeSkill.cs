@@ -45,6 +45,8 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     [Header("Element audio")]
     [SerializeField] AudioClip lightningCastClip;
     [SerializeField] AudioClip iceCastClip;
+    [Tooltip("몽크 사운드 데이터 에셋. 넣으면 위 클립·아래 음량을 덮어쓴다.")]
+    [SerializeField] MonkSfxSet sfxSet;
     [SerializeField, Range(0f, 1f)] float lightningCastVolume = 0.9f;
     [SerializeField, Range(0f, 1f)] float iceCastVolume = 0.9f;
 
@@ -136,6 +138,15 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
 
     void Awake()
     {
+        if (sfxSet != null)
+        {
+            MonkSfxSet.Apply(
+                sfxSet.lightningCast,
+                ref lightningCastClip,
+                ref lightningCastVolume);
+            MonkSfxSet.Apply(
+                sfxSet.iceCast, ref iceCastClip, ref iceCastVolume);
+        }
         ResolveOwner();
         EnsureVfxPool();
     }

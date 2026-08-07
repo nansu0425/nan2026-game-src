@@ -29,6 +29,8 @@ public sealed class MonkStaffCombat :
     [SerializeField, Min(0f)] float secondHitDamage = 14f;
 
     [Header("Primary attack audio")]
+    [Tooltip("몽크 사운드 데이터 에셋. 넣으면 아래 클립·음량을 덮어쓴다.")]
+    [SerializeField] MonkSfxSet sfxSet;
     [SerializeField] AudioClip firstSwingClip;
     [SerializeField] AudioClip secondSwingClip;
     [SerializeField, Range(0f, 1f)] float swingVolume = 0.8f;
@@ -200,7 +202,30 @@ public sealed class MonkStaffCombat :
         damage[index] = Mathf.Max(0f, hitDamage);
     }
 
-    void Awake() => ResolveDependencies();
+    void Awake()
+    {
+        ApplySfxSet();
+        ResolveDependencies();
+    }
+
+    /// <summary>데이터 에셋이 있으면 그 값이 프리팹에 굳은 값을 이긴다.</summary>
+    void ApplySfxSet()
+    {
+        if (sfxSet == null)
+            return;
+
+        MonkSfxSet.Apply(
+            sfxSet.primarySwing,
+            ref firstSwingClip,
+            ref secondSwingClip,
+            ref swingVolume);
+        MonkSfxSet.Apply(
+            sfxSet.primaryImpact,
+            ref impactClip,
+            ref alternateImpactClip,
+            ref impactVolume);
+        lastImpactClip = null;
+    }
 
     void LateUpdate()
     {
@@ -284,7 +309,8 @@ public sealed class MonkStaffCombat :
                 currentBase,
                 currentTip,
                 DamageFor(attackIndex, hitWindow),
-                isPrimaryAttack);
+                isPrimaryAttack,
+                attackIndex);
             previousStaffBase = currentBase;
             previousStaffTip = currentTip;
             hasPreviousStaffPose = true;
@@ -585,7 +611,8 @@ public sealed class MonkStaffCombat :
         Vector3 currentBase,
         Vector3 currentTip,
         float attackDamage,
-        bool isPrimaryAttack)
+        bool isPrimaryAttack,
+        int attackIndex)
     {
         if (attackDamage <= 0f)
             return;
@@ -661,7 +688,7 @@ public sealed class MonkStaffCombat :
                 Vector3 hitPoint = candidate.ClosestPoint(currentTip);
                 if (!impactSoundPlayedInWindow)
                 {
-                    PlayStaffImpactSound(hitPoint);
+                    PlayStaffImpactSound(hitPoint, attackIndex);
                     impactSoundPlayedInWindow = true;
                 }
                 enemy.TakeDamage(
@@ -683,9 +710,15 @@ public sealed class MonkStaffCombat :
         }
     }
 
-    void PlayStaffImpactSound(Vector3 position)
+    void PlayStaffImpactSound(Vector3 position, int attackIndex)
     {
-        AudioClip selectedClip = SelectImpactClip();
+        // 좌클릭은 연타라 두 소리를 <b>번갈아</b> 낸다 — 같은 소리가 두 번
+        // 이어지면 타격이 하나로 뭉쳐 들린다. 우클릭 돌진은 단발이라 번갈아 낼
+        // 상대가 없으므로 둘 중 하나를 무작위로 고른다.
+        AudioClip selectedClip =
+            attackIndex == MonkTargetRushSkill.RushAttackIndex
+                ? PickRandomImpactClip()
+                : SelectImpactClip();
         if (selectedClip == null || ImpactVolume <= 0f)
             return;
 
@@ -697,6 +730,17 @@ public sealed class MonkStaffCombat :
             1f,
             0.025f,
             gameObject.GetInstanceID());
+    }
+
+    AudioClip PickRandomImpactClip()
+    {
+        if (impactClip == null)
+            return alternateImpactClip;
+        if (alternateImpactClip == null)
+            return impactClip;
+        return UnityEngine.Random.value < 0.5f
+            ? impactClip
+            : alternateImpactClip;
     }
 
     AudioClip SelectImpactClip()
