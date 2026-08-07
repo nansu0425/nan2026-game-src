@@ -329,7 +329,11 @@ public static class BattleStagePlayModeValidator
         // ActivateStage(1) 이 놓은 자리이므로, 이 검사가 곧 <b>게임을 켠 순간</b>의 발 높이다.
         CheckFootOnGround("V6-a-foot 게임을 켠 순간 플레이어가 지면 위에 서 있다");
 
-        flow.StartGame();
+        // 씬이 단독으로 올라오면 BattleSceneBootstrap 이 이미 판을 시작해 둔다. 그때
+        // 다시 부르면 전이가 거부되며 경고만 남으므로, 아직 타이틀일 때만 부른다.
+        if (flow.State == GameState.Title)
+            flow.StartGame();
+
         Check(
             "V6-b START → 전투 상태 · 스테이지 1",
             flow.State == GameState.Battle && flow.CurrentStage == 1,
@@ -451,46 +455,44 @@ public static class BattleStagePlayModeValidator
     }
 
     /// <summary>
-    /// 캐릭터를 고른다. <b>검사가 아니라 검증기가 게임을 시작하는 방법이다.</b>
+    /// 캐릭터가 골라져 있는지 확인한다. <b>이하 런타임 검사 전부의 전제다.</b>
     ///
-    /// <para>사람의 경로는 타이틀의 "게임 시작" → <see cref="TitleScreen"/> 이
-    /// <c>StartGame()</c> 과 <b>선택 화면 띄우기를 함께</b> 하고 → 카드를 누르는 것이다.
-    /// 이 검증기는 <c>flow.StartGame()</c> 을 직접 부르므로 그 중간이 통째로 빠진다.
-    /// 그러면 <see cref="PlayerCharacterHost"/> 가 <c>Awake</c> 에 걸어 둔 두 가지가 그대로
-    /// 남는다 — <b>비주얼 전부 끄기</b>와 <b>입력 차단</b>(<c>SetExternalInputBlocked(true)</c>).
-    /// 뒤엣것이 <c>IsGameplayInputAllowed()</c> 를 false 로 만들어 <b>이동도 공격도 통째로
-    /// 무시</b>되므로, 이 한 줄이 없으면 이하의 런타임 검사가 전부 무의미하다
-    /// (2026-08-06 — 그래서 포탈까지 걷기가 제자리에서 실패했다).</para>
+    /// <para><see cref="PlayerCharacterHost"/> 는 <c>Awake</c> 에서 비주얼을 전부 끄고
+    /// <c>SetExternalInputBlocked(true)</c> 를 건다. 뒤엣것이
+    /// <c>IsGameplayInputAllowed()</c> 를 false 로 만들어 <b>이동도 공격도 통째로 무시</b>
+    /// 되므로, 캐릭터가 확정되지 않으면 이하가 전부 무의미하다 (2026-08-06 — 그래서
+    /// 포탈까지 걷기가 제자리에서 실패했다).</para>
     ///
-    /// <para><b>기사(Warrior)를 고르는 이유</b>는 이 씬의 <c>initialCharacter</c> 가 그것이고
-    /// 남은 씬 고유 검사(V18-c 그을림 VFX)가 다크나이트의 것이기 때문이다.</para>
+    /// <para><b>전에는 여기서 카드를 눌러 줬다.</b> 캐릭터 선택 화면이 이 씬에 있었기
+    /// 때문이다. 지금은 그 화면이 타이틀 씬으로 빠져나갔고, 선택 화면이 없는 씬에서는
+    /// 호스트가 <see cref="RunSetup"/> 값(없으면 <c>initialCharacter</c>)으로 스스로
+    /// 확정한다. 그래서 이 검증기가 할 일은 <b>고르는 것이 아니라 골라졌는지 보는
+    /// 것</b>으로 바뀌었다 — 자동 확정이 깨지면 여기서 잡힌다.</para>
     ///
-    /// <para><see cref="CharacterSelectionScreen.Show"/> 를 거치지 않고 바로 고른다 —
-    /// <c>Hide()</c> 의 <c>ReleasePause()</c> 는 <c>ownsPause</c> 가드가 있어 열지 않은 pause 를
-    /// 풀지 않으므로 <c>timeScale</c> 이 흔들리지 않는다.</para>
+    /// <para><b>기사(Warrior)를 기대하는 이유</b>는 이 씬의 <c>initialCharacter</c> 가
+    /// 그것이고 남은 씬 고유 검사(V18-c 그을림 VFX)가 다크나이트의 것이기 때문이다.</para>
     /// </summary>
     static void SelectPlayerCharacter()
     {
         PlayerCharacterHost host =
             Object.FindFirstObjectByType<PlayerCharacterHost>();
-
-        // 선택이 필요 없는 씬 구성(호스트가 없거나 이미 골라져 있음)이면 할 일이 없다.
-        if (host == null || !host.IsSelectionPending)
+        if (host == null)
             return;
 
-        CharacterSelectionScreen screen =
-            Object.FindFirstObjectByType<CharacterSelectionScreen>();
-        bool selected =
-            screen != null &&
-            screen.TrySelect(PlayerCharacterId.Warrior);
+        // 카드를 고르지 않고 들어와도 기사로 확정돼 있어야 한다.
+        bool ready =
+            !host.IsSelectionPending &&
+            host.HasActiveVisual &&
+            host.ActiveCharacter != null &&
+            host.ActiveCharacter.Id == PlayerCharacterId.Warrior;
 
         Check(
-            "V6-0 캐릭터를 고른다 (안 고르면 입력이 잠긴 채라 이하가 전부 무의미)",
-            selected && !host.IsSelectionPending,
-            screen != null
-                ? $"선택={selected} 남은대기={host.IsSelectionPending} " +
-                  $"입력차단={playerController.IsExternalInputBlocked}"
-                : "CharacterSelectionScreen 을 찾지 못함");
+            "V6-0 캐릭터가 확정돼 있다 (안 골라지면 입력이 잠긴 채라 이하가 전부 무의미)",
+            ready,
+            $"남은대기={host.IsSelectionPending} " +
+            $"비주얼={(host.ActiveVisual == null ? "없음" : host.ActiveVisual.name)} " +
+            $"캐릭터={(host.ActiveCharacter == null ? "없음" : host.ActiveCharacter.DisplayName)} " +
+            $"입력차단={playerController.IsExternalInputBlocked}");
     }
 
     /// <summary>

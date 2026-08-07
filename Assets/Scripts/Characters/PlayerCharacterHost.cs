@@ -12,6 +12,7 @@ using UnityEngine;
 public sealed class PlayerCharacterHost : MonoBehaviour
 {
     [SerializeField] CharacterRoster roster;
+    [SerializeField] CharacterVisualLibrary visuals;
     [SerializeField] CharacterDefinition initialCharacter;
     [SerializeField] GameObject initialVisual;
 
@@ -24,6 +25,7 @@ public sealed class PlayerCharacterHost : MonoBehaviour
     bool selectionPending;
 
     public CharacterRoster Roster => roster;
+    public CharacterVisualLibrary Visuals => visuals;
     public CharacterDefinition ActiveCharacter => activeCharacter;
     public GameObject ActiveVisual => activeVisual;
     public bool IsSelectionPending => selectionPending;
@@ -42,6 +44,43 @@ public sealed class PlayerCharacterHost : MonoBehaviour
         RegisterInitialVisual();
 
         BeginSelection();
+        AutoSelectWithoutSelectionScreen();
+    }
+
+    /// <summary>
+    /// 선택 화면이 <b>없는</b> 씬에서는 기다릴 것이 없으므로 곧바로 확정한다.
+    ///
+    /// <para>전투 씬이 그런 씬이다 — 캐릭터는 타이틀 씬에서 고르고
+    /// <see cref="RunSetup"/> 에 실려 온다. 확정하지 않으면
+    /// <see cref="BeginSelection"/> 이 걸어 둔 입력 차단이 풀리지 않아 이동도 공격도
+    /// 통째로 무시된다.</para>
+    ///
+    /// <para>실려 온 값이 없는 경우가 정상적으로 하나 있다 — <b>에디터에서 전투 씬을
+    /// 직접 열고 play 를 누른 경우.</b> 그때는 <see cref="initialCharacter"/> 로
+    /// 떨어져 그대로 플레이할 수 있게 한다.</para>
+    /// </summary>
+    void AutoSelectWithoutSelectionScreen()
+    {
+        CharacterSelectionScreen selectionScreen =
+            FindFirstObjectByType<CharacterSelectionScreen>(
+                FindObjectsInactive.Include);
+        if (selectionScreen != null)
+            return;
+
+        if (RunSetup.HasSelection &&
+            TrySelect(RunSetup.SelectedCharacter))
+        {
+            return;
+        }
+
+        if (initialCharacter != null && TrySelect(initialCharacter))
+            return;
+
+        Debug.LogError(
+            "[CharacterHost] 선택 화면도 없고 확정할 캐릭터도 없어 입력이 잠긴 " +
+            "채로 남습니다. initialCharacter 와 CharacterVisualLibrary 를 " +
+            "확인하세요.",
+            this);
     }
 
     void OnDisable()
@@ -105,15 +144,22 @@ public sealed class PlayerCharacterHost : MonoBehaviour
         if (definition == null || !definition.IsSelectable)
             return false;
 
+        if (!TryGetVisualEntry(
+                definition.Id,
+                out CharacterVisualLibrary.Entry entry))
+        {
+            return false;
+        }
+
         RegisterInitialVisual();
-        GameObject nextVisual = GetOrCreateVisual(definition);
+        GameObject nextVisual = GetOrCreateVisual(definition.Id, entry);
         if (nextVisual == null)
             return false;
 
         if (activeVisual != null && activeVisual != nextVisual)
             activeVisual.SetActive(false);
 
-        ApplyVisualTransform(nextVisual.transform, definition);
+        ApplyVisualTransform(nextVisual.transform, entry);
         EnsureCharacterCombat(definition, nextVisual);
         nextVisual.SetActive(true);
 
@@ -164,35 +210,57 @@ public sealed class PlayerCharacterHost : MonoBehaviour
             visual.AddComponent<SorceressIceNovaSkill>();
     }
 
-    GameObject GetOrCreateVisual(CharacterDefinition definition)
+    /// <summary>
+    /// 프리팹은 <see cref="CharacterVisualLibrary"/> 가 들고 있다 —
+    /// <see cref="CharacterDefinition"/> 이 아니다. 그 참조가 정의에 남아 있으면
+    /// 캐릭터 선택 UI 를 가진 타이틀 씬이 캐릭터 에셋 전부를 끌고 들어온다.
+    /// </summary>
+    bool TryGetVisualEntry(
+        PlayerCharacterId id,
+        out CharacterVisualLibrary.Entry entry)
     {
-        if (visualInstances.TryGetValue(
-                definition.Id,
-                out GameObject existing) &&
+        if (visuals != null && visuals.TryGet(id, out entry))
+            return true;
+
+        entry = default;
+        Debug.LogError(
+            visuals == null
+                ? "[CharacterHost] CharacterVisualLibrary 가 비어 있습니다."
+                : $"[CharacterHost] {id} 의 비주얼 프리팹이 " +
+                  "CharacterVisualLibrary 에 없습니다.",
+            this);
+        return false;
+    }
+
+    GameObject GetOrCreateVisual(
+        PlayerCharacterId id,
+        CharacterVisualLibrary.Entry entry)
+    {
+        if (visualInstances.TryGetValue(id, out GameObject existing) &&
             existing != null)
         {
             return existing;
         }
 
-        GameObject prefab = definition.VisualPrefab;
+        GameObject prefab = entry.VisualPrefab;
         if (prefab == null)
             return null;
 
         GameObject instance = Instantiate(prefab, transform);
         instance.name = prefab.name;
         instance.SetActive(false);
-        visualInstances[definition.Id] = instance;
+        visualInstances[id] = instance;
         return instance;
     }
 
     void ApplyVisualTransform(
         Transform visual,
-        CharacterDefinition definition)
+        CharacterVisualLibrary.Entry entry)
     {
         visual.SetParent(transform, false);
-        visual.localPosition = definition.VisualLocalPosition;
-        visual.localRotation = definition.VisualLocalRotation;
-        visual.localScale = definition.VisualLocalScale;
+        visual.localPosition = entry.LocalPosition;
+        visual.localRotation = entry.LocalRotation;
+        visual.localScale = entry.LocalScale;
     }
 
     void ResolvePlayerController()

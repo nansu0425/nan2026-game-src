@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -8,6 +9,13 @@ using UnityEngine.UI;
 /// Runtime-built character selection screen. Character identity and portrait
 /// assets come from <see cref="CharacterDefinition"/> so adding a character
 /// does not require another hard-coded UI branch.
+///
+/// <para><b>Runs in two shapes.</b> In the title scene there is no player to
+/// swap, so <see cref="characterHost"/> is empty, <see cref="roster"/> is set
+/// directly, and picking a card only records the choice in
+/// <see cref="RunSetup"/> for the battle scene to consume. In
+/// <c>SampleSceneChanpago</c> the host is present and the card swaps the visual
+/// in place, as before. <see cref="CharacterChosen"/> fires in both.</para>
 /// </summary>
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(-800)]
@@ -17,11 +25,16 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
     const int ReferenceHeight = 1080;
 
     [SerializeField] PlayerCharacterHost characterHost;
+    [Tooltip("호스트가 없는 씬(타이틀)에서 카드를 그릴 목록")]
+    [SerializeField] CharacterRoster roster;
     [SerializeField] bool showOnStart = true;
     [SerializeField] bool showTitleScreen = true;
     [SerializeField] bool pauseWhileOpen = true;
 
     readonly List<Button> characterButtons = new();
+
+    /// <summary>카드가 확정됐다. 타이틀 씬에서는 씬 전환이 여기에 걸려 있다.</summary>
+    public event Action<PlayerCharacterId> CharacterChosen;
 
     Canvas selectionCanvas;
     GameObject selectionRoot;
@@ -99,14 +112,32 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
 
     public bool TrySelect(PlayerCharacterId id)
     {
-        if (characterHost == null ||
-            !characterHost.TrySelect(id))
-        {
+        // 호스트가 있는 씬(개발 씬)에서는 그 자리에서 비주얼을 갈아끼운다. 실패하면
+        // 화면을 닫지 않는다 — 프리팹이 빠진 카드로 화면만 사라지면 입력이 잠긴 채
+        // 아무 캐릭터도 없는 상태가 된다.
+        if (characterHost != null && !characterHost.TrySelect(id))
             return false;
+
+        // 호스트가 없는 씬(타이틀)에서는 고를 수 있는 카드인지만 확인한다. 실제
+        // 스폰은 전투 씬의 PlayerCharacterHost 가 RunSetup 을 읽어 처리한다.
+        if (characterHost == null)
+        {
+            CharacterDefinition definition = ResolveRoster()?.Find(id);
+            if (definition == null || !definition.IsSelectable)
+                return false;
         }
 
+        RunSetup.Select(id);
         Hide();
+        CharacterChosen?.Invoke(id);
         return true;
+    }
+
+    CharacterRoster ResolveRoster()
+    {
+        if (roster != null)
+            return roster;
+        return characterHost != null ? characterHost.Roster : null;
     }
 
     void BuildUi()
@@ -209,10 +240,9 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
     void BuildCharacterCards(Transform parent)
     {
         characterButtons.Clear();
-        CharacterRoster roster =
-            characterHost != null ? characterHost.Roster : null;
+        CharacterRoster cards = ResolveRoster();
 
-        if (roster == null || roster.Count == 0)
+        if (cards == null || cards.Count == 0)
         {
             CreateText(
                 "MissingRoster",
@@ -227,9 +257,9 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
             return;
         }
 
-        for (int index = 0; index < roster.Count; index++)
+        for (int index = 0; index < cards.Count; index++)
         {
-            CharacterDefinition definition = roster.GetAt(index);
+            CharacterDefinition definition = cards.GetAt(index);
             if (definition != null && definition.IsImplemented)
                 BuildCharacterCard(parent, definition);
         }
