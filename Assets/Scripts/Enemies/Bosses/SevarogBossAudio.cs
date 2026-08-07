@@ -50,6 +50,8 @@ public sealed class SevarogBossAudio : MonoBehaviour
             GetHitEntry(info),
             info.HasContact ? info.HitPoint : Origin,
             SfxCategory.Impact);
+        if (!info.SuppressHitVocal)
+            Play(Sfx?.hitVocal, Origin, SfxCategory.Vocal);
     }
 
     void OnDied(EnemyHealth _, DamageInfo info)
