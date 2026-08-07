@@ -18,9 +18,15 @@ using UnityEngine;
 /// 통째로 사라진다. 껍질을 높이는 방법도 있었지만 그러면 플레이어가 방 가장자리에
 /// 섰을 때 <b>카메라와 플레이어 사이</b>에 껍질이 들어와 플레이어를 가린다.</para>
 ///
-/// <para><b>불은 여섯만 바뀐다.</b> 이름이 <see cref="soulPrefix"/> 로 시작하는 광원만
-/// 라임으로 보간하므로 문턱 등불·벽 횃불은 주황으로 남고, 그 대비가 "문턱까지는 성,
-/// 그 안은 다른 것"을 만든다.</para>
+/// <para><b>방 안의 불은 여섯만 남는다.</b> 이름이 <see cref="soulPrefix"/> 로 시작하는
+/// 광원은 라임으로 넘어가고, <b>나머지 주황 불은 꺼진다</b> — 벽 횃불 여섯과 문 안쪽
+/// 등불 둘이다(<see cref="CacheDoused"/>). 둘 다 남겨 두면 라임과 주황이 같은 방에서
+/// 섞여 "불이 바뀌었다"가 아니라 "초록 조명이 하나 더 켜졌다"로 읽힌다 — 봉쇄가
+/// 방의 성격을 바꾸는 사건이 되려면 <b>먼저 있던 불이 죽어야</b> 한다.</para>
+///
+/// <para><b>방 밖은 이 목록에 없다.</b> 밖은 <see cref="CacheOutside"/> 가 통째로 끄므로
+/// 문턱 등불도 함께 사라진다 — "문턱까지는 성"이라는 대비는 봉쇄 <b>전</b>에만 있고,
+/// 봉쇄 뒤에는 방 하나만 남는다.</para>
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class BossHallLockdown : MonoBehaviour
@@ -81,6 +87,21 @@ public sealed class BossHallLockdown : MonoBehaviour
     [Tooltip("색이 넘어가는 데 걸리는 시간(초)")]
     [SerializeField] float tintSeconds = 1.2f;
 
+    /// <remarks>
+    /// 방 안 광원 열넷 중 여덟이 빠지므로 그냥 두면 방이 <b>어두워지기만</b> 한다.
+    /// 남는 여섯을 밀어 올려야 "불이 줄었다"가 아니라 "여섯 기둥이 방을 넘겨받았다"가 된다.
+    /// </remarks>
+    [Tooltip("봉쇄 뒤 불기둥 광원의 세기 배율. 1 이면 원래 세기 그대로다")]
+    [SerializeField] float soulIntensityBoost = 1.6f;
+
+    /// <remarks>
+    /// <see cref="tintSeconds"/> 보다 짧게 둔다 — 주황이 먼저 죽고 라임이 그 자리를
+    /// 채우는 순서라야 <b>넘겨받는</b> 것으로 읽힌다. 같으면 그냥 색이 섞인다.
+    /// </remarks>
+    [Header("꺼지는 불")]
+    [Tooltip("방 안의 주황 불이 꺼지는 데 걸리는 시간(초)")]
+    [SerializeField] float douseSeconds = 0.8f;
+
     /// <summary>전멸이 있었는가. <see cref="Arm"/> 가 세운다.</summary>
     bool armed;
 
@@ -94,13 +115,32 @@ public sealed class BossHallLockdown : MonoBehaviour
 
     readonly List<Light> soulLights = new();
     readonly List<Color> soulLightFrom = new();
+    readonly List<float> soulLightIntensityFrom = new();
     readonly List<ParticleSystem> soulFlames = new();
     readonly List<Color> soulFlameFrom = new();
+
+    /// <summary>봉쇄와 함께 꺼질 방 안의 주황 광원과 그 원래 세기.</summary>
+    readonly List<Light> dousedLights = new();
+    readonly List<float> dousedLightFrom = new();
+
+    /// <summary>같은 프롭의 불꽃. 광원과 <b>같은 곡선</b>으로 사라진다.</summary>
+    readonly List<ParticleSystem> dousedFlames = new();
+    readonly List<ParticleSystemRenderer> dousedFlameRenderers = new();
+    readonly List<Color> dousedFlameTintFrom = new();
 
     Renderer[] outsideRenderers;
     Light[] outsideLights;
 
+    /// <summary>
+    /// 불꽃 렌더러에 얹는 색. <b>인스턴스 머티리얼을 만들지 않으려고</b> 프로퍼티 블록을
+    /// 쓴다 — 여기서 바꾸는 것은 키워드가 아니라 값 하나뿐이라 문양
+    /// (<see cref="sigilMaterial"/>) 이 사본을 떠야 했던 이유가 여기에는 없다.
+    /// </summary>
+    MaterialPropertyBlock flameTint;
+
     static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    static readonly int LegacyColorId = Shader.PropertyToID("_Color");
 
     /// <summary>
     /// 문양 발광을 얹을 <b>런타임 사본</b>. <see cref="Renderer.material"/> 은 첫 접근에서
@@ -156,6 +196,7 @@ public sealed class BossHallLockdown : MonoBehaviour
 
         CacheSoulFires();
         CacheOutside();
+        CacheDoused();
     }
 
     void OnDestroy()
@@ -198,6 +239,7 @@ public sealed class BossHallLockdown : MonoBehaviour
             {
                 soulLights.Add(light);
                 soulLightFrom.Add(light.color);
+                soulLightIntensityFrom.Add(light.intensity);
             }
 
             foreach (ParticleSystem flame in child.GetComponentsInChildren<ParticleSystem>(true))
@@ -205,6 +247,123 @@ public sealed class BossHallLockdown : MonoBehaviour
                 soulFlames.Add(flame);
                 soulFlameFrom.Add(flame.main.startColor.color);
             }
+        }
+    }
+
+    /// <summary>프롭 컨테이너 이름 — 생성기(<c>BattleStageDressing</c>)가 쓰는 것과 같아야 한다.</summary>
+    const string DressingName = "Dressing";
+
+    /// <summary>
+    /// 봉쇄와 함께 <b>꺼질</b> 불을 미리 추린다 — 방 안(<see cref="Outside"/> 가 false)에
+    /// 있으면서 <see cref="soulPrefix"/> 가 아닌 프롭의 광원·불꽃 전부다. 실측으로 원형
+    /// 벽 횃불 여섯(<c>Torch_Boss*</c>)과 문 안쪽 등불 둘(<c>Lantern_BossInner*</c>) 이
+    /// 걸린다. 방 <b>밖</b>은 여기 없다 — 그쪽은 <see cref="CacheOutside"/> 가 통째로 끈다.
+    ///
+    /// <para><b>프롭 컨테이너 안에서만 고른다.</b> 방 안에는 켜 둬야 하는 광원이 하나 더
+    /// 있다 — 출구 포탈이다(<c>Interactions/StagePortal</c> 의 <c>PortalLight</c>, 보라).
+    /// 그것까지 끄면 <b>봉쇄가 나갈 곳을 지운다.</b> 컨테이너로 자르면 "끄는 것은 프롭의
+    /// 불뿐"이 규칙이 되어, 방 안에 장치가 하나 더 생겨도 말려들지 않는다.</para>
+    ///
+    /// <para>접두사는 <b>직계 자식</b>에서만 본다 — 이 층의 이름 하나가 데이터 한 줄이기
+    /// 때문이다(<c>BattleStageDressingLayouts</c> 가 낳는다).</para>
+    /// </summary>
+    void CacheDoused()
+    {
+        Transform area = transform.parent != null ? transform.parent.parent : transform.root;
+        Transform dressing = area != null ? area.Find(DressingName) : null;
+        if (dressing == null)
+            return;
+
+        foreach (Transform prop in dressing)
+        {
+            if (prop.name.StartsWith(soulPrefix) || Outside(prop.position, area))
+                continue;
+
+            foreach (Light light in prop.GetComponentsInChildren<Light>(true))
+            {
+                dousedLights.Add(light);
+                dousedLightFrom.Add(light.intensity);
+            }
+
+            foreach (ParticleSystem flame in prop.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                ParticleSystemRenderer renderer = flame.GetComponent<ParticleSystemRenderer>();
+                if (renderer == null)
+                    continue;
+
+                dousedFlames.Add(flame);
+                dousedFlameRenderers.Add(renderer);
+                dousedFlameTintFrom.Add(FlameTint(renderer));
+            }
+        }
+
+        if (dousedFlameRenderers.Count > 0)
+            flameTint = new MaterialPropertyBlock();
+    }
+
+    /// <summary>
+    /// 불꽃 머티리얼의 색. URP 파티클 셰이더는 <c>_BaseColor</c> 를 쓰지만 옛 이름
+    /// <c>_Color</c> 만 가진 것도 있어 둘 다 본다.
+    /// </summary>
+    static Color FlameTint(ParticleSystemRenderer renderer)
+    {
+        Material material = renderer.sharedMaterial;
+        if (material == null)
+            return Color.white;
+
+        if (material.HasProperty(BaseColorId))
+            return material.GetColor(BaseColorId);
+
+        if (material.HasProperty(LegacyColorId))
+            return material.GetColor(LegacyColorId);
+
+        return Color.white;
+    }
+
+    /// <summary>
+    /// 꺼지는 불에 <paramref name="douse"/> (0 = 그대로, 1 = 완전히 꺼짐) 를 대입한다.
+    ///
+    /// <para><b>불꽃은 방출만 끊어서는 안 꺼진다.</b> 파티클 수명이 2~4초라
+    /// (<c>LargeFlames</c> 실측) 광원이 죽은 뒤에도 주황 불씨가 몇 초 더 떠 있다 —
+    /// 그러면 정작 "꺼졌다"가 보이지 않는다. <see cref="ParticleSystem.MainModule.startColor"/>
+    /// 는 <b>태어날 때</b> 한 번 읽히므로 이미 뜬 불씨에는 닿지 않고, 그래서 렌더러
+    /// 쪽 색을 낮춘다 — 살아 있는 불씨까지 한꺼번에 사라진다. 두 머티리얼 다
+    /// <c>_ColorMode</c> 가 Multiply 이고 <c>_EMISSION</c> 키워드가 꺼져 있어(실측)
+    /// 이 색 하나가 화면에 남는 전부다.</para>
+    /// </summary>
+    void ApplyDouse(float douse)
+    {
+        float keep = 1f - douse;
+
+        for (int i = 0; i < dousedLights.Count; i++)
+        {
+            if (dousedLights[i] == null)
+                continue;
+
+            dousedLights[i].intensity = dousedLightFrom[i] * keep;
+            if (douse >= 1f)
+                dousedLights[i].enabled = false;
+        }
+
+        for (int i = 0; i < dousedFlameRenderers.Count; i++)
+        {
+            ParticleSystemRenderer renderer = dousedFlameRenderers[i];
+            if (renderer == null)
+                continue;
+
+            if (douse >= 1f)
+            {
+                renderer.enabled = false;
+                continue;
+            }
+
+            // 알파도 같은 배율로 함께 내려간다 — 두 머티리얼 다 SrcAlpha 로 섞으므로
+            // 알파 하나만으로도 사라지지만, rgb 까지 내려야 블렌드 모드에 기대지 않는다.
+            Color tint = dousedFlameTintFrom[i] * keep;
+            renderer.GetPropertyBlock(flameTint);
+            flameTint.SetColor(BaseColorId, tint);
+            flameTint.SetColor(LegacyColorId, tint);
+            renderer.SetPropertyBlock(flameTint);
         }
     }
 
@@ -291,6 +450,14 @@ public sealed class BossHallLockdown : MonoBehaviour
         foreach (Light light in outsideLights)
             light.enabled = false;
 
+        // 방 안에서 꺼질 불은 여기서 <b>방출만</b> 먼저 끊는다. 사라지는 동안에도 새
+        // 불씨가 태어나면 색을 아무리 낮춰도 불이 계속 살아 있는 것으로 보인다.
+        foreach (ParticleSystem flame in dousedFlames)
+        {
+            if (flame != null)
+                flame.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+        }
+
         // 지면은 구역에 메시가 하나뿐이라 부분만 끌 수 없다 — 통째로 끄고 보스 홀만
         // 덮는 판으로 갈아 끼운다. 콜라이더는 원본에 그대로 있으므로 발밑 판정은 그대로다.
         if (fullFloor != null)
@@ -321,10 +488,20 @@ public sealed class BossHallLockdown : MonoBehaviour
         // sin 은 양 끝에서 0 이므로 시작(0)과 정착(1)은 그대로다.
         ApplySigilGlow(tint * (1f + sigilOvershoot * Mathf.Sin(tint * Mathf.PI)));
 
+        // 주황 불은 라임보다 먼저 죽는다 — 넘겨받는 순서다(douseSeconds 주석).
+        ApplyDouse(douseSeconds > 0f ? Mathf.Clamp01(elapsed / douseSeconds) : 1f);
+
         for (int i = 0; i < soulLights.Count; i++)
         {
-            if (soulLights[i] != null)
-                soulLights[i].color = Color.Lerp(soulLightFrom[i], soulColor, tint);
+            if (soulLights[i] == null)
+                continue;
+
+            soulLights[i].color = Color.Lerp(soulLightFrom[i], soulColor, tint);
+            // 남는 여섯이 나간 여덟의 몫을 떠맡는다 — 안 올리면 방이 어두워지기만 한다.
+            soulLights[i].intensity = Mathf.Lerp(
+                soulLightIntensityFrom[i],
+                soulLightIntensityFrom[i] * soulIntensityBoost,
+                tint);
         }
 
         for (int i = 0; i < soulFlames.Count; i++)
@@ -336,7 +513,8 @@ public sealed class BossHallLockdown : MonoBehaviour
             main.startColor = Color.Lerp(soulFlameFrom[i], soulColor, tint);
         }
 
-        if (tint >= 1f && (slab == null || Mathf.Approximately(slab.localPosition.y, slabUp.y)))
+        if (tint >= 1f && elapsed >= douseSeconds
+            && (slab == null || Mathf.Approximately(slab.localPosition.y, slabUp.y)))
             enabled = false;
     }
 
