@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>
 /// 한 씬 안에 나란히 놓인 스테이지 구역을 켜고 끄며, 플레이어를 그 구역의 시작점으로
@@ -77,6 +78,65 @@ public sealed class BattleStageAreas : MonoBehaviour
         if (flow != null)
             flow.StageStarted -= ActivateStage;
     }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    /// <remarks>
+    /// <see cref="Update"/> 를 통째로 조건부 컴파일 안에 둔다. 배포 빌드에 빈 메서드만
+    /// 남겨도 Unity 는 그것을 매 프레임 부른다.
+    /// </remarks>
+    void Update()
+    {
+        if (Keyboard.current?.f10Key.wasPressedThisFrame == true)
+            DebugClearStage();
+    }
+
+    /// <summary>
+    /// <b>F10</b> — 지금 스테이지를 <b>정상 클리어</b>한다. 출구 포탈을 밟는 것과 같은
+    /// 호출(<see cref="GameFlowController.ClearStage"/>)이라, 다음 스테이지에 도착했을 때의
+    /// 상태가 실제로 걸어 나갔을 때와 다르지 않다 — <c>TempStageTrigger</c> 의
+    /// <c>StageClear</c> 분기가 하는 일이 이 호출뿐이고 따로 붙은 연출이 없다.
+    ///
+    /// <para><b>증강 선택을 건너뛰지 않는다.</b> 여기서 <c>ConfirmAugment</c> 까지 이어
+    /// 부르면 카드가 골라지지 않은 채 확정돼 <c>AugmentRunState.TrySelect</c> 가 돌지
+    /// 않는다 — 증강 하나가 빠진 채 넘어가므로 그것은 "정상 클리어한 상태"가 아니다.
+    /// 3택은 평소대로 띄우고, 고르는 것은 사람에게 맡긴다.</para>
+    ///
+    /// <para><b>마지막 스테이지에서는 엔딩으로 간다</b> — 흐름이 <c>IsFinalStage</c> 를 보고
+    /// <c>EndRun(cleared: true)</c> 로 갈라 주므로 여기서 나눌 것이 없다.</para>
+    ///
+    /// <para><b>구역이 아니라 여기 있는 이유</b>는 F8·F9 와 갈린다. 그 둘은 자기 구역의 것
+    /// (보스 · 배치된 적)을 다루므로 구역 컴포넌트에 있지만, 스테이지 클리어는 어느 구역에
+    /// 있든 들어야 한다. 이 컴포넌트는 씬에 하나이고 늘 켜져 있다.</para>
+    ///
+    /// <para>배포 빌드에는 들어가지 않는다(<c>UNITY_EDITOR || DEVELOPMENT_BUILD</c>).</para>
+    /// </summary>
+    void DebugClearStage()
+    {
+        if (flow == null)
+        {
+            Debug.LogWarning(
+                "[BattleStageAreas] F10 — 흐름이 연결돼 있지 않아 클리어할 수 없습니다.",
+                this);
+            return;
+        }
+
+        // 전투 중이 아니면(증강 선택 · 결과 화면) 흐름이 경고를 남기며 거절한다. 디버그 키가
+        // 그 경고를 만들 이유는 없으므로 미리 걸러 낸다 — TempStageTrigger.CanFire 가 같은
+        // 이유로 같은 검사를 한다.
+        if (flow.State != GameState.Battle)
+        {
+            Debug.Log(
+                $"[BattleStageAreas] F10 — 전투 중이 아니라 넘어갑니다(지금: {flow.State}).",
+                this);
+            return;
+        }
+
+        Debug.Log(
+            $"[BattleStageAreas] F10 — 스테이지 {flow.CurrentStage} 클리어.",
+            this);
+        flow.ClearStage();
+    }
+#endif
 
     /// <summary>
     /// <paramref name="stage"/> 번 구역만 켜고 플레이어를 그 구역의 시작점으로 옮긴다.
