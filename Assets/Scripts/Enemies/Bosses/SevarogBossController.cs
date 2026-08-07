@@ -1198,8 +1198,10 @@ void UpdateDeath()
         if (swingDuration <= 0.01f || remaining <= 0.01f)
             return;
 
+        // 올림이라 기획 속도보다 항상 빠르거나 같다 — 느리게 끌리는 쪽보다
+        // 몰아치는 쪽이 돌진에 어울린다(1.6초 / 0.458초 → 4회).
         int swingCount = Mathf.Max(
-            1, Mathf.RoundToInt(remaining / swingDuration));
+            1, Mathf.CeilToInt(remaining / swingDuration));
         float speedFactor = swingCount * swingDuration / remaining;
         animator.SetFloat(
             ChargeUpperSpeedParameter,
