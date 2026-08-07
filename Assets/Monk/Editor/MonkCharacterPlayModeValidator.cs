@@ -394,7 +394,8 @@ public static class MonkCharacterPlayModeValidator
             !vfxPool.HasPrewarmedIceShatterRenderer ||
             vfxPool.IsIceShatterRendererPrewarming ||
             vfxPool.IceShatterParticleCapacity < 720 ||
-            vfxPool.EnemyFreezePoolCapacity < 4 ||
+            vfxPool.EnemyFreezePoolCapacity <
+                EnemyDirectionalFreezeVfx.DefaultConcurrentPoolCapacity ||
             vfxPool.IcePoolSize < 1 ||
             vfxPool.NonePoolSize < 1 ||
             vfxPool.LightningPoolSize < 1 ||
@@ -467,7 +468,8 @@ public static class MonkCharacterPlayModeValidator
                  $"{lightningAura?.SlashParticlesPerSample}/" +
                  $"{lightningAura?.MaximumSlashParticles}, " +
                  $"slashTint={slashVfx?.RibbonTint}, " +
-                 $"enemyFreezePool={vfxPool?.EnemyFreezePoolCapacity}/4.");
+                 $"enemyFreezePool={vfxPool?.EnemyFreezePoolCapacity}/" +
+                 $"{EnemyDirectionalFreezeVfx.DefaultConcurrentPoolCapacity}.");
         }
 
         movementStart = host.transform.position;

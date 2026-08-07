@@ -77,11 +77,20 @@ public sealed class ChargePathTelegraph : MonoBehaviour
         // ⚠ 매 프레임 다시 세운다. 이 오브젝트는 적의 자식이고 예비 동작 중에는
         // 적이 계속 도는데, 폭 방향(로컬 Z)이 함께 돌면 채움이 지면에서 일어선다.
         transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        outlineRenderer.widthMultiplier = OutlineWidth *
+            (1f / Mathf.Max(0.0001f, transform.lossyScale.x));
 
         forward.y = 0f;
         if (forward.sqrMagnitude <= 0.0001f)
             forward = Vector3.forward;
         forward.Normalize();
+
+        // ⚠ <see cref="LineRenderer"/> 는 <b>위치는 월드 좌표로 받지만 두께는
+        // 트랜스폼 스케일을 곱한다.</b> 이 오브젝트는 적의 자식이라, 적을 키우면
+        // (보스 1.25배) 위치로 그리는 테두리는 그대로인데 두께로 그리는 채움만
+        // 커져 <b>내부가 테두리 밖으로 삐져나온다.</b> 두께 쪽만 스케일을 상쇄한다.
+        float lossyScale = Mathf.Max(0.0001f, transform.lossyScale.x);
+        float widthScale = 1f / lossyScale;
 
         Vector3 right = Vector3.Cross(Vector3.up, forward);
         float safeLength = Mathf.Max(0.01f, length);
@@ -101,10 +110,18 @@ public sealed class ChargePathTelegraph : MonoBehaviour
         outlineRenderer.SetPosition(4, nearLeft);
 
         // 채움은 중앙선 하나를 띠 폭만큼 굵게 그린 것이다.
-        fillRenderer.widthMultiplier = safeWidth;
+        //
+        // ⚠ 폭을 그대로 쓰면 <b>채움이 테두리를 덮는다</b>. 테두리 선은 경계선을
+        // 가운데 두고 그려지므로 그 절반이 이미 띠 안쪽에 들어와 있고, 채움이
+        // 경계까지 꽉 차면 남는 바깥 절반과 겹쳐 보여 "내부가 더 바깥"으로 읽힌다.
+        // 테두리 두께만큼 안쪽으로 물려 그린다 — 길이 방향도 같다.
+        float fillInset = OutlineWidth;
+        fillRenderer.widthMultiplier =
+            Mathf.Max(0.01f, safeWidth - fillInset * 2f) * widthScale;
         fillRenderer.positionCount = 2;
-        fillRenderer.SetPosition(0, origin);
-        fillRenderer.SetPosition(1, origin + forward * safeLength);
+        float fillLength = Mathf.Max(0.01f, safeLength - fillInset * 2f);
+        fillRenderer.SetPosition(0, origin + forward * fillInset);
+        fillRenderer.SetPosition(1, origin + forward * (fillInset + fillLength));
 
         // 진행도가 찰수록 진해진다. 시작부터 완전히 불투명하면 "곧 온다"가 아니라
         // "이미 왔다"로 읽힌다.

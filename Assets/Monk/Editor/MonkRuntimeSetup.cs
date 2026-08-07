@@ -165,9 +165,9 @@ public static class MonkRuntimeSetup
     public const string PrimarySecondSwingSfxPath =
         "Assets/Audio/Monk/lmb2.wav";
     public const string PrimaryFirstImpactSfxPath =
-        "Assets/Audio/Monk/Skills/Monk_LMB_Impact_01.wav";
+        "Assets/Audio/Monk/Skills/Monk_Hit_01.mp3";
     public const string PrimarySecondImpactSfxPath =
-        "Assets/Audio/Monk/Skills/Monk_LMB_Impact_02.wav";
+        "Assets/Audio/Monk/Skills/Monk_Hit_02.wav";
     public const string RightClickRushSfxPath =
         "Assets/Audio/Monk/Skills/Monk_RMB_Rush.wav";
     public const string TempleBellLightningStrikeSfxPath =

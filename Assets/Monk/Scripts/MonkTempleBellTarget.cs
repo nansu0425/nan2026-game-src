@@ -66,7 +66,7 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
     Renderer[] bellRenderers;
     readonly Collider[] landingStunHitBuffer =
         new Collider[LandingStunHitBufferSize];
-    readonly HashSet<EnemyController> landingStunEnemies = new();
+    readonly HashSet<ICrowdControlReceiver> landingStunEnemies = new();
     readonly Collider[] aggroHitBuffer = new Collider[AggroHitBufferSize];
     readonly HashSet<EnemyController> tauntedEnemies = new();
     readonly Queue<MonkTempleBellShockwave> availableShockwaves = new();
@@ -327,9 +327,9 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
                 continue;
             }
 
-            EnemyController enemy =
-                candidate.GetComponentInParent<EnemyController>();
-            if (enemy == null || landingStunEnemies.Contains(enemy))
+            ICrowdControlReceiver receiver =
+                candidate.GetComponentInParent<ICrowdControlReceiver>();
+            if (receiver == null || landingStunEnemies.Contains(receiver))
                 continue;
 
             Vector3 sampleOrigin = origin;
@@ -343,15 +343,21 @@ public sealed class MonkTempleBellTarget : MonoBehaviour, IDamageable
                 continue;
             }
 
-            landingStunEnemies.Add(enemy);
-            if (!enemy.ApplyCrowdControlStun(effectiveDuration))
+            landingStunEnemies.Add(receiver);
+            if (!receiver.ApplyCrowdControlStun(effectiveDuration))
                 continue;
 
-            EnemyRoarStunVfx stunVfx =
-                enemy.GetComponent<EnemyRoarStunVfx>();
-            if (stunVfx == null)
-                stunVfx = enemy.gameObject.AddComponent<EnemyRoarStunVfx>();
-            stunVfx.Play(effectiveDuration, origin);
+            if (receiver is EnemyController enemy)
+            {
+                EnemyRoarStunVfx stunVfx =
+                    enemy.GetComponent<EnemyRoarStunVfx>();
+                if (stunVfx == null)
+                {
+                    stunVfx =
+                        enemy.gameObject.AddComponent<EnemyRoarStunVfx>();
+                }
+                stunVfx.Play(effectiveDuration, origin);
+            }
             LandingStunCount++;
         }
 

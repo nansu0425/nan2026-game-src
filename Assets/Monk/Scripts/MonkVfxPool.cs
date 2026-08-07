@@ -15,7 +15,8 @@ using UnityEngine.Rendering;
 public sealed class MonkVfxPool : MonoBehaviour
 {
     const int InitialPoolSize = 1;
-    const int InitialEnemyFreezePoolSize = 4;
+    const int InitialEnemyFreezePoolSize =
+        EnemyDirectionalFreezeVfx.DefaultConcurrentPoolCapacity;
 
     readonly Queue<MonkIceSpikeVfx> availableIce = new();
     readonly Queue<MonkElementNoneSmokeVfx> availableNone = new();

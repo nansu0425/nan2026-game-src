@@ -228,12 +228,14 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
                 width * 0.13f,
                 Hash01(index, 41.73f));
             Vector3 radial = new(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
-            GameObject smoke = Instantiate(
+            // 링 하나에 최대 22개 × 3링이라 여기가 가장 무겁다 — 풀에서 꺼낸다.
+            GameObject smoke = SevarogVfxPool.Spawn(
                 prefab,
                 transform.position + radial * radius,
                 Quaternion.Euler(0f, random * 360f, 0f),
-                transform);
-            smoke.name = "F7 Original Black Smoke";
+                Lifetime);
+            if (smoke == null)
+                continue;
             smoke.transform.localScale = Vector3.one * clusterScale *
                 Mathf.Lerp(0.88f, 1.14f, Hash01(index, 73.19f));
 
@@ -515,12 +517,13 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
                 width * 0.13f,
                 Hash01(index, 41.73f));
             Vector3 radial = new(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
-            GameObject burst = Instantiate(
+            GameObject burst = SevarogVfxPool.Spawn(
                 prefab,
                 transform.position + radial * radius,
                 Quaternion.Euler(0f, random * 360f, 0f),
-                transform);
-            burst.name = "F7 Ground Impact Burst";
+                Lifetime);
+            if (burst == null)
+                continue;
             burst.transform.localScale = Vector3.one * scale *
                 Mathf.Lerp(0.82f, 1.16f, Hash01(index, 61.03f));
             foreach (ParticleSystem particles in

@@ -29,6 +29,19 @@ public sealed class SevarogAssetPostprocessor : AssetPostprocessor
         AnimationRoot + "Default/Sevarog@Subjugation.fbx";
     const string TravelModeStartAnimationPath =
         AnimationRoot + "Default/Sevarog@Travel_Mode_Start.fbx";
+    const string LevelStartAnimationPath =
+        AnimationRoot + "Default/Sevarog@LevelStart.fbx";
+
+    /// <summary>
+    /// 인트로에서 보스가 바닥에 꽂힌 망치를 <b>쥐는</b> 프레임(150프레임 클립 기준).
+    /// 포즈를 프레임 단위로 확인해 확정했다 — f44 는 아직 손을 뻗는 중, f47 은 이미
+    /// 자루를 쥔 채 일어서는 중, f50 이면 망치가 뽑혀 있다.
+    ///
+    /// <para>클립 후반(f118 근처)에도 손이 자루에 가까워지는 구간이 있지만 그쪽은
+    /// 이미 무기를 들고 자세를 잡는 동작이라 <b>등장 발성이 늦게 터진다</b>.</para>
+    /// </summary>
+    const float LevelStartWeaponGrabFrame = 46f;
+    const float LevelStartFrameCount = 150f;
 
     /// <summary>
     /// 텍스처 상한. <b>규칙 10 의 512 를 그대로 쓴다</b> — 캐릭터가 3.24m 로 크지만
@@ -109,6 +122,24 @@ public sealed class SevarogAssetPostprocessor : AssetPostprocessor
                 // after the warning finishes and the charge state starts.
                 CreateClip("Travel_Mode_Start", 0f, 36f, false),
             };
+            return;
+        }
+
+        if (assetPath == LevelStartAnimationPath)
+        {
+            // 범위는 기본값과 같다. 이 분할이 존재하는 이유는 오직 등장 발성
+            // 이벤트를 망치 잡는 프레임에 박기 위해서다.
+            ModelImporterClipAnimation intro = CreateClip(
+                "LevelStart", 0f, LevelStartFrameCount, false);
+            intro.events = new[]
+            {
+                new AnimationEvent
+                {
+                    functionName = "SpawnVocal",
+                    time = LevelStartWeaponGrabFrame / LevelStartFrameCount,
+                },
+            };
+            importer.clipAnimations = new[] { intro };
             return;
         }
 

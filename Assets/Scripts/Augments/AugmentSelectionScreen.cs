@@ -437,6 +437,9 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             new Color(0.78f, 0.72f, 0.68f, 1f),
             new Vector2(34f, -426f),
             new Vector2(-34f, -348f));
+        description.resizeTextForBestFit = true;
+        description.resizeTextMinSize = 16;
+        description.resizeTextMaxSize = 22;
         Text stack = CreateText(
             "ValuePreview",
             card.transform,

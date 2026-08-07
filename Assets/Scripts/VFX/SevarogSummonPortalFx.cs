@@ -43,10 +43,10 @@ public sealed class SevarogSummonPortalFx : MonoBehaviour
     public static SevarogSummonPortalFx Spawn(
         Vector3 position, Material decalTemplate, Material moteMaterial)
     {
-        GameObject host = new("Sevarog Summon Portal")
-        {
-            hideFlags = HideFlags.DontSave,
-        };
+        // ⚠ HideFlags.DontSave 를 걸면 안 된다 — 저장만 막는 것이 아니라
+        // <b>플레이 모드가 끝나도 파괴되지 않아</b> 에디터에 소환진이 계속 쌓인다.
+        // 런타임에만 만드는 오브젝트라 플래그 없이도 씬에 저장되지 않는다.
+        GameObject host = new("Sevarog Summon Portal");
         host.transform.position = position + Vector3.up * 0.03f;
         SevarogSummonPortalFx portal =
             host.AddComponent<SevarogSummonPortalFx>();
@@ -104,16 +104,12 @@ public sealed class SevarogSummonPortalFx : MonoBehaviour
             circleMaterial.SetTexture(MainTexId, cachedPortalTexture);
             circleMaterial.SetColor(TintId, Color.clear);
 
-            GameObject circleObject = new("Portal Circle")
-            {
-                hideFlags = HideFlags.DontSave,
-            };
+            GameObject circleObject = new("Portal Circle");
             circleObject.transform.SetParent(transform, false);
             circleTransform = circleObject.transform;
             circleObject.AddComponent<MeshFilter>().sharedMesh =
                 GetCircleMesh();
             circleRenderer = circleObject.AddComponent<MeshRenderer>();
-            circleRenderer.hideFlags = HideFlags.DontSave;
             circleRenderer.shadowCastingMode =
                 UnityEngine.Rendering.ShadowCastingMode.Off;
             circleRenderer.receiveShadows = false;
@@ -164,10 +160,7 @@ public sealed class SevarogSummonPortalFx : MonoBehaviour
 
     ParticleSystem CreateMotes(Material material)
     {
-        GameObject holder = new("Soul Motes")
-        {
-            hideFlags = HideFlags.DontSave,
-        };
+        GameObject holder = new("Soul Motes");
         holder.transform.SetParent(transform, false);
         // 콘의 +Z 를 위로 세워 원판에서 위로 떠오르는 혼 입자를 만든다.
         holder.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
@@ -229,8 +222,10 @@ public sealed class SevarogSummonPortalFx : MonoBehaviour
         if (prefab == null)
             return;
 
-        GameObject instance = Instantiate(
-            prefab, transform.position, Quaternion.identity);
+        GameObject instance = SevarogVfxPool.Spawn(
+            prefab, transform.position, Quaternion.identity, 2f);
+        if (instance == null)
+            return;
         instance.transform.localScale = Vector3.one * ImpactPrefabScale;
         foreach (ParticleSystem particles in
                  instance.GetComponentsInChildren<ParticleSystem>(true))
@@ -255,7 +250,6 @@ public sealed class SevarogSummonPortalFx : MonoBehaviour
             particles.Clear(true);
             particles.Play(true);
         }
-        Destroy(instance, 2f);
     }
 
     void Update()

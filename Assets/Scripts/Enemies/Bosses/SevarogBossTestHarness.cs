@@ -11,6 +11,11 @@ public sealed class SevarogBossTestHarness : MonoBehaviour
     [SerializeField] GameObject regularEnemiesRoot;
     [SerializeField] GameObject gameFlowRoot;
     [SerializeField] bool isolateBoss = true;
+
+    [Header("Test Character Switching")]
+    [SerializeField] PlayerCharacterHost characterHost;
+    [SerializeField] PlayerCharacterId initialTestCharacter =
+        PlayerCharacterId.Warrior;
     [SerializeField] bool autoActivate = true;
 
     GUIStyle panelStyle;
@@ -31,8 +36,13 @@ public sealed class SevarogBossTestHarness : MonoBehaviour
             gameFlowRoot.SetActive(false);
     }
 
-    void Start()
+void Start()
     {
+        if (characterHost == null)
+            characterHost = FindFirstObjectByType<PlayerCharacterHost>();
+
+        SwitchTestCharacter(initialTestCharacter);
+
         if (boss == null)
             return;
         if (combat == null)
@@ -42,10 +52,20 @@ public sealed class SevarogBossTestHarness : MonoBehaviour
             boss.Activate(playerTarget);
     }
 
-    void Update()
+void Update()
     {
         Keyboard keyboard = Keyboard.current;
-        if (boss == null || keyboard == null)
+        if (keyboard == null)
+            return;
+
+        if (keyboard.digit1Key.wasPressedThisFrame)
+            SwitchTestCharacter(PlayerCharacterId.Warrior);
+        if (keyboard.digit2Key.wasPressedThisFrame)
+            SwitchTestCharacter(PlayerCharacterId.Sorceress);
+        if (keyboard.digit3Key.wasPressedThisFrame)
+            SwitchTestCharacter(PlayerCharacterId.Monk);
+
+        if (boss == null)
             return;
 
         if (keyboard.f1Key.wasPressedThisFrame)
@@ -128,7 +148,14 @@ public sealed class SevarogBossTestHarness : MonoBehaviour
                 $"{combat.InvulnerableAvoidCount}", labelStyle);
             GUILayout.Label($"Last damage: {combat.LastDamage:0}", labelStyle);
         }
-        GUILayout.Space(7f);
+
+        string characterName = characterHost?.ActiveCharacter != null
+            ? characterHost.ActiveCharacter.DisplayName
+            : "None";
+        GUILayout.Label(
+            $"Character: {characterName} | 1 Knight  2 Sorceress  3 Monk",
+            labelStyle);
+GUILayout.Space(7f);
         GUILayout.Label("F1 초기화  F2 대공격 창  F3 대시전 창", labelStyle);
         GUILayout.Label("F4 2페이즈  |  Q 카운터 가능 / E 카운터 불가", labelStyle);
         GUILayout.Label(
@@ -158,5 +185,16 @@ public sealed class SevarogBossTestHarness : MonoBehaviour
             fontSize = 14,
             normal = { textColor = new Color(0.9f, 0.92f, 0.94f) },
         };
+    }
+
+
+void SwitchTestCharacter(PlayerCharacterId characterId)
+    {
+        if (characterHost == null || !characterHost.TrySelect(characterId))
+            return;
+
+        playerTarget = characterHost.transform;
+        if (boss != null)
+            boss.Initialize(playerTarget);
     }
 }

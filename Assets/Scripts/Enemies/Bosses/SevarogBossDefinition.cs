@@ -10,6 +10,8 @@ public sealed class SevarogBossDefinition : ScriptableObject
     [Min(1f)] public float maxHealth = 3500f;
     [Tooltip("Boss hit/death audio settings. Uses a separate asset so boss volume and pitch can be tuned without changing regular enemies.")]
     public EnemySfxSet sfx;
+    [Tooltip("Pattern timing audio. Kept separate from hit and death feedback.")]
+    public SevarogBossPatternSfxSet patternSfx;
     [Min(0f)] public float moveSpeed = 2.8f;
     [Min(0f)] public float turnSpeed = 420f;
     [Min(0.1f)] public float meleeRange = 3.4f;

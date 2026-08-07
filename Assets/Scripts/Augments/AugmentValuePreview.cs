@@ -226,26 +226,10 @@ public static class AugmentValuePreview
                     .GetMonkDamageResonanceValue(currentStage);
                 float nextValue = PlayerAugmentStats
                     .GetMonkDamageResonanceValue(nextStage);
-                float currentSlow = PlayerAugmentStats
-                    .GetMonkIceResonanceSlowValue(currentStage);
-                float nextSlow = PlayerAugmentStats
-                    .GetMonkIceResonanceSlowValue(nextStage);
-                AddPercentRow(
-                    rows,
-                    "공명 발동 확률",
-                    currentValue * 0.01f,
-                    nextValue * 0.01f);
-                AddRow(rows, "번개 공명 피해", currentValue, nextValue);
-                AddPercentRow(
-                    rows,
-                    "냉기 이동 감속",
-                    currentSlow * 0.01f,
-                    nextSlow * 0.01f);
-                AddPercentRow(
-                    rows,
-                    "냉기 공격속도 감속",
-                    currentSlow * 0.01f,
-                    nextSlow * 0.01f);
+                rows.Add(
+                    "공명 발동 확률        번개 공명 피해\n" +
+                    $"{Format(currentValue)}% → {Format(nextValue)}%" +
+                    $"        {Format(currentValue)} → {Format(nextValue)}");
                 break;
             }
             case AugmentEffectType.MonkRushRechargeStage:
