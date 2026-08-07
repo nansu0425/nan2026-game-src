@@ -27,6 +27,9 @@ public sealed class CombatHud : MonoBehaviour
     [SerializeField] bool showWithoutGameFlowForBossTest;
 
     [Header("Artwork")]
+    [Tooltip("캐릭터별 액션·증강 아이콘. CharacterDefinition 에 두면 타이틀 씬이 " +
+             "전투 아이콘까지 첫 로딩에 지고 간다")]
+    [SerializeField] CharacterCombatIcons combatIcons;
     [SerializeField] Sprite panelFrame;
     [SerializeField] Sprite vitalityIcon;
     [SerializeField] Sprite damageIcon;
@@ -1457,10 +1460,11 @@ void BuildCompactBossHealth()
             : runState != null ? runState.ActiveCharacter : null;
         if (character != null)
         {
+            CharacterCombatIcons.Entry icons = IconsFor(character);
             if (category == AugmentCategory.Damage)
-                return character.DamageAugmentIcon;
+                return icons.DamageAugment;
             if (category == AugmentCategory.Agility)
-                return character.AgilityAugmentIcon;
+                return icons.AgilityAugment;
             if (category == AugmentCategory.SkillCooldown)
             {
                 Sprite characterIcon = GetCharacterAugmentIcon(category, character);
@@ -1468,9 +1472,9 @@ void BuildCompactBossHealth()
                     return characterIcon;
             }
             if (category == AugmentCategory.QSkill)
-                return character.QSkillIcon;
+                return icons.QSkill;
             if (category == AugmentCategory.ESkill)
-                return character.ESkillIcon;
+                return icons.ESkill;
         }
 
         return category switch
@@ -1517,9 +1521,10 @@ void BuildCompactBossHealth()
         if (character == null)
             return;
 
-        SetSkillArtwork(lightAttack, character.LightAttackIcon, "LMB");
-        SetSkillArtwork(heavyAttack, character.HeavyAttackIcon, "RMB");
-        SetSkillArtwork(qSkill, character.QSkillIcon, "Q");
+        CharacterCombatIcons.Entry icons = IconsFor(character);
+        SetSkillArtwork(lightAttack, icons.LightAttack, "LMB");
+        SetSkillArtwork(heavyAttack, icons.HeavyAttack, "RMB");
+        SetSkillArtwork(qSkill, icons.QSkill, "Q");
         RefreshESkillArtwork(character);
 
         foreach (KeyValuePair<AugmentCategory, StackView> pair in stackViews)
@@ -1543,16 +1548,29 @@ void BuildCompactBossHealth()
 
     void RefreshESkillArtwork(CharacterDefinition character)
     {
-        Sprite sprite = character.ESkillIcon;
+        CharacterCombatIcons.Entry icons = IconsFor(character);
+        Sprite sprite = icons.ESkill;
         if (character.Id == PlayerCharacterId.Monk &&
             monkElementSelection != null &&
             monkElementSelection.CurrentElement == MonkElement.Ice &&
-            character.IceESkillIcon != null)
+            icons.IceESkill != null)
         {
-            sprite = character.IceESkillIcon;
+            sprite = icons.IceESkill;
         }
 
         SetSkillArtwork(eSkill, sprite, "E");
+    }
+
+    /// <summary>
+    /// 아이콘은 <see cref="CharacterDefinition"/> 이 아니라
+    /// <see cref="CharacterCombatIcons"/> 에 있다. 등록이 없으면 빈 묶음이 오고,
+    /// 그리는 쪽이 스프라이트 null 을 자리표시 텍스트로 처리한다.
+    /// </summary>
+    CharacterCombatIcons.Entry IconsFor(CharacterDefinition character)
+    {
+        return combatIcons != null && character != null
+            ? combatIcons.Get(character.Id)
+            : default;
     }
 
     static void SetSkillArtwork(

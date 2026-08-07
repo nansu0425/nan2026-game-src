@@ -452,15 +452,15 @@ public static class SorceressPlaceholderSetup
     {
         SerializedObject serialized = new(definition);
         serialized.FindProperty("implemented").boolValue = true;
-        serialized.FindProperty("visualPrefab").objectReferenceValue = prefab;
-        serialized.FindProperty("visualLocalPosition").vector3Value =
-            new Vector3(0f, WarriorVisualGroundOffset, 0f);
-        serialized.FindProperty("visualLocalEulerAngles").vector3Value =
-            Vector3.zero;
-        serialized.FindProperty("visualLocalScale").vector3Value =
-            Vector3.one;
         serialized.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(definition);
+
+        // 프리팹과 배치 값은 CharacterVisualLibrary 쪽이다(정의에 두면 타이틀 씬이
+        // 캐릭터 에셋을 통째로 끌고 온다).
+        CharacterVisualLibrarySetup.SetEntry(
+            definition.Id,
+            prefab,
+            new Vector3(0f, WarriorVisualGroundOffset, 0f));
     }
 
     static void Validate(
@@ -507,7 +507,7 @@ public static class SorceressPlaceholderSetup
             FindDescendant(prefab.transform, "DarkKnightSword") != null ||
             FindDescendant(prefab.transform, "RightHandSwordSocket") != null ||
             !definition.IsSelectable ||
-            definition.VisualPrefab != prefab)
+            CharacterVisualLibrarySetup.GetPrefab(definition.Id) != prefab)
         {
             throw new InvalidOperationException(
                 "The generated Sorceress placeholder is not isolated from " +

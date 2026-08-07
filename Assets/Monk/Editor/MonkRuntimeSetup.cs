@@ -659,23 +659,24 @@ public static class MonkRuntimeSetup
 
         SerializedObject serializedDefinition = new(definition);
         serializedDefinition.FindProperty("implemented").boolValue = true;
-        serializedDefinition.FindProperty("visualPrefab").objectReferenceValue =
-            visualPrefab;
-        serializedDefinition.FindProperty("visualLocalPosition").vector3Value =
-            new Vector3(0f, VisualGroundOffset, 0f);
-        serializedDefinition.FindProperty(
-            "visualLocalEulerAngles").vector3Value = Vector3.zero;
-        serializedDefinition.FindProperty("visualLocalScale").vector3Value =
-            Vector3.one;
         serializedDefinition.ApplyModifiedPropertiesWithoutUndo();
         EditorUtility.SetDirty(definition);
+
+        // 프리팹·배치 값은 CharacterVisualLibrary 가 소유한다. CharacterDefinition 은
+        // 타이틀 씬의 캐릭터 선택 UI 가 참조하므로, 거기에 프리팹이 붙어 있으면
+        // 몽크 에셋 전부가 첫 로딩에 딸려 들어온다.
+        CharacterVisualLibrarySetup.SetEntry(
+            PlayerCharacterId.Monk,
+            visualPrefab,
+            new Vector3(0f, VisualGroundOffset, 0f));
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
         ValidateVisualPrefab(visualPrefab);
         if (!definition.IsSelectable ||
             definition.Id != PlayerCharacterId.Monk ||
-            definition.VisualPrefab != visualPrefab)
+            CharacterVisualLibrarySetup.GetPrefab(PlayerCharacterId.Monk) !=
+                visualPrefab)
         {
             throw new InvalidOperationException(
                 "Character_Monk was not made selectable.");
