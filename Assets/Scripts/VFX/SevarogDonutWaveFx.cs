@@ -18,6 +18,9 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
     const string CounterCastGroundTexturePath =
         "VFX/Sevarog/DonutDecals/T_CounterCastGround";
     const float GroundDecalPadding = 0.28f;
+    const float CenterTextureScale = 0.90f;
+    const float MiddleTextureScale = 0.82f;
+    const float EdgeSafeTextureScale = 0.60f;
     static readonly int BaseMapId = Shader.PropertyToID("Base_Map");
     static readonly int TintColorId = Shader.PropertyToID("_TintColor");
     static readonly int TintId = Shader.PropertyToID("_Tint");
@@ -584,12 +587,12 @@ public sealed class SevarogDonutWaveFx : MonoBehaviour
         // 위치가 경계에서 정확히 이어진다. 마스크만 단계별 반경을 드러낸다.
         float innerRatio = innerRadius / Mathf.Max(0.01f, outerRadius);
         float fullRadiusScale = counterCastArea
-            ? 1f
+            ? 1f / EdgeSafeTextureScale
             : innerRadius <= 0.05f
-                ? 3f
+                ? 3f / CenterTextureScale
                 : innerRatio < 0.6f
-                    ? 1.5f
-                    : 1f;
+                    ? 1.5f / MiddleTextureScale
+                    : 1f / EdgeSafeTextureScale;
         float fullVisualRadius = outerRadius * fullRadiusScale +
             GroundDecalPadding;
         float diameter = fullVisualRadius * 2f;
