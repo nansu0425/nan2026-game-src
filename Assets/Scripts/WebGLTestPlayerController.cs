@@ -173,10 +173,10 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     int bufferedAttackIndex = -1;
     BufferedActionType bufferedActionType;
     Vector3 bufferedRollDirection;
-    EnemyController hoveredEnemy;
-    EnemyController bufferedAttackTarget;
-    EnemyController activeAttackTarget;
-    EnemyController pendingMonkElementSkillTarget;
+    EnemyHealth hoveredEnemy;
+    EnemyHealth bufferedAttackTarget;
+    EnemyHealth activeAttackTarget;
+    EnemyHealth pendingMonkElementSkillTarget;
     bool monkElementSkillReleasePending;
     readonly RaycastHit[] hoverRaycastHits =
         new RaycastHit[HoverRaycastBufferSize];
@@ -190,7 +190,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     bool editorRollRequested;
     bool editorRoarRequested;
     int editorAttackRequested = -1;
-    EnemyController editorAttackTargetOverride;
+    EnemyHealth editorAttackTargetOverride;
 #endif
 
     /// <summary>따라오는 카메라. 전환 검사가 카메라가 제자리에 있는지 보는 데 쓴다.</summary>
@@ -255,11 +255,11 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         Mathf.Clamp01(
             basicAttackRollCancelStartNormalized);
     public int CurrentAttackIndex => activeAttackIndex;
-    public EnemyController HoveredEnemy =>
+    public EnemyHealth HoveredEnemy =>
         EnemyHoverTargetRuntime.IsTargetable(hoveredEnemy)
             ? hoveredEnemy
             : null;
-    public EnemyController ActiveAttackTarget =>
+    public EnemyHealth ActiveAttackTarget =>
         EnemyHoverTargetRuntime.IsTargetable(activeAttackTarget)
             ? activeAttackTarget
             : null;
@@ -475,7 +475,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         EnemyController target = null)
     {
         editorAttackRequested = attackIndex;
-        editorAttackTargetOverride = target;
+        editorAttackTargetOverride = target != null ? target.Health : null;
     }
 #endif
 
@@ -1025,7 +1025,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     bool TryStartAttack(
         int attackIndex,
-        EnemyController requestedTarget,
+        EnemyHealth requestedTarget,
         Vector3 requestedAimDirection,
         Vector3 requestedAimWorldPoint)
     {
@@ -1197,7 +1197,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
             return;
         }
 
-        EnemyController requestedTarget = pendingMonkElementSkillTarget;
+        EnemyHealth requestedTarget = pendingMonkElementSkillTarget;
         Vector3 requestedAimDirection =
             pendingMonkElementSkillAimDirection;
         Vector3 requestedAimWorldPoint =
@@ -1334,7 +1334,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void BufferAttackInput(int attackIndex)
     {
-        EnemyController requestedTarget = hoveredEnemy;
+        EnemyHealth requestedTarget = hoveredEnemy;
 #if UNITY_EDITOR
         if (editorAttackTargetOverride != null)
         {
@@ -1412,7 +1412,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         BufferedActionType actionType,
         int attackIndex,
         Vector3 rollInputDirection,
-        EnemyController attackTarget,
+        EnemyHealth attackTarget,
         Vector3 attackAimDirection,
         Vector3 attackAimWorldPoint,
         float duration)
@@ -2059,7 +2059,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void UpdateHoveredEnemy(bool gameplayInputAllowed)
     {
-        EnemyController nextTarget = null;
+        EnemyHealth nextTarget = null;
         if (gameplayInputAllowed)
             TryFindHoveredEnemy(out nextTarget);
 
@@ -2070,7 +2070,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         EnemyHoverTargetRuntime.SetTarget(hoveredEnemy);
     }
 
-    bool TryFindHoveredEnemy(out EnemyController enemy)
+    bool TryFindHoveredEnemy(out EnemyHealth enemy)
     {
         enemy = null;
 
@@ -2126,8 +2126,8 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         if (nearestCollider == null)
             return false;
 
-        EnemyController candidateEnemy =
-            nearestCollider.GetComponentInParent<EnemyController>();
+        EnemyHealth candidateEnemy =
+            nearestCollider.GetComponentInParent<EnemyHealth>();
         if (!EnemyHoverTargetRuntime.IsTargetable(candidateEnemy) ||
             (enemyTargetLayers.value &
              (1 << candidateEnemy.gameObject.layer)) == 0)
@@ -2189,7 +2189,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     }
 
     bool TryGetTargetDirection(
-        EnemyController enemy,
+        EnemyHealth enemy,
         out Vector3 direction,
         out Vector3 targetPoint)
     {

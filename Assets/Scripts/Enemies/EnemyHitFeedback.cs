@@ -59,16 +59,24 @@ public sealed class EnemyHitFeedback : MonoBehaviour
 
     EnemyHealth health;
     Collider bodyCollider;
-    Renderer[] renderers;
+    RendererState[] rendererStates;
 
     /// <summary>렌더러별로, 그 셰이더가 선언한 컬러 프로퍼티 ID 목록.</summary>
-    int[][] colorPropertyIds;
+    sealed class RendererState
+    {
+        public Renderer Renderer;
+        public MaterialSlotState[] Slots;
+    }
 
     /// <summary>
     /// 위 프로퍼티들의 <b>원래 값</b>. 사그라들 때 여기로 돌아간다 — 흰색으로 되돌리면
     /// 원래 색이 아니라 흰색으로 수렴해 적이 허옇게 뜬 채로 남는다.
     /// </summary>
-    Color[][] originalColors;
+    sealed class MaterialSlotState
+    {
+        public int[] ColorPropertyIds;
+        public Color[] OriginalColors;
+    }
 
     MaterialPropertyBlock block;
     float flashStartUnscaled;
@@ -90,6 +98,12 @@ public sealed class EnemyHitFeedback : MonoBehaviour
 
     void OnEnable()
     {
+        health ??= GetComponent<EnemyHealth>();
+        bodyCollider ??= GetComponent<Collider>();
+        block ??= new MaterialPropertyBlock();
+        if (rendererStates == null || rendererStates.Length == 0)
+            CacheColorProperties();
+
         health.Damaged += OnDamaged;
         health.Died += OnDied;
     }
@@ -111,40 +125,71 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     void CacheColorProperties()
     {
         Renderer[] found = GetComponentsInChildren<Renderer>(true);
-        List<Renderer> kept = new();
-        List<int[]> ids = new();
-        List<Color[]> originals = new();
+        List<RendererState> states = new();
 
         foreach (Renderer renderer in found)
         {
-            Material material = renderer.sharedMaterial;
-            if (material == null || material.shader == null)
-                continue;
-
-            Shader shader = material.shader;
-            List<int> colorIds = new();
-            List<Color> colors = new();
-            for (int index = 0; index < shader.GetPropertyCount(); index++)
+            // Hit feedback belongs to the character body. Boss prefabs also
+            // contain persistent particles, weapon trails and telegraphs;
+            // flashing those renderers makes the whole effect hierarchy blink.
+            if (renderer is not SkinnedMeshRenderer &&
+                renderer is not MeshRenderer)
             {
-                if (shader.GetPropertyType(index) != ShaderPropertyType.Color)
-                    continue;
-
-                int id = shader.GetPropertyNameId(index);
-                colorIds.Add(id);
-                colors.Add(material.GetColor(id));
+                continue;
             }
 
-            if (colorIds.Count == 0)
+            Material[] materials = renderer.sharedMaterials;
+            MaterialSlotState[] slots =
+                new MaterialSlotState[materials.Length];
+            bool hasColorProperties = false;
+            for (int materialIndex = 0;
+                 materialIndex < materials.Length;
+                 materialIndex++)
+            {
+                Material material = materials[materialIndex];
+                if (material == null || material.shader == null)
+                    continue;
+
+                Shader shader = material.shader;
+                List<int> colorIds = new();
+                List<Color> colors = new();
+                for (int propertyIndex = 0;
+                     propertyIndex < shader.GetPropertyCount();
+                     propertyIndex++)
+                {
+                    if (shader.GetPropertyType(propertyIndex) !=
+                        ShaderPropertyType.Color)
+                    {
+                        continue;
+                    }
+
+                    int id = shader.GetPropertyNameId(propertyIndex);
+                    colorIds.Add(id);
+                    colors.Add(material.GetColor(id));
+                }
+
+                if (colorIds.Count == 0)
+                    continue;
+
+                slots[materialIndex] = new MaterialSlotState
+                {
+                    ColorPropertyIds = colorIds.ToArray(),
+                    OriginalColors = colors.ToArray(),
+                };
+                hasColorProperties = true;
+            }
+
+            if (!hasColorProperties)
                 continue;
 
-            kept.Add(renderer);
-            ids.Add(colorIds.ToArray());
-            originals.Add(colors.ToArray());
+            states.Add(new RendererState
+            {
+                Renderer = renderer,
+                Slots = slots,
+            });
         }
 
-        renderers = kept.ToArray();
-        colorPropertyIds = ids.ToArray();
-        originalColors = originals.ToArray();
+        rendererStates = states.ToArray();
     }
 
     void OnDamaged(EnemyHealth _, DamageInfo info)
@@ -236,9 +281,12 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     /// </summary>
     public void PlayColorFlash(Color color, float duration)
     {
+        if (rendererStates == null || rendererStates.Length == 0)
+            CacheColorProperties();
+
         if (!isActiveAndEnabled ||
-            renderers == null ||
-            renderers.Length == 0 ||
+            rendererStates == null ||
+            rendererStates.Length == 0 ||
             duration <= 0f)
         {
             return;
@@ -276,26 +324,35 @@ public sealed class EnemyHitFeedback : MonoBehaviour
     /// </summary>
     void ApplyFlash(float intensity)
     {
-        for (int index = 0; index < renderers.Length; index++)
+        foreach (RendererState state in rendererStates)
         {
-            Renderer renderer = renderers[index];
+            Renderer renderer = state.Renderer;
             if (renderer == null)
                 continue;
 
-            int[] ids = colorPropertyIds[index];
-            Color[] originals = originalColors[index];
-
-            renderer.GetPropertyBlock(block);
-            for (int slot = 0; slot < ids.Length; slot++)
+            for (int materialIndex = 0;
+                 materialIndex < state.Slots.Length;
+                 materialIndex++)
             {
-                block.SetColor(
-                    ids[slot],
-                    Color.LerpUnclamped(
-                        originals[slot],
-                        activeFlashColor,
-                        intensity));
+                MaterialSlotState slot = state.Slots[materialIndex];
+                if (slot == null)
+                    continue;
+
+                block.Clear();
+                renderer.GetPropertyBlock(block, materialIndex);
+                for (int propertyIndex = 0;
+                     propertyIndex < slot.ColorPropertyIds.Length;
+                     propertyIndex++)
+                {
+                    block.SetColor(
+                        slot.ColorPropertyIds[propertyIndex],
+                        Color.LerpUnclamped(
+                            slot.OriginalColors[propertyIndex],
+                            activeFlashColor,
+                            intensity));
+                }
+                renderer.SetPropertyBlock(block, materialIndex);
             }
-            renderer.SetPropertyBlock(block);
         }
     }
 
@@ -305,13 +362,35 @@ public sealed class EnemyHitFeedback : MonoBehaviour
             return;
 
         flashing = false;
-        if (renderers == null)
+        if (rendererStates == null)
             return;
 
-        foreach (Renderer renderer in renderers)
+        foreach (RendererState state in rendererStates)
         {
-            if (renderer != null)
-                renderer.SetPropertyBlock(null);
+            Renderer renderer = state.Renderer;
+            if (renderer == null)
+                continue;
+
+            for (int materialIndex = 0;
+                 materialIndex < state.Slots.Length;
+                 materialIndex++)
+            {
+                MaterialSlotState slot = state.Slots[materialIndex];
+                if (slot == null)
+                    continue;
+
+                block.Clear();
+                renderer.GetPropertyBlock(block, materialIndex);
+                for (int propertyIndex = 0;
+                     propertyIndex < slot.ColorPropertyIds.Length;
+                     propertyIndex++)
+                {
+                    block.SetColor(
+                        slot.ColorPropertyIds[propertyIndex],
+                        slot.OriginalColors[propertyIndex]);
+                }
+                renderer.SetPropertyBlock(block, materialIndex);
+            }
         }
     }
 }

@@ -42,6 +42,8 @@ public sealed class EnemyAnimator : MonoBehaviour
         Animator.StringToHash("ChargeWindupSpeed");
     static readonly int LocomotionState =
         Animator.StringToHash("Base Layer.Locomotion");
+    static readonly int SpawnState = Animator.StringToHash("Base Layer.Summon");
+    static readonly int SpawnSpeedParameter = Animator.StringToHash("SpawnSpeed");
 
     /// <summary>Speed 파라미터 감쇠 시간. 블렌드가 프레임마다 툭툭 튀지 않게 한다.</summary>
     const float SpeedDampTime = 0.1f;
@@ -67,6 +69,7 @@ public sealed class EnemyAnimator : MonoBehaviour
     float[] damageClipLengths = Array.Empty<float>();
     float attackPlaybackRate = 1f;
     float chargeWindupClipLength;
+    float spawnClipLength;
 
     /// <summary>돌진 중 상체를 덮는 레이어 인덱스. 돌진형이 아니면 비어 있다.</summary>
     int[] chargeUpperLayers = Array.Empty<int>();
@@ -85,6 +88,18 @@ public sealed class EnemyAnimator : MonoBehaviour
     bool crowdControlStunned;
 
     public bool HasAnimator => animator != null;
+    public Transform VisualRoot
+    {
+        get
+        {
+            if (animator == null)
+                return null;
+            Transform visual = animator.transform;
+            while (visual.parent != null && visual.parent != transform)
+                visual = visual.parent;
+            return visual;
+        }
+    }
     public bool IsCrowdControlStunned => crowdControlStunned;
 
     /// <summary>재생할 피격 변형이 하나라도 있는가.</summary>
@@ -153,6 +168,7 @@ public sealed class EnemyAnimator : MonoBehaviour
         }
 
         attackClipLength = LookUpLength(lengthByName, manifest.AttackClipName);
+        lengthByName.TryGetValue("Freehang Climb", out spawnClipLength);
 
         damageClipLengths = new float[manifest.DamageClipNames.Count];
         for (int index = 0; index < damageClipLengths.Length; index++)
@@ -271,6 +287,35 @@ public sealed class EnemyAnimator : MonoBehaviour
         animator.SetFloat(AttackSpeedParameter, attackPlaybackRate);
         animator.ResetTrigger(AttackParameter);
         animator.SetTrigger(AttackParameter);
+    }
+
+    public void PlaySpawn(float duration)
+    {
+        if (animator == null || !animator.HasState(0, SpawnState))
+            return;
+
+        float speed = spawnClipLength > 0f && duration > 0f
+            ? spawnClipLength / duration
+            : 1f;
+        animator.SetFloat(SpawnSpeedParameter, speed);
+        animator.Play(SpawnState, 0, 0f);
+        animator.Update(0f);
+    }
+
+    public void CompleteSpawn()
+    {
+        if (animator == null)
+            return;
+
+        animator.SetFloat(SpawnSpeedParameter, 1f);
+        if (!animator.HasState(0, LocomotionState))
+            return;
+
+        // The summon state has no transition because pooled enemies enter it
+        // directly. Explicitly restore locomotion so its final climbing pose
+        // cannot leave the feet airborne or suppress the walk blend tree.
+        animator.Play(LocomotionState, 0, 0f);
+        animator.Update(0f);
     }
 
     /// <summary>
@@ -468,6 +513,7 @@ public sealed class EnemyAnimator : MonoBehaviour
         speedBeforeCrowdControlStun = 1f;
         animator.speed = 1f;
         animator.Rebind();
+        animator.SetFloat(SpawnSpeedParameter, 1f);
 
         // ⚠ Rebind 는 파라미터만 되돌린다 — <b>레이어 weight 는 그대로 남는다.</b>
         // 돌진 중에 죽은 적이 풀에서 나오면 팔을 휘저으며 부활한다.

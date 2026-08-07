@@ -27,6 +27,8 @@ public sealed class SevarogAssetPostprocessor : AssetPostprocessor
         AnimationRoot + "Default/Sevarog@Ultimate_Swing_120fps.fbx";
     const string SubjugationAnimationPath =
         AnimationRoot + "Default/Sevarog@Subjugation.fbx";
+    const string TravelModeStartAnimationPath =
+        AnimationRoot + "Default/Sevarog@Travel_Mode_Start.fbx";
 
     /// <summary>
     /// 텍스처 상한. <b>규칙 10 의 512 를 그대로 쓴다</b> — 캐릭터가 3.24m 로 크지만
@@ -99,6 +101,17 @@ public sealed class SevarogAssetPostprocessor : AssetPostprocessor
     /// </summary>
     void ConfigureBossClipSplits(ModelImporter importer)
     {
+        if (assetPath == TravelModeStartAnimationPath)
+        {
+            importer.clipAnimations = new[]
+            {
+                // F8 preparation stays in place; gameplay movement begins only
+                // after the warning finishes and the charge state starts.
+                CreateClip("Travel_Mode_Start", 0f, 36f, false),
+            };
+            return;
+        }
+
         if (assetPath == UltimateAnimationPath)
         {
             importer.clipAnimations = new[]

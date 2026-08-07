@@ -161,7 +161,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
 
     public bool TryCast(
         GameObject instigator,
-        EnemyController requestedTarget,
+        EnemyHealth requestedTarget,
         Vector3 requestedAimDirection,
         Vector3 requestedAimWorldPoint,
         out Vector3 castDirection)
@@ -237,7 +237,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     }
 
     public bool TryCastNoneElementSmoke(
-        EnemyController requestedTarget,
+        EnemyHealth requestedTarget,
         Vector3 requestedAimDirection,
         Vector3 requestedAimWorldPoint,
         out Vector3 castDirection)
@@ -288,7 +288,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     }
 
     public bool TryCastLightningElement(
-        EnemyController requestedTarget,
+        EnemyHealth requestedTarget,
         Vector3 requestedAimDirection,
         Vector3 requestedAimWorldPoint,
         out Vector3 castDirection)
@@ -349,7 +349,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
     }
 
     void ResolveCastGeometry(
-        EnemyController requestedTarget,
+        EnemyHealth requestedTarget,
         Vector3 requestedAimDirection,
         Vector3 requestedAimWorldPoint,
         out Vector3 castDirection,
@@ -475,16 +475,15 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
 
     void ApplyLightningHits(ActiveLightningStrike strike)
     {
-        EnemyController[] enemies =
-            FindObjectsByType<EnemyController>(
+        EnemyHealth[] enemies =
+            FindObjectsByType<EnemyHealth>(
                 FindObjectsInactive.Exclude,
                 FindObjectsSortMode.None);
-        foreach (EnemyController enemy in enemies)
+        foreach (EnemyHealth enemy in enemies)
         {
             if (enemy == null ||
                 strike.HitEnemies.Contains(enemy) ||
-                enemy.Health == null ||
-                enemy.Health.IsDead)
+                enemy.IsDead)
             {
                 continue;
             }
@@ -510,7 +509,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
 
     void ApplyLightningHit(
         GameObject instigator,
-        EnemyController enemy,
+        EnemyHealth enemy,
         Vector3 sourcePoint,
         Vector3 direction)
     {
@@ -522,12 +521,12 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             ? body.ClosestPoint(sample)
             : targetCenter;
 
-        if (damage > 0f && enemy.Health != null && !enemy.Health.IsDead)
+        if (damage > 0f && !enemy.IsDead)
         {
             float outgoingDamage = playerController != null
                 ? playerController.ScaleOutgoingDamage(damage)
                 : damage;
-            enemy.Health.TakeDamage(
+            enemy.TakeDamage(
                 outgoingDamage,
                 new DamageInfo(
                     instigator,
@@ -544,16 +543,15 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         float frontDistance,
         bool includeEndpoint)
     {
-        EnemyController[] enemies =
-            FindObjectsByType<EnemyController>(
+        EnemyHealth[] enemies =
+            FindObjectsByType<EnemyHealth>(
                 FindObjectsInactive.Exclude,
                 FindObjectsSortMode.None);
-        foreach (EnemyController enemy in enemies)
+        foreach (EnemyHealth enemy in enemies)
         {
             if (enemy == null ||
                 wave.HitEnemies.Contains(enemy) ||
-                enemy.Health == null ||
-                enemy.Health.IsDead)
+                enemy.IsDead)
             {
                 continue;
             }
@@ -589,7 +587,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
 
     void ApplyHit(
         GameObject instigator,
-        EnemyController enemy,
+        EnemyHealth enemy,
         Vector3 sourcePoint,
         Vector3 direction)
     {
@@ -601,30 +599,33 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             ? body.ClosestPoint(sample)
             : targetCenter;
 
-        EnemyDirectionalFreezeVfx freezeVfx =
-            enemy.GetComponent<EnemyDirectionalFreezeVfx>();
-        if (freezeVfx == null)
-        {
-            freezeVfx = enemy.gameObject.AddComponent<
-                EnemyDirectionalFreezeVfx>();
-        }
-
-        bool freezeApplied = enemy.ApplyCrowdControlStun(
-            freezeDuration,
-            EnemyCrowdControlMode.Freeze);
+        EnemyController enemyController =
+            enemy.GetComponent<EnemyController>();
+        bool freezeApplied = enemyController != null &&
+            enemyController.ApplyCrowdControlStun(
+                freezeDuration,
+                EnemyCrowdControlMode.Freeze);
         if (freezeApplied)
         {
+            EnemyDirectionalFreezeVfx freezeVfx =
+                enemy.GetComponent<EnemyDirectionalFreezeVfx>();
+            if (freezeVfx == null)
+            {
+                freezeVfx = enemy.gameObject.AddComponent<
+                    EnemyDirectionalFreezeVfx>();
+            }
+
             LastFreezeAppliedCount++;
             if (freezeVfx.Play(freezeDuration, hitPoint, direction))
                 LastFreezeVisualPlayCount++;
         }
 
-        if (damage > 0f && enemy.Health != null && !enemy.Health.IsDead)
+        if (damage > 0f && !enemy.IsDead)
         {
             float outgoingDamage = playerController != null
                 ? playerController.ScaleOutgoingDamage(damage)
                 : damage;
-            enemy.Health.TakeDamage(
+            enemy.TakeDamage(
                 outgoingDamage,
                 new DamageInfo(
                     instigator,
@@ -654,7 +655,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         return point + Vector3.up * groundOffset;
     }
 
-    static Vector3 ResolveEnemyCenter(EnemyController enemy)
+    static Vector3 ResolveEnemyCenter(EnemyHealth enemy)
     {
         Collider collider = FindBodyCollider(enemy);
         if (collider != null)
@@ -668,7 +669,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             : enemy.transform.position + Vector3.up * 0.9f;
     }
 
-    static Collider FindBodyCollider(EnemyController enemy)
+    static Collider FindBodyCollider(EnemyHealth enemy)
     {
         if (enemy == null)
             return null;
@@ -756,7 +757,7 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         public float Distance { get; }
         public float StartedAt { get; }
         public MonkIceSpikeVfx Effect { get; }
-        public HashSet<EnemyController> HitEnemies { get; } = new();
+        public HashSet<EnemyHealth> HitEnemies { get; } = new();
     }
 
     sealed class ActiveLightningStrike
@@ -771,6 +772,6 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
 
         public GameObject Instigator { get; }
         public MonkLightningTripleSweepVfx Effect { get; }
-        public HashSet<EnemyController> HitEnemies { get; } = new();
+        public HashSet<EnemyHealth> HitEnemies { get; } = new();
     }
 }

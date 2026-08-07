@@ -35,6 +35,9 @@ public static class SevarogBossBuilder
         "Assets/Characters/Sevarog/Prefabs/Default/SevarogBossVisualFx.prefab";
     const string PrefabPath =
         "Assets/Characters/Sevarog/Prefabs/Gameplay/SevarogBoss.prefab";
+    const string MeleeMinionPrefabPath = "Assets/Prefabs/Enemy_Chaser.prefab";
+    const string RangedMinionPrefabPath = "Assets/Prefabs/Enemy_Crossbow.prefab";
+    const string ChargerMinionPrefabPath = "Assets/Prefabs/Enemy_Charger.prefab";
     const string CounterSmokePrefabPath =
         "Assets/VFX/Sevarog/Prefabs/FX_Sevarog_SoulFallingStrike.prefab";
     const string CounterSmokeMaterialPath =
@@ -52,6 +55,7 @@ public static class SevarogBossBuilder
         ("WalkForward", "Walk_Fwd"),
         ("JogForward", "Jog_Fwd"),
         ("DashSprint", SprintSanitizedClipName),
+        ("LongChargePrep", "Travel_Mode_Start"),
         ("Intro", "LevelStart"),
         ("Melee1", "Swing1_Medium"),
         ("Melee2", "Swing2_Medium"),
@@ -170,6 +174,21 @@ public static class SevarogBossBuilder
 
     static void ApplyCombatDefaults(SevarogBossDefinition definition)
     {
+        if (definition.summonWeight <= 0f) definition.summonWeight = 2f;
+        if (definition.summonMinimumPlayerRadius <= 0f)
+            definition.summonMinimumPlayerRadius = 3.5f;
+        if (definition.summonMaximumPlayerRadius <= 0f)
+            definition.summonMaximumPlayerRadius = 7f;
+        if (definition.summonNavMeshSampleRadius <= 0f)
+            definition.summonNavMeshSampleRadius = 1.5f;
+        if (definition.summonMinimumSeparation <= 0f)
+            definition.summonMinimumSeparation = 1.35f;
+        if (definition.summonPositionAttemptsPerMinion <= 0)
+            definition.summonPositionAttemptsPerMinion = 24;
+        if (definition.minionEmergenceDuration <= 0f)
+            definition.minionEmergenceDuration = 2.6f;
+        if (definition.minionEmergenceDepth <= 0f)
+            definition.minionEmergenceDepth = 2.1f;
         if (definition.meleeDamage <= 0f) definition.meleeDamage = 14f;
         if (definition.dashDamage <= 0f) definition.dashDamage = 22f;
         if (definition.soulSiphonDamage <= 0f) definition.soulSiphonDamage = 16f;
@@ -592,6 +611,8 @@ public static class SevarogBossBuilder
             root.AddComponent<EnemyHealth>();
             SevarogBossController boss =
                 root.AddComponent<SevarogBossController>();
+            SevarogBossMinionSummoner minionSummoner =
+                root.AddComponent<SevarogBossMinionSummoner>();
             root.AddComponent<SevarogBossCombat>();
             SevarogCounterWindowFx counterFx =
                 root.AddComponent<SevarogCounterWindowFx>();
@@ -629,7 +650,21 @@ public static class SevarogBossBuilder
             serializedBoss.FindProperty("fx").objectReferenceValue = fx;
             serializedBoss.FindProperty("weaponGrowth").objectReferenceValue =
                 weaponGrowth;
+            serializedBoss.FindProperty("minionSummoner").objectReferenceValue =
+                minionSummoner;
             serializedBoss.ApplyModifiedPropertiesWithoutUndo();
+
+            SerializedObject serializedSummoner = new(minionSummoner);
+            serializedSummoner.FindProperty("meleePrefab").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<EnemyController>(
+                    MeleeMinionPrefabPath);
+            serializedSummoner.FindProperty("rangedPrefab").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<EnemyController>(
+                    RangedMinionPrefabPath);
+            serializedSummoner.FindProperty("chargerPrefab").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<EnemyController>(
+                    ChargerMinionPrefabPath);
+            serializedSummoner.ApplyModifiedPropertiesWithoutUndo();
 
             if (fx != null)
             {

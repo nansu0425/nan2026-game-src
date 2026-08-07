@@ -58,7 +58,7 @@ public sealed class EnemyHealthBar : MonoBehaviour
         bool visible =
             controller != null &&
             health.Current > 0f &&
-            (EnemyHoverTargetRuntime.Target == controller ||
+            (EnemyHoverTargetRuntime.Target == health ||
              Time.time < damagedVisibleUntil);
         canvas.enabled = visible;
         if (!visible)

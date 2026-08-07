@@ -29,6 +29,7 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
     public float Current { get; private set; }
     public float Max { get; private set; }
     public bool IsDead => Current <= 0f;
+    public bool IsInvulnerable { get; private set; }
     public float DamageTakenMultiplier { get; private set; } = 1f;
 
     /// <summary>
@@ -40,6 +41,7 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
         Max = Mathf.Max(1f, maxHealth);
         Current = Max;
         DamageTakenMultiplier = 1f;
+        IsInvulnerable = false;
         HealthChanged?.Invoke(Current, Max);
     }
 
@@ -50,9 +52,12 @@ public sealed class EnemyHealth : MonoBehaviour, IDamageable
     public void SetDamageTakenMultiplier(float multiplier) =>
         DamageTakenMultiplier = Mathf.Max(0f, multiplier);
 
+    public void SetInvulnerable(bool invulnerable) =>
+        IsInvulnerable = invulnerable;
+
     public void TakeDamage(float amount, DamageInfo info)
     {
-        if (IsDead)
+        if (IsDead || IsInvulnerable)
             return;
 
         float appliedDamage = Mathf.Max(0f, amount) * DamageTakenMultiplier;

@@ -250,7 +250,7 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
     /// </summary>
     public bool TryCast(
         GameObject instigator,
-        EnemyController preferredTarget,
+        EnemyHealth preferredTarget,
         Vector3 aimDirection,
         Vector3 aimWorldPoint,
         out Vector3 castDirection)
@@ -702,13 +702,11 @@ public sealed class SorceressChainLightningCombat : MonoBehaviour
 
     EnemyHealth FindFirstTarget(
         Vector3 origin,
-        EnemyController preferredTarget,
+        EnemyHealth preferredTarget,
         Vector3 aimDirection,
         Vector3 aimWorldPoint)
     {
-        EnemyHealth preferredHealth = preferredTarget != null
-            ? preferredTarget.Health
-            : null;
+        EnemyHealth preferredHealth = preferredTarget;
         if (IsTargetable(preferredHealth) &&
             PlanarDistance(origin, GetTargetPoint(preferredHealth)) <=
             castRange)

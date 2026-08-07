@@ -10,13 +10,20 @@ public static class EnemyHoverTargetRuntime
 {
     static readonly Renderer[] NoRenderers = Array.Empty<Renderer>();
 
-    static EnemyController target;
+    static EnemyHealth target;
     static Renderer[] targetRenderers = NoRenderers;
 
-    public static EnemyController Target =>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetRuntimeState()
+    {
+        target = null;
+        targetRenderers = NoRenderers;
+    }
+
+    public static EnemyHealth Target =>
         IsTargetable(target) ? target : null;
 
-    public static void SetTarget(EnemyController nextTarget)
+    public static void SetTarget(EnemyHealth nextTarget)
     {
         if (!IsTargetable(nextTarget))
             nextTarget = null;
@@ -31,7 +38,7 @@ public static class EnemyHoverTargetRuntime
                 : NoRenderers;
     }
 
-    public static void ClearTarget(EnemyController owner)
+    public static void ClearTarget(EnemyHealth owner)
     {
         if (target != owner)
             return;
@@ -54,17 +61,16 @@ public static class EnemyHoverTargetRuntime
         return renderers.Length > 0;
     }
 
-    public static bool IsTargetable(EnemyController enemy)
+    public static bool IsTargetable(EnemyHealth enemy)
     {
         return
             enemy != null &&
             enemy.isActiveAndEnabled &&
             enemy.gameObject.activeInHierarchy &&
-            enemy.Health != null &&
-            !enemy.Health.IsDead;
+            !enemy.IsDead;
     }
 
-    static Renderer[] CollectVisualRenderers(EnemyController enemy)
+    static Renderer[] CollectVisualRenderers(EnemyHealth enemy)
     {
         Renderer[] candidates =
             enemy.GetComponentsInChildren<Renderer>(
@@ -100,6 +106,7 @@ public static class EnemyHoverTargetRuntime
         return
             (renderer is SkinnedMeshRenderer ||
              renderer is MeshRenderer) &&
-            renderer.GetComponentInParent<EnemyHoverOutlineExclude>() == null;
+            renderer.GetComponentInParent<EnemyHoverOutlineExclude>(
+                includeInactive: true) == null;
     }
 }

@@ -7,6 +7,7 @@ using UnityEngine;
 /// owned by <see cref="SevarogBossCombat"/>.
 /// </summary>
 [DisallowMultipleComponent]
+[DefaultExecutionOrder(-50)]
 public sealed class SevarogBossWeaponGrowth : MonoBehaviour
 {
     [Header("Bindings")]

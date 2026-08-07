@@ -63,6 +63,6 @@ public static class SevarogBossTestSceneSetup
         Selection.activeGameObject = root;
         Debug.Log(
             "[Sevarog Test] EnemyTestSceneTesh configured. " +
-            "F1 reset, F2 CounterDash, F3 CounterCast, F4 phase two.");
+            "F1 reset, F2 CounterDash, F3 CounterCast, F4 phase two, F10 summon.");
     }
 }

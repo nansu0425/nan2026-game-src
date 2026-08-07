@@ -33,13 +33,23 @@ public sealed class SevarogBossController : MonoBehaviour,
         SoulSiphon,
         LongCharge,
         TripleDonut,
+        SummonMinions,
         CounterDash,
         CounterCast,
+    }
+
+    enum DistanceBand
+    {
+        Close,
+        Mid,
+        Far,
     }
 
     static readonly int IdleState = Animator.StringToHash("Idle");
     static readonly int JogState = Animator.StringToHash("JogForward");
     static readonly int DashSprintState = Animator.StringToHash("DashSprint");
+    static readonly int LongChargePrepState =
+        Animator.StringToHash("LongChargePrep");
     static readonly int IntroState = Animator.StringToHash("Intro");
     static readonly int Melee1State = Animator.StringToHash("Melee1");
     static readonly int Melee2State = Animator.StringToHash("Melee2");
@@ -67,12 +77,17 @@ public sealed class SevarogBossController : MonoBehaviour,
         Animator.StringToHash("ChargeUpperSwing2");
     static readonly int ChargeUpperSpeedParameter =
         Animator.StringToHash("ChargeUpperSpeed");
+    const float ChargeUpperSwingTransitionDuration = 0.06f;
+    const float ChargeUpperSwingCompletionTolerance = 0.03f;
 
     [SerializeField] SevarogBossDefinition definition;
     [SerializeField] Animator animator;
     [SerializeField] MonoBehaviour moverComponent;
     [SerializeField] SevarogFxController fx;
     [SerializeField] SevarogBossWeaponGrowth weaponGrowth;
+    [SerializeField, Min(0f)] float deathLingerSeconds = 2f;
+
+    [SerializeField] SevarogBossMinionSummoner minionSummoner;
 
     public event Action<BossState> StateChanged;
     public event Action<Pattern> PatternStarted;
@@ -87,6 +102,8 @@ public sealed class SevarogBossController : MonoBehaviour,
     public EnemyHealth Health => health;
     public SevarogBossDefinition Definition => definition;
     public Transform Target => target;
+    float MeleeApproachDistance =>
+        definition.meleeRange * definition.meleeApproachRatio;
     public int MeleeComboHitIndex => CurrentPattern == Pattern.MeleeCombo
         ? Mathf.Clamp(segment, 0, 2)
         : -1;
@@ -107,6 +124,22 @@ public sealed class SevarogBossController : MonoBehaviour,
         State == BossState.CounterWindow;
     public bool IsCounterDashReleasing => CurrentPattern == Pattern.CounterDash &&
         State == BossState.Acting && segment == 3;
+    public bool IsCounterCastReleasing => CurrentPattern == Pattern.CounterCast &&
+        State == BossState.Acting && segment == 2;
+    public float CounterWindowProgress
+    {
+        get
+        {
+            if (!IsCounterWindowOpen || definition == null)
+                return 1f;
+            float duration = CurrentPattern == Pattern.CounterCast
+                ? definition.castCounterWindow
+                : definition.ultimateCounterWindow;
+            return duration > 0f
+                ? 1f - Mathf.Clamp01((stateEndsAt - Time.time) / duration)
+                : 1f;
+        }
+    }
     public float LongChargeWarningProgress => IsLongChargePreparing &&
         definition != null && definition.chargeWarning > 0f
             ? 1f - Mathf.Clamp01((stateEndsAt - Time.time) / definition.chargeWarning)
@@ -125,8 +158,10 @@ public sealed class SevarogBossController : MonoBehaviour,
     IEnemyMover mover;
     Transform target;
     int segment;
-    int patternCursor;
     int patternsSinceCounter;
+    Pattern lastPattern;
+    DistanceBand distanceBand;
+    bool hasDistanceBand;
     float stateEndsAt;
     float nextPatternAt;
     float patternHoldUntil;
@@ -136,13 +171,21 @@ public sealed class SevarogBossController : MonoBehaviour,
     Vector3 lockedCounterAttackDirection;
     bool counterAttackDirectionLocked;
     SevarogBossChargeTremor chargeTremor;
+
+    bool deathPoseHeld;
+    Collider bodyCollider;
+    float deathDespawnAt = float.MaxValue;
+
     Collider[] dashBodyColliders;
     int chargeUpperBodyLayer = -1;
     int chargeUpperSwingIndex;
     bool meleeSwingFacingLocked;
+    bool meleeComboCanReposition;
+    bool counterCastImpactRaised;
 
     void Awake()
     {
+        bodyCollider = GetComponent<Collider>();
         health = GetComponent<EnemyHealth>();
         UnityEngine.AI.NavMeshAgent bossAgent =
             GetComponent<UnityEngine.AI.NavMeshAgent>();
@@ -167,6 +210,8 @@ public sealed class SevarogBossController : MonoBehaviour,
         if (weaponGrowth == null)
             weaponGrowth =
                 GetComponentInChildren<SevarogBossWeaponGrowth>(true);
+        if (minionSummoner == null)
+            minionSummoner = GetComponent<SevarogBossMinionSummoner>();
         chargeTremor = animator != null
             ? animator.GetComponent<SevarogBossChargeTremor>()
             : null;
@@ -178,13 +223,18 @@ public sealed class SevarogBossController : MonoBehaviour,
             animator.SetLayerWeight(chargeUpperBodyLayer, 0f);
     }
 
-    void OnEnable()
+void OnEnable()
     {
         health.Damaged += OnDamaged;
         health.Died += OnDied;
         if (definition != null)
             health.ResetHealth(definition.maxHealth);
         health.SetDamageTakenMultiplier(1f);
+        deathDespawnAt = float.MaxValue;
+        deathPoseHeld = false;
+        if (bodyCollider != null)
+            bodyCollider.enabled = true;
+        mover?.SetPositionLocked(false);
 
         if (definition != null && definition.activateOnEnable)
             Activate(target);
@@ -192,7 +242,7 @@ public sealed class SevarogBossController : MonoBehaviour,
             EnterState(BossState.Dormant);
     }
 
-    void OnDisable()
+void OnDisable()
     {
         health.Damaged -= OnDamaged;
         health.Died -= OnDied;
@@ -202,9 +252,12 @@ public sealed class SevarogBossController : MonoBehaviour,
         weaponGrowth?.ResetGrowth();
         chargeTremor?.SetActive(false);
         SetDashPlayerBlockingExempt(false);
+        deathDespawnAt = float.MaxValue;
+        deathPoseHeld = false;
+        minionSummoner?.ReleaseAll();
     }
 
-    public void Initialize(Transform playerTarget)
+public void Initialize(Transform playerTarget)
     {
         target = playerTarget;
         if (definition == null)
@@ -213,15 +266,25 @@ public sealed class SevarogBossController : MonoBehaviour,
             return;
         }
 
+        deathDespawnAt = float.MaxValue;
+        deathPoseHeld = false;
+        if (bodyCollider != null)
+            bodyCollider.enabled = true;
+        mover?.SetPositionLocked(false);
+
         health.ResetHealth(definition.maxHealth);
         health.SetDamageTakenMultiplier(1f);
         CounterReservationCount = 0;
         CounterSuccessCount = 0;
+        patternsSinceCounter = 0;
+        lastPattern = Pattern.None;
+        hasDistanceBand = false;
         StopLongChargeUpperBody();
         weaponGrowth?.ResetGrowth();
         fx?.ResetTransientEffects();
+        minionSummoner?.ReleaseAll();
         mover?.SetMoveSpeed(definition.moveSpeed);
-        mover?.SetDesiredDistance(definition.meleeRange * 0.82f);
+        mover?.SetDesiredDistance(MeleeApproachDistance);
         mover?.Warp(transform.position);
         EnterState(BossState.Dormant);
     }
@@ -341,8 +404,13 @@ public sealed class SevarogBossController : MonoBehaviour,
 
     void Update()
     {
-        if (definition == null || animator == null || health.IsDead)
+        if (definition == null || animator == null)
             return;
+        if (health.IsDead)
+        {
+            UpdateDeath();
+            return;
+        }
 
         FaceTarget();
         switch (State)
@@ -398,16 +466,7 @@ public sealed class SevarogBossController : MonoBehaviour,
         }
 
         float distance = PlanarDistanceToTarget();
-        if (distance > definition.meleeRange * 1.2f)
-        {
-            mover?.StartChasing(target);
-            mover?.ResumeMoving();
-            Play(JogState);
-            EnterState(BossState.Chasing);
-            return;
-        }
-
-        BeginPattern(ChoosePattern());
+        BeginPattern(ChoosePattern(distance));
     }
 
     void UpdateChase()
@@ -419,52 +478,160 @@ public sealed class SevarogBossController : MonoBehaviour,
             return;
         }
 
-        EnsureBaseStatePlaying(JogState);
-
-        if (PlanarDistanceToTarget() <= definition.meleeRange)
-        {
-            mover?.StopMoving();
-            BeginPattern(ChoosePattern());
-        }
+        mover?.StopMoving();
+        BeginPattern(ChoosePattern(PlanarDistanceToTarget()));
     }
 
-    Pattern ChoosePattern()
+    Pattern ChoosePattern(float distance)
     {
+        DistanceBand band = ResolveDistanceBand(distance);
         patternsSinceCounter++;
         if (patternsSinceCounter >= definition.patternsBetweenCounters)
         {
             patternsSinceCounter = 0;
-            return IsPhaseTwo ? Pattern.CounterCast : Pattern.CounterDash;
+            if (band == DistanceBand.Close)
+                return Pattern.CounterCast;
+            if (band == DistanceBand.Far)
+                return Pattern.CounterDash;
+
+            float dashWeight = definition.midCounterDashWeight;
+            float castWeight = definition.midCounterCastWeight;
+            float totalCounterWeight = dashWeight + castWeight;
+            if (totalCounterWeight <= 0f)
+                return Pattern.CounterCast;
+            return UnityEngine.Random.value * totalCounterWeight < dashWeight
+                ? Pattern.CounterDash
+                : Pattern.CounterCast;
         }
 
-        Pattern[] phaseOne =
-        {
-            Pattern.MeleeCombo,
-            Pattern.DashSwing,
-            Pattern.SoulSiphon,
-            Pattern.TripleDonut,
-        };
-        Pattern[] phaseTwo =
+        Pattern[] candidates =
         {
             Pattern.MeleeCombo,
             Pattern.DashSwing,
             Pattern.SoulSiphon,
             Pattern.LongCharge,
             Pattern.TripleDonut,
+            Pattern.SummonMinions,
         };
-        Pattern[] source = IsPhaseTwo ? phaseTwo : phaseOne;
-        Pattern result = source[patternCursor % source.Length];
-        patternCursor++;
-        return result;
+        float[] weights = band == DistanceBand.Close
+            ? new[]
+            {
+                distance <= MeleeApproachDistance
+                    ? definition.closeMeleeWeight
+                    : 0f,
+                0f,
+                definition.closeSoulSiphonWeight,
+                0f,
+                definition.closeDonutWeight,
+                minionSummoner != null && minionSummoner.CanSummon
+                    ? definition.summonWeight
+                    : 0f,
+            }
+            : band == DistanceBand.Mid
+                ? new[]
+                {
+                    0f,
+                    definition.midDashSwingWeight,
+                    definition.midSoulSiphonWeight,
+                    0f,
+                    definition.midDonutWeight,
+                    minionSummoner != null && minionSummoner.CanSummon
+                        ? definition.summonWeight
+                        : 0f,
+                }
+                : new[]
+                {
+                    0f,
+                    definition.farDashSwingWeight,
+                    definition.farSoulSiphonWeight,
+                    definition.farLongChargeWeight,
+                    0f,
+                    minionSummoner != null && minionSummoner.CanSummon
+                        ? definition.summonWeight
+                        : 0f,
+                };
+
+        float alternativeWeight = 0f;
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            if (candidates[i] != lastPattern)
+                alternativeWeight += weights[i];
+        }
+        if (alternativeWeight > 0f)
+        {
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                if (candidates[i] == lastPattern)
+                    weights[i] = 0f;
+            }
+        }
+
+        float totalWeight = 0f;
+        for (int i = 0; i < weights.Length; i++)
+            totalWeight += weights[i];
+        if (totalWeight <= 0f)
+            return Pattern.DashSwing;
+
+        float roll = UnityEngine.Random.value * totalWeight;
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            if (weights[i] <= 0f)
+                continue;
+            roll -= weights[i];
+            if (roll <= 0f)
+                return candidates[i];
+        }
+        return Pattern.DashSwing;
+    }
+
+    DistanceBand ResolveDistanceBand(float distance)
+    {
+        float close = definition.closePatternRange;
+        float mid = Mathf.Max(close, definition.midPatternRange);
+        float hysteresis = definition.patternRangeHysteresis;
+        if (!hasDistanceBand)
+        {
+            distanceBand = distance <= close
+                ? DistanceBand.Close
+                : distance <= mid ? DistanceBand.Mid : DistanceBand.Far;
+            hasDistanceBand = true;
+            return distanceBand;
+        }
+
+        if (distanceBand == DistanceBand.Close)
+        {
+            if (distance > mid + hysteresis)
+                distanceBand = DistanceBand.Far;
+            else if (distance > close + hysteresis)
+                distanceBand = DistanceBand.Mid;
+        }
+        else if (distanceBand == DistanceBand.Mid)
+        {
+            if (distance < close - hysteresis)
+                distanceBand = DistanceBand.Close;
+            else if (distance > mid + hysteresis)
+                distanceBand = DistanceBand.Far;
+        }
+        else if (distanceBand == DistanceBand.Far)
+        {
+            if (distance < close - hysteresis)
+                distanceBand = DistanceBand.Close;
+            else if (distance < mid - hysteresis)
+                distanceBand = DistanceBand.Mid;
+        }
+        return distanceBand;
     }
 
     void BeginPattern(Pattern pattern)
     {
+        lastPattern = pattern;
         CurrentPattern = pattern;
         segment = 0;
         counterAttackDirectionLocked = false;
         patternHoldUntil = 0f;
         meleeSwingFacingLocked = false;
+        meleeComboCanReposition = false;
+        counterCastImpactRaised = false;
         mover?.StopMoving();
         weaponGrowth?.ResetGrowth();
         fx?.SetWeaponTrail(false);
@@ -490,16 +657,30 @@ public sealed class SevarogBossController : MonoBehaviour,
                 lockedChargeDirection = TargetDirection();
                 transform.rotation = Quaternion.LookRotation(
                     lockedChargeDirection, Vector3.up);
-                // Freeze on a forward-loaded jog pose while the locked path is shown.
-                animator.Play(JogState, 0, 0.18f);
-                animator.Update(0f);
-                animator.speed = 0f;
+                PlayTimed(LongChargePrepState, definition.chargeWarning);
                 fx?.BeginLongChargePrep();
                 stateEndsAt = Time.time + definition.chargeWarning;
                 EnterState(BossState.Acting);
                 break;
             case Pattern.TripleDonut:
                 Play(CastSlamState);
+                EnterState(BossState.Acting);
+                break;
+            case Pattern.SummonMinions:
+                if (minionSummoner == null ||
+                    !minionSummoner.TryPrepare(
+                        target,
+                        definition.summonMinimumPlayerRadius,
+                        definition.summonMaximumPlayerRadius,
+                        definition.summonNavMeshSampleRadius,
+                        definition.summonMinimumSeparation,
+                        definition.summonPositionAttemptsPerMinion))
+                {
+                    FinishPattern();
+                    break;
+                }
+                fx?.BeginSummonPortals(minionSummoner.PreparedPositions);
+                Play(CastRaiseState);
                 EnterState(BossState.Acting);
                 break;
             case Pattern.CounterDash:
@@ -530,7 +711,10 @@ public sealed class SevarogBossController : MonoBehaviour,
             lockedChargeDirection * travelDistance;
         FaceLockedChargeDirection();
         SetDashPlayerBlockingExempt(true);
-        mover?.StartChargingTo(lockedChargeDestination, speed);
+        // 목적지는 플레이어 지점, 도달 반경은 정지 거리 — 사이에 장애물이 있으면
+        // NavMesh 경로가 돌아간다.
+        mover?.StartChargingTo(
+            nearestTargetPoint, speed, definition.dashStoppingDistance);
         Play(DashSprintState);
         EnterState(BossState.Acting);
     }
@@ -571,6 +755,8 @@ public sealed class SevarogBossController : MonoBehaviour,
                 UpdateMeleeCombo();
                 break;
             case Pattern.DashSwing:
+                if (segment == 0)
+                    UpdateChargePursuit();
                 if (segment == 0 && DashDestinationReached())
                 {
                     StopChargeMovement();
@@ -581,6 +767,8 @@ public sealed class SevarogBossController : MonoBehaviour,
                     FinishPattern();
                 break;
             case Pattern.CounterDash:
+                if (segment == 0)
+                    UpdateChargePursuit();
                 if (segment == 0 && DashDestinationReached())
                 {
                     StopChargeMovement();
@@ -638,6 +826,23 @@ public sealed class SevarogBossController : MonoBehaviour,
                 if (AnimationFinished(CastSlamState) &&
                     Time.time >= patternHoldUntil)
                     FinishPattern();
+                break;
+            case Pattern.SummonMinions:
+                if (segment == 0 && AnimationFinished(CastRaiseState))
+                {
+                    segment = 1;
+                    Play(CastSlamState);
+                }
+                else if (segment == 1 && AnimationFinished(CastSlamState))
+                {
+                    if (minionSummoner != null && minionSummoner.SpawnPrepared(
+                            definition.minionEmergenceDuration,
+                            definition.minionEmergenceDepth,
+                            definition.minionEmergenceEndDepth))
+                        fx?.BurstSummonPortals(
+                            definition.minionEmergenceDuration);
+                    FinishPattern();
+                }
                 break;
             case Pattern.CounterCast:
                 if (segment == 0 && AnimationFinished(CastRaiseState))
@@ -725,19 +930,38 @@ public sealed class SevarogBossController : MonoBehaviour,
     public void AnimationEventWeaponSwingStarted()
     {
         if (CurrentPattern == Pattern.MeleeCombo)
+        {
             meleeSwingFacingLocked = true;
+            meleeComboCanReposition = false;
+            mover?.StopMoving();
+        }
     }
 
     public void AnimationEventWeaponSwingEnded()
     {
         if (CurrentPattern == Pattern.MeleeCombo)
+        {
             meleeSwingFacingLocked = false;
+            meleeComboCanReposition = segment < 2;
+            // Inside the approach ring the ring destination sits behind the
+            // boss, so chasing there reads as an unwanted backstep.
+            if (meleeComboCanReposition && target != null &&
+                PlanarDistanceToTarget() > MeleeApproachDistance)
+                mover?.StartChasing(target);
+        }
         else if (CurrentPattern == Pattern.CounterDash && segment == 3)
             weaponGrowth?.BeginPostSwingShrink();
     }
 
     void RaisePatternImpact()
     {
+        if (CurrentPattern == Pattern.CounterCast)
+        {
+            if (counterCastImpactRaised)
+                return;
+            counterCastImpactRaised = true;
+        }
+
         switch (CurrentPattern)
         {
             case Pattern.MeleeCombo:
@@ -748,9 +972,19 @@ public sealed class SevarogBossController : MonoBehaviour,
             case Pattern.TripleDonut:
                 break;
             case Pattern.CounterCast:
-                fx?.PlaySubjugate(transform.position, transform.rotation);
+                fx?.PlayCounterCastArea(
+                    transform.position,
+                    definition.counterCastHitRadius);
                 break;
             case Pattern.CounterDash:
+                break;
+            case Pattern.SummonMinions:
+                if (minionSummoner != null && minionSummoner.SpawnPrepared(
+                        definition.minionEmergenceDuration,
+                        definition.minionEmergenceDepth,
+                        definition.minionEmergenceEndDepth))
+                    fx?.BurstSummonPortals(
+                        definition.minionEmergenceDuration);
                 break;
         }
         PatternImpact?.Invoke(CurrentPattern);
@@ -764,6 +998,8 @@ public sealed class SevarogBossController : MonoBehaviour,
         fx?.EndUltimateCharge();
         fx?.EndLongChargePrep();
         fx?.SetWeaponTrail(false);
+        minionSummoner?.CancelPrepared();
+        fx?.CancelSummonPortals();
         if (CurrentPattern == Pattern.CounterDash)
         {
             if (weaponGrowth != null && !weaponGrowth.IsShrinking)
@@ -793,7 +1029,7 @@ public sealed class SevarogBossController : MonoBehaviour,
         }
     }
 
-    void OnDied(EnemyHealth _, DamageInfo __)
+void OnDied(EnemyHealth _, DamageInfo __)
     {
         CounterWindowChanged?.Invoke(false);
         StopChargeMovement();
@@ -803,18 +1039,63 @@ public sealed class SevarogBossController : MonoBehaviour,
         weaponGrowth?.ResetGrowth();
         chargeTremor?.SetActive(false);
         health.SetDamageTakenMultiplier(1f);
+        minionSummoner?.ReleaseAll();
+        fx?.CancelSummonPortals();
         CurrentPattern = Pattern.None;
+        if (bodyCollider != null)
+            bodyCollider.enabled = false;
+        deathPoseHeld = false;
+        deathDespawnAt = float.MaxValue;
         Play(DeathState, 0.05f);
         EnterState(BossState.Dead);
     }
+
+void UpdateDeath()
+    {
+        if (State != BossState.Dead)
+            return;
+
+        if (!deathPoseHeld)
+        {
+            if (!AnimationFinished(DeathState))
+                return;
+            deathPoseHeld = true;
+            deathDespawnAt = Time.time + deathLingerSeconds;
+        }
+
+        if (Time.time < deathDespawnAt)
+            return;
+
+        deathDespawnAt = float.MaxValue;
+        gameObject.SetActive(false);
+    }
+
+
+
 
     void FaceTarget()
     {
         if (target == null || State == BossState.Dead ||
             State == BossState.GroggyStart || State == BossState.GroggyLoop ||
-            State == BossState.GroggyEnd ||
-            CurrentPattern == Pattern.LongCharge)
+            State == BossState.GroggyEnd)
             return;
+
+        if (CurrentPattern == Pattern.LongCharge)
+        {
+            // 예비 중에는 돌진형 적과 같은 문법으로 계속 겨눈다. 마지막
+            // chargeAimFreezeSeconds 동안은 조준을 놓아, 멈춘 텔레그래프가
+            // "이 선으로 온다"는 확정 신호가 된다. 발사 후에는 방향이 얼어붙는다.
+            if (IsLongChargePreparing &&
+                stateEndsAt - Time.time > definition.chargeAimFreezeSeconds)
+            {
+                RotateTowardsTarget(definition.chargeTrackingTurnSpeed);
+                Vector3 aim = transform.forward;
+                aim.y = 0f;
+                if (aim.sqrMagnitude > 0.0001f)
+                    lockedChargeDirection = aim.normalized;
+            }
+            return;
+        }
 
         if (CurrentPattern == Pattern.CounterDash)
         {
@@ -853,7 +1134,8 @@ public sealed class SevarogBossController : MonoBehaviour,
 
         if (IsDashSwingMoving)
         {
-            FaceLockedChargeDirection();
+            // 경로가 장애물을 돌아 곡선이 될 수 있으므로 회전은 NavMeshAgent
+            // 조향에 맡긴다. 여기서 직선 방향을 강제하면 몸이 진행 방향과 어긋난다.
             return;
         }
 
@@ -869,6 +1151,16 @@ public sealed class SevarogBossController : MonoBehaviour,
 
     bool DashDestinationReached() =>
         mover == null || mover.HasReachedChargeDestination;
+
+    /// <summary>추적 돌진: 돌진 중에도 목적지를 플레이어의 현재 지점으로 갱신한다.
+    /// 재탐색 비용 통제는 무버가 맡는다.</summary>
+    void UpdateChargePursuit()
+    {
+        if (target == null)
+            return;
+        mover?.UpdateChargeDestination(
+            ClosestTargetPoint(transform.position));
+    }
 
     void StartLongChargeUpperBody()
     {
@@ -909,12 +1201,25 @@ public sealed class SevarogBossController : MonoBehaviour,
             animator.GetCurrentAnimatorStateInfo(chargeUpperBodyLayer);
         if (state.normalizedTime < 0.94f)
             return;
+
+        float remainingChargeTime = stateEndsAt - Time.time;
+        // The fixed cross-fade overlaps the next clip instead of extending it.
+        // Only begin another swing when that clip itself can finish before
+        // the charge ends, so the final strike lands with the movement stop.
+        float nextSwingDuration = state.length;
+        if (remainingChargeTime + ChargeUpperSwingCompletionTolerance <
+            nextSwingDuration)
+            return;
+
         chargeUpperSwingIndex = 1 - chargeUpperSwingIndex;
         int next = chargeUpperSwingIndex == 0
             ? ChargeUpperSwing1State
             : ChargeUpperSwing2State;
         animator.CrossFadeInFixedTime(
-            next, 0.06f, chargeUpperBodyLayer, 0f);
+            next,
+            ChargeUpperSwingTransitionDuration,
+            chargeUpperBodyLayer,
+            0f);
     }
 
     void StopLongChargeUpperBody()
@@ -924,7 +1229,7 @@ public sealed class SevarogBossController : MonoBehaviour,
         fx?.SetWeaponTrail(false);
     }
 
-    void SetDashPlayerBlockingExempt(bool exempt)
+void SetDashPlayerBlockingExempt(bool exempt)
     {
         if (dashBodyColliders == null || dashBodyColliders.Length == 0)
             dashBodyColliders = GetComponentsInChildren<Collider>(true);
@@ -1010,6 +1315,17 @@ public sealed class SevarogBossController : MonoBehaviour,
     {
         animator.speed = 1f;
         animator.CrossFadeInFixedTime(stateHash, fade, 0, 0f);
+    }
+
+    void PlayTimed(int stateHash, float duration)
+    {
+        animator.speed = 1f;
+        animator.Play(stateHash, 0, 0f);
+        animator.Update(0f);
+        AnimatorStateInfo state = animator.GetCurrentAnimatorStateInfo(0);
+        animator.speed = state.shortNameHash == stateHash && duration > 0f
+            ? state.length / duration
+            : 1f;
     }
 
     void EnterState(BossState next)

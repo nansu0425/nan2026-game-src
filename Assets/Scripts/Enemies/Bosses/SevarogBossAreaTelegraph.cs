@@ -11,6 +11,7 @@ public sealed class SevarogBossAreaTelegraph : MonoBehaviour
     Mesh sectorFillMesh;
     MeshRenderer sectorFillRenderer;
 
+
     public static SevarogBossAreaTelegraph Create(Transform parent)
     {
         GameObject host = new("Sevarog Area Telegraph")
@@ -18,6 +19,7 @@ public sealed class SevarogBossAreaTelegraph : MonoBehaviour
             hideFlags = HideFlags.DontSave,
         };
         host.transform.SetParent(parent, false);
+        host.AddComponent<EnemyHoverOutlineExclude>();
         return host.AddComponent<SevarogBossAreaTelegraph>();
     }
 

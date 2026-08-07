@@ -25,6 +25,7 @@ public sealed class SevarogBossCombat : MonoBehaviour
     float chargeDuration;
     bool swingTelegraphResolved;
     bool meleeDebugVisible;
+    bool counterCastTelegraphVisible;
     bool wasLongChargeMoving;
     Vector3 previousLongChargePosition;
 
@@ -58,6 +59,7 @@ public sealed class SevarogBossCombat : MonoBehaviour
     void Update()
     {
         UpdateSwingTelegraph();
+        UpdateCounterCastTelegraph();
 
         if (!IsChargePattern() || boss.State != SevarogBossController.BossState.Acting)
         {
@@ -116,6 +118,7 @@ public sealed class SevarogBossCombat : MonoBehaviour
         chargeResolved = false;
         wasLongChargeMoving = false;
         swingTelegraphResolved = false;
+        counterCastTelegraphVisible = false;
         chargeStartedAt = Time.time;
         SevarogBossDefinition data = boss.Definition;
         chargeDuration = pattern == SevarogBossController.Pattern.LongCharge &&
@@ -127,10 +130,12 @@ public sealed class SevarogBossCombat : MonoBehaviour
     void OnPatternImpact(SevarogBossController.Pattern pattern)
     {
         if (pattern == SevarogBossController.Pattern.DashSwing ||
-            pattern == SevarogBossController.Pattern.CounterDash)
+            pattern == SevarogBossController.Pattern.CounterDash ||
+            pattern == SevarogBossController.Pattern.CounterCast)
         {
             swingTelegraphResolved = true;
             areaTelegraph?.Hide();
+            counterCastTelegraphVisible = false;
         }
 
         if (!TryGetPlayer(out PlayerHealth health) || boss.Definition == null)
@@ -270,6 +275,35 @@ public sealed class SevarogBossCombat : MonoBehaviour
             center, forward, radius, angle, WarningColor, 1f);
     }
 
+    void UpdateCounterCastTelegraph()
+    {
+        if (boss.Definition == null)
+            return;
+
+        bool warning = boss.CurrentPattern ==
+                SevarogBossController.Pattern.CounterCast &&
+            !swingTelegraphResolved &&
+            (boss.IsCounterWindowOpen || boss.IsCounterCastReleasing);
+        if (!warning)
+        {
+            if (counterCastTelegraphVisible)
+                areaTelegraph?.Hide();
+            counterCastTelegraphVisible = false;
+            return;
+        }
+
+        float progress = boss.IsCounterWindowOpen
+            ? boss.CounterWindowProgress
+            : 1f;
+        areaTelegraph.Show(
+            transform.position,
+            0f,
+            boss.Definition.counterCastHitRadius,
+            WarningColor,
+            progress);
+        counterCastTelegraphVisible = true;
+    }
+
     IEnumerator TripleDonutSequence()
     {
         SevarogBossDefinition data = boss.Definition;
@@ -395,7 +429,10 @@ public sealed class SevarogBossCombat : MonoBehaviour
         float distance = PlanarDistance(center, health.transform.position);
         if (distance < innerRadius || distance > outerRadius)
             return false;
-        ApplyDamage(health, damage, center);
+        // 장판은 "밖으로 나가는 것"만이 대응이다 — 구르기 무적으로 장판 위에서
+        // 흘리는 것은 허용하지 않는다.
+        ApplyDamage(health, damage, center,
+            ignoreDodgeInvulnerability: true);
         return true;
     }
 
@@ -403,9 +440,10 @@ public sealed class SevarogBossCombat : MonoBehaviour
         PlayerHealth health,
         float damage,
         Vector3 source,
-        bool showWeaponImpact = false)
+        bool showWeaponImpact = false,
+        bool ignoreDodgeInvulnerability = false)
     {
-        if (health.IsInvulnerable)
+        if (health.IsInvulnerable && !ignoreDodgeInvulnerability)
         {
             InvulnerableAvoidCount++;
             return;
@@ -414,7 +452,8 @@ public sealed class SevarogBossCombat : MonoBehaviour
         direction.y = 0f;
         float before = health.Current;
         health.TakeDamage(damage, new DamageInfo(gameObject, source,
-            health.transform.position, direction, DamageType.Physical));
+            health.transform.position, direction, DamageType.Physical),
+            ignoreDodgeInvulnerability);
         if (health.Current < before)
         {
             SuccessfulHitCount++;
@@ -453,6 +492,7 @@ public sealed class SevarogBossCombat : MonoBehaviour
         sequence = null;
         chargeTelegraph?.Hide();
         areaTelegraph?.Hide();
+        counterCastTelegraphVisible = false;
     }
 
     bool IsChargePattern() =>

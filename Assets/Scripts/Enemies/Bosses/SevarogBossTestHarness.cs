@@ -72,6 +72,11 @@ public sealed class SevarogBossTestHarness : MonoBehaviour
             boss.StartPatternForTesting(SevarogBossController.Pattern.LongCharge);
         if (keyboard.f9Key.wasPressedThisFrame)
             boss.StartPatternForTesting(SevarogBossController.Pattern.TripleDonut);
+        if (keyboard.f10Key.wasPressedThisFrame)
+        {
+            boss.StartPatternForTesting(
+                SevarogBossController.Pattern.SummonMinions);
+        }
     }
 
     void EnterPhaseTwo()
@@ -129,6 +134,7 @@ public sealed class SevarogBossTestHarness : MonoBehaviour
         GUILayout.Label(
             "F5 melee | F6 dash | F7 soul | F8 charge | F9 donut",
             labelStyle);
+        GUILayout.Label("F10 summon minions", labelStyle);
         GUILayout.EndArea();
     }
 
