@@ -151,14 +151,28 @@ public sealed class BossHallLockdown : MonoBehaviour
     /// <summary>봉쇄와 함께 꺼질 방 안의 주황 광원과 그 원래 세기.</summary>
     readonly List<Light> dousedLights = new();
     readonly List<float> dousedLightFrom = new();
+    readonly List<bool> dousedLightEnabledFrom = new();
 
     /// <summary>같은 프롭의 불꽃. 광원과 <b>같은 곡선</b>으로 사라진다.</summary>
     readonly List<ParticleSystem> dousedFlames = new();
     readonly List<ParticleSystemRenderer> dousedFlameRenderers = new();
     readonly List<Color> dousedFlameTintFrom = new();
+    readonly List<bool> dousedFlameEnabledFrom = new();
 
     Renderer[] outsideRenderers;
     Light[] outsideLights;
+
+    /// <summary>
+    /// 방 밖 렌더러·광원이 <b>봉쇄 전에 켜져 있었는가</b>. 되감을 때 이 값으로 되돌린다.
+    ///
+    /// <para><b>일괄로 켜면 안 된다.</b> 여기 모인 것 중에는 <b>원래부터 꺼져 있어야 하는
+    /// 것</b>이 있다 — MedCastle 프리팹이 덮은 자리의 greybox 상자를 <c>BattleStageDressing</c>
+    /// 이 꺼 두기 때문이다(실측: 스테이지 3 에 158개). 잠글 때는 전부 끄면 그만이라 이 구분이
+    /// 필요 없었지만, 되감을 때 <c>true</c> 를 일괄 대입하면 그 76개가 되살아나 성벽·엄폐물
+    /// 프리팹 앞에 민짜 상자가 다시 그려진다.</para>
+    /// </summary>
+    bool[] outsideRendererEnabledFrom;
+    bool[] outsideLightEnabledFrom;
 
     /// <summary>
     /// 불꽃 렌더러에 얹는 색. <b>인스턴스 머티리얼을 만들지 않으려고</b> 프로퍼티 블록을
@@ -278,16 +292,18 @@ public sealed class BossHallLockdown : MonoBehaviour
         if (shade != null)
             shade.enabled = false;
 
-        foreach (Renderer renderer in outsideRenderers)
+        // <b>찍어 둔 값으로 돌린다 — true 를 일괄 대입하지 않는다.</b> 이유는
+        // <see cref="outsideRendererEnabledFrom"/> 주석에 있다.
+        for (int i = 0; i < outsideRenderers.Length; i++)
         {
-            if (renderer != null)
-                renderer.enabled = true;
+            if (outsideRenderers[i] != null)
+                outsideRenderers[i].enabled = outsideRendererEnabledFrom[i];
         }
 
-        foreach (Light light in outsideLights)
+        for (int i = 0; i < outsideLights.Length; i++)
         {
-            if (light != null)
-                light.enabled = true;
+            if (outsideLights[i] != null)
+                outsideLights[i].enabled = outsideLightEnabledFrom[i];
         }
 
         if (fullFloor != null)
@@ -301,19 +317,20 @@ public sealed class BossHallLockdown : MonoBehaviour
         for (int i = 0; i < dousedLights.Count; i++)
         {
             if (dousedLights[i] != null)
-                dousedLights[i].enabled = true;
+                dousedLights[i].enabled = dousedLightEnabledFrom[i];
         }
 
         for (int i = 0; i < dousedFlameRenderers.Count; i++)
         {
             if (dousedFlameRenderers[i] != null)
-                dousedFlameRenderers[i].enabled = true;
+                dousedFlameRenderers[i].enabled = dousedFlameEnabledFrom[i];
         }
 
-        foreach (ParticleSystem flame in dousedFlames)
+        for (int i = 0; i < dousedFlames.Count; i++)
         {
-            if (flame != null)
-                flame.Play(true);
+            // 원래 안 그리던 불은 되살리지 않는다 — 렌더러와 같은 기준을 쓴다.
+            if (dousedFlames[i] != null && dousedFlameEnabledFrom[i])
+                dousedFlames[i].Play(true);
         }
 
         ApplyDouse(0f);
@@ -436,6 +453,7 @@ public sealed class BossHallLockdown : MonoBehaviour
             {
                 dousedLights.Add(light);
                 dousedLightFrom.Add(light.intensity);
+                dousedLightEnabledFrom.Add(light.enabled);
             }
 
             foreach (ParticleSystem flame in prop.GetComponentsInChildren<ParticleSystem>(true))
@@ -447,6 +465,7 @@ public sealed class BossHallLockdown : MonoBehaviour
                 dousedFlames.Add(flame);
                 dousedFlameRenderers.Add(renderer);
                 dousedFlameTintFrom.Add(FlameTint(renderer));
+                dousedFlameEnabledFrom.Add(renderer.enabled);
             }
         }
     }
@@ -584,6 +603,16 @@ public sealed class BossHallLockdown : MonoBehaviour
 
         outsideRenderers = renderers.ToArray();
         outsideLights = lights.ToArray();
+
+        // 봉쇄 전의 켜짐 여부를 함께 찍어 둔다 — 되감을 때 이 값으로 돌린다
+        // (<see cref="outsideRendererEnabledFrom"/> 에 왜 일괄로 켜면 안 되는지 적었다).
+        outsideRendererEnabledFrom = new bool[outsideRenderers.Length];
+        for (int i = 0; i < outsideRenderers.Length; i++)
+            outsideRendererEnabledFrom[i] = outsideRenderers[i].enabled;
+
+        outsideLightEnabledFrom = new bool[outsideLights.Length];
+        for (int i = 0; i < outsideLights.Length; i++)
+            outsideLightEnabledFrom[i] = outsideLights[i].enabled;
     }
 
     /// <summary>
