@@ -505,6 +505,7 @@ public sealed class BattlePauseMenu : MonoBehaviour
         button.colors = colors;
         button.onClick.AddListener(action);
         AddPointerEnterSelection(button);
+        UiHoverSfx.Attach(button);
 
         Outline focusOutline = buttonObject.AddComponent<Outline>();
         focusOutline.effectColor = new Color(0.95f, 0.68f, 0.22f, 1f);
@@ -617,6 +618,7 @@ public sealed class BattlePauseMenu : MonoBehaviour
         slider.handleRect = handleRect;
         slider.targetGraphic = handle.GetComponent<Image>();
         AddPointerEnterSelection(slider);
+        UiHoverSfx.Attach(slider, enableClick: false);
         return slider;
     }
 

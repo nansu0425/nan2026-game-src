@@ -380,6 +380,7 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         colors.selectedColor = Color.white;
         colors.fadeDuration = 0.06f;
         button.colors = colors;
+        UiHoverSfx.Attach(button);
 
         Outline outline = card.AddComponent<Outline>();
         outline.effectDistance = new Vector2(2f, -2f);

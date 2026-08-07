@@ -23,6 +23,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
 {
     const int ReferenceWidth = 1920;
     const int ReferenceHeight = 1080;
+    const float CharacterSelectSfxVolume = 0.6f;
 
     [SerializeField] PlayerCharacterHost characterHost;
     [Tooltip("호스트가 없는 씬(타이틀)에서 카드를 그릴 목록")]
@@ -30,6 +31,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
     [SerializeField] bool showOnStart = true;
     [SerializeField] bool showTitleScreen = true;
     [SerializeField] bool pauseWhileOpen = true;
+    [SerializeField] AudioClip characterSelectClip;
 
     readonly List<Button> characterButtons = new();
 
@@ -127,6 +129,9 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
                 return false;
         }
 
+        UiHoverSfx.PlayOneShot(
+            characterSelectClip,
+            CharacterSelectSfxVolume);
         RunSetup.Select(id);
         Hide();
         CharacterChosen?.Invoke(id);
@@ -305,6 +310,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         colors.fadeDuration = 0.08f;
         button.colors = colors;
         BindPointerSelection(card, button);
+        UiHoverSfx.Attach(button, enableClick: false);
 
         Outline outline = card.AddComponent<Outline>();
         outline.effectColor = new Color(0.28f, 0.27f, 0.25f, 0.95f);

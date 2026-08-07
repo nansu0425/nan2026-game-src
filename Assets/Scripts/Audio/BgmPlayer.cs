@@ -20,6 +20,10 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(AudioSource))]
 public sealed class BgmPlayer : MonoBehaviour
 {
+#if UNITY_WEBGL && !UNITY_EDITOR
+    static bool webAudioUnlocked;
+#endif
+
     [Tooltip("무한 루프시킬 곡")]
     [SerializeField] AudioClip clip;
 
@@ -32,6 +36,8 @@ public sealed class BgmPlayer : MonoBehaviour
 
     AudioSource source;
 
+    public AudioClip CurrentClip => clip;
+
     /// <summary>
     /// 아직 재생을 시작하지 않았다면 <c>true</c>. WebGL 에서 첫 입력을 기다리는 동안의
     /// 상태다.
@@ -40,7 +46,39 @@ public sealed class BgmPlayer : MonoBehaviour
 
     void Awake()
     {
-        source = GetComponent<AudioSource>();
+        EnsureSource();
+        ApplySourceSettings();
+    }
+
+    /// <summary>
+    /// 씬 YAML에 별도 BGM 오브젝트를 만들지 않고 런타임 UI가 곡을 지정할 때 사용한다.
+    /// 이미 활성화된 뒤 호출되어도 곧바로 같은 WebGL 재생 규칙으로 시작한다.
+    /// </summary>
+    public void Configure(
+        AudioClip musicClip,
+        float targetVolume,
+        float fadeSeconds)
+    {
+        clip = musicClip;
+        volume = Mathf.Clamp01(targetVolume);
+        fadeInSeconds = Mathf.Max(0f, fadeSeconds);
+
+        EnsureSource();
+        ApplySourceSettings();
+        if (isActiveAndEnabled)
+            BeginPlayback();
+    }
+
+    void EnsureSource()
+    {
+        if (source == null)
+            source = GetComponent<AudioSource>();
+    }
+
+    void ApplySourceSettings()
+    {
+        if (source == null)
+            return;
 
         source.clip = clip;
         source.loop = true;
@@ -59,14 +97,28 @@ public sealed class BgmPlayer : MonoBehaviour
 
     void OnEnable()
     {
+        EnsureSource();
+        ApplySourceSettings();
+        BeginPlayback();
+    }
+
+    void BeginPlayback()
+    {
+        waitingForFirstInput = false;
+        if (source == null)
+            return;
+
+        source.Stop();
         if (clip == null)
             return;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         // 브라우저가 오디오를 풀어 주기 전에는 시작하지 않는다(위 주석).
-        waitingForFirstInput = true;
+        if (webAudioUnlocked)
+            source.Play();
+        else
+            waitingForFirstInput = true;
 #else
-        waitingForFirstInput = false;
         source.Play();
 #endif
     }
@@ -86,6 +138,9 @@ public sealed class BgmPlayer : MonoBehaviour
             if (!HasUserInteracted())
                 return;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+            webAudioUnlocked = true;
+#endif
             waitingForFirstInput = false;
             source.Play();
         }
@@ -120,4 +175,12 @@ public sealed class BgmPlayer : MonoBehaviour
         Mouse.current?.leftButton.wasPressedThisFrame == true ||
         Mouse.current?.rightButton.wasPressedThisFrame == true ||
         Touchscreen.current?.primaryTouch.press.wasPressedThisFrame == true;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        webAudioUnlocked = false;
+#endif
+    }
 }
