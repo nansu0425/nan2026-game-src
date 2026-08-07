@@ -19,7 +19,7 @@ using UnityEngine;
 /// 섰을 때 <b>카메라와 플레이어 사이</b>에 껍질이 들어와 플레이어를 가린다.</para>
 ///
 /// <para><b>방 안의 불은 여섯만 남는다.</b> 이름이 <see cref="soulPrefix"/> 로 시작하는
-/// 광원은 라임으로 넘어가고, <b>나머지 주황 불은 꺼진다</b> — 벽 횃불 여섯과 문 안쪽
+/// 불은 광원도 불꽃도 라임으로 넘어가고, <b>나머지 주황 불은 꺼진다</b> — 벽 횃불 여섯과 문 안쪽
 /// 등불 둘이다(<see cref="CacheDoused"/>). 둘 다 남겨 두면 라임과 주황이 같은 방에서
 /// 섞여 "불이 바뀌었다"가 아니라 "초록 조명이 하나 더 켜졌다"로 읽힌다 — 봉쇄가
 /// 방의 성격을 바꾸는 사건이 되려면 <b>먼저 있던 불이 죽어야</b> 한다.</para>
@@ -95,6 +95,30 @@ public sealed class BossHallLockdown : MonoBehaviour
     [SerializeField] float soulIntensityBoost = 1.6f;
 
     /// <remarks>
+    /// <b>왜 파티클 색만으로는 안 되는가.</b> 불꽃 몸통 텍스처(<c>LargeFlame01</c>)의 밝은
+    /// 부분이 <b>주황</b>이고(실측 — 색상 17.7° · 채도 0.98) 셰이더가 곱셈이라, <see
+    /// cref="soulColor"/> 를 아무리 라임으로 줘도 곱한 결과에는 텍스처의 붉은 채널이 그대로
+    /// 남는다. 그래서 광원만 라임이고 <b>불꽃은 주황</b>이었다. 곱셈으로는 텍스처에 없는
+    /// 초록을 만들 수 없다.
+    ///
+    /// <para>그 붉은 채널을 <b>렌더러 쪽에서</b> 누른다 — 텍스처의 밝기 구조(밝은 심지 ·
+    /// 옅은 가장자리)는 그대로 남으므로 색만 바뀌고 <b>여전히 불로 읽힌다.</b> 셰이더의
+    /// ColorMode 를 Color 로 바꾸는 길도 있었지만, 그쪽은 명도만 텍스처에서 가져오고
+    /// 채도를 균일하게 덮어써 <b>창백하게 씻긴 연기</b>가 됐다(실측 A/B).</para>
+    /// </remarks>
+    [Tooltip("봉쇄 뒤 불꽃 몸통에 곱하는 색 배율. 붉은 채널을 눌러 텍스처의 주황을 걷어낸다")]
+    [SerializeField] Color soulFlameTintScale = new(0.25f, 2f, 2f, 1f);
+
+    /// <remarks>
+    /// 이 이름의 파티클에는 색 배율을 걸지 않는다 — 불씨 텍스처는 중립이라
+    /// (<c>Default-Particle</c>) <see cref="soulColor"/> 를 곱하는 것만으로 이미 라임이 되고,
+    /// 여기에 배율까지 곱하면 타 버린다. 생성기의 <c>BattleStageDressing.EmberSystemName</c>
+    /// 과 같아야 한다.
+    /// </remarks>
+    [Tooltip("불씨 파티클의 이름. 이쪽은 색 배율에서 빠진다")]
+    [SerializeField] string emberSystemName = "FireEmbers";
+
+    /// <remarks>
     /// <see cref="tintSeconds"/> 보다 짧게 둔다 — 주황이 먼저 죽고 라임이 그 자리를
     /// 채우는 순서라야 <b>넘겨받는</b> 것으로 읽힌다. 같으면 그냥 색이 섞인다.
     /// </remarks>
@@ -118,6 +142,10 @@ public sealed class BossHallLockdown : MonoBehaviour
     readonly List<float> soulLightIntensityFrom = new();
     readonly List<ParticleSystem> soulFlames = new();
     readonly List<Color> soulFlameFrom = new();
+
+    /// <summary>불꽃 <b>몸통</b> 렌더러와 그 머티리얼의 원래 색. 불씨는 여기 없다.</summary>
+    readonly List<ParticleSystemRenderer> soulFlameBodies = new();
+    readonly List<Color> soulFlameBodyFrom = new();
 
     /// <summary>봉쇄와 함께 꺼질 방 안의 주황 광원과 그 원래 세기.</summary>
     readonly List<Light> dousedLights = new();
@@ -194,6 +222,10 @@ public sealed class BossHallLockdown : MonoBehaviour
         // 꺼진 채로 시작한다 — 문양은 새겨져 있을 뿐이고, 깨어나는 것은 봉쇄 때다.
         ApplySigilGlow(0f);
 
+        // 불꽃 색을 얹는 통로. 라임으로 넘어가는 쪽과 꺼지는 쪽이 <b>같은 방식</b>을 쓴다 —
+        // 둘 다 이미 떠 있는 불씨까지 바꿔야 하고, 그것은 렌더러 쪽에서만 된다.
+        flameTint = new MaterialPropertyBlock();
+
         CacheSoulFires();
         CacheOutside();
         CacheDoused();
@@ -246,6 +278,16 @@ public sealed class BossHallLockdown : MonoBehaviour
             {
                 soulFlames.Add(flame);
                 soulFlameFrom.Add(flame.main.startColor.color);
+
+                if (flame.gameObject.name == emberSystemName)
+                    continue;
+
+                ParticleSystemRenderer renderer = flame.GetComponent<ParticleSystemRenderer>();
+                if (renderer == null)
+                    continue;
+
+                soulFlameBodies.Add(renderer);
+                soulFlameBodyFrom.Add(FlameTint(renderer));
             }
         }
     }
@@ -296,9 +338,6 @@ public sealed class BossHallLockdown : MonoBehaviour
                 dousedFlameTintFrom.Add(FlameTint(renderer));
             }
         }
-
-        if (dousedFlameRenderers.Count > 0)
-            flameTint = new MaterialPropertyBlock();
     }
 
     /// <summary>
@@ -363,6 +402,40 @@ public sealed class BossHallLockdown : MonoBehaviour
             renderer.GetPropertyBlock(flameTint);
             flameTint.SetColor(BaseColorId, tint);
             flameTint.SetColor(LegacyColorId, tint);
+            renderer.SetPropertyBlock(flameTint);
+        }
+    }
+
+    /// <summary>
+    /// 불기둥 <b>불꽃 몸통</b>의 색을 <paramref name="tint"/> 만큼 라임 쪽으로 민다.
+    /// 0 = 원래 주황, 1 = 정착.
+    ///
+    /// <para>파티클 색(<see cref="ParticleSystem.MainModule.startColor"/>)과 <b>같은 시계로
+    /// 함께</b> 움직인다 — 그쪽은 태어나는 불씨의 색이고 이쪽은 텍스처에서 붉은 채널을 걷어내는
+    /// 배율이라, 둘이 곱해져야 라임이 된다. 이미 떠 있는 불씨는 파티클 색이 닿지 않으므로
+    /// (태어날 때 한 번 읽힌다) 사실상 <b>이 배율이 그것들을 바꾼다.</b></para>
+    ///
+    /// <para>배율의 근거는 <see cref="soulFlameTintScale"/> 주석에 있다.</para>
+    /// </summary>
+    void ApplySoulFlameTint(float tint)
+    {
+        for (int i = 0; i < soulFlameBodies.Count; i++)
+        {
+            ParticleSystemRenderer renderer = soulFlameBodies[i];
+            if (renderer == null)
+                continue;
+
+            Color from = soulFlameBodyFrom[i];
+            Color to = new(
+                from.r * soulFlameTintScale.r,
+                from.g * soulFlameTintScale.g,
+                from.b * soulFlameTintScale.b,
+                from.a);
+
+            Color now = Color.Lerp(from, to, tint);
+            renderer.GetPropertyBlock(flameTint);
+            flameTint.SetColor(BaseColorId, now);
+            flameTint.SetColor(LegacyColorId, now);
             renderer.SetPropertyBlock(flameTint);
         }
     }
@@ -512,6 +585,8 @@ public sealed class BossHallLockdown : MonoBehaviour
             ParticleSystem.MainModule main = soulFlames[i].main;
             main.startColor = Color.Lerp(soulFlameFrom[i], soulColor, tint);
         }
+
+        ApplySoulFlameTint(tint);
 
         if (tint >= 1f && elapsed >= douseSeconds
             && (slab == null || Mathf.Approximately(slab.localPosition.y, slabUp.y)))

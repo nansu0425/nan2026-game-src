@@ -3652,6 +3652,10 @@ public static class BattleStageDressingLayouts
     /// 그 표식이고, 런타임이 그 이름으로 골라 라임으로 보간한다(<c>BossHallLockdown</c>).
     /// 같은 방의 벽 횃불·등불은 <b>꺼진다</b> — 접두사가 없으면 꺼지는 쪽이므로, 이 방에 불을
     /// 하나 더 놓을 때 <b>이름이 곧 "봉쇄 뒤에도 남길 것인가"의 답</b>이 된다.</para>
+    ///
+    /// <para>바뀌는 것은 <b>광원과 불꽃 둘 다</b>다. 불꽃은 텍스처가 주황이라 파티클 색만
+    /// 라임으로 줘서는 곱한 결과가 주황으로 남으므로, 런타임이 렌더러 쪽에서 붉은 채널을
+    /// 함께 눌러 준다(<c>BossHallLockdown.ApplySoulFlameTint</c>).</para>
     /// </summary>
     static void AddBossHallFires(DressingPlan plan)
     {
