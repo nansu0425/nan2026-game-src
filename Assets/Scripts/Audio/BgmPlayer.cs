@@ -86,6 +86,20 @@ public sealed class BgmPlayer : MonoBehaviour
     /// <summary>페이드 아웃 후 정지하는 중인가.</summary>
     bool stopping;
 
+    /// <summary>
+    /// 페이드 아웃을 시작한 시점의 음량. 램프 속도를 <b>현재</b> 음량에서 뽑으면 지수
+    /// 감쇠가 되어 0 에 영원히 닿지 못한다 — 소리는 곧 안 들리지만 정지·곡 교체가
+    /// 한참 뒤로 밀린다. 시작 음량을 붙잡아 선형으로 내린다.
+    /// </summary>
+    float fadeOutFrom;
+
+    /// <summary>페이드 아웃이 끝나면 이 곡으로 갈아탄다. <see cref="SwitchTo"/> 가 채운다.</summary>
+    AudioClip pendingClip;
+    float pendingVolume;
+    float pendingFadeInSeconds;
+    float pendingLoopStart;
+    float pendingLoopEnd;
+
     /// <summary>크로스페이드 진행 시간. 음수면 크로스페이드 중이 아니다.</summary>
     float crossfade = -1f;
 
@@ -164,9 +178,48 @@ public sealed class BgmPlayer : MonoBehaviour
         if (source == null)
             return;
 
+        pendingClip = null;
+        BeginFadeOut(fadeOutSeconds);
+    }
+
+    /// <summary>
+    /// 지금 곡을 <paramref name="fadeOutSeconds"/> 동안 내린 뒤 다른 곡으로 갈아탄다.
+    ///
+    /// <para><b>왜 두 곡을 겹치지 않는가</b> — 전투곡과 보스곡은 조성도 템포도 다른 별개의
+    /// 곡이라, 겹치면 화성이 부딪혀 탁해진다. 루프 이음매(같은 곡의 두 지점)에서 크로스페이드를
+    /// 쓰는 것과는 조건이 다르다. 대신 내려간 뒤 새 곡이 자기 페이드 인으로 올라오면서
+    /// 사이에 짧은 숨이 생기는데, 보스 홀 봉쇄처럼 <b>연출이 한 번 끊기는 순간</b>에는
+    /// 그 숨이 오히려 맞다.</para>
+    /// </summary>
+    public void SwitchTo(
+        AudioClip musicClip,
+        float targetVolume,
+        float fadeInSeconds_,
+        float fadeOutSeconds,
+        float loopStart,
+        float loopEnd)
+    {
+        // 지금 아무 소리도 안 나고 있으면 내릴 것이 없다 — 곧바로 새 곡을 올린다.
+        if (source == null || clip == null || !source.isPlaying || master <= 0f)
+        {
+            ConfigureLooping(musicClip, targetVolume, fadeInSeconds_, loopStart, loopEnd);
+            return;
+        }
+
+        pendingClip = musicClip;
+        pendingVolume = Mathf.Clamp01(targetVolume);
+        pendingFadeInSeconds = Mathf.Max(0f, fadeInSeconds_);
+        pendingLoopStart = Mathf.Max(0f, loopStart);
+        pendingLoopEnd = Mathf.Max(0f, loopEnd);
+        BeginFadeOut(fadeOutSeconds);
+    }
+
+    void BeginFadeOut(float fadeOutSeconds)
+    {
         // 페이드 아웃 시간을 fadeInSeconds 자리에 재사용한다. 램프 한 개가 두 방향을
         // 모두 처리하므로(아래 Update) 별도 필드를 두면 그쪽이 갈라진다.
         fadeInSeconds = Mathf.Max(0f, fadeOutSeconds);
+        fadeOutFrom = Mathf.Max(master, 0.0001f);
         volume = 0f;
         stopping = true;
     }
@@ -236,6 +289,7 @@ public sealed class BgmPlayer : MonoBehaviour
         waitingForFirstInput = false;
         stopping = false;
         crossfade = -1f;
+        pendingClip = null;
 
         if (loopSource != null)
         {
@@ -266,6 +320,7 @@ public sealed class BgmPlayer : MonoBehaviour
         waitingForFirstInput = false;
         stopping = false;
         crossfade = -1f;
+        pendingClip = null;
 
         if (source != null)
             source.Stop();
@@ -296,6 +351,20 @@ public sealed class BgmPlayer : MonoBehaviour
                 loopSource.Stop();
             stopping = false;
             crossfade = -1f;
+
+            // 내리기만 한 것이 아니라 갈아타는 중이었다면 여기서 새 곡을 올린다.
+            if (pendingClip != null)
+            {
+                AudioClip next = pendingClip;
+                pendingClip = null;
+                ConfigureLooping(
+                    next,
+                    pendingVolume,
+                    pendingFadeInSeconds,
+                    pendingLoopStart,
+                    pendingLoopEnd);
+            }
+
             return;
         }
 
@@ -319,7 +388,9 @@ public sealed class BgmPlayer : MonoBehaviour
         }
 
         // 정지 중에는 목표가 0 이므로 램프 속도를 현재 음량에서 뽑는다.
-        float span = stopping ? Mathf.Max(master, 0.0001f) : volume;
+        // 내려갈 때의 기준은 시작 음량(fadeOutFrom)이다 — 현재 음량으로 잡으면 지수
+        // 감쇠가 되어 0 에 닿지 못한다(그 필드 주석).
+        float span = stopping ? fadeOutFrom : volume;
         float step = fadeInSeconds > 0f
             ? span / fadeInSeconds * Time.unscaledDeltaTime
             : 1f;

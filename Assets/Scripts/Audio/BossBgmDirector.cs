@@ -35,6 +35,9 @@ public sealed class BossBgmDirector : MonoBehaviour
     [Tooltip("보스곡이 무음에서 올라오는 시간(초)")]
     [SerializeField, Min(0f)] float bossFadeInSeconds = 1.5f;
 
+    [Tooltip("갈아탈 때 이전 곡을 내리는 시간(초). 0 이면 뚝 끊긴다")]
+    [SerializeField, Min(0f)] float previousFadeOutSeconds = 1.2f;
+
     [Header("보스곡 루프 구간")]
     [Tooltip("인트로가 끝나고 되풀이를 시작할 지점(초)")]
     [SerializeField, Min(0f)] float bossLoopStartSeconds = 48.671f;
@@ -107,10 +110,14 @@ public sealed class BossBgmDirector : MonoBehaviour
             return;
 
         stoppedForRunEnd = false;
-        player.ConfigureLooping(
+
+        // 전투곡을 내린 뒤 올린다. 곧바로 대입하면 이전 곡이 뚝 끊겨서, 방이 바뀌는
+        // 연출이 "소리가 사라진 사고"처럼 들린다(2026-08-09 실기동에서 확인).
+        player.SwitchTo(
             bossClip,
             bossVolume,
             bossFadeInSeconds,
+            previousFadeOutSeconds,
             bossLoopStartSeconds,
             bossLoopEndSeconds);
     }
@@ -132,7 +139,17 @@ public sealed class BossBgmDirector : MonoBehaviour
             return;
 
         stoppedForRunEnd = false;
-        player.Configure(defaultClip, defaultVolume, defaultFadeInSeconds);
+
+        // 보스곡이 돌고 있는 중에 스테이지가 바뀌는 경우(디버그 스테이지 점프 등)도
+        // 뚝 끊기지 않게 같은 경로로 되돌린다. 판이 끝나 이미 내려가 있으면
+        // SwitchTo 가 곧바로 새 곡을 올린다.
+        player.SwitchTo(
+            defaultClip,
+            defaultVolume,
+            defaultFadeInSeconds,
+            previousFadeOutSeconds,
+            0f,
+            0f);
     }
 
     void OnStateChanged(GameState state)
