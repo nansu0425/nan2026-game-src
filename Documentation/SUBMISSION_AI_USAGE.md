@@ -1,46 +1,66 @@
 # AI 활용 기술 문서
 
-> **제출물 #4** ([ASSIGNMENT.md](ASSIGNMENT.md) §4). 요구 항목은 둘이다 — ① AI 활용에 대한
-> **기술적 설명**(구조 설명, AI 대상 주요 프롬프트 및 지시 사항) ② **외부 에셋 / 오픈소스
-> 출처**. ②는 미기재가 **선발 취소 사유**다(ASSIGNMENT 유의사항).
->
-> PDF 변환: `node Tools\Docs\md2pdf.mjs Documentation\SUBMISSION_AI_USAGE.md`
-> (변환기 사용법은 [Tools/Docs/README.md](../Tools/Docs/README.md))
+> NAN 2026 사전 과제 · 팀 TechLab (허준 · 신동민 · 정찬호)
 
 <!--
+아래 주석은 PDF 로 렌더되지 않는다 — 팀 내부용이다.
+
+제출물 #4 (ASSIGNMENT.md §4). 요구 항목은 둘 — ① AI 활용에 대한 기술적 설명(구조 설명,
+AI 대상 주요 프롬프트 및 지시 사항) ② 외부 에셋 / 오픈소스 출처. ②는 미기재가 선발 취소
+사유다(ASSIGNMENT 유의사항).
+
+PDF 변환: node Tools\Docs\md2pdf.mjs Documentation\SUBMISSION_AI_USAGE.md
+(변환기 사용법은 Tools/Docs/README.md)
+
 작성 규칙
-- §3 은 팀원별로 갈라 두었다. **자기 절만 고친다** — 그래야 merge 충돌이 안 난다.
-- 공통 절(§1 §2 §4 §5)은 한 사람이 모으고 나머지가 리뷰한다. 담당은 §0 에 적는다.
+- §3 은 팀원별로 갈라 두었다. 자기 절만 고친다 — 그래야 merge 충돌이 안 난다.
+- 공통 절(§1 §2 §4 §5)은 한 사람이 모으고 나머지가 리뷰한다.
 - 각자 개인 초안이 있으면 그 파일을 자기 절 머리에 적어 두고, 병합할 때 여기로 옮긴다.
 - 주장에는 근거를 붙인다. 확인하지 않은 것은 "미확인"이라고 쓴다 — 이 저장소 문서의 규약이다.
+- 본문은 배경지식이 없는 심사자가 읽는다. §3-1 같은 내부 상호참조, 저장소 안에서만 통하는
+  약어(SSOT·ledger 등), 팀 내부 지시("본인이 채울 것")를 본문에 쓰지 않는다 — 필요하면
+  절 제목을 그대로 부르거나 이 주석에 적는다.
 -->
 
 ---
 
-## 0. 작성 담당
-
-> **TODO(팀):** 공통 절을 누가 모을지, 마감 언제까지 각자 §3 을 채울지.
-
-| 절 | 담당 |
-| --- | --- |
-| §1 개요 · §2 도구 표 | |
-| §3-1 / §3-2 / §3-3 | 각자 |
-| §4 외부 에셋 출처 | |
-| §5 한계 | |
-
 ## 1. 개요 — 이 프로젝트에서 AI 가 한 일
 
-> **TODO:** 문서 전체를 한 문단으로. 심사자가 §1 만 읽고도 "무엇을 AI 로 했는가"를 알 수
-> 있어야 한다.
+**3인 팀 전원이 AI 코딩 에이전트를 주 개발 수단으로 썼다.** 그리고 상당 부분은 에이전트를
+편집기 밖에 두고 코드 조각만 받아 오는 방식이 아니라, **MCP(Model Context Protocol)로 Unity
+에디터에 직접 연결해서** 씬 생성·플레이 모드 실행·콘솔 읽기·화면 캡처까지 대화 안에서 끝냈다.
+게임 콘텐츠도 상당 부분이 생성물이다 — 캐릭터 메시와 소품은 `2D 컨셉 → image→3D → auto-rig`
+경로로, 캐릭터 초상·타이틀 화면·지면 데칼은 이미지 생성 모델로, BGM 은 오디오 생성 모델로
+만들었다.
+
+**판단과 감독은 사람이 담당했다.** 목표와 제약 조건을 먼저 확정하고, 계획·커밋·PR 에 승인
+게이트를 두고, 움직임·분위기·조작감처럼 눈과 손으로만 알 수 있는 것은 렌더하거나 직접 플레이해서
+판정했다. 
+
+이어지는 내용은 이렇다 — **2장** 팀 전체가 쓴 도구 목록, **3장** 팀원별 활용 방식과 실제
+프롬프트, **4장** 외부 에셋·오픈소스 출처, **5장** AI 가 하지 못해 사람이 한 일.
 
 ## 2. 사용한 AI 도구
 
-> **TODO(공통):** 팀 전체가 쓴 도구를 한 표로 합친다. 팀원별 중복은 여기서 걷어내고,
-> 개인 활용 방식은 §3 에 쓴다.
+여기에는 팀 전체가 쓴 도구를 한 표로 모은다. 각자가 이 도구들을 어떻게 썼는지는 3장에 있다.
 
 | 도구 / 모델 | 무엇에 썼나 | 사용자 |
 | --- | --- | --- |
-| | | |
+| **Claude Code** — Claude Opus 5(주력) · Fable 5 · Opus 4.8 | Unity 에디터 조작, 에디터 스크립트·게임 코드 작성, 원인 분석, 빌드 최적화, 문서 | 허준 · 신동민 |
+| **Codex 5.6-sol** (xhigh · ultra) | 플레이어 조작·전투·스킬·VFX·UI 구현과 구조 분석·검증. 최대 4개 CLI 세션 병렬 | 정찬호 |
+| **MCP for Unity** (`com.coplaydev.unity-mcp`, stdio) | 에이전트 ↔ Unity Editor 연결 — C# 즉시 실행, 콘솔 읽기, 메뉴 실행, 씬 카메라 캡처, 플레이 모드 실행 | 허준 · 정찬호 |
+| **Claude in Chrome** (브라우저 자동화 MCP) | 배포된 WebGL 빌드 실행·콘솔·네트워크 확인 | 허준 |
+| **Unreal Engine MCP** | 보스(Paragon Sevarog) 원본 에셋 추출·변환 | 허준 |
+| **Meshy AI** (Pro · image→3D) | 몽크·소서리스 메시, 장봉·범종·물약 등 소품 | 허준 |
+| **fal.ai — FLUX.2 [dev]** (text/image→image) | 3D 생성 전 2D 컨셉, 로딩 화면 조작키 아이콘, VFX 스프라이트 | 허준 |
+| **fal.ai — Stable Audio 2.5** (text→audio) | 전투 씬 BGM 루프 | 허준 |
+| **OpenAI GPT Image 2** (ImageGen) | 캐릭터 선택 초상 3종, 타이틀 배경·로고·버튼 프레임, 보스 지면 데칼 | 정찬호 · 신동민 |
+| **Suno** (무료 티어 · Instrumental) | 타이틀 화면·보스전 BGM | 신동민 |
+
+<!--
+팀 내부: 신동민의 3-2 절이 채워지면 이 표의 "신동민" 칸을 본인 진술로 교체할 것.
+AI 도구 사용 내역 미기재는 제출 요건 위반이다(ASSIGNMENT 유의사항).
+-->
 
 ## 3. 팀원별 활용 방식
 
@@ -388,29 +408,78 @@ AI 구현·검증` 절차를 담당 구현 범위에 반복 적용했습니다. 
 
 ## 4. 외부 에셋 / 오픈소스 출처
 
-> **SSOT 는 [asset-ledger.md](asset-ledger.md)** 다(항목별 경로·조달처·라이선스·표기 의무·
-> 근거 URL). 여기에는 심사자가 읽을 **요약**을 싣고, 세부는 ledger 를 가리킨다.
->
-> **TODO(공통):** ① 아래 표를 ledger 에서 뽑아 채운다 ② **표기 의무가 있는 항목**
-> (CC BY 4.0 등)은 반드시 저작자·라이선스·변경 사실을 적는다 ③ 아래 **미확인 항목을 제출
-> 전에 없앤다** — 출처·라이선스 미기재는 선발 취소 사유다(ASSIGNMENT 유의사항).
+> 외부에서 조달하거나 생성한 에셋은 **하나도 빠짐없이 저장소의 라이선스 장부**
+> (`Documentation/asset-ledger.md`)**에 등재한 뒤에만 반입한다.** 장부에는 항목마다 파일
+> 경로 · 조달처 · 라이선스 종류 · 표기 의무 · 근거 URL 이 들어 있다. 이 장에는 그 장부를
+> 압축한 요약을 싣는다.
 
-> **제출 전 확인이 필요한 항목** (2026-08-09 기준, ledger 에서 뽑음)
-> - `Mega Spear Animation Pack` 유래 몽크 클립 — 구매처·제작자 미확인
-> - `Roll_Combat_*` 클립 8종 — 출처 미확인
-> - MedCastle (Fab, DEXSOFT) — Standard/Personal/Professional 중 어느 라이선스인지 미확인
->   (상품 페이지가 봇 차단으로 조회 불가)
-> - MCP for Unity (`mcpforunityserver`) — 개발에 쓴 오픈소스이며 라이선스 표기 미확인
+### 4-1. 조달 경로별 요약
 
 | 조달 경로 | 대표 항목 | 라이선스 | 표기 의무 |
 | --- | --- | --- | --- |
-| | | | |
+| **Meshy AI** (Pro · image→3D) | 몽크 메시, 장봉·범종·체력 물약·전리품 오브 | 유료 플랜 소유(private ownership) | 없음 |
+| **fal.ai — FLUX.2 [dev]** | 2D 컨셉, 로딩 화면 조작키 아이콘, 전리품 오브 스프라이트 | 모델 페이지 `Commercial use` 배지 확인(2026-08-03) | 없음 |
+| **fal.ai — Stable Audio 2.5** | 전투 씬 BGM 루프 | 위와 같은 근거 | 없음 |
+| **OpenAI ImageGen** (GPT Image 2) | 캐릭터 초상 3종, 타이틀 배경·로고·버튼 프레임, 보스 지면 데칼 | OpenAI Terms of Use — Output 은 사용자 소유 | 없음 |
+| **Suno** (무료 티어) | 타이틀·보스전 BGM 2곡 | ⚠ **비상업 사용 한정** — 무료 티어라 CC BY-NC 4.0 형태로 취급 | **있음** |
+| **Adobe Mixamo** | 생성 메시 auto-rig, 애니메이션 클립 | royalty-free · 상업 사용 무제한 | 없음 |
+| **Fab** | Dark Knight(AhmedSagov) · Medieval Castle URP(DEXSOFT) · Paragon: Sevarog(Epic Games) · Human Vocalizations(Gamemaster Audio) | Fab Standard License — **원본 재배포 금지** | 없음 |
+| **Unity Asset Store** | Kevin Iglesias 무료 애니메이션 4종 · Book Head Monster(h3llowner) · Skeleton Knight Modular · Nature Sound FX(lumino) | 표준 Unity Asset Store EULA | 없음 |
+| **Unreal Engine 5 템플릿** | Epic Manny 스켈레톤·메시(플레이어 rig 기준) | Unreal Engine EULA — Epic 이 배포하는 콘텐츠(FBX 헤더로 출처를 직접 확인) | 없음 |
+| **itch.io · GitHub 무료 팩** | TomMusic Free Fantasy SFX · Hove Audio Lightning Magic · Footsteps Vol.02(The Sound Guild) · DSOP Asset Pack Jam 2022 | CC0 1.0 또는 배포자 자체 무료 라이선스(상업 사용 허용 · 재배포 금지) | 없음(권장) |
+| **CC BY 4.0 항목** | Swords & Blades Sound Pack · Freesound "Low Thump Impact" | CC BY 4.0 | **있음**(바로 아래 4-2) |
+| **CC0 · 퍼블릭 도메인** | OpenGameArt 가죽 발소리, Freesound 회피·타격 원음 | CC0 1.0 | 없음 |
+| **Pixabay · Mixkit** | 물약 음용, 몽크 타격음, 좀비 스윙, 철갑옷 발소리 | Pixabay Content License · Mixkit Free License | 없음(권장) |
+| **폰트** | `Assets/Resources/Fonts/NotoSerifKR-Medium-Subset.ttf` (한국어 서브셋) | SIL Open Font License 1.1 | **있음**(사본 동봉) |
 
-### 오픈소스 · 도구
+### 4-2. 표기 의무가 있는 항목
 
-> **TODO:** 게임에 들어가지 않지만 개발에 쓴 오픈소스(MCP 서버 등)와 그 라이선스.
+라이선스가 저작자 표기를 요구하는 것은 아래 넷이다. 프로젝트 안에도 같은 내용이 각 폴더의
+`Attribution.txt` 로 함께 들어 있다.
 
-## 5. AI 활용의 한계 · 사람이 판단한 것
+- **Swords & Blades Sound Pack** — Leonardo Calvo (The Sound Rack) ·
+  [https://thesoundrack.itch.io/swords-blades-sound-pack](https://thesoundrack.itch.io/swords-blades-sound-pack) ·
+  CC BY 4.0 · **변경함**(포함된 `Knight_*.wav` 4개는 트림·조정한 파생물)
+- **"Low Thump Impact"** — Geoff-Bremner-Audio (Freesound) ·
+  [https://freesound.org/people/Geoff-Bremner-Audio/sounds/651685/](https://freesound.org/people/Geoff-Bremner-Audio/sounds/651685/) ·
+  CC BY 4.0 · **변경함**(다른 CC0 음원 2개와 믹스해 `Knight_ESlam_Tight.wav` 로 가공)
+- **타이틀·보스전 BGM** — Suno 무료 티어로 이 프로젝트를 위해 생성한 instrumental 2곡
+  ("The Stone's Lament" · "The Last Cathedral"). ⚠ 무료 티어는 상업적 사용 권리를 주지 않아
+  **비상업 · 표기 필수(CC BY-NC 4.0 형태)** 로 취급한다. 이 제출물은 무상 배포라 그대로 쓴다
+- **Noto Serif KR** — SIL OFL 1.1. 라이선스 전문을
+  [`Assets/ThirdPartyLicenses/OFL-NotoSansKR.txt`](../Assets/ThirdPartyLicenses/OFL-NotoSansKR.txt)
+  에 동봉했다(한국어 글리프만 남긴 서브셋 폰트를 사용)
 
-> **TODO(선택):** 넣을지 팀이 정한다. 생성 결과를 그대로 쓰지 않고 무엇을 사람이
-> 판정했는지 적으면 활용 내역의 신뢰도가 올라간다.
+### 4-3. 오픈소스 · 개발 도구
+
+게임 빌드에는 들어가지 않고 개발·배포에만 쓴 것들이다.
+
+| 항목 | 용도 | 라이선스 |
+| --- | --- | --- |
+| **MCP for Unity** — `com.coplaydev.unity-mcp` 10.1.1-beta.2, CoplayDev | AI 에이전트 ↔ Unity Editor 연결 | **MIT** (확인 — `Copyright (c) 2025 CoplayDev`) |
+| **game-ci/unity-builder@v4** — Webber Takken | GitHub Actions WebGL 자동 빌드 | **MIT** (확인 — `Copyright (c) 2019-present Webber Takken`) |
+| `actions/checkout` · `actions/cache` · `actions/upload-pages-artifact` · `actions/deploy-pages` | 체크아웃·캐시·GitHub Pages 배포 | GitHub 공식 액션 |
+| 저장소 `Tools/` 의 Node 스크립트 — 문서 PDF 변환기, 웹 빌드 첫 로딩 계측기 | 문서화·성능 측정 | 외부 라이브러리 없이 Node 기본 기능만 사용(확인) |
+
+MCP for Unity 는 에디터 전용 도구다 — `Assets/` 의 게임 코드가 이 패키지를 참조하지 않는다
+(확인). Unity 공식 패키지(`com.unity.*`)는 엔진과 함께 배포되는 것이라 외부 조달 항목으로
+세지 않는다.
+
+### 4-4. 제출 전 확인이 필요한 항목
+
+숨기지 않고 그대로 적는다. 2026-08-09 기준 아래 항목은 출처나 라이선스 종류가 아직
+확정되지 않았다. 전부 사람이 직접 확인해야 하는 것들이다 — 구매 계정 이력 조회, 로그인이
+필요한 상품 페이지, 파일을 전달한 사람에게 되묻기.
+
+| 항목 | 무엇이 미확인인가 | 게임에 쓰이나 |
+| --- | --- | --- |
+| `Roll_Combat_*` 클립 8종 (`Assets/Animations/Roll/`) | 출처·제작자·라이선스 전부 미확인 | **쓰인다** — 기사 회피 구르기 |
+| `Assets/Audio/BossPatterns/` (보스 패턴 효과음) | Freesound·Pixabay 유래인 것만 알고 **개별 원본 페이지·저작자가 기재돼 있지 않다.** 라이선스 장부에도 등재되지 않았다 | **쓰인다** — 보스 전투 |
+| MedCastle (Fab, DEXSOFT) | Standard / Personal / Professional 중 어느 라이선스인지 미확인 (상품 페이지가 봇 차단으로 조회 불가 — 로그인 상태에서 사람이 확인해야 함) | **쓰인다** — 맵 프롭 전반 |
+| `Assets/Skeleton_Knight_Modular/` | 정품 구매 이력은 확인됐으나(Unity 계정의 보유 에셋에서 다시 받아 반입) **상품명·판매자·상품 페이지 주소가 기록되지 않았다** | **쓰인다** — 추격형·사격형 적 모델 |
+| `Mega Spear Animation Pack` 유래 몽크 클립 | 구매처·제작자 미확인 | 아니오 — 런타임 미할당 |
+| Paragon `Primary_Melee_C_Slow` | Epic Content License 로 추정되나 **Unity 프로젝트 사용이 허용 범위인지** 미확인 | 아니오 — 프리뷰에만 등록 |
+| Noto Serif KR (본문 폰트) | 라이선스는 확정(OFL 1.1, 전문 동봉)이나 **라이선스 장부에 등재되지 않았다** | 쓰인다 — UI 텍스트 전반 |
+
+앞의 넷은 실제 빌드에 들어가므로 **제출 전에 출처를 확정하거나 해당 에셋을 교체해야 한다.**
+뒤의 셋은 빌드에 영향이 없거나 기재만 보완하면 된다.
