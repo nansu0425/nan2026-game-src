@@ -183,8 +183,20 @@ AssetDatabase.GetDependencies("Assets/Scenes/TitleSceneNanSu.unity", true)
 1. **자동 warm-up 은 프레임에 쪼개지지 않습니다.** `m_PreloadShadersBatchTimeLimit` 은 덩어리를 **쪼개지 않고 위치만** 옮깁니다 — `-1` 이면 첫 씬 **앞**(로딩바 안), 양수면 첫 씬 **뒤**(첫 화면 언저리를 통째로 막음). cold 재검증에서 그 덩어리는 4.5초가 아니라 **33초**였습니다(4.5초는 GPU 캐시 warm 측정). 그래서 전투 컬렉션은 이 목록에 **못 넣습니다.**
 2. **(정정) 목록에서 뺀 SVC 도 런타임에서 잡을 수 있습니다.** 이전 판은 "네 경로 전부 null, 빼면 아무도 못 데운다"고 적었지만 **재검증(2026-08-08, 계측 빌드)에서 재현되지 않았습니다** — `Resources.Load`/`LoadAsync` 는 Resources 사본에서 동작했고, **씬이 직렬화 참조로 실은 SVC 는 씬 로드가 0.9 에 닿은 뒤 ~0.5초 안에 `FindObjectsOfTypeAll` 이름 검색에 잡혔습니다.** 활성화를 보류한 채 그 참조로 143/143 까지 데운 뒤 활성화하면, 활성화 후 씬 쪽 참조가 보는 것도 **이미 데워진 같은 오브젝트**입니다(실측 확인). 현재 구조가 이 기전 위에 서 있습니다.
 3. **stripping 방지는 목록이 아니라 "SVC 가 빌드에 들어 있는 것"이 합니다.** 목록을 비우고 bootstrap 씬 참조만 남긴 빌드에서 `ShaderVariantDump` 가 `variants=296 _EMISSION=96` — 목록에 있을 때와 같았습니다. 런타임 키워드 variant 가 잘려 나가는 사고는 씬 참조만으로 막힙니다.
+4. **투명 오브젝트는 `_SCREEN_SPACE_OCCLUSION` 이 꺼진 채 그려집니다.** URP 는 투명 큐를 그리기 직전 그 전역 키워드를 끕니다. 그래서 투명 머티리얼이 런타임에 실제로 쓰는 조합은 **불투명 짝에서 그 키워드 하나만 빠진 것**인데, **에디터 추적은 이 차이를 보지 못해** SSAO 가 켜진 조합만 목록에 남깁니다. 그러면 그 투명 오브젝트가 **처음 화면에 들어오는 프레임**이 컴파일 값을 치릅니다 — 로딩 화면이 아니라 전투 한복판에서. 투명 URP/Lit 머티리얼을 추가할 때는 SSAO 없는 짝을 함께 넣으세요.
+
+> **4번 실측 (2026-08-08, cold 규율).** 스테이지 1 의 체력 물약이 `Stage_01/Interactions/HealthPotion_01`(0, 0, −13)에 미리 놓여 있고, 그 자리가 **첫 적 무리(z ≈ −18.5) 바로 너머**라 적을 만나는 순간 유리병(`M_HealthPotion_Glass`, 투명 URP/Lit)이 함께 시야에 듭니다. 그 프레임에서 **668ms** 가 멈췄고 그중 **641ms** 가 셰이더 링크였습니다 — 증상이 "적을 만나면 끊긴다"로 보였지만 원인은 적이 아니라 물약이었습니다. 빠진 짝 하나(169 → 170 variants, warm-up +약 0.2초)를 넣자 같은 지점에서 **0건**이 됐습니다.
 
 > **`Assets/Editor/ShaderVariantDump.cs` 가 3번을 판정하는 도구입니다.** 빌드 중 `IPreprocessShaders` 로 `Temp/shader-variant-dump.txt` 에 **한 줄씩 즉시** 쓰므로, 빌드를 끝까지 돌리지 않고 그 수만 보고 중단해도 됩니다. 단 **셰이더가 실제로 컴파일되는 빌드여야** 합니다 — 캐시를 재사용하면 콜백이 안 돌아 덤프가 빕니다. 대상 셰이더를 `AssetDatabase.ImportAsset(..., ForceUpdate)` 로 재임포트한 뒤 빌드하세요.
+
+#### 전투 중 히칭이 셰이더 때문인지 가리는 법
+
+에디터 추적이 새는 이상 "목록에 뭐가 빠졌나"는 **빌드에서 직접 재야** 합니다. `index.html` 에 프레임 갭 훅(위 "재는 법")과 함께 GL 훅을 걸면 끊긴 프레임에서 무엇이 시간을 먹었는지 그대로 보입니다.
+
+- `WebGL2RenderingContext.prototype.linkProgram` 은 **즉시 반환합니다**(실측 총합 2ms). 실제 컴파일 비용은 그 다음 `getProgramParameter(program, 0x8B82 /* LINK_STATUS */)` 에서 드라이버가 동기화하며 나옵니다 — **여기를 재세요.**
+- GLSL 에는 셰이더 이름이 없습니다. `shaderSource` 를 가로채 **uniform·샘플러 이름**을 지문으로 남기면 어느 셰이더인지 좁혀집니다: `_MetallicGlossMap`/`_BumpMap`(URP/Lit ±`_METALLICSPECGLOSSMAP`·`_NORMALMAP`) · `unity_Lightmap`(`LIGHTMAP_ON`) · `_CascadeShadowSplitSpheres0`(`_MAIN_LIGHT_SHADOWS_CASCADE`) · `_FPParams0`(`_CLUSTER_LIGHT_LOOP`) · `urp_ReflProbes_Atlas`(`_REFLECTION_PROBE_ATLAS`) · **`_ScreenSpaceOcclusionTexture`(`_SCREEN_SPACE_OCCLUSION`)**.
+- **warm-up 구간의 지문과 히칭 순간의 지문을 나란히 놓고 비교하세요.** 4번은 그 둘이 `_ScreenSpaceOcclusionTexture` 하나만 다르다는 것으로 잡혔습니다. 어느 키워드가 빠졌는지 이 방법이 곧바로 지목합니다.
+- 판정은 **cold 규율**(새 `--user-data-dir` + `--disable-gpu-shader-disk-cache`)에서만 유효합니다. warm 에서는 링크가 공짜라 히칭이 아예 안 나타납니다.
 
 전환 로딩 화면이 내는 시간은 **씬 로드(0.9까지, ~1초) + 셰이더 warm-up + 씬 활성화** 입니다. warm-up 은 GPU 캐시 상태에 따라 **재방문 ~수초 / 첫 방문(cold) ~33초**로 갈리고, 활성화는 cold ~8.5초짜리 비분할 블록입니다(위 절). 전환 실측(2026-08-08, cold 규율): 카드 확정 → 전투 렌더 시작까지 **~36초**, 로더 경고 0건(= 143/143 을 활성화 전에 다 데움). 진행률 바가 그 시간을 사람에게 설명합니다. 로더가 컬렉션을 못 찾거나(경고 로그) 90초를 넘기면(경고 로그) 부분 warm-up 상태로 진입하고, 남은 variant 는 `BattleSceneBootstrap` 이 전투 중 프레임당 1개씩 마저 데웁니다.
 
