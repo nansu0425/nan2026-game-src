@@ -37,15 +37,25 @@ public sealed class CombatHud : MonoBehaviour
              "순간을 보여 준 다음 사라져야 처치가 읽힌다.")]
     [SerializeField, Min(0f)] float bossHealthDeathHoldSeconds = 0.7f;
 
-    [Header("Counter tutorial hint")]
-    [Tooltip("첫 카운터를 성공하기 전까지, 카운터 패턴이 나올 때 보스 체력바 " +
-             "아래에 띄우는 안내 문구.")]
+    [Header("Boss status line")]
+    [Tooltip("카운터 창이 열린 동안 보스 체력바 아래에 띄우는 안내 문구.")]
     [SerializeField]
     string counterHintMessage =
         "보스가 큰 공격을 준비합니다! Q 스킬로 카운터 치세요!";
 
+    [Tooltip("카운터 창이 아닐 때 상시 띄우는 문구. 이것이 있어야 플레이어가 " +
+             "Q 를 눌러 놓고 '왜 안 먹히지' 하지 않는다.")]
+    [SerializeField]
+    string crowdControlImmuneMessage = "군중 제어 면역";
+
     [SerializeField, Min(0f)] float counterHintFadeInSeconds = 0.2f;
     [SerializeField, Min(0f)] float counterHintFadeOutSeconds = 0.35f;
+
+    /// <summary>지금 눌러야 한다는 신호라 눈에 띄는 금색.</summary>
+    static readonly Color CounterHintColor = new(1f, 0.86f, 0.42f);
+
+    /// <summary>상시 상태 정보라 한 단계 물러난 색을 쓴다.</summary>
+    static readonly Color ImmuneHintColor = new(0.62f, 0.67f, 0.74f);
 
     [Header("Damage trail")]
     [Tooltip("피격 직후 잔상이 그대로 멈춰 있는 시간(초). 이 정지가 있어야 " +
@@ -108,6 +118,9 @@ public sealed class CombatHud : MonoBehaviour
     Text counterHintLabel;
     float counterHintAlpha;
     float counterHintAge;
+
+    /// <summary>지금 화면에 떠 있는 문구. 바뀌면 걷어낸 뒤 새 문구로 떠오른다.</summary>
+    string shownHintMessage;
 
     Text healthValue;
     Text potionCount;
@@ -1130,14 +1143,46 @@ void BuildCompactBossHealth()
         counterHintGroup.blocksRaycasts = false;
 
         counterHintLabel = CreateText(
-            "Message", counterHintRoot.transform, counterHintMessage,
+            "Message", counterHintRoot.transform, crowdControlImmuneMessage,
             22, FontStyle.Normal, TextAnchor.MiddleCenter,
-            new Color(1f, 0.86f, 0.42f),
+            ImmuneHintColor,
             Vector2.zero, Vector2.zero,
             Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
         Stretch(counterHintLabel.rectTransform);
 
         counterHintRoot.SetActive(false);
+        shownHintMessage = null;
+        counterHintAlpha = 0f;
+    }
+
+    /// <summary>
+    /// 체력바 아래 한 줄이 지금 무엇을 말해야 하는가. <c>null</c> 이면 아무것도
+    /// 띄우지 않는다.
+    ///
+    /// <para>이 줄의 목적은 <b>"Q 가 지금 통하는가"</b> 하나다. 평소에는 면역이라고
+    /// 말해 두어야 플레이어가 Q 를 눌러 놓고 "왜 안 먹히지" 하지 않고, 창이 열리는
+    /// 순간 문구가 바뀌는 것 자체가 "지금이다"라는 신호가 된다.</para>
+    /// </summary>
+    string ResolveBossStatusMessage()
+    {
+        if (!bossHealthShown || activeBoss == null)
+            return null;
+
+        // 그로기는 이미 카운터가 통한 상태다. 면역도 아니고 칠 것도 없으므로
+        // 아무 말도 하지 않는다 — 이때는 화면이 보스를 때리라고 말하고 있다.
+        SevarogBossController.BossState state = activeBoss.State;
+        if (state == SevarogBossController.BossState.GroggyStart ||
+            state == SevarogBossController.BossState.GroggyLoop ||
+            state == SevarogBossController.BossState.GroggyEnd)
+        {
+            return null;
+        }
+
+        // 카운터 창이 열린 동안에만 카운터 안내를 띄운다. 돌진 구간까지 띄우면
+        // 그때 누른 Q 는 예약되지 않아 헛손질이 되고, 안내가 거짓말이 된다.
+        return activeBoss.IsCounterWindowOpen
+            ? counterHintMessage
+            : crowdControlImmuneMessage;
     }
 
     void UpdateCounterHint()
@@ -1145,16 +1190,12 @@ void BuildCompactBossHealth()
         if (counterHintRoot == null || counterHintGroup == null)
             return;
 
-        // 카운터 패턴이 예고되는 동안(대시 진입·시전 준비 포함) 계속 띄운다 —
-        // 창이 열린 순간에만 띄우면 읽고 누를 시간이 없다.
-        bool counterPattern = activeBoss != null &&
-            (activeBoss.CurrentPattern ==
-                 SevarogBossController.Pattern.CounterDash ||
-             activeBoss.CurrentPattern ==
-                 SevarogBossController.Pattern.CounterCast);
-        // 카운터 패턴이 나올 때마다 매번 띄운다. 첫 성공 뒤에 감추면 오랜만에
-        // 다시 만난 플레이어가 대응을 놓친다.
-        bool show = bossHealthShown && counterPattern;
+        string desired = ResolveBossStatusMessage();
+
+        // 문구가 바뀔 때는 글자만 갈아끼우지 않는다 — 툭 튀어 읽는 눈을 방해한다.
+        // 먼저 걷어낸 다음 새 문구로 떠오르게 해서 전환 자체가 신호가 되게 한다.
+        bool swapping = desired != shownHintMessage;
+        bool show = desired != null && !swapping;
 
         float duration = show
             ? counterHintFadeInSeconds
@@ -1164,6 +1205,19 @@ void BuildCompactBossHealth()
             ? Mathf.MoveTowards(
                 counterHintAlpha, target, Time.unscaledDeltaTime / duration)
             : target;
+
+        if (swapping && counterHintAlpha <= 0.001f)
+        {
+            shownHintMessage = desired;
+            if (counterHintLabel != null && desired != null)
+            {
+                counterHintLabel.text = desired;
+                counterHintLabel.color = desired == counterHintMessage
+                    ? CounterHintColor
+                    : ImmuneHintColor;
+            }
+            counterHintAge = 0f;
+        }
 
         bool active = counterHintAlpha > 0.001f;
         if (counterHintRoot.activeSelf != active)
@@ -1175,16 +1229,13 @@ void BuildCompactBossHealth()
         if (!active)
             return;
 
-        // 눈이 가도록 천천히 맥동시킨다. 체력바 자체의 페이드와 곱해져 보스가
-        // 사라질 때 함께 걷힌다.
+        // 맥동은 카운터 안내에만 준다. 면역 표시는 상시 떠 있는 상태 정보라
+        // 깜빡이면 시선을 계속 뺏는다.
         counterHintAge += Time.unscaledDeltaTime;
-        float pulse = 0.78f + 0.22f * Mathf.Sin(counterHintAge * 4.2f);
+        float pulse = shownHintMessage == counterHintMessage
+            ? 0.78f + 0.22f * Mathf.Sin(counterHintAge * 4.2f)
+            : 1f;
         counterHintGroup.alpha = counterHintAlpha * pulse;
-        if (counterHintLabel != null &&
-            counterHintLabel.text != counterHintMessage)
-        {
-            counterHintLabel.text = counterHintMessage;
-        }
     }
 
 
