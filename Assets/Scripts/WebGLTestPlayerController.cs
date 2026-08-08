@@ -1666,6 +1666,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void FaceDirection(Vector3 direction)
     {
+        if (playerHealth != null && playerHealth.IsDead)
+            return;
+
         direction.y = 0f;
         if (direction.sqrMagnitude <= 0.0001f)
             return;
@@ -1713,6 +1716,9 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
         Vector3 worldDirection,
         float degreesPerSecond)
     {
+        if (playerHealth != null && playerHealth.IsDead)
+            return;
+
         worldDirection.y = 0f;
         if (worldDirection.sqrMagnitude <= 0.0001f)
             return;
