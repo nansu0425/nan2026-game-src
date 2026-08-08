@@ -109,6 +109,7 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     CharacterController characterController;
     MannyMarkerSyncedLocomotion markerSyncedLocomotion;
+    DarkKnightRightClickRedLightningVfx darkKnightQDamageAura;
     SorceressChainLightningCombat sorceressChainLightning;
     SorceressIceNovaSkill sorceressIceNova;
     MonkStaffCombat monkStaffCombat;
@@ -319,14 +320,18 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
     public float EffectiveMoveSpeed => BaseMoveSpeed * moveSpeedMultiplier;
     public float EffectiveRunSpeed => BaseRunSpeed * moveSpeedMultiplier;
     public float MoveSpeedMultiplier => moveSpeedMultiplier;
-    public float DamageMultiplier => damageMultiplier;
+    public float DamageMultiplier =>
+        damageMultiplier *
+        (darkKnightQDamageAura != null
+            ? darkKnightQDamageAura.ActiveOutgoingDamageMultiplier
+            : 1f);
     public float AttackSpeedMultiplier => attackSpeedMultiplier;
     public float ActionDurationMultiplier =>
         1f / Mathf.Max(0.1f, attackSpeedMultiplier);
     public float ScaleActionDuration(float baseDuration) =>
         Mathf.Max(0f, baseDuration) * ActionDurationMultiplier;
     public float ScaleOutgoingDamage(float baseDamage) =>
-        Mathf.Max(0f, baseDamage) * damageMultiplier;
+        Mathf.Max(0f, baseDamage) * DamageMultiplier;
     public MannyMarkerSyncedLocomotion MarkerSyncedLocomotion =>
         markerSyncedLocomotion;
     public bool HasBufferedAction =>
@@ -2269,6 +2274,11 @@ public sealed class WebGLTestPlayerController : MonoBehaviour
 
     void CacheCharacterCombat()
     {
+        darkKnightQDamageAura =
+            animator != null
+                ? animator.GetComponentInParent<
+                    DarkKnightRightClickRedLightningVfx>()
+                : null;
         sorceressChainLightning =
             animator != null
                 ? animator.GetComponentInParent<
