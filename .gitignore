@@ -89,6 +89,9 @@ crashlytics-build.properties
 !/Documentation/SUBMISSION_GAME_GUIDE.md
 !/Documentation/SUBMISSION_AI_USAGE.md
 !/Documentation/SUBMISSION_TEAM_ROLES.md
+# 제출 문서가 싣는 그림. md2pdf 가 data URI 로 PDF 안에 넣는다.
+!/Documentation/images/
+!/Documentation/images/**
 /pic/
 /tmp/
 *.[Mm][Pp]4

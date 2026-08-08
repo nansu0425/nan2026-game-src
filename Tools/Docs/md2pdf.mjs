@@ -5,7 +5,8 @@
 //   node Tools/Docs/md2pdf.mjs <입력.md> [-o <출력.pdf>] [--html] [--chrome <경로>]
 //
 // 제출물 PDF(ASSIGNMENT.md #3 #4 #5)를 만드는 용도다. 지원 문법은 이 저장소 문서가
-// 실제로 쓰는 것만이다: 제목 · 표 · 코드펜스 · 인용 · 목록 · 굵게 · 인라인코드 · 링크 · 구분선.
+// 실제로 쓰는 것만이다: 제목 · 표 · 코드펜스 · 인용 · 목록 · 굵게 · 인라인코드 · 링크 ·
+// 구분선 · 이미지(data URI 로 싣는다).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,6 +59,27 @@ function findChrome(explicit) {
 // ── 인라인 ───────────────────────────────────────────────────────────────────
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+const MIME = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
+};
+
+/// 이미지를 data URI 로 박아 넣는다. 중간 HTML 이 임시 폴더에 쓰이므로 상대 경로를
+/// 그대로 두면 Chrome 이 못 찾는다 — 그림이 빠진 PDF 가 조용히 나오는 것이 최악이라
+/// 아예 파일을 싣는다. 경로는 **입력 .md 기준**으로 푼다.
+function embedImage(alt, src) {
+  if (/^https?:/i.test(src)) return `<img src="${src}" alt="${esc(alt)}">`;
+  const file = path.resolve(path.dirname(srcPath), decodeURIComponent(src));
+  const ext = path.extname(file).toLowerCase();
+  if (!fs.existsSync(file) || !MIME[ext]) {
+    // 조용히 빠뜨리지 않는다. 지면에도 남기고 콘솔에도 알린다.
+    console.error(`경고: 이미지를 싣지 못했다 — ${src}`);
+    return `<span class="ref">[이미지 없음: ${esc(src)}]</span>`;
+  }
+  const b64 = fs.readFileSync(file).toString('base64');
+  return `<img src="data:${MIME[ext]};base64,${b64}" alt="${esc(alt)}">`;
+}
+
 function inline(src) {
   // ① 코드 스팬을 먼저 떼어내 자리표시자로 바꾼다 — 안쪽은 어떤 변환도 받지 않는다.
   //    구분자는 U+0000 이다. 공백으로 감싸면 본문의 맨숫자(" 182 ")를 자리표시자로 착각해
@@ -65,7 +87,10 @@ function inline(src) {
   const spans = [];
   let s = src.replace(/`([^`]+)`/g, (_, code) => `\u0000${spans.push(`<code>${esc(code)}</code>`) - 1}\u0000`);
   s = esc(s);
-  // ② 링크. 저장소 안 상대 경로(.md 등)는 PDF 에서 열리지 않으므로 참조 텍스트로만 남긴다.
+  // ② 이미지는 링크보다 먼저. ![alt](src) 안에 [alt](src) 가 들어 있어 순서가 바뀌면
+  //    링크 규칙이 먼저 먹고 느낌표만 남는다.
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => embedImage(alt, src));
+  // ③ 링크. 저장소 안 상대 경로(.md 등)는 PDF 에서 열리지 않으므로 참조 텍스트로만 남긴다.
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, href) =>
     /^https?:/i.test(href) ? `<a href="${href}">${text}</a>` : `<span class="ref">${text}</span>`);
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -104,6 +129,16 @@ function blocks(lines) {
     // 제목
     const h = line.match(/^(#{1,6})\s+(.*)$/);
     if (h) { out.push(`<h${h[1].length}>${inline(h[2].trim())}</h${h[1].length}>`); i++; continue; }
+
+    // 단독 이미지 줄 — figure 로 낸다. alt 는 그림 설명(캡션)으로 쓴다.
+    // 문단·표 안에 섞여 들어온 이미지는 inline() 이 처리한다.
+    const img = line.trim().match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+    if (img) {
+      const caption = img[1] ? `<figcaption>${esc(img[1])}</figcaption>` : '';
+      out.push(`<figure>${embedImage(img[1], img[2])}${caption}</figure>`);
+      i++;
+      continue;
+    }
 
     // 인용 — 안쪽을 다시 블록 파싱한다 (인용 안의 목록·굵게가 살아난다)
     if (/^\s*>/.test(line)) {
@@ -227,6 +262,13 @@ const html = `<!doctype html>
   thead { background: var(--bg-soft); }
   th, td { border: .5px solid var(--line); padding: .42em .6em; vertical-align: top; line-height: 1.5; }
   th { font-weight: 600; }
+  figure { margin: 0 0 1.2em; text-align: center; break-inside: avoid; }
+  figure img { display: block; margin: 0 auto; }
+  img {
+    max-width: 100%; height: auto;
+    border: 1px solid var(--line); border-radius: 4px;
+  }
+  figcaption { margin-top: .45em; font-size: 8.6pt; color: var(--muted); }
   hr { border: 0; border-top: 1px solid var(--line); margin: 1.8em 0; }
   strong { font-weight: 600; }
   del { color: var(--muted); }
