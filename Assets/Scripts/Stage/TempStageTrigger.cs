@@ -267,8 +267,8 @@ public sealed class TempStageTrigger : MonoBehaviour
     /// 주울 수 있다는 표시. <b>이게 없으면 전리품이 그냥 안 먹히는 오브젝트로
     /// 보인다</b> — 자동 획득에서 키 입력으로 바꾸는 순간 필요해지는 것이다.
     ///
-    /// <para>IMGUI 인 이유는 <see cref="FlowPlaceholderUI"/> 와 같다 — 캔버스·프리팹
-    /// 없이 임시 표시를 붙였다 떼기 위해서다. 본 UI 가 붙으면 이 블록은 지운다.</para>
+    /// <para>IMGUI 인 이유는 캔버스·프리팹 없이 임시 표시를 붙였다 떼기 위해서다.
+    /// 본 UI 가 붙으면 이 블록은 지운다.</para>
     /// </summary>
     void OnGUI()
     {

@@ -52,10 +52,8 @@ public sealed class RunResultScreen : MonoBehaviour
     Outline titleButtonOutline;
     GameObject restartFocusMarker;
     GameObject titleFocusMarker;
-    FlowPlaceholderUI placeholderUi;
     Font uiFont;
     bool subscribed;
-    bool restorePlaceholder;
     bool gameOverRevealPending;
     float gameOverRevealAt;
     GameObject lastSelectedButton;
@@ -86,7 +84,6 @@ public sealed class RunResultScreen : MonoBehaviour
     {
         Unsubscribe();
         gameOverRevealPending = false;
-        RestorePlaceholder();
     }
 
     void Update()
@@ -108,8 +105,6 @@ public sealed class RunResultScreen : MonoBehaviour
         if (runState == null)
             runState = GetComponent<AugmentRunState>() ??
                 FindFirstObjectByType<AugmentRunState>();
-        if (placeholderUi == null)
-            placeholderUi = FindFirstObjectByType<FlowPlaceholderUI>();
     }
 
     void Subscribe()
@@ -171,7 +166,6 @@ public sealed class RunResultScreen : MonoBehaviour
         if (screenRoot != null)
             screenRoot.SetActive(false);
         lastSelectedButton = null;
-        SuppressPlaceholder();
     }
 
     void Refresh(GameState state)
@@ -185,11 +179,9 @@ public sealed class RunResultScreen : MonoBehaviour
         if (!visible)
         {
             lastSelectedButton = null;
-            RestorePlaceholder();
             return;
         }
 
-        SuppressPlaceholder();
         RunSummary summary = flow.Summary;
         bool cleared = state == GameState.Ending && summary.Cleared;
         titleText.text = cleared ? "승리" : "죽음";
@@ -217,23 +209,6 @@ public sealed class RunResultScreen : MonoBehaviour
         EnsureEventSystem();
         restartButton.Select();
         RefreshButtonFocus();
-    }
-
-    void SuppressPlaceholder()
-    {
-        if (placeholderUi == null || !placeholderUi.enabled)
-            return;
-        placeholderUi.enabled = false;
-        restorePlaceholder = true;
-    }
-
-    void RestorePlaceholder()
-    {
-        if (!restorePlaceholder)
-            return;
-        if (placeholderUi != null)
-            placeholderUi.enabled = true;
-        restorePlaceholder = false;
     }
 
     static string FormatTime(float seconds)

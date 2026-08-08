@@ -451,7 +451,7 @@ public static class BattleStagePlayModeValidator
 
         // --- V5: NavMesh 가 시작점에서 네 구역의 배치 지점까지 이어지는가 ---
         RunNavMeshChecks();
-        RunPlaceholderUiCheck();
+        RunAugmentTimeScaleCheck();
     }
 
     /// <summary>
@@ -588,39 +588,14 @@ public static class BattleStagePlayModeValidator
         }
     }
 
-    /// <summary>
-    /// 전투 중에는 버튼 패널이 화면을 가리지 않고, 선택이 필요한 순간에는 뜨는지 본다.
-    /// 이 씬에서 흐름을 움직이는 것은 필드의 전리품과 포탈이므로 전투 중 패널은 없어야
-    /// 하고, 증강 3택은 §4-4 대로 화면 모달이어야 한다.
-    /// </summary>
-    static void RunPlaceholderUiCheck()
+    /// <summary>증강 선택 중에는 §4-4 대로 게임 시간이 멈추는지 확인한다.</summary>
+    static void RunAugmentTimeScaleCheck()
     {
-        FlowPlaceholderUI placeholder =
-            Object.FindFirstObjectByType<FlowPlaceholderUI>();
-        if (placeholder == null)
-        {
-            Check("V13 흐름 패널 표시", false, "FlowPlaceholderUI 를 찾지 못함");
-            return;
-        }
-
-        // 현재 상태는 Battle 이어야 한다(직전 검사에서 스테이지 1로 되돌려 놓았다).
-        bool hiddenInBattle =
-            flow.State == GameState.Battle && !placeholder.ShowsPanel;
-
         flow.PickUpLoot();
-        bool shownInAugmentPick = placeholder.ShowsPanel;
         bool timeStopped = Mathf.Approximately(Time.timeScale, 0f);
         flow.ConfirmAugment();
         bool timeResumed = Mathf.Approximately(Time.timeScale, 1f);
 
-        Check(
-            "V13 전투 중에는 버튼 패널이 화면을 가리지 않는다",
-            hiddenInBattle,
-            $"state={flow.State} 패널표시={placeholder.ShowsPanel}");
-        Check(
-            "V13-b 증강 선택에서는 패널이 뜬다",
-            shownInAugmentPick,
-            $"패널표시={shownInAugmentPick}");
         Check(
             "V14 증강 선택 동안 게임 시간이 멈춘다 (§4-4)",
             timeStopped && timeResumed,

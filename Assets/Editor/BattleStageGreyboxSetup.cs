@@ -3793,10 +3793,7 @@ public static class BattleStageGreyboxSetup
         EditorUtility.SetDirty(director);
     }
 
-    /// <summary>
-    /// 흐름 상태 머신을 씬에 얹는다. <c>FlowPlaceholderUI</c> 는 IMGUI 버튼으로 전이를
-    /// 눌러 볼 수 있게 하는 임시 화면이며, 실제 UI 가 붙으면 이 컴포넌트만 지우면 된다.
-    /// </summary>
+    /// <summary>흐름 상태 머신과 시간 정지 드라이버를 씬에 얹는다.</summary>
     static GameObject EnsureGameFlow(Scene scene)
     {
         GameObject flowObject = EnsureRoot(scene, GameFlowName);
@@ -3808,11 +3805,6 @@ public static class BattleStageGreyboxSetup
         serialized.ApplyModifiedPropertiesWithoutUndo();
 
         // 이 씬에서는 필드의 전리품과 포탈이 흐름을 움직이므로 전투 중 버튼이 필요 없다.
-        FlowPlaceholderUI placeholderUI = EnsureComponent<FlowPlaceholderUI>(flowObject);
-        SerializedObject placeholderSerialized = new(placeholderUI);
-        placeholderSerialized.FindProperty("showBattleButtons").boolValue = false;
-        placeholderSerialized.ApplyModifiedPropertiesWithoutUndo();
-
         FlowTimeScaleDriver timeScaleDriver =
             EnsureComponent<FlowTimeScaleDriver>(flowObject);
         timeScaleDriver.EditorAssign(flow);
