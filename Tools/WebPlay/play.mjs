@@ -584,7 +584,7 @@ async function watch(cdp, o, { autoExit, exited, state, t0 }) {
   exited.then(() => { done = true; });
   const deadline = o.seconds ? t0 + o.seconds * 1000 : null;
 
-  let printedGaps = 0, announcedFirstDraw = false, warnedHook = false;
+  let printedGaps = 0, announcedFirstDraw = false, warnedHook = false, warnedStaleDump = false;
 
   while (!done) {
     if (deadline && Date.now() > deadline) {
@@ -608,6 +608,11 @@ async function watch(cdp, o, { autoExit, exited, state, t0 }) {
         if (r.hookIntact === false && !warnedHook) {
           warnedHook = true;
           console.log('⚠ 다른 계측이 겹쳐 돈다(hookIntact=false) — 이 실행의 수치는 못 믿는다.');
+        }
+        if (r.precompile?.missed > 0 && !warnedStaleDump) {
+          warnedStaleDump = true;
+          console.log(`⚠ 사전 컴파일 덤프에 없는 셰이더 조합 ${r.precompile.missed}건 — 덤프가 낡았다.`);
+          console.log('  node Tools/WebPlay/capture-shader-dump.mjs 로 재생성해라.');
         }
         if (!announcedFirstDraw && r.firstDrawSec !== null) {
           announcedFirstDraw = true;

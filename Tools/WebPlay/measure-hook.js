@@ -192,6 +192,9 @@
     return {
       firstDrawSec: firstDraw === null ? null : +(firstDraw / 1000).toFixed(1),
       afterSec: afterSec,
+      // 셰이더 사전 컴파일(shader-precompile.js) 상태. missed > 0 이면 덤프가
+      // 낡았다는 뜻이다 — capture-shader-dump.mjs 로 재생성할 것.
+      precompile: window.__shaderPrecompile ? window.__shaderPrecompile.stats() : null,
       // false = 페이지가 window.__frames 를 다시 정의했다 = 다른 계측이 겹쳐 돈다.
       // 그 상태의 수치는 draw call 이 두 루프로 갈려 첫 화면 시각까지 틀린다.
       hookIntact: window.__frames === frames,
