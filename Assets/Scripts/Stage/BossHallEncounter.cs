@@ -232,6 +232,13 @@ public sealed class BossHallEncounter : MonoBehaviour
         if (defeatBanner == null)
             defeatBanner = GetComponent<BossDefeatBanner>();
         defeatBanner?.Play();
+
+        // 등장을 봉쇄에 얹었듯 소멸도 같은 곳에 얹는다 — 라임이 빠지고 주황 여덟이
+        // 도로 켜진다. 문·바닥·방 밖은 그대로다(<see cref="BossHallLockdown.RestoreFires"/>):
+        // 출구는 방 <b>안</b>의 포탈이라 봉쇄를 풀 이유가 없다.
+        if (lockdown != null)
+            lockdown.RestoreFires();
+
         OpenExit();
     }
 
