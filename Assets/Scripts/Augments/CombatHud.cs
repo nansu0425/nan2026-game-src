@@ -57,8 +57,9 @@ public sealed class CombatHud : MonoBehaviour
     /// <summary>상시 상태 정보라 한 단계 물러난 색을 쓴다.</summary>
     static readonly Color ImmuneHintColor = new(0.62f, 0.67f, 0.74f);
 
-    /// <summary>바탕이 글자에 딱 붙지 않도록 좌우로 남기는 여백.</summary>
-    const float HintPaddingX = 48f;
+    [Tooltip("상태 줄의 세로 위치. 체력바 아래쪽 기준이며 음수가 아래다. " +
+             "두 문구가 같은 자리를 쓰므로 전환할 때 줄이 움직이지 않는다.")]
+    [SerializeField] float hintYOffset = 25f;
 
     [Header("Damage trail")]
     [Tooltip("피격 직후 잔상이 그대로 멈춰 있는 시간(초). 이 정지가 있어야 " +
@@ -1126,18 +1127,19 @@ void BuildCompactBossHealth()
     }
 
     /// <summary>
-    /// 첫 카운터 성공 전까지만 나오는 안내 문구. 체력바의 자식이므로 보스가
-    /// 사라지면 함께 걷히고, 자체 <see cref="CanvasGroup"/> 으로 독립적으로
-    /// 떠오른다.
+    /// 보스 상태 줄. 체력바의 자식이므로 보스가 사라지면 함께 걷히고, 자체
+    /// <see cref="CanvasGroup"/> 으로 독립적으로 떠오른다.
+    ///
+    /// <para>바탕은 두지 않는다 — 배경이 이미 어두워 글자만으로 읽히고,
+    /// 바탕을 깔면 문구 길이가 바뀔 때마다 검은 띠의 폭도 같이 출렁인다.</para>
     /// </summary>
     void BuildCounterHint()
     {
         counterHintRoot = CreatePanel(
-            "CounterHint", bossHealthRoot.transform,
-            new Color(0f, 0f, 0f, 0.42f));
+            "CounterHint", bossHealthRoot.transform, Color.clear);
         Place(counterHintRoot.GetComponent<RectTransform>(),
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-            new Vector2(0.5f, 1f), new Vector2(0f, -4f),
+            new Vector2(0.5f, 1f), new Vector2(0f, hintYOffset),
             new Vector2(660f, 38f));
 
         counterHintGroup = counterHintRoot.AddComponent<CanvasGroup>();
@@ -1156,7 +1158,6 @@ void BuildCompactBossHealth()
         counterHintRoot.SetActive(false);
         shownHintMessage = null;
         counterHintAlpha = 0f;
-        ResizeHintToText();
     }
 
     /// <summary>
@@ -1189,23 +1190,6 @@ void BuildCompactBossHealth()
             : crowdControlImmuneMessage;
     }
 
-    /// <summary>
-    /// 바탕을 글자 폭에 맞춘다. 폭을 긴 문구 기준으로 고정해 두면 짧은 문구
-    /// ("군중 제어 면역")일 때 좌우로 빈 검은 띠가 길게 남는다.
-    /// </summary>
-    void ResizeHintToText()
-    {
-        if (counterHintLabel == null || counterHintRoot == null)
-            return;
-
-        var rect = counterHintRoot.GetComponent<RectTransform>();
-        if (rect == null)
-            return;
-
-        float width = counterHintLabel.preferredWidth + HintPaddingX;
-        rect.sizeDelta = new Vector2(width, rect.sizeDelta.y);
-    }
-
     void UpdateCounterHint()
     {
         if (counterHintRoot == null || counterHintGroup == null)
@@ -1236,7 +1220,6 @@ void BuildCompactBossHealth()
                 counterHintLabel.color = desired == counterHintMessage
                     ? CounterHintColor
                     : ImmuneHintColor;
-                ResizeHintToText();
             }
             counterHintAge = 0f;
         }
