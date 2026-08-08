@@ -52,6 +52,14 @@ public sealed class BattleSceneLoader : MonoBehaviour
     const string WideKeyCapResource = "UI/LoadingScreen/control-key-wide";
     const string MouseLeftResource = "UI/LoadingScreen/control-mouse-left";
     const string MouseRightResource = "UI/LoadingScreen/control-mouse-right";
+    const string CharacterProfileResource =
+        "UI/LoadingScreen/character-profile";
+    const string WarriorProfileResource =
+        "UI/LoadingScreen/character-profile-warrior";
+    const string SorceressProfileResource =
+        "UI/LoadingScreen/character-profile-sorceress";
+    const string MonkProfileResource =
+        "UI/LoadingScreen/character-profile-monk";
 
     // 배경 일러스트의 원본 비율과 타이틀이 주는 기본 줌. 같은 값이어야 타이틀에서
     // 로딩 화면으로 넘어갈 때 잘려 나가는 범위가 같아 그림이 튀지 않는다.
@@ -114,6 +122,8 @@ public sealed class BattleSceneLoader : MonoBehaviour
     Font uiFont;
 
     Text skillHeading;
+    Image characterProfileIcon;
+    Text characterDescriptionText;
     SkillRow[] skillRows;
     PlayerCharacterId chosenCharacter;
     bool hasChosenCharacter;
@@ -590,7 +600,8 @@ public sealed class BattleSceneLoader : MonoBehaviour
     const float ControlPanelX = -342f;
     const float SkillPanelX = 454f;
     const float ControlRowHeight = 92f;
-    const float SkillRowHeight = 104f;
+    // 오른쪽도 소개 한 줄 + 스킬 네 줄로 왼쪽의 다섯 줄과 높이를 맞춘다.
+    const float SkillRowHeight = 92f;
 
     /// <summary>패널 안의 왼쪽 기준선. 헤딩·키캡·아이콘이 모두 여기서 시작한다.</summary>
     const float RowLeft = -336f;
@@ -647,14 +658,15 @@ public sealed class BattleSceneLoader : MonoBehaviour
     }
 
     /// <summary>
-    /// 오른쪽 — 고른 캐릭터의 스킬. 캐릭터가 정해지기 전에 만들어지므로 뼈대만 세우고
-    /// 글자는 <see cref="ApplyCharacterGuide"/>, 아이콘은 <see cref="ApplySkillIcons"/>
-    /// 가 나중에 채운다.
+    /// 오른쪽 — 고른 캐릭터의 소개와 스킬. 캐릭터가 정해지기 전에 만들어지므로 뼈대만
+    /// 세우고 글자는 <see cref="ApplyCharacterGuide"/>, 스킬 아이콘은
+    /// <see cref="ApplySkillIcons"/> 가 나중에 채운다.
     /// </summary>
     void BuildSkillPanel(Transform parent)
     {
         GameObject panel = CreatePanel("SkillPanel", parent, SkillPanelX);
         skillHeading = CreatePanelHeading(panel.transform, string.Empty);
+        BuildCharacterDescription(panel.transform);
         skillRows = new SkillRow[4];
 
         for (int index = 0; index < skillRows.Length; index++)
@@ -662,7 +674,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
             Transform row = CreateRow(
                 panel.transform,
                 "Skill" + index,
-                PanelTop - 78f - index * SkillRowHeight);
+                PanelTop - 78f - (index + 1) * SkillRowHeight);
 
             // 아이콘이 오기 전에도 줄의 뼈대가 보이도록 빈 판을 깔아 둔다.
             Image placeholder = CreateImage(
@@ -684,7 +696,7 @@ public sealed class BattleSceneLoader : MonoBehaviour
             AddShadow(keyLabel);
 
             Text[] texts = CreateRowText(
-                row, string.Empty, string.Empty, -186f, 23, 18, true);
+                row, string.Empty, string.Empty, -186f, 23, 16, true);
 
             skillRows[index] = new SkillRow
             {
@@ -696,6 +708,51 @@ public sealed class BattleSceneLoader : MonoBehaviour
                 Detail = texts[1],
             };
         }
+    }
+
+    /// <summary>
+    /// 스킬보다 먼저 보여 주는 캐릭터 소개. 문구는 각 Character Definition 에셋의
+    /// <see cref="CharacterDefinition.LoadingDescription"/> 필드에서 따로 작성한다.
+    /// </summary>
+    void BuildCharacterDescription(Transform parent)
+    {
+        Transform row = CreateRow(
+            parent,
+            "CharacterDescription",
+            PanelTop - 78f);
+
+        Image plate = CreateImage(
+            "IconPlate", row, new Color(0.07f, 0.06f, 0.05f, 0.72f));
+        Place(
+            plate.rectTransform,
+            new Vector2(SkillIconX, 0f),
+            new Vector2(74f, 74f));
+
+        characterProfileIcon = CreateImage("Icon", row, Color.white);
+        characterProfileIcon.sprite =
+            Resources.Load<Sprite>(CharacterProfileResource);
+        characterProfileIcon.preserveAspect = true;
+        characterProfileIcon.enabled = characterProfileIcon.sprite != null;
+        Place(
+            characterProfileIcon.rectTransform,
+            new Vector2(SkillIconX, 0f),
+            new Vector2(74f, 74f));
+
+        const float textLeft = RowLeft + 88f;
+        const float textWidth = 472f;
+        float textCenter = textLeft + textWidth * 0.5f;
+
+        Text title = CreateText(
+            "Title", row, "캐릭터 소개", 21, FontStyle.Bold, TitleColor,
+            new Vector2(textCenter, 20f), new Vector2(textWidth, 30f));
+        title.alignment = TextAnchor.MiddleLeft;
+        AddShadow(title);
+
+        characterDescriptionText = CreateText(
+            "Detail", row, string.Empty, 16, FontStyle.Normal, DetailColor,
+            new Vector2(textCenter, -13f), new Vector2(textWidth, 46f));
+        characterDescriptionText.alignment = TextAnchor.MiddleLeft;
+        AddShadow(characterDescriptionText);
     }
 
     GameObject CreatePanel(string name, Transform parent, float x)
@@ -750,14 +807,17 @@ public sealed class BattleSceneLoader : MonoBehaviour
 
         Text titleText = CreateText(
             "Title", row, title, titleSize, FontStyle.Bold, TitleColor,
-            new Vector2(center, hasDetail ? 15f : 0f), new Vector2(RowTextWidth, 32f));
+            new Vector2(center, alwaysTwoLine ? 21f : hasDetail ? 15f : 0f),
+            new Vector2(RowTextWidth, 32f));
         titleText.alignment = TextAnchor.MiddleLeft;
         AddShadow(titleText);
 
         Text detailText = CreateText(
             "Detail", row, detail, detailSize, FontStyle.Normal, DetailColor,
-            new Vector2(center, -14f), new Vector2(RowTextWidth, 28f));
+            new Vector2(center, alwaysTwoLine ? -18f : -14f),
+            new Vector2(RowTextWidth, alwaysTwoLine ? 44f : 28f));
         detailText.alignment = TextAnchor.MiddleLeft;
+        detailText.horizontalOverflow = HorizontalWrapMode.Wrap;
         AddShadow(detailText);
 
         return new[] { titleText, detailText };
@@ -818,6 +878,15 @@ public sealed class BattleSceneLoader : MonoBehaviour
                 : id.ToString();
         }
 
+        if (characterDescriptionText != null)
+        {
+            characterDescriptionText.text = definition != null
+                ? definition.LoadingDescription
+                : string.Empty;
+        }
+
+        ApplyCharacterProfileIcon(id);
+
         for (int index = 0; index < skillRows.Length; index++)
         {
             SkillRow row = skillRows[index];
@@ -857,6 +926,28 @@ public sealed class BattleSceneLoader : MonoBehaviour
                 row.Glyph.rectTransform.sizeDelta = new Vector2(48f, 46f);
             }
         }
+    }
+
+    /// <summary>선택 화면의 얼굴을 바탕으로 만든 캐릭터별 소개 아이콘을 적용한다.</summary>
+    void ApplyCharacterProfileIcon(PlayerCharacterId id)
+    {
+        if (characterProfileIcon == null)
+            return;
+
+        string resource = id switch
+        {
+            PlayerCharacterId.Warrior => WarriorProfileResource,
+            PlayerCharacterId.Sorceress => SorceressProfileResource,
+            PlayerCharacterId.Monk => MonkProfileResource,
+            _ => CharacterProfileResource,
+        };
+
+        Sprite sprite = Resources.Load<Sprite>(resource);
+        if (sprite == null && resource != CharacterProfileResource)
+            sprite = Resources.Load<Sprite>(CharacterProfileResource);
+
+        characterProfileIcon.sprite = sprite;
+        characterProfileIcon.enabled = sprite != null;
     }
 
     /// <summary>
