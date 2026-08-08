@@ -123,7 +123,7 @@ public static class CharacterControlGuide
 
     static readonly Entry[] Sorceress =
     {
-        Entry.Left("파이어볼", "마우스 방향으로 파이어볼을 쏜다. 피격당한 적은 피해를 입고 화상상태가 된다"),
+        Entry.Left("파이어볼", "마우스 방향으로 파이어볼을 쏜다\n피격당한 적은 피해를 입고 화상상태가 된다"),
         Entry.Right("체인 라이트닝", "번개를 발사하여 적에게 피해를 입히고 주변 적에게 옮겨 피해를 준다"),
         Entry.Key("Q", "프로스트 노바", "주변에 냉기를 퍼트려 적에게 피해를 입히고 얼린다"),
         Entry.Key("E", "메테오", "지정한 자리에 운석을 떨어뜨려 피해를 입히고 불바다로 만든다"),
