@@ -79,7 +79,13 @@ public static class BattleStageDressingLayouts
         // 원본 씬의 공통 기법). <b>둘레까지 다 채운 뒤</b> 부르는 것이 요점이다 — 그래야
         // <see cref="AddGroundLitter"/> 가 성벽·apron·기존 프롭 자리를 전부 알고 겹침을 피한다.
         if (layout.Index == 1)
+        {
             AddGroundLitter(plan, layout, bodies);
+
+            // 덤불 넷의 손편집도 <b>여기서</b> 덮어쓴다 — 그것을 만드는
+            // <see cref="AddInteriorBlockers"/> 가 <see cref="BuildStage1"/> 뒤에 돌기 때문이다.
+            ApplyStage1HandPlaced(plan);
+        }
 
         // <b>맨 마지막에 사람이 잡은 자리를 덮어쓴다.</b> 여기여야 하는 이유는 덮어쓸 대상이
         // <see cref="BuildStage2"/> 안이 아니라 <b>그 뒤</b>에서 생기기 때문이다 —
@@ -2327,23 +2333,29 @@ public static class BattleStageDressingLayouts
         //      <b>격자가 잡아 준 자리는 하나뿐이었다</b> — 프롭이 199개로 빽빽해 격자점이 거의
         //      다 막혔다(실측). 그래서 <b>나머지는 씬에서 손으로 잡아 백포트했다</b>.
         //      손으로 정한 자리는 격자 대신 <b>길 축의 좌우 대칭</b>을 규칙으로 삼는다 —
-        //      짝을 지어 z 세 줄(−22.2 · −1.4 · +9.5)에 놓여, 야영지에서 성문으로 올라가는
+        //      짝을 지어 z 세 줄(−28.3 · −1.4 · +9.5)에 놓여, 야영지에서 성문으로 올라가는
         //      동선을 <b>양쪽에서 사다리처럼</b> 밝힌다.
         //
-        //      <b>야영지 줄은 −28.4 에서 −22.2 로 올라왔다.</b> 옛 자리(∓7.1 · 7.8)는 열린 폭이
-        //      30m 이던 때 잡은 것이라 <b>둘 다 새 덤불에 물렸고</b>(동쪽은 아예 장작더미
-        //      <c>Cover_CampWood</c> 안이었다), 무엇보다 <b>야영지 한복판을 밝히기만 하고
-        //      나갈 곳을 가리키지 않았다</b>. 지금 둘은 <b>다리 목(z −21, 폭 9m) 바로 앞
-        //      문설주</b>다 — 시작 지점에서 10m 앞에 불 두 점이 좌우 대칭으로 서고, 그
-        //      사이가 곧 문이다. 이어서 다리 등불(z −20 · −8)이 같은 축으로 이어지므로
-        //      <b>불이 곧 전진 방향</b>이 된다(스테이지 3 의 통로 등불과 같은 규칙).
+        //      <b>야영지 줄(01·02)은 라이트맵이 잡고 있다.</b> 한때 −28.4 에서 −22.2 로
+        //      올렸다가 z −28.3 으로 <b>되돌렸는데, 조명 판단이 아니라 베이크 때문이다</b> —
+        //      그 자리에 이미 라이트 베이킹이 구워져 있어 불을 베이크에 맞추면 다시 굽고
+        //      기다리지 않아도 된다(백포트 2026-08-09). <b>이 두 줄을 옮기려면 라이트
+        //      베이킹을 다시 돌려야 한다.</b>
+        //
+        //      원래 판단은 <b>다리 목(z −21, 폭 9m) 바로 앞 문설주</b>였다 — 시작 지점에서
+        //      10m 앞에 불 두 점이 좌우 대칭으로 서고 그 사이가 곧 문이며, 다리 등불
+        //      (z −20 · −8)이 같은 축으로 이어져 <b>불이 곧 전진 방향</b>이 된다(스테이지 3 의
+        //      통로 등불과 같은 규칙). 지금 자리는 그 대신 <b>야영지 한복판</b>이라 나갈 곳을
+        //      가리키지 않고, 이 자리를 떠났던 이유인 <b>덤불에 물리는 문제</b>도 그대로여서
+        //      <see cref="Stage1HandPlaced"/> 가 덤불 넷을 옆으로 밀어 자리를 냈다.
+        //      <b>다시 베이크할 일이 생기면 −22.2 로 되돌리는 것을 먼저 검토한다.</b>
         //
         //      <c>Brazier_07</c> 은 그 대신 <b>모닥불</b>이다 — 문설주가 위로 올라가면서 시작
         //      지점 앞 8m 가 어두워지는데, 야영지에 불 피운 자리가 하나도 없는 편이 더 이상하다.
         plan.Props.Add(new PropPlacement("Brazier_01", "SM_bowlwfire",
-            new Vector3(-4.2f, 0f, -22.2f)));
+            new Vector3(-6.99f, 0f, -28.28f)));
         plan.Props.Add(new PropPlacement("Brazier_02", "SM_bowlwfire",
-            new Vector3(4.2f, 0f, -22.2f)));
+            new Vector3(7.804f, 0f, -28.391f)));
         plan.Props.Add(new PropPlacement("Brazier_07", "SM_bowlwfire",
             new Vector3(-3f, 0f, -29.6f)));
         plan.Props.Add(new PropPlacement("Brazier_03", "SM_bowlwfire",
@@ -3195,6 +3207,51 @@ public static class BattleStageDressingLayouts
         // <see cref="Build"/> 맨 끝에서 한다 — 덮어쓸 조각의 절반이 그 뒤에 생긴다.
 
         return plan;
+    }
+
+    /// <summary>
+    /// 스테이지 1 에서 사람이 씬에서 <b>옆으로 민 덤불</b>(백포트 2026-08-09). 야영지 화로
+    /// 둘(<c>Brazier_01</c>·<c>02</c>)이 라이트맵에 맞춰 z −28.3 으로 내려오면서 그 자리를
+    /// 물고 있던 넷을 비켰다.
+    ///
+    /// <para><b>위치만 갖는다</b> — <see cref="Stage3HandPlaced"/> 와 달리 yaw·크기는 표에
+    /// 굳히지 않고 생성값을 그대로 쓴다. 덤불의 각도와 크기는 <see cref="AddGroundBand"/> 가
+    /// 흩뿌린 값이라, 여기 적어 두면 흩뿌리기를 손볼 때 이 넷만 <b>낡은 값에 묶인다.</b>
+    /// 사람이 옮긴 것도 자리뿐이다.</para>
+    ///
+    /// <para><b>명시 <c>Props.Add</c> 로 옮기지 않는 이유</b>는 무리에서 <b>일부만</b>
+    /// 손댔기 때문이다(<c>_Fill_17</c>·<c>_Fill_13</c> 은 수십 개 중 하나다) — 무리를 통째로
+    /// 명시로 옮기려면 손대지 않은 형제 전부의 값을 지어내야 한다.</para>
+    ///
+    /// <para><b>프리팹이 다르면 건너뛴다</b> — <see cref="Stage2HandPlaced"/> 와 같은 가드다.</para>
+    /// </summary>
+    static readonly (string Name, string Prefab, Vector3 Position)[] Stage1HandPlaced =
+    {
+        ("Thicket_CampBayEast_1_Edge_00", "SM_Weed", new Vector3(9.074f, 0f, -26.694f)),
+        ("Thicket_CampBayEast_1_Fill_00", "SM_Weed", new Vector3(7.723f, 0f, -30.236f)),
+        ("Thicket_CampBayEast_2_Fill_13", "SM_Weed", new Vector3(6.71f, 0f, -31.68f)),
+        ("Thicket_CampBayWest_2_Fill_17", "SM_Grass22", new Vector3(-6.089f, 0f, -29.272f)),
+    };
+
+    static void ApplyStage1HandPlaced(DressingPlan plan)
+    {
+        for (int i = 0; i < plan.Props.Count; i++)
+        {
+            PropPlacement prop = plan.Props[i];
+            foreach ((string name, string prefab, Vector3 position) in Stage1HandPlaced)
+            {
+                if (prop.Name != name)
+                    continue;
+
+                // 표가 낡았다 — 같은 이름에 다른 조각이 왔으면 손대지 않는다.
+                if (prop.Prefab != prefab)
+                    break;
+
+                plan.Props[i] = new PropPlacement(
+                    prop.Name, prop.Prefab, position, prop.Euler, prop.Scale);
+                break;
+            }
+        }
     }
 
     /// <summary>
