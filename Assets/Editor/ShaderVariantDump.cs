@@ -25,9 +25,11 @@ using UnityEngine.Rendering;
 /// SVC 단위(셰이더·passType·키워드 집합)로 기록하고(사람용 <c>variants.txt</c> +
 /// 기계용 <c>variant-keys.txt</c>), 끝에 "전투 씬 warm-up 대상인가"를 분류해
 /// <c>summary.txt</c> 로 집계한다. 런타임이 쓸 수 있는 variant 는 반드시 이 덤프의
-/// 부분집합이므로(빌드에 없는 것은 못 쓴다) <c>BattleShaderVariants</c> 유지보수의
-/// ground truth 다. 빌드가 성공하면 <see cref="BattleShaderVariantsMaintenance"/> 가
-/// 이어서 돌아 stale 제거·커버리지 검사까지 마친다.</item>
+/// 부분집합이므로(빌드에 없는 것은 못 쓴다) <c>BattleShaderVariants</c> 를 사람이
+/// 점검할 때의 ground truth 다. <b>읽기 전용 진단이다</b> — SVC 를 자동으로 고치던
+/// 장치(플레이 병합·빌드 후 prune)는 에디터 컨텍스트 variant 를 누적시켜 warm-up 을
+/// 부풀리는 것으로 판명되어 걷어냈다(2026-08-08). 목록 갱신은 사람이 에디터 추적
+/// 플레이(Graphics Settings 의 Save to asset)로 한다.</item>
 /// </list>
 /// </summary>
 class ShaderVariantDump :
@@ -222,13 +224,6 @@ class ShaderVariantDump :
             $"battle={battleKeys.Count}(외삽 ≈{estimatedSeconds:F0}초), " +
             $"현재 SVC 에 없는 battle variant={missingFromCollection}, " +
             $"stale SVC variant={staleCollectionKeys.Length} → {SummaryOutPath}");
-
-        // 완주한 덤프에서만 유지보수를 돌린다 — 부분 덤프로 SVC 를 깎는 사고 방지.
-        if (report.summary.totalErrors == 0 && seenVariantKeys.Count > 0)
-        {
-            File.AppendAllText(
-                SummaryOutPath, "\n" + BattleShaderVariantsMaintenance.Run());
-        }
     }
 
     // ---- 감시 덤프 ----------------------------------------------------------
