@@ -657,6 +657,13 @@ public static class BattleStageGreyboxSetup
         float height = BattleStageLayouts.WallShellHeight;
         float thickness = BattleStageLayouts.WallShellThickness;
 
+        // 윗판은 경계선을 가운데 두지 않는다 — 안쪽은 벽 몸통 안에서 끝나고 바깥으로만
+        // 길게 뻗어 바깥면 판까지 잇는다. 가운데 두면 그 차이가 방 안 검은 처마가 된다.
+        float capInset = BattleStageLayouts.WallShellCapInset;
+        float capReach = BattleStageLayouts.WallShellCapReach;
+        float capWidth = capInset + capReach;
+        float capOffset = (capReach - capInset) * 0.5f;
+
         for (int i = 0; i < layout.Walls.Length; i++)
         {
             BattleStageLayouts.Wall wall = layout.Walls[i];
@@ -671,29 +678,97 @@ public static class BattleStageGreyboxSetup
             Quaternion rotation = Quaternion.LookRotation(
                 new Vector3(direction.x, 0f, direction.y), Vector3.up);
 
-            float span = length + BattleStageLayouts.WallShellCornerOverlap * 2f;
+            // 끝 연장은 <b>끝마다 따로</b> 정한다 — 방 안으로 들어가는 끝은 깎는다.
+            float startExtension = SafeShellOverlap(layout, wall.A, -direction, wall.Outward);
+            float endExtension = SafeShellOverlap(layout, wall.B, direction, wall.Outward);
+            float span = length + startExtension + endExtension;
+
+            // 한쪽만 늘어나면 중심도 그만큼 따라간다.
+            Vector2 spanCenter = center + direction * ((endExtension - startExtension) * 0.5f);
 
             // ① 바깥면 — 경계선에서 바깥으로 민 자리에 세운다.
             string faceName = $"Shell_{i:00}_Face";
             expected.Add(faceName);
-            Vector2 face = center + wall.Outward * BattleStageLayouts.WallShellOutset;
+            Vector2 face = spanCenter + wall.Outward * BattleStageLayouts.WallShellOutset;
             GameObject faceBox = EnsureShellBox(shellRoot.transform, faceName, material);
             faceBox.transform.localPosition = new Vector3(face.x, height * 0.5f, face.y);
             faceBox.transform.localRotation = rotation;
             faceBox.transform.localScale = new Vector3(thickness, height, span);
 
-            // ② 윗면 — 경계선을 가운데 두고 벽 두께(실측 약 1.74m)를 덮는다.
+            // ② 윗면 — 벽 몸통 안쪽 면 앞에서 시작해 바깥면 판까지 덮는다.
             string capName = $"Shell_{i:00}_Cap";
             expected.Add(capName);
+            Vector2 cap = spanCenter + wall.Outward * capOffset;
             GameObject capBox = EnsureShellBox(shellRoot.transform, capName, material);
             capBox.transform.localPosition =
-                new Vector3(center.x, height + thickness * 0.5f, center.y);
+                new Vector3(cap.x, height + thickness * 0.5f, cap.y);
             capBox.transform.localRotation = rotation;
-            capBox.transform.localScale = new Vector3(
-                BattleStageLayouts.WallShellCapWidth, thickness, span);
+            capBox.transform.localScale = new Vector3(capWidth, thickness, span);
         }
 
         PruneChildren(shellRoot.transform, expected);
+    }
+
+    /// <summary>
+    /// 껍질 한쪽 끝을 <b>방 안으로 들어가지 않는 만큼</b>만 늘린다.
+    ///
+    /// <para><b>왜 끝마다 다른가.</b> 연장은 모서리에서 이웃 껍질과 만나 틈을 없애려는
+    /// 것인데, 폴리곤이 <b>방 쪽으로 꺾이는</b> 모서리에서는 그 연장이 그대로 방 안에 선다 —
+    /// 높이 4.06m 검은 판이라 통로 한복판에 검은 기둥이 생긴다(2026-08-09 실측: 55변 중
+    /// 28변, 0.31m). 바깥으로 꺾이는 모서리에서는 연장이 밖에 머무니 깎을 이유가 없다.
+    /// 그래서 <b>모서리 종류를 판별하는 대신 결과를 직접 본다</b> — 늘린 끝의 가장 안쪽
+    /// 모서리(윗판)와 가장 바깥 모서리(바깥면 판)가 둘 다 방에 안 들어가는 최대치를 고른다.</para>
+    ///
+    /// <para>깎인 끝에는 모서리 틈이 조금 남을 수 있지만, 그 틈은 <b>벽 바깥</b>의 좁은
+    /// 쐐기라 방에서는 벽 자신에 가려 보이지 않는다. 방 안에 검은 기둥이 서는 쪽이
+    /// 비교할 수 없이 나쁘다.</para>
+    /// </summary>
+    static float SafeShellOverlap(
+        BattleStageLayouts.Layout layout, Vector2 end, Vector2 along, Vector2 outward)
+    {
+        // 곧게 이어지는 이음매에서는 윗판 안쪽 모서리가 정확히 이 깊이에 있다 —
+        // 부동소수 끝자리로 걸리지 않게 여유를 둔다.
+        float limit = BattleStageLayouts.WallShellCapInset + 0.01f;
+        float faceEdge = BattleStageLayouts.WallShellOutset
+            + BattleStageLayouts.WallShellThickness * 0.5f;
+
+        for (float extension = BattleStageLayouts.WallShellCornerOverlap;
+            extension > 0.001f; extension -= 0.05f)
+        {
+            Vector2 tip = end + along * extension;
+
+            if (InsideDepth(layout, tip - outward * BattleStageLayouts.WallShellCapInset) <= limit &&
+                InsideDepth(layout, tip + outward * faceEdge) <= limit)
+            {
+                return extension;
+            }
+        }
+
+        return 0f;
+    }
+
+    /// <summary>
+    /// 경계 폴리곤 <b>안쪽</b>으로 얼마나 들어간 점인가. 밖이면 음수다.
+    /// <see cref="InsideBoundary"/> 가 안팎만 말하므로 깊이는 여기서 잰다.
+    /// </summary>
+    static float InsideDepth(BattleStageLayouts.Layout layout, Vector2 point)
+    {
+        float best = float.MaxValue;
+
+        foreach (BattleStageLayouts.Wall wall in layout.Walls)
+        {
+            Vector2 ab = wall.B - wall.A;
+            float lengthSquared = Vector2.Dot(ab, ab);
+            float t = lengthSquared < 1e-6f
+                ? 0f
+                : Mathf.Clamp01(Vector2.Dot(point - wall.A, ab) / lengthSquared);
+
+            float distance = Vector2.Distance(point, wall.A + ab * t);
+            if (distance < best)
+                best = distance;
+        }
+
+        return InsideBoundary(layout, point) ? best : -best;
     }
 
     /// <summary>
@@ -2657,6 +2732,17 @@ public static class BattleStageGreyboxSetup
     const float BossSealShellOutset = 1.7f;
 
     /// <summary>
+    /// 돌문 뚜껑의 폭. <b>둘레 벽의 윗판과 값을 따로 쓴다</b> — 둘레 벽은 벽 몸통 안쪽 면
+    /// 앞에서 끝나야 하지만(<see cref="BattleStageLayouts.WallShellCapInset"/>), 돌문은
+    /// 문기둥 때문에 바깥면 판이 <see cref="BossSealShellOutset"/> 까지 나가 있어 그만큼
+    /// 넓은 뚜껑이 필요하다. 예전 둘레 벽과 같던 값(2m)을 그대로 남긴 것이다.
+    ///
+    /// <para>이 뚜껑도 방 쪽으로 남는 몫이 있지만 <b>봉쇄 중에만 서 있고</b> 문 위라
+    /// 둘레 벽의 처마와 성격이 다르다 — 필요해지면 따로 다룬다.</para>
+    /// </summary>
+    const float BossSealCapWidth = 2f;
+
+    /// <summary>
     /// ⑥ 보스 홀의 <b>봉쇄 장치</b> — 올라오는 돌문과 방 전체를 덮는 진입 트리거를
     /// 한 오브젝트에 담는다.
     ///
@@ -2776,7 +2862,7 @@ public static class BattleStageGreyboxSetup
         GameObject cap = EnsureShellBox(slab, "Cap", material, batchingStatic: false);
         cap.transform.localRotation = Quaternion.identity;
         cap.transform.localScale = new Vector3(
-            BattleStageLayouts.WallShellCapWidth / box.x, thickness / box.y, span / box.z);
+            BossSealCapWidth / box.x, thickness / box.y, span / box.z);
         cap.transform.localPosition = new Vector3(
             0f, 0.5f + thickness * 0.5f / box.y, 0f);
 
