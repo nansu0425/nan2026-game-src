@@ -24,15 +24,15 @@ public sealed class DarkKnightPrimaryAttackCombat : MonoBehaviour
     [SerializeField, Min(1)] int secondHitEndFrame = 34;
 
     [Header("Per-hit damage")]
-    [SerializeField, Min(0f)] float firstHitDamage = 12f;
-    [SerializeField, Min(0f)] float secondHitDamage = 14f;
+    [SerializeField, Min(0f)] float firstHitDamage = 15f;
+    [SerializeField, Min(0f)] float secondHitDamage = 15f;
 
     [Header("Q normalized hit window")]
     [SerializeField, Range(0f, 0.99f)]
     float qHitStartNormalized = 28f / 70f;
     [SerializeField, Range(0.01f, 1f)]
     float qHitEndNormalized = 46f / 70f;
-    [SerializeField, Min(0f)] float qHitDamage = 26f;
+    [SerializeField, Min(0f)] float qHitDamage = 30f;
 
     [Header("Animated sword hit shape")]
     [SerializeField] string swordObjectName = "DarkKnightSword";

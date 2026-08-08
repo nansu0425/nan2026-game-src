@@ -80,14 +80,106 @@ public sealed class BattleStageAreas : MonoBehaviour
     }
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
+    const float DebugBossApproachDistance = 6f;
+
     /// <remarks>
     /// <see cref="Update"/> 를 통째로 조건부 컴파일 안에 둔다. 배포 빌드에 빈 메서드만
     /// 남겨도 Unity 는 그것을 매 프레임 부른다.
     /// </remarks>
     void Update()
     {
+        if (Keyboard.current?.f7Key.wasPressedThisFrame == true)
+            DebugTeleportToBoss();
+
         if (Keyboard.current?.f10Key.wasPressedThisFrame == true)
             DebugClearStage();
+    }
+
+    /// <summary>
+    /// <b>F7</b> — 마지막 스테이지로 건너뛴 뒤 플레이어를 보스 소환 지점 바로 앞에
+    /// 순간이동시킨다. 보스와 겹치지 않도록 정면 6m를 비우고, 플레이어가 보스를 바라보게
+    /// 돌린다. 적 처치나 보스 소환 자체는 건드리지 않는다.
+    /// </summary>
+    void DebugTeleportToBoss()
+    {
+        if (stageRoots == null || stageRoots.Length == 0)
+        {
+            Debug.LogWarning(
+                "[BattleStageAreas] F7 — 보스 스테이지를 찾을 수 없습니다.",
+                this);
+            return;
+        }
+
+        if (player == null)
+        {
+            Debug.LogWarning(
+                "[BattleStageAreas] F7 — 플레이어가 연결돼 있지 않습니다.",
+                this);
+            return;
+        }
+
+        int bossStage = stageRoots.Length;
+        Transform bossStageRoot = stageRoots[bossStage - 1];
+        SevarogBossController boss = bossStageRoot != null
+            ? bossStageRoot.GetComponentInChildren<SevarogBossController>(true)
+            : null;
+
+        if (boss == null)
+        {
+            Debug.LogWarning(
+                "[BattleStageAreas] F7 — 마지막 스테이지에서 보스 소환 위치를 찾지 못했습니다.",
+                this);
+            return;
+        }
+
+        if (flow != null)
+        {
+            if (flow.StageCount != bossStage)
+            {
+                Debug.LogWarning(
+                    $"[BattleStageAreas] F7 — 흐름의 스테이지 수({flow.StageCount})와 " +
+                    $"구역 수({bossStage})가 달라 이동하지 않습니다.",
+                    this);
+                return;
+            }
+
+            if (flow.State != GameState.Battle)
+            {
+                Debug.Log(
+                    $"[BattleStageAreas] F7 — 전투 중이 아니라 이동하지 않습니다(지금: {flow.State}).",
+                    this);
+                return;
+            }
+
+            // 이미 보스 스테이지라면 StageStarted 를 다시 발행하지 않는다. 반복해서 F7을 눌렀을 때
+            // 진행 중인 보스전이 초기화되지 않고 위치만 다시 잡혀야 한다.
+            if (flow.CurrentStage != bossStage || ActiveStage != bossStage)
+                flow.DebugBeginStage(bossStage);
+        }
+        else if (ActiveStage != bossStage)
+        {
+            ActivateStage(bossStage);
+        }
+
+        Vector3 bossForward = boss.transform.forward;
+        bossForward.y = 0f;
+        if (bossForward.sqrMagnitude < 0.001f)
+            bossForward = Vector3.forward;
+        else
+            bossForward.Normalize();
+
+        Vector3 groundPosition =
+            boss.transform.position + bossForward * DebugBossApproachDistance;
+        Vector3 lookDirection = boss.transform.position - groundPosition;
+        lookDirection.y = 0f;
+        Quaternion rotation = lookDirection.sqrMagnitude > 0.001f
+            ? Quaternion.LookRotation(lookDirection, Vector3.up)
+            : player.rotation;
+
+        MovePlayer(groundPosition, rotation);
+        Debug.Log(
+            $"[BattleStageAreas] F7 — 스테이지 {bossStage} 보스 소환 지점 앞으로 이동.",
+            this);
     }
 
     /// <summary>
@@ -194,6 +286,17 @@ public sealed class BattleStageAreas : MonoBehaviour
         if (start == null)
             return;
 
+        MovePlayer(start.position, start.rotation);
+    }
+
+    /// <summary>
+    /// 지면 좌표와 회전을 받아 플레이어 컨트롤러·카메라 상태까지 함께 순간이동시킨다.
+    /// </summary>
+    void MovePlayer(Vector3 groundPosition, Quaternion rotation)
+    {
+        if (player == null)
+            return;
+
         CharacterController controller =
             player.GetComponent<CharacterController>();
         bool controllerWasEnabled =
@@ -202,8 +305,8 @@ public sealed class BattleStageAreas : MonoBehaviour
             controller.enabled = false;
 
         player.SetPositionAndRotation(
-            PlayerGroundPlacement.RootPositionFor(controller, start.position),
-            start.rotation);
+            PlayerGroundPlacement.RootPositionFor(controller, groundPosition),
+            rotation);
 
         if (controllerWasEnabled)
             controller.enabled = true;

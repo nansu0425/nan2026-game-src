@@ -24,6 +24,10 @@ public sealed class CharacterDefinition : ScriptableObject
     [SerializeField, TextArea(2, 4)] string description;
     [SerializeField] Color themeColor = Color.white;
 
+    [Header("Loading UI")]
+    [Tooltip("캐릭터 선택 뒤 로딩 화면의 '캐릭터 소개' 행에 표시할 문구")]
+    [SerializeField, TextArea(2, 4)] string loadingDescription;
+
     [Header("Availability")]
     [SerializeField] bool implemented;
 
@@ -47,6 +51,7 @@ public sealed class CharacterDefinition : ScriptableObject
             ? "직업"
             : archetypeLabel;
     public string Description => description;
+    public string LoadingDescription => loadingDescription;
     public Color ThemeColor => themeColor;
     public bool IsImplemented => implemented;
     public Sprite SelectionPortrait => selectionPortrait;

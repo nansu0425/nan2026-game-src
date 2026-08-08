@@ -62,6 +62,8 @@ public sealed class BossHallEncounter : MonoBehaviour
     [Tooltip("출구가 없을 때(테스트) 보스 처치로 곧장 클리어를 부른다")]
     [SerializeField] GameFlowController gameFlow;
 
+    BossDefeatBanner defeatBanner;
+
     /// <summary>보스가 이미 깨어났는가. 한 판에 한 번뿐이다.</summary>
     bool spawned;
 
@@ -72,6 +74,13 @@ public sealed class BossHallEncounter : MonoBehaviour
 
     /// <summary>보스가 깨어났는가. 자동 검증이 조우 상태를 확인할 수 있게 열어 둔다.</summary>
     public bool BossSpawned => spawned;
+
+    void Awake()
+    {
+        defeatBanner = GetComponent<BossDefeatBanner>();
+        if (defeatBanner == null)
+            defeatBanner = gameObject.AddComponent<BossDefeatBanner>();
+    }
 
     /// <summary>
     /// <b>켜지는 순간이 곧 이 스테이지의 시작이다.</b> 구역 루트는
@@ -113,6 +122,9 @@ public sealed class BossHallEncounter : MonoBehaviour
     {
         spawned = false;
         spawnPending = false;
+
+        if (defeatBanner != null)
+            defeatBanner.HideImmediate();
 
         if (boss != null)
             boss.gameObject.SetActive(false);
@@ -217,6 +229,9 @@ public sealed class BossHallEncounter : MonoBehaviour
         if (!spawned)
             return;
 
+        if (defeatBanner == null)
+            defeatBanner = GetComponent<BossDefeatBanner>();
+        defeatBanner?.Play();
         OpenExit();
     }
 

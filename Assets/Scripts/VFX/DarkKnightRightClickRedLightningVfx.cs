@@ -16,6 +16,9 @@ public sealed class DarkKnightRightClickRedLightningVfx : MonoBehaviour
     [SerializeField, Min(0f)] float fadeInDuration = 0.15f;
     [SerializeField, Min(0f)] float fadeOutDuration = 0.6f;
 
+    [Header("Q Damage Buff")]
+    [SerializeField, Min(1f)] float outgoingDamageMultiplier = 1.5f;
+
     [Header("Body Arc Pool")]
     [SerializeField, Range(4, 12)] int bodyArcPoolSize = 12;
     [SerializeField, Range(1, 12)] int minimumActiveBodyArcs = 10;
@@ -184,6 +187,8 @@ public sealed class DarkKnightRightClickRedLightningVfx : MonoBehaviour
 
     public bool IsSkillActive => auraActive;
     public bool IsAuraActive => auraActive;
+    public float ActiveOutgoingDamageMultiplier =>
+        auraActive ? Mathf.Max(1f, outgoingDamageMultiplier) : 1f;
     public float CurrentVisibility => currentVisibility;
     public float RemainingDuration =>
         auraActive
@@ -266,6 +271,7 @@ public sealed class DarkKnightRightClickRedLightningVfx : MonoBehaviour
         auraDuration = Mathf.Max(0.1f, auraDuration);
         fadeInDuration = Mathf.Max(0f, fadeInDuration);
         fadeOutDuration = Mathf.Max(0f, fadeOutDuration);
+        outgoingDamageMultiplier = Mathf.Max(1f, outgoingDamageMultiplier);
         bodyArcPoolSize = Mathf.Clamp(bodyArcPoolSize, 4, 12);
         minimumActiveBodyArcs = Mathf.Clamp(
             minimumActiveBodyArcs,
