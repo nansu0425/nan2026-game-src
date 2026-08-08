@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -28,6 +29,8 @@ using UnityEngine.InputSystem;
 [DisallowMultipleComponent]
 public sealed class BossHallEncounter : MonoBehaviour
 {
+    public event Action BossDefeated;
+
     [Header("방아쇠")]
     [Tooltip("이것이 잠기는 순간이 곧 보스 등장 시점이다")]
     [SerializeField] BossHallLockdown lockdown;
@@ -228,6 +231,8 @@ public sealed class BossHallEncounter : MonoBehaviour
         // 깨우기 전의 죽음 신호는 이 조우의 것이 아니다(에디터에서 보스를 직접 만졌을 때 등).
         if (!spawned)
             return;
+
+        BossDefeated?.Invoke();
 
         if (defeatBanner == null)
             defeatBanner = GetComponent<BossDefeatBanner>();

@@ -52,6 +52,7 @@ public sealed class BossBgmDirector : MonoBehaviour
     BgmPlayer player;
     GameFlowController flow;
     BossHallLockdown lockdown;
+    BossHallEncounter encounter;
 
     /// <summary>씬에 원래 배선돼 있던 곡과 그 음량 — 되돌릴 때 쓴다.</summary>
     AudioClip defaultClip;
@@ -75,12 +76,15 @@ public sealed class BossBgmDirector : MonoBehaviour
 
         // 봉쇄는 플레이어가 문턱을 밟을 때까지 꺼져 있을 수 있으므로 비활성도 찾는다.
         lockdown = FindFirstObjectByType<BossHallLockdown>(FindObjectsInactive.Include);
+        encounter = FindFirstObjectByType<BossHallEncounter>(FindObjectsInactive.Include);
     }
 
     void OnEnable()
     {
         if (lockdown != null)
             lockdown.LockedDown += OnLockedDown;
+        if (encounter != null)
+            encounter.BossDefeated += OnBossDefeated;
 
         if (flow != null)
         {
@@ -93,6 +97,8 @@ public sealed class BossBgmDirector : MonoBehaviour
     {
         if (lockdown != null)
             lockdown.LockedDown -= OnLockedDown;
+        if (encounter != null)
+            encounter.BossDefeated -= OnBossDefeated;
 
         if (flow != null)
         {
@@ -120,6 +126,23 @@ public sealed class BossBgmDirector : MonoBehaviour
             previousFadeOutSeconds,
             bossLoopStartSeconds,
             bossLoopEndSeconds);
+    }
+
+    void OnBossDefeated()
+    {
+        if (player == null || defaultClip == null || stoppedForRunEnd)
+            return;
+
+        if (player.CurrentClip == defaultClip)
+            return;
+
+        player.SwitchTo(
+            defaultClip,
+            defaultVolume,
+            defaultFadeInSeconds,
+            previousFadeOutSeconds,
+            0f,
+            0f);
     }
 
     /// <summary>
