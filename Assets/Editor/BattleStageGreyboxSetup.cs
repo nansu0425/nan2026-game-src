@@ -3269,6 +3269,10 @@ public static class BattleStageGreyboxSetup
         serialized.FindProperty("animator").objectReferenceValue =
             visual.GetComponent<Animator>();
 
+        // 전투 씬은 제출용 실제 플레이 화면이다. 원본 테스트 씬에 표시되는
+        // WebGL FPS·해상도·품질 IMGUI 패널을 CopySerialized 로 가져오지 않는다.
+        serialized.FindProperty("hideDebugHud").boolValue = true;
+
         // 카메라 값도 CopySerialized 가 원본 씬 것으로 덮어썼다. 그런데 이 씬의 지형은
         // BattleStageLayouts 의 카메라 값을 전제로 생성돼 있으므로(가림 높이·지면 범위가
         // 거기서 나온다) 원본 값이 들어오면 <b>맵과 카메라가 어긋난다</b>. 데이터를 진실로
