@@ -108,6 +108,7 @@ public sealed class CombatHud : MonoBehaviour
     CanvasGroup bossHealthGroup;
     Image bossHealthLag;
     Image bossHealthFill;
+    Material bossHealthLagMaterial;
     Text bossHealthPercent;
     float displayedBossHealthLag = -1f;
     float bossHealthLagDelay;
@@ -197,6 +198,12 @@ public sealed class CombatHud : MonoBehaviour
     void OnDisable()
     {
         Unsubscribe();
+    }
+
+    void OnDestroy()
+    {
+        if (bossHealthLagMaterial != null)
+            Destroy(bossHealthLagMaterial);
     }
 
 void Update()
@@ -1088,7 +1095,21 @@ void BuildCompactBossHealth()
         bossHealthLag.fillMethod = Image.FillMethod.Horizontal;
         bossHealthLag.fillOrigin = (int)Image.OriginHorizontal.Left;
         bossHealthLag.fillAmount = 1f;
-        bossHealthLag.color = new Color(1f, 0.62f, 0.2f, 0.95f);
+        // Keep the original, proven damage-trail layering and fill behavior.
+        // The material only swaps the fill artwork's red paint to gold while
+        // preserving its alpha, highlights, dark outline, and rounded caps.
+        Shader trailShader =
+            Resources.Load<Shader>("UI/BossDamageTrail");
+        if (trailShader != null)
+        {
+            bossHealthLagMaterial = new Material(trailShader)
+            {
+                name = "Boss Damage Trail (Runtime)",
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            bossHealthLag.material = bossHealthLagMaterial;
+        }
+        bossHealthLag.color = new Color(1f, 0.68f, 0.08f, 1f);
 
         bossHealthFill = CreateIcon(
             "Fill", bossHealthRoot.transform,

@@ -61,8 +61,15 @@ public static class BattleStageGreyboxSetup
         "Assets/Environment/MedCastle/Source/Terrain/Textures";
     const string BgmClipPath =
         "Assets/Audio/StableAudio_BattleBgm/Bgm_BattleLoop.wav";
+    const string BossBgmClipPath =
+        "Assets/Audio/Suno_BossBgm/Bgm_Boss.mp3";
+
+    // 근거는 EnsureBossBgm 주석에 적었다.
+    const float BossBgmLoopStart = 48.671f;
+    const float BossBgmLoopEnd = 259.763f;
 
     const string PlayerName = "Basic Character";
+    const string AudioListenerName = "Audio Listener";
     const string CameraName = "Main Camera";
     const string LightName = "Directional Light";
     const string VolumeName = "Global Volume";
@@ -1150,6 +1157,15 @@ public static class BattleStageGreyboxSetup
     /// 보스 프리팹 인스턴스를 <b>재사용한다</b> — 이유는 <see cref="EnsureEnemy"/> 와 같다
     /// (매번 새로 만들면 씬 fileID 가 바뀌어 재실행마다 diff 가 난다, 규칙 18 ①).
     /// </summary>
+    /// <summary>
+    /// 보스를 구역에 배치한다. 위치·회전·비활성만 정하고 <b>스케일은 건드리지 않는다.</b>
+    ///
+    /// <para><b>왜 스케일을 쓰지 않는가</b> — 프리팹 루트가 <c>1.25</c> 로 저자화돼 있다
+    /// (커밋 <c>2ef1e17 tune(boss): 보스를 1.25배로 키우고…</c>). 여기서
+    /// <c>localScale = Vector3.one</c> 을 쓰면 그 값을 씬 인스턴스 오버라이드로 덮어
+    /// <b>전투 씬의 보스만 1.0 이 된다</b> — 테스트 씬은 오버라이드가 없어 1.25 로 보이므로
+    /// 두 씬의 보스 크기가 갈린다(2026-08-09 확인). 크기는 프리팹이 정할 일이다.</para>
+    /// </summary>
     static void EnsureBoss(
         Transform parent,
         string name,
@@ -1172,7 +1188,6 @@ public static class BattleStageGreyboxSetup
             {
                 existing.localPosition = localPosition;
                 existing.localRotation = localRotation;
-                existing.localScale = Vector3.one;
                 existing.gameObject.SetActive(false);
                 return;
             }
@@ -1190,7 +1205,6 @@ public static class BattleStageGreyboxSetup
         boss.name = name;
         boss.transform.localPosition = localPosition;
         boss.transform.localRotation = localRotation;
-        boss.transform.localScale = Vector3.one;
         boss.SetActive(false);
     }
 
@@ -3345,7 +3359,7 @@ public static class BattleStageGreyboxSetup
                 sourceData, EnsureComponent<UniversalAdditionalCameraData>(cameraObject));
         }
 
-        EnsureComponent<AudioListener>(cameraObject);
+        EnsureAudioListenerRig(scene, cameraObject);
     }
 
     static void CopyLight(Scene scene, GameObject sourceLightObject)
@@ -3650,7 +3664,7 @@ public static class BattleStageGreyboxSetup
             cameraObject.AddComponent<UniversalAdditionalCameraData>();
         }
 
-        EnsureComponent<AudioListener>(cameraObject);
+        EnsureAudioListenerRig(scene, cameraObject);
 
         GameObject lightObject = EnsureRoot(scene, LightName);
         if (lightObject.GetComponent<Light>() == null)
@@ -3705,12 +3719,81 @@ public static class BattleStageGreyboxSetup
         SerializedObject serialized = new(player);
         serialized.FindProperty("clip").objectReferenceValue = clip;
         serialized.ApplyModifiedPropertiesWithoutUndo();
+
+        EnsureBossBgm(bgmObject);
     }
 
     /// <summary>
-    /// 흐름 상태 머신을 씬에 얹는다. <c>FlowPlaceholderUI</c> 는 IMGUI 버튼으로 전이를
-    /// 눌러 볼 수 있게 하는 임시 화면이며, 실제 UI 가 붙으면 이 컴포넌트만 지우면 된다.
+    /// 보스곡을 같은 오브젝트의 <see cref="BossBgmDirector"/> 에 물린다. 전환 시점과 정지
+    /// 규칙은 그 클래스가 가지고 있고, 여기서는 <b>클립과 루프 구간만</b> 대입한다.
+    ///
+    /// <para><b>루프 구간 값의 근거</b> — 곡(4분 22초)에서 인트로 48.7초를 지난 지점과 끝
+    /// 3초 앞 지점이 정규화 상호상관 0.577 로 가장 닮았고, 두 지점의 RMS 차가 1.1 dB 라
+    /// 이었을 때 음량이 튀지 않는다. 상관만 보고 고르면 조용한 브레이크다운을 큰 구간에
+    /// 붙여 놓게 된다(첫 탐색이 그렇게 나왔다 — <c>asset-ledger.md</c> 의 보스곡 행).</para>
+    ///
+    /// <para><b>음량은 대입하지 않는다</b> — 위 <see cref="EnsureBgm"/> 주석과 같은 이유로
+    /// 귀로 맞춘 값을 매 생성마다 되돌리지 않는다.</para>
     /// </summary>
+    /// <summary>
+    /// 귀를 <b>카메라에서 떼어 플레이어 위치로</b> 옮긴다(<see cref="AudioListenerRig"/>).
+    ///
+    /// <para><b>왜 카메라에 두면 안 되는가</b> — 쿼터뷰 카메라는 플레이어를 오프셋
+    /// <c>(8.1, 16.4, -8.1)</c> 로 따라다녀 <b>항상 정확히 20.0m</b> 떨어져 있다. 효과음은
+    /// 3D + 선형 감쇠(<c>SfxPlayer</c> 의 min 3m / max 35m)라 20m 에서 음량이 0.47 로
+    /// 깎이고, 무엇보다 <b>발밑의 적(20.0m)과 5m 밖의 적(20.6m)이 리스너 기준 4% 차이</b>
+    /// 밖에 안 나 거리 감쇠도 좌우 정위도 죽는다. 이 리그는 그 문제를 풀려고 만들어졌지만
+    /// 테스트 씬에만 있었고 전투 씬에는 옮겨지지 않았다(2026-08-09 확인).</para>
+    ///
+    /// <para><b>positionSource 가 비어도 치명적이지 않다</b> — 생성 순서상 카메라가 플레이어보다
+    /// 먼저 만들어지므로 완전히 새 씬에서는 여기서 플레이어를 못 찾을 수 있다. 그 경우
+    /// <see cref="AudioListenerRig"/> 가 런타임에 스스로 찾아 붙는다.</para>
+    /// </summary>
+    static void EnsureAudioListenerRig(Scene scene, GameObject cameraObject)
+    {
+        // 카메라에 붙어 있던 귀를 뗀다. 남겨 두면 리스너가 2개가 되어 Unity 가 경고를
+        // 내고 어느 쪽이 쓰이는지 모호해진다.
+        AudioListener onCamera = cameraObject.GetComponent<AudioListener>();
+        if (onCamera != null)
+            UnityEngine.Object.DestroyImmediate(onCamera);
+
+        GameObject rigObject = EnsureRoot(scene, AudioListenerName);
+        rigObject.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        EnsureComponent<AudioListener>(rigObject);
+        AudioListenerRig rig = EnsureComponent<AudioListenerRig>(rigObject);
+
+        SerializedObject serialized = new(rig);
+        serialized.FindProperty("rotationSource").objectReferenceValue =
+            cameraObject.transform;
+
+        GameObject player = FindRoot(scene, PlayerName);
+        if (player != null)
+        {
+            serialized.FindProperty("positionSource").objectReferenceValue =
+                player.transform;
+        }
+
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    static void EnsureBossBgm(GameObject bgmObject)
+    {
+        BossBgmDirector director = EnsureComponent<BossBgmDirector>(bgmObject);
+
+        AudioClip bossClip = AssetDatabase.LoadAssetAtPath<AudioClip>(BossBgmClipPath);
+        if (bossClip == null)
+        {
+            Debug.LogWarning(
+                $"보스 BGM 클립을 찾지 못해 보스전 음악이 바뀌지 않습니다: {BossBgmClipPath}",
+                bgmObject);
+            return;
+        }
+
+        director.EditorAssign(bossClip, BossBgmLoopStart, BossBgmLoopEnd);
+        EditorUtility.SetDirty(director);
+    }
+
+    /// <summary>흐름 상태 머신과 시간 정지 드라이버를 씬에 얹는다.</summary>
     static GameObject EnsureGameFlow(Scene scene)
     {
         GameObject flowObject = EnsureRoot(scene, GameFlowName);
@@ -3722,11 +3805,6 @@ public static class BattleStageGreyboxSetup
         serialized.ApplyModifiedPropertiesWithoutUndo();
 
         // 이 씬에서는 필드의 전리품과 포탈이 흐름을 움직이므로 전투 중 버튼이 필요 없다.
-        FlowPlaceholderUI placeholderUI = EnsureComponent<FlowPlaceholderUI>(flowObject);
-        SerializedObject placeholderSerialized = new(placeholderUI);
-        placeholderSerialized.FindProperty("showBattleButtons").boolValue = false;
-        placeholderSerialized.ApplyModifiedPropertiesWithoutUndo();
-
         FlowTimeScaleDriver timeScaleDriver =
             EnsureComponent<FlowTimeScaleDriver>(flowObject);
         timeScaleDriver.EditorAssign(flow);

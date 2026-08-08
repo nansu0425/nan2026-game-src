@@ -24,14 +24,12 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
     GameObject selectionRoot;
     Text emptyMessage;
     Font uiFont;
-    FlowPlaceholderUI placeholderUi;
     WebGLTestPlayerController playerController;
     PlayerAugmentStats augmentStats;
     PlayerHealth playerHealth;
     DarkKnightRoarCombat roarCombat;
     SorceressIceNovaSkill iceNova;
     SorceressMeteorSkill meteor;
-    bool restorePlaceholder;
     bool restorePlayerInput;
     int selectedIndex;
 
@@ -78,7 +76,6 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         if (runState != null)
             runState.OffersChanged -= Refresh;
 
-        RestorePlaceholder();
         RestorePlayerInput();
     }
 
@@ -88,7 +85,6 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
             BuildUi();
 
         selectionRoot.SetActive(true);
-        SuppressPlaceholder();
         SuppressPlayerInput();
         Refresh();
     }
@@ -96,7 +92,6 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
     public void Hide()
     {
         selectionRoot?.SetActive(false);
-        RestorePlaceholder();
         RestorePlayerInput();
     }
 
@@ -132,8 +127,6 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
                 FindFirstObjectByType<AugmentRunState>();
         if (flow == null)
             flow = FindFirstObjectByType<GameFlowController>();
-        if (placeholderUi == null)
-            placeholderUi = FindFirstObjectByType<FlowPlaceholderUI>();
         if (playerController == null)
             playerController = FindFirstObjectByType<WebGLTestPlayerController>();
         if (augmentStats == null)
@@ -603,26 +596,6 @@ public sealed class AugmentSelectionScreen : MonoBehaviour
         InputSystemUIInputModule module =
             eventSystemObject.AddComponent<InputSystemUIInputModule>();
         module.AssignDefaultActions();
-    }
-
-    void SuppressPlaceholder()
-    {
-        ResolveDependencies();
-        if (placeholderUi == null || !placeholderUi.enabled)
-            return;
-
-        placeholderUi.enabled = false;
-        restorePlaceholder = true;
-    }
-
-    void RestorePlaceholder()
-    {
-        if (!restorePlaceholder)
-            return;
-
-        if (placeholderUi != null)
-            placeholderUi.enabled = true;
-        restorePlaceholder = false;
     }
 
     void SuppressPlayerInput()

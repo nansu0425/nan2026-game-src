@@ -82,6 +82,9 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     float preChargeAngularSpeed;
     float preChargeAcceleration;
     float preChargeStoppingDistance;
+    float preChargeRadius;
+    int preChargeAvoidancePriority;
+    ObstacleAvoidanceType preChargeObstacleAvoidance;
     const float ChargeArrivalDistance = 0.025f;
 
     /// <summary>경로가 막혀 이 시간 동안 진행이 없으면 도달로 간주한다.</summary>
@@ -325,7 +328,8 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     /// 우리가 준 변위를 <b>NavMesh 면으로 투영</b>해 주므로 방향은 우리 것이면서
     /// 벽·낭떠러지는 Unity 가 막아 준다.</para>
     /// </summary>
-    public void StartCharging(Vector3 worldDirection, float speed)
+    public void StartCharging(
+        Vector3 worldDirection, float speed, bool ignoreAgents = false)
     {
         Vector3 flat = worldDirection;
         flat.y = 0f;
@@ -348,6 +352,16 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         // ResumeMoving 을 부르지 않으면 안 움직인다는 사실을 상태로 남겨 둔다.
         moving = false;
 
+        SaveChargeAgentTuning();
+        if (ignoreAgents)
+        {
+            // NavMesh 경계 투영은 유지하고, 다른 적에 대한 로컬 회피만 끈다.
+            agent.obstacleAvoidanceType =
+                ObstacleAvoidanceType.NoObstacleAvoidance;
+            agent.radius = 0f;
+            agent.avoidancePriority = 99;
+        }
+
         if (!agent.isOnNavMesh)
             return;
 
@@ -356,7 +370,8 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
     }
 
     public void StartChargingTo(
-        Vector3 worldDestination, float speed, float arrivalDistance = 0f)
+        Vector3 worldDestination, float speed, float arrivalDistance = 0f,
+        bool ignoreAgents = false)
     {
         Vector3 flat = worldDestination - transform.position;
         flat.y = 0f;
@@ -392,6 +407,14 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
 
         // 돌진답게 붙도록 조향 수치를 끌어올린다. 원래 값은 돌진이 끝날 때 복구한다.
         SaveChargeAgentTuning();
+        if (ignoreAgents)
+        {
+            // 정적 장애물 경로 탐색은 유지하고, 다른 적에 대한 로컬 회피만 끈다.
+            agent.obstacleAvoidanceType =
+                ObstacleAvoidanceType.NoObstacleAvoidance;
+            agent.radius = 0f;
+            agent.avoidancePriority = 99;
+        }
         agent.speed = chargeSpeed;
         agent.angularSpeed = Mathf.Max(agent.angularSpeed, 720f);
         agent.acceleration = Mathf.Max(agent.acceleration, chargeSpeed * 10f);
@@ -516,6 +539,9 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         preChargeAngularSpeed = agent.angularSpeed;
         preChargeAcceleration = agent.acceleration;
         preChargeStoppingDistance = agent.stoppingDistance;
+        preChargeRadius = agent.radius;
+        preChargeAvoidancePriority = agent.avoidancePriority;
+        preChargeObstacleAvoidance = agent.obstacleAvoidanceType;
     }
 
     void RestoreChargeAgentTuning()
@@ -528,6 +554,9 @@ public sealed class NavMeshEnemyMover : MonoBehaviour, IEnemyMover
         agent.angularSpeed = preChargeAngularSpeed;
         agent.acceleration = preChargeAcceleration;
         agent.stoppingDistance = preChargeStoppingDistance;
+        agent.radius = preChargeRadius;
+        agent.avoidancePriority = preChargeAvoidancePriority;
+        agent.obstacleAvoidanceType = preChargeObstacleAvoidance;
     }
 
     public void StopCharging()

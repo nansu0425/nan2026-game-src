@@ -33,6 +33,9 @@ public sealed class AudioListenerRig : MonoBehaviour
              "붙은 소리와 공중의 소리가 갈린다")]
     [SerializeField] float heightOffset = 1.5f;
 
+    /// <summary>다음 자동 탐색 시각. 배선이 비었을 때만 쓰인다.</summary>
+    float nextSearchAt;
+
     void LateUpdate()
     {
         // LateUpdate 인 이유 — 위치의 출처(플레이어)는 Update 에서 움직이므로 여기서
@@ -41,6 +44,18 @@ public sealed class AudioListenerRig : MonoBehaviour
         // (WebGLTestPlayerController.GetFixedCameraRotation)이라 결과가 같다.
         if (rotationSource == null && Camera.main != null)
             rotationSource = Camera.main.transform;
+
+        // 위치 출처가 비어 있으면 플레이어를 찾아 붙는다. 배선이 끊긴 채로 두면 귀가
+        // 원점에 남아 전투가 통째로 멀리서 들리는데, 그건 카메라에 붙여 둔 것보다도
+        // 나쁘다. 매 프레임 찾지 않도록 간격을 둔다.
+        if (positionSource == null && Time.unscaledTime >= nextSearchAt)
+        {
+            nextSearchAt = Time.unscaledTime + 0.5f;
+            WebGLTestPlayerController player =
+                FindFirstObjectByType<WebGLTestPlayerController>();
+            if (player != null)
+                positionSource = player.transform;
+        }
 
         if (positionSource != null)
             transform.position = positionSource.position + Vector3.up * heightOffset;

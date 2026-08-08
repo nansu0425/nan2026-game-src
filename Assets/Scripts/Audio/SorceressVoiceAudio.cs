@@ -1,9 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// Plays Sorceress attack, skill, and hurt vocals from the unified SFX set.
-/// Death clips are authored in the set but remain unplayed until the death
-/// presentation is implemented.
+/// Plays Sorceress attack, skill, hurt, and death vocals from the unified SFX set.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class SorceressVoiceAudio : MonoBehaviour
@@ -21,6 +19,7 @@ public sealed class SorceressVoiceAudio : MonoBehaviour
     AudioClip previousQCast;
     AudioClip previousECast;
     AudioClip previousHurt;
+    AudioClip previousDeath;
     bool controllerSubscribed;
     bool healthSubscribed;
 
@@ -54,7 +53,10 @@ public sealed class SorceressVoiceAudio : MonoBehaviour
         }
 
         if (healthSubscribed && health != null)
+        {
             health.Damaged -= OnDamaged;
+            health.Died -= OnDied;
+        }
 
         controllerSubscribed = false;
         healthSubscribed = false;
@@ -82,6 +84,7 @@ public sealed class SorceressVoiceAudio : MonoBehaviour
         if (!healthSubscribed && health != null)
         {
             health.Damaged += OnDamaged;
+            health.Died += OnDied;
             healthSubscribed = true;
         }
     }
@@ -128,6 +131,16 @@ public sealed class SorceressVoiceAudio : MonoBehaviour
             ref previousHurt,
             SfxCategory.Vocal,
             interruptOwnVoice: false);
+    }
+
+    void OnDied(PlayerHealth _, DamageInfo __)
+    {
+        SfxPlayer.StopOwner(gameObject.GetInstanceID());
+        PlayRandom(
+            sfx != null ? sfx.deathVocal : null,
+            ref previousDeath,
+            SfxCategory.Signal,
+            interruptOwnVoice: true);
     }
 
     void PlayRandom(
