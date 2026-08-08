@@ -142,6 +142,15 @@ public sealed class PlayerHealthPotionInventory : MonoBehaviour
         return added;
     }
 
+    /// <summary>
+    /// 물약은 <b>전투 동작 중에도</b> 마실 수 있다. 공격·스킬·구르기 중에 막으면
+    /// 위험한 순간에 정확히 못 쓰는 자원이 되고, 플레이어는 "왜 안 먹히지"를
+    /// 조작 실수로 오해한다. 회복은 판단의 결과여야지 타이밍 퍼즐이 아니다.
+    ///
+    /// <para>대신 <b>UI 가 조작을 가져간 구간</b>은 그대로 막는다 — 증강 선택,
+    /// 일시정지, 캐릭터 전환은 게임이 멈춰 있는 시간이라 그때의 입력은
+    /// 플레이어의 의도가 아니다. 연타 방지는 쿨다운이 맡는다.</para>
+    /// </summary>
     bool CanUsePotion()
     {
         if (Charges <= 0 || cooldownRemaining > 0f || health == null || health.IsDead)
@@ -151,10 +160,7 @@ public sealed class PlayerHealthPotionInventory : MonoBehaviour
         if (controller == null)
             return true;
 
-        return !controller.IsAttacking &&
-            !controller.IsRoaring &&
-            !controller.IsRolling &&
-            !controller.IsPerformingScriptedAction &&
+        return !controller.IsPerformingScriptedAction &&
             !controller.IsExternalInputBlocked;
     }
 
