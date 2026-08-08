@@ -432,6 +432,7 @@ public sealed class RunResultScreen : MonoBehaviour
         colors.selectedColor = new Color(1f, 0.78f, 0.58f, 1f);
         button.colors = colors;
         button.onClick.AddListener(action);
+        AddPointerEnterSelection(button);
         UiHoverSfx.Attach(button);
 
         focusOutline = buttonObject.AddComponent<Outline>();
@@ -457,6 +458,33 @@ public sealed class RunResultScreen : MonoBehaviour
             new Vector2(210f, 4f));
         focusMarker.SetActive(false);
         return button;
+    }
+
+    void AddPointerEnterSelection(Selectable selectable)
+    {
+        EventTrigger trigger =
+            selectable.gameObject.AddComponent<EventTrigger>();
+        EventTrigger.Entry enter = new()
+        {
+            eventID = EventTriggerType.PointerEnter,
+        };
+        enter.callback.AddListener(_ => FocusSelectable(selectable));
+        trigger.triggers.Add(enter);
+    }
+
+    void FocusSelectable(Selectable selectable)
+    {
+        if (screenRoot == null || !screenRoot.activeSelf ||
+            selectable == null || !selectable.IsInteractable() ||
+            EventSystem.current == null)
+        {
+            return;
+        }
+
+        EventSystem.current.SetSelectedGameObject(
+            selectable.gameObject);
+        lastSelectedButton = null;
+        RefreshButtonFocus();
     }
 
     void RefreshButtonFocus()
