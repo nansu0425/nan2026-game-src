@@ -63,6 +63,7 @@ public sealed class RunResultScreen : MonoBehaviour
     public float GameOverRevealDelay => gameOverRevealDelay;
     public bool IsGameOverRevealPending => gameOverRevealPending;
     public bool IsVisible => screenRoot != null && screenRoot.activeSelf;
+    public Sprite PanelFrame => panelFrame;
     public float GameOverRevealRemaining => gameOverRevealPending
         ? Mathf.Max(0f, gameOverRevealAt - Time.unscaledTime)
         : 0f;
@@ -431,6 +432,7 @@ public sealed class RunResultScreen : MonoBehaviour
         colors.selectedColor = new Color(1f, 0.78f, 0.58f, 1f);
         button.colors = colors;
         button.onClick.AddListener(action);
+        UiHoverSfx.Attach(button);
 
         focusOutline = buttonObject.AddComponent<Outline>();
         focusOutline.effectColor = new Color(0.96f, 0.7f, 0.22f, 0.98f);

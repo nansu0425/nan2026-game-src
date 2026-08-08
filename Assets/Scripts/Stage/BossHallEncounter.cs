@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>
 /// ⑥ 보스 홀의 <b>조우</b> — 봉쇄가 잠기면 보스를 깨우고, 보스가 죽어야 출구를 연다.
@@ -131,12 +132,59 @@ public sealed class BossHallEncounter : MonoBehaviour
 
     void Update()
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (Keyboard.current?.f8Key.wasPressedThisFrame == true)
+            DebugKillBoss();
+#endif
+
         if (!spawnPending || Time.time < spawnAt)
             return;
 
         spawnPending = false;
         Spawn();
     }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    /// <summary>
+    /// <b>F8</b> — 나와 있는 보스를 한 번에 죽인다. 전멸(<c>F9</c>)로 보스를 부른 뒤
+    /// <b>보스를 잡아야만 볼 수 있는 것</b>(출구 해제 · 클리어)을 확인할 때, 한 판을 다
+    /// 싸우지 않기 위한 것이다. <see cref="PlacedEnemyManager"/> 의 <c>F9</c> 와 짝이다.
+    ///
+    /// <para><b>끄지 않고 죽인다</b> — 그쪽과 같은 규율이다. 오브젝트를 비활성화하면
+    /// <see cref="EnemyHealth.Died"/> 가 돌지 않아 사망 연출도
+    /// <see cref="OnBossDied"/> 의 출구 해제도 건너뛰어진다 — 그러면 정작 확인하려던
+    /// 것이 일어나지 않는다. 평소와 같은 치명타를 넣어 <b>같은 경로로</b> 죽인다.</para>
+    ///
+    /// <para><b>깨어나기 전에는 듣지 않는다.</b> 보스는 꺼져 있어도 체력이 차 있어 여기서
+    /// 죽일 수는 있지만, 그 죽음은 <see cref="OnBossDied"/> 가 <see cref="spawned"/> 가
+    /// 아니라는 이유로 버린다 — 출구는 잠긴 채 보스만 사라져 <b>나갈 수 없는 방</b>이
+    /// 된다. 아직이면 아무것도 하지 않고 이유를 남긴다.</para>
+    ///
+    /// <para><b>구역을 가리지 않아도 된다</b> — 이 컴포넌트는 보스 홀이 있는 구역 루트
+    /// 아래에 있고 <c>BattleStageAreas.ActivateStage</c> 가 다른 구역을 꺼 두므로, 그
+    /// 구역에 들어가기 전에는 이 <see cref="Update"/> 자체가 돌지 않는다.</para>
+    ///
+    /// <para>배포 빌드에는 들어가지 않는다(<c>UNITY_EDITOR || DEVELOPMENT_BUILD</c>).</para>
+    /// </summary>
+    void DebugKillBoss()
+    {
+        if (!spawned)
+        {
+            Debug.Log("[BossHallEncounter] F8 — 보스가 아직 나오지 않았습니다.", this);
+            return;
+        }
+
+        if (bossHealth == null || bossHealth.IsDead)
+            return;
+
+        // 어디서 맞았는지는 플레이어 자리로 준다 — 사망 처리는 방향을 쓰지 않지만,
+        // 마지막 피해 정보가 평소의 한 방과 같은 모양이어야 구독자가 갈라지지 않는다.
+        Vector3 source = target != null ? target.position : transform.position;
+        bossHealth.TakeDamage(float.MaxValue, new DamageInfo(gameObject, source));
+
+        Debug.Log("[BossHallEncounter] F8 — 보스를 처치했습니다.", this);
+    }
+#endif
 
     /// <summary>
     /// 보스를 깨운다. <see cref="SevarogBossController.Initialize"/> 로 체력·패턴 상태를

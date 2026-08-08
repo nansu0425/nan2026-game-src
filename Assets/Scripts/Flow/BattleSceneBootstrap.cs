@@ -25,6 +25,8 @@ public sealed class BattleSceneBootstrap : MonoBehaviour
 {
     [SerializeField] GameFlowController flow;
     [SerializeField] string titleSceneName = "TitleSceneNanSu";
+    [SerializeField] AudioClip uiHoverClip;
+    [SerializeField] AudioClip uiClickClip;
 
     [Header("Shader warm-up")]
     [Tooltip("전투 셰이더 variant 컬렉션. 이 직렬화 참조가 SVC 를 빌드에 싣고" +
@@ -40,6 +42,7 @@ public sealed class BattleSceneBootstrap : MonoBehaviour
 
     void Start()
     {
+        UiHoverSfx.Configure(uiHoverClip, uiClickClip);
         StartCoroutine(FinishShaderWarmup());
 
         if (flow == null)
@@ -53,6 +56,11 @@ public sealed class BattleSceneBootstrap : MonoBehaviour
                 this);
             return;
         }
+
+        BattlePauseMenu pauseMenu = GetComponent<BattlePauseMenu>();
+        if (pauseMenu == null)
+            pauseMenu = gameObject.AddComponent<BattlePauseMenu>();
+        pauseMenu.Configure(flow, titleSceneName, gameObject.scene.name);
 
         flow.StateChanged += OnStateChanged;
         subscribed = true;

@@ -23,6 +23,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
 {
     const int ReferenceWidth = 1920;
     const int ReferenceHeight = 1080;
+    const float CharacterSelectSfxVolume = 0.6f;
 
     [SerializeField] PlayerCharacterHost characterHost;
     [Tooltip("호스트가 없는 씬(타이틀)에서 카드를 그릴 목록")]
@@ -30,6 +31,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
     [SerializeField] bool showOnStart = true;
     [SerializeField] bool showTitleScreen = true;
     [SerializeField] bool pauseWhileOpen = true;
+    [SerializeField] AudioClip characterSelectClip;
 
     readonly List<Button> characterButtons = new();
 
@@ -127,10 +129,23 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
                 return false;
         }
 
+        UiHoverSfx.PlayOneShot(
+            characterSelectClip,
+            CharacterSelectSfxVolume);
         RunSetup.Select(id);
         Hide();
         CharacterChosen?.Invoke(id);
         return true;
+    }
+
+    /// <summary>
+    /// 고른 캐릭터의 표시 데이터를 준다. 로딩 화면이 캐릭터 이름을 쓰기 위한 통로다 —
+    /// 이름을 다른 곳에 옮겨 적으면 <see cref="CharacterDefinition"/> 과 갈리므로
+    /// 명부를 이미 들고 있는 이 화면이 대신 찾아 준다.
+    /// </summary>
+    public CharacterDefinition Resolve(PlayerCharacterId id)
+    {
+        return ResolveRoster()?.Find(id);
     }
 
     CharacterRoster ResolveRoster()
@@ -305,6 +320,7 @@ public sealed class CharacterSelectionScreen : MonoBehaviour
         colors.fadeDuration = 0.08f;
         button.colors = colors;
         BindPointerSelection(card, button);
+        UiHoverSfx.Attach(button, enableClick: false);
 
         Outline outline = card.AddComponent<Outline>();
         outline.effectColor = new Color(0.28f, 0.27f, 0.25f, 0.95f);

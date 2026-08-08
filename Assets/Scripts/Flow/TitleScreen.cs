@@ -22,22 +22,53 @@ public sealed class TitleScreen : MonoBehaviour
         "UI/TitleScreen/title-logo-citadel-frame";
     const string StartButtonFrameResource =
         "UI/TitleScreen/title-start-button-frame";
+    const float TitleBgmVolume = 0.2f;
+    const float TitleBgmFadeInSeconds = 2f;
+
+    [SerializeField] AudioClip uiHoverClip;
+    [SerializeField] AudioClip uiClickClip;
+    [SerializeField] AudioClip titleBgmClip;
 
     GameFlowController flow;
     CharacterSelectionScreen characterSelection;
     GameObject root;
     Button startButton;
     Font uiFont;
+    BgmPlayer bgmPlayer;
 
     public bool IsVisible => root != null && root.activeSelf;
 
     void Awake()
     {
+        UiHoverSfx.Configure(uiHoverClip, uiClickClip);
+        EnsureBgmPlayer();
         flow = FindFirstObjectByType<GameFlowController>();
         characterSelection = GetComponent<CharacterSelectionScreen>();
         uiFont = RuntimeUiFont.Get();
         BuildUi();
         Show();
+    }
+
+    void EnsureBgmPlayer()
+    {
+        if (bgmPlayer != null || titleBgmClip == null)
+            return;
+
+        bgmPlayer = GetComponent<BgmPlayer>();
+        if (bgmPlayer == null)
+            bgmPlayer = gameObject.AddComponent<BgmPlayer>();
+    }
+
+    void PlayBgm(AudioClip clip, float fadeInSeconds)
+    {
+        if (clip == null)
+            return;
+
+        EnsureBgmPlayer();
+        if (bgmPlayer == null || bgmPlayer.CurrentClip == clip)
+            return;
+
+        bgmPlayer.Configure(clip, TitleBgmVolume, fadeInSeconds);
     }
 
     void OnEnable()
@@ -66,6 +97,7 @@ public sealed class TitleScreen : MonoBehaviour
 
     public void Show()
     {
+        PlayBgm(titleBgmClip, TitleBgmFadeInSeconds);
         characterSelection?.Hide();
         BindStartButton();
         root?.SetActive(true);
@@ -209,6 +241,7 @@ public sealed class TitleScreen : MonoBehaviour
         colors.fadeDuration = 0.12f;
         startButton.colors = colors;
         BindStartButton();
+        UiHoverSfx.Attach(startButton);
 
         Image hoverGlow = CreateImage(
             "HoverGlow",
