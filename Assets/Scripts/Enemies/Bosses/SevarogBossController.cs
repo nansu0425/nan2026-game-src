@@ -338,7 +338,27 @@ public void Initialize(Transform playerTarget)
         health.SetDamageTakenMultiplier(definition.groggyDamageMultiplier);
         Play(GroggyStartState);
         EnterState(BossState.GroggyStart);
+        PlayGroggyStunIndicator();
         return true;
+    }
+
+    /// <summary>
+    /// 카운터를 건 캐릭터와 무관하게 보스 그로기의 기절 표식을 보장한다.
+    /// 기사 Q는 일반 적과 같은 경로에서 이 표식을 재생하지만, 소서리스 Q와
+    /// 몽크 Q는 보스를 일반 <see cref="EnemyController"/>로 취급하지 않아 기존에는
+    /// 그로기만 적용되고 머리 위 표식은 빠졌다. 그로기 진입은 반드시 이 컨트롤러를
+    /// 통하므로 캐릭터별 스킬이 아니라 여기서 한 번 처리한다.
+    /// </summary>
+    void PlayGroggyStunIndicator()
+    {
+        EnemyRoarStunVfx indicator = GetComponent<EnemyRoarStunVfx>();
+        if (indicator == null)
+            indicator = gameObject.AddComponent<EnemyRoarStunVfx>();
+
+        Vector3 sourcePosition = target != null
+            ? target.position
+            : transform.position - transform.forward;
+        indicator.Play(definition.groggyDuration, sourcePosition);
     }
 
     public bool ApplyCrowdControlStun(
