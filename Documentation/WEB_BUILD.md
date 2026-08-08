@@ -50,6 +50,23 @@ CI/Pages 가 배포하는 것과 동일한 산출물을 만들어, `Content-Enco
 
 `Builds/` 는 `.gitignore` 에 포함되어 커밋되지 않습니다(빌드 산출물은 CI 가 배포하므로 git 에 담지 않습니다).
 
+### C. 캐시 없는 상태로 직접 플레이 (심사자 첫 방문 재현)
+
+**심사자는 항상 첫 방문입니다.** 같은 머신에서 두 번째로 열면 셰이더가 캐시에서 나와 수치가
+갈리므로(실측: 링크 179ms → 50ms), 손으로 확인할 때도 캐시를 비운 브라우저로 열어야 합니다.
+그 조립을 한 명령으로 줄인 것이 `Tools/WebPlay` 입니다.
+
+```powershell
+node Tools\WebPlay\play.mjs              # cold — 새 프로필로 Builds/WebGL 을 연다
+node Tools\WebPlay\play.mjs --warm       # 프로필 재사용 (셰이더 대기 없이 게임플레이만 볼 때)
+node Tools\WebPlay\play.mjs --pages      # 배포된 Pages 를 같은 조건으로
+node Tools\WebPlay\play.mjs --measure    # + 계측 (끊김 실시간 출력 · Temp/webplay-*.json)
+```
+
+위 A 의 서버 조건(`Content-Encoding` 없음, `.wasm → application/wasm`)을 그대로 지키므로
+Pages 조건 검증도 이쪽으로 됩니다. 모드별로 어느 캐시 층이 움직이는지, 무엇을 재현하지
+못하는지는 [`Tools/WebPlay/README.md`](../Tools/WebPlay/README.md) 가 갖습니다.
+
 ---
 
 ## 압축 설정 (중요)
@@ -105,23 +122,23 @@ WebGL 압축은 **끕니다** (`Disabled` + Decompression Fallback off).
 
 **실제 첫 화면은 draw call 로 잽니다.** `index.html` 에서 `WebGL2RenderingContext.prototype.drawElements`/`drawArrays` 를 감싸 프레임당 호출 수를 세면, **0~3개(카메라 clear 수준)에서 20개 이상으로 뛰는 순간**이 화면에 뭔가 나온 시각입니다.
 
-```js
-// index.html 의 loader 스크립트보다 먼저
-window.__frames = [];
-(function () {
-  var n = 0;
-  function patch(p, m) { var o = p[m]; p[m] = function () { n++; return o.apply(this, arguments); }; }
-  ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']
-    .forEach(function (m) { patch(WebGL2RenderingContext.prototype, m); });
-  (function loop() { window.__frames.push([Math.round(performance.now()), n]); n = 0; requestAnimationFrame(loop); })();
-})();
-```
+**훅 구현은 [`Tools/WebPlay/measure-hook.js`](../Tools/WebPlay/measure-hook.js) 가 갖습니다(SSOT).**
+`node Tools\WebPlay\play.mjs --measure` 가 CDP `Page.addScriptToEvaluateOnNewDocument` 로 그것을
+주입하므로 `index.html` 을 손으로 고치지 않아도 되고, 배포된 Pages URL 에도 재빌드 없이 그대로
+걸립니다. 프레임 갭·셰이더 지문·오디오 디코딩까지 같은 훅이 함께 잽니다.
+
+> **`index.html` 에 직접 박지 마세요.** 빌드 산출물은 다음 빌드가 덮고 git 에도 남지 않는데,
+> 남아 있으면 주입 훅과 **두 겹으로 돌아** draw call 이 두 루프로 갈립니다 — 첫 화면 시각까지
+> 틀립니다(2026-08-08 에 실제로 4.8s 로 잡혔고, 걷어내니 3.5s 였습니다). `play.mjs` 가 실행 시
+> 이 잔재를 검사해 경고하고, 리포트의 `hookIntact: false` 로도 드러납니다.
 
 세 가지를 지키지 않으면 값이 통째로 틀립니다.
 
 - **브라우저 창이 보이는 상태여야 합니다.** `document.visibilityState === "hidden"`(창이 가려지거나 최소화)이면 `requestAnimationFrame` 이 멈추고 **Unity 프레임 루프도 함께 섭니다.** 창이 다른 창에 **완전히 가려져도** 같은 일이 벌어집니다(occlusion). 그 상태로 잰 값은 의미가 없습니다.
 - **로더보다 먼저 훅을 걸어야 합니다.** 로딩이 끝난 뒤 콘솔에서 주입해 재면 메인 스레드가 잡혀 있어 실행이 밀립니다 — 실제 첫 화면 2.2초짜리 빌드가 15초로 잡힌 적이 있습니다.
-- **cold 는 브라우저 캐시만이 아닙니다 — GPU 셰이더 디스크 캐시가 지배합니다.** Chrome 은 컴파일된 셰이더를 프로필 전역 디스크 캐시에 남기므로, 같은 머신에서 두 번째부터는 셰이더 컴파일이 거의 공짜가 됩니다. 실측으로 **같은 warm-up 이 warm 4.5초 / cold 33초** — 8배 차이라, warm 으로 재면 결론 자체가 뒤집힙니다(2026-08-08 초기 측정이 그렇게 틀렸습니다). cold 로 재려면 **새 `--user-data-dir` 프로필 + `--disable-gpu-shader-disk-cache`** 로 Chrome 을 따로 띄우세요. (참고: 드라이버 수준 캐시가 한 겹 더 있어 완전한 처음-방문 재현은 아니지만, 이 방법으로 run 간 재현성은 확보됩니다.)
+- **cold 는 브라우저 캐시만이 아닙니다 — GPU 셰이더 디스크 캐시가 지배합니다.** Chrome 은 컴파일된 셰이더를 프로필 전역 디스크 캐시에 남기므로, 같은 머신에서 두 번째부터는 셰이더 컴파일이 거의 공짜가 됩니다. 실측으로 **같은 warm-up 이 warm 4.5초 / cold 33초** — 8배 차이라, warm 으로 재면 결론 자체가 뒤집힙니다(2026-08-08 초기 측정이 그렇게 틀렸습니다). cold 로 재려면 **새 `--user-data-dir` 프로필 + `--disable-gpu-shader-disk-cache`** 로 Chrome 을 따로 띄우세요 — `Tools\WebPlay\play.mjs` 가 그것을 대신합니다(위 C).
+
+  > **어느 층이 실제로 지배하는지 2026-08-08 에 A/B 로 갈랐습니다.** Chrome 의 셰이더 캐시 4개(`ShaderCache`·`GrShaderCache`·`GraphiteDawnCache`·`GPUPersistentCache`)는 모두 **user data dir 안**에 있어 새 프로필만으로 사라집니다. 그 위에 드라이버 수준 캐시(NVIDIA `DXCache` 2.9 GB·`GLCache`, Windows `D3DSCache`)가 한 겹 더 있는데, **지울 수는 있지만 지워도 수치가 바뀌지 않았습니다**(타이틀 구간 링크 161ms vs 지우지 않은 165ms). 종전 판이 "드라이버 캐시가 있어 완전한 재현은 아니다"라고만 적어 둔 자리가 이것입니다 — 지금은 *지울 수 있고, 타이틀 구간에서는 이득이 없다*가 관측된 사실입니다(전투 warm-up 구간은 미검증). 반대로 프로필을 재사용하면 링크가 179ms → 50ms 로 떨어져, **새 프로필이 실효 있는 층을 덮는다**는 것이 확인됩니다.
 
 **실측 (2026-08-08, 같은 머신·로컬 정적 서버·cold 규율(위) 적용, draw call 기준).**
 
