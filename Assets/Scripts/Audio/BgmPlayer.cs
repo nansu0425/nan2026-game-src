@@ -15,6 +15,20 @@ using UnityEngine.InputSystem;
 /// <b>첫 입력을 기다렸다가</b> 재생을 시작한다 — 시작 시점에 그냥 <c>Play()</c> 해 두면
 /// 브라우저가 언제 오디오를 풀어 주느냐에 따라 곡의 어디부터 들릴지가 달라진다.
 /// 에디터·스탠드얼론에는 그 제약이 없으므로 곧바로 시작한다.</para>
+///
+/// <para><b>인트로 + 루프 구간</b>(<see cref="ConfigureLooping"/>) — 곡을 처음에는 0 초부터
+/// 들려주고, 이후에는 곡 전체가 아니라 <b>지정한 구간만</b> 되풀이한다. 보스곡처럼 인트로가
+/// 붙은 곡은 전체를 루프하면 매 바퀴 인트로가 다시 나온다.</para>
+///
+/// <para><b>왜 소스가 두 개인가</b> — 루프 구간의 이음매를 크로스페이드로 지우려면 두 구간이
+/// 잠깐 동시에 울려야 한다. 게다가 재생 위치는 <b>프레임 단위로만</b> 되돌릴 수 있어서
+/// (최대 한 프레임, ~16ms 늦게 점프한다) 샘플 정밀도로 이을 수가 없다 — 크로스페이드가
+/// 그 오차를 덮는 유일한 수단이다. 웹에서는 AudioMixer 이펙트가 전혀 동작하지 않으므로
+/// (<c>webgl-audio</c> 문서) 페이드는 이렇게 <c>volume</c> 만으로 만들어야 한다.</para>
+///
+/// <para><b>크로스페이드는 equal-gain(선형)이다.</b> equal-power(cos/sin)를 쓰면 안 된다 —
+/// 이음매의 두 구간은 서로 닮은(상관 있는) 신호라서 합이 솟는다. 전투곡의 오프라인 루프
+/// 가공에서 같은 이유로 equal-power 를 버렸다(<c>asset-ledger.md</c>).</para>
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(AudioSource))]
@@ -34,15 +48,51 @@ public sealed class BgmPlayer : MonoBehaviour
     [Tooltip("무음에서 최종 음량까지 올리는 시간(초). 0 이면 즉시 최대 음량으로 시작한다")]
     [SerializeField] float fadeInSeconds = 2f;
 
+    [Tooltip("루프 구간의 시작(초). loopEndSeconds 와 함께 0 이면 곡 전체를 루프한다")]
+    [SerializeField, Min(0f)] float loopStartSeconds;
+
+    [Tooltip("루프 구간의 끝(초). 여기에 닿으면 loopStartSeconds 로 돌아간다")]
+    [SerializeField, Min(0f)] float loopEndSeconds;
+
+    [Tooltip("루프 이음매를 지우는 크로스페이드 길이(초)")]
+    [SerializeField, Min(0f)] float crossfadeSeconds = 0.25f;
+
+    /// <summary>지금 소리를 내고 있는 소스. 크로스페이드가 끝날 때 <see cref="fading"/> 과 교대한다.</summary>
     AudioSource source;
 
+    /// <summary>루프 이음매에서만 쓰는 두 번째 소스. 루프 구간이 없으면 만들지 않는다.</summary>
+    AudioSource loopSource;
+
     public AudioClip CurrentClip => clip;
+
+    /// <summary>
+    /// 지금 설정된 목표 음량·페이드 시간. 씬에 손으로(또는 귀로) 맞춰 둔 값을 다른 곡으로
+    /// 갈아탄 뒤 되돌리려면 이 값을 먼저 받아 둬야 한다 — 생성기가 음량을 덮어쓰지 않는
+    /// 것과 같은 이유다(<c>BattleStageGreyboxSetup.EnsureBgm</c> 주석).
+    /// </summary>
+    public float CurrentVolume => volume;
+
+    public float CurrentFadeInSeconds => fadeInSeconds;
 
     /// <summary>
     /// 아직 재생을 시작하지 않았다면 <c>true</c>. WebGL 에서 첫 입력을 기다리는 동안의
     /// 상태다.
     /// </summary>
     bool waitingForFirstInput;
+
+    /// <summary>현재 실제 음량. <see cref="volume"/> 을 향해 램프된다.</summary>
+    float master;
+
+    /// <summary>페이드 아웃 후 정지하는 중인가.</summary>
+    bool stopping;
+
+    /// <summary>크로스페이드 진행 시간. 음수면 크로스페이드 중이 아니다.</summary>
+    float crossfade = -1f;
+
+    bool HasLoopRegion =>
+        clip != null &&
+        loopEndSeconds > loopStartSeconds + 0.05f &&
+        loopEndSeconds <= clip.length + 0.001f;
 
     void Awake()
     {
@@ -51,22 +101,74 @@ public sealed class BgmPlayer : MonoBehaviour
     }
 
     /// <summary>
+    /// 재생 중에 목표 음량만 바꾼다. 실제 반영은 <see cref="Update"/> 의 램프가 하므로
+    /// 인스펙터 슬라이더를 끌어도 소리가 튀지 않는다. 곡은 그대로 두므로 재생 위치도
+    /// 유지된다 — <see cref="Configure"/> 로 음량만 바꾸려 하면 곡이 처음으로 되감긴다.
+    /// </summary>
+    public void SetVolume(float targetVolume)
+    {
+        volume = Mathf.Clamp01(targetVolume);
+    }
+
+    /// <summary>
     /// 씬 YAML에 별도 BGM 오브젝트를 만들지 않고 런타임 UI가 곡을 지정할 때 사용한다.
     /// 이미 활성화된 뒤 호출되어도 곧바로 같은 WebGL 재생 규칙으로 시작한다.
+    ///
+    /// <para>곡 전체를 루프한다. 인트로를 한 번만 들려주려면
+    /// <see cref="ConfigureLooping"/> 를 쓴다.</para>
     /// </summary>
     public void Configure(
         AudioClip musicClip,
         float targetVolume,
         float fadeSeconds)
     {
+        loopStartSeconds = 0f;
+        loopEndSeconds = 0f;
+        ConfigureLooping(musicClip, targetVolume, fadeSeconds, 0f, 0f);
+    }
+
+    /// <summary>
+    /// 곡을 <b>0 초부터</b> 시작하되, <paramref name="loopEnd"/> 에 닿으면 그 뒤로는
+    /// <paramref name="loopStart"/>~<paramref name="loopEnd"/> 구간만 되풀이한다.
+    /// 두 값이 같거나 뒤집혀 있으면 곡 전체를 루프한다.
+    /// </summary>
+    public void ConfigureLooping(
+        AudioClip musicClip,
+        float targetVolume,
+        float fadeSeconds,
+        float loopStart,
+        float loopEnd)
+    {
         clip = musicClip;
         volume = Mathf.Clamp01(targetVolume);
         fadeInSeconds = Mathf.Max(0f, fadeSeconds);
+        loopStartSeconds = Mathf.Max(0f, loopStart);
+        loopEndSeconds = Mathf.Max(0f, loopEnd);
 
         EnsureSource();
         ApplySourceSettings();
         if (isActiveAndEnabled)
             BeginPlayback();
+    }
+
+    /// <summary>
+    /// 음량을 내린 뒤 멈춘다. 판이 끝나거나 화면을 떠날 때 쓴다 — 곧바로
+    /// <c>Stop()</c> 하면 음악이 뚝 잘린다.
+    ///
+    /// <para>씬을 다시 로드하는 전환에서는 부를 필요가 없다(오브젝트가 파괴되면서 소리도
+    /// 사라진다). <b>씬을 다시 로드하지 않는</b> 전환 — 결과 화면의 "다시 시작" 같은 —
+    /// 에서 이것을 부르지 않으면 곡이 다음 판으로 그대로 넘어간다.</para>
+    /// </summary>
+    public void FadeOutAndStop(float fadeOutSeconds)
+    {
+        if (source == null)
+            return;
+
+        // 페이드 아웃 시간을 fadeInSeconds 자리에 재사용한다. 램프 한 개가 두 방향을
+        // 모두 처리하므로(아래 Update) 별도 필드를 두면 그쪽이 갈라진다.
+        fadeInSeconds = Mathf.Max(0f, fadeOutSeconds);
+        volume = 0f;
+        stopping = true;
     }
 
     void EnsureSource()
@@ -75,24 +177,51 @@ public sealed class BgmPlayer : MonoBehaviour
             source = GetComponent<AudioSource>();
     }
 
+    /// <summary>
+    /// 루프 이음매용 두 번째 소스를 만든다. 루프 구간을 쓰는 곡에서만 필요하므로
+    /// 그때까지 만들지 않는다.
+    /// </summary>
+    AudioSource EnsureLoopSource()
+    {
+        if (loopSource == null)
+        {
+            loopSource = gameObject.AddComponent<AudioSource>();
+            ApplyCommonSettings(loopSource);
+            loopSource.volume = 0f;
+        }
+
+        return loopSource;
+    }
+
     void ApplySourceSettings()
     {
         if (source == null)
             return;
 
         source.clip = clip;
-        source.loop = true;
-        source.playOnAwake = false;
+        ApplyCommonSettings(source);
+
+        if (loopSource != null)
+            loopSource.clip = clip;
+
+        master = fadeInSeconds > 0f ? 0f : volume;
+        source.volume = master;
+    }
+
+    void ApplyCommonSettings(AudioSource target)
+    {
+        // 루프 구간이 있으면 엔진 루프를 끄고 이 클래스가 되돌린다. 엔진 루프는 곡
+        // 전체만 되풀이할 수 있어서 인트로를 건너뛸 방법이 없다.
+        target.loop = !HasLoopRegion;
+        target.playOnAwake = false;
 
         // 완전한 2D. 음악에 거리 감쇠나 좌우 정위가 붙으면 카메라·플레이어가 움직일
         // 때마다 곡이 흔들린다.
-        source.spatialBlend = 0f;
+        target.spatialBlend = 0f;
 
         // 작을수록 중요(Unity 규약). 0 이면 보이스가 전부 차도 음악이 밀려나지 않는다 —
         // 광역기 한 방에 효과음이 쏟아져도 곡이 끊기면 안 된다.
-        source.priority = 0;
-
-        source.volume = fadeInSeconds > 0f ? 0f : volume;
+        target.priority = 0;
     }
 
     void OnEnable()
@@ -105,6 +234,15 @@ public sealed class BgmPlayer : MonoBehaviour
     void BeginPlayback()
     {
         waitingForFirstInput = false;
+        stopping = false;
+        crossfade = -1f;
+
+        if (loopSource != null)
+        {
+            loopSource.Stop();
+            loopSource.volume = 0f;
+        }
+
         if (source == null)
             return;
 
@@ -126,9 +264,13 @@ public sealed class BgmPlayer : MonoBehaviour
     void OnDisable()
     {
         waitingForFirstInput = false;
+        stopping = false;
+        crossfade = -1f;
 
         if (source != null)
             source.Stop();
+        if (loopSource != null)
+            loopSource.Stop();
     }
 
     void Update()
@@ -145,14 +287,111 @@ public sealed class BgmPlayer : MonoBehaviour
             source.Play();
         }
 
-        if (!source.isPlaying || fadeInSeconds <= 0f)
+        AdvanceVolume();
+
+        if (stopping && master <= 0f)
+        {
+            source.Stop();
+            if (loopSource != null)
+                loopSource.Stop();
+            stopping = false;
+            crossfade = -1f;
+            return;
+        }
+
+        if (HasLoopRegion)
+            AdvanceLoop();
+
+        ApplyVolume();
+    }
+
+    /// <summary>
+    /// 목표 음량으로 <b>양방향</b> 이동한다. 올릴 때만 따라가면 인스펙터에서 값을
+    /// 내려도 소리가 그대로 남아 귀로 맞출 수 없다.
+    /// </summary>
+    void AdvanceVolume()
+    {
+        if (volume <= 0f && !stopping)
+        {
+            // 목표가 0 이면 아래 램프 속도도 0 이 되어 현재 음량에 갇힌다. 즉시 끈다.
+            master = 0f;
+            return;
+        }
+
+        // 정지 중에는 목표가 0 이므로 램프 속도를 현재 음량에서 뽑는다.
+        float span = stopping ? Mathf.Max(master, 0.0001f) : volume;
+        float step = fadeInSeconds > 0f
+            ? span / fadeInSeconds * Time.unscaledDeltaTime
+            : 1f;
+        master = Mathf.MoveTowards(master, volume, step);
+    }
+
+    /// <summary>
+    /// 루프 구간의 끝에 닿기 <see cref="crossfadeSeconds"/> 전에 두 번째 소스를
+    /// <see cref="loopStartSeconds"/> 에서 띄우고, 둘을 선형으로 교차시킨다.
+    /// </summary>
+    void AdvanceLoop()
+    {
+        if (crossfade >= 0f)
+        {
+            crossfade += Time.unscaledDeltaTime;
+            if (crossfade < crossfadeSeconds)
+                return;
+
+            // 교대 — 새로 띄운 쪽이 이제 본 소스다.
+            crossfade = -1f;
+            source.Stop();
+            source.volume = 0f;
+            (source, loopSource) = (loopSource, source);
+            return;
+        }
+
+        if (stopping || !source.isPlaying)
+        {
+            // 프레임이 크게 튀어 루프 지점을 지나쳐 곡이 끝났을 수 있다. 그때는
+            // 크로스페이드 없이 루프 시작으로 되돌린다 — 무음으로 남는 것보다 낫다.
+            if (!stopping && clip != null && !waitingForFirstInput)
+                RestartAtLoopStart();
+            return;
+        }
+
+        if (source.time < loopEndSeconds - Mathf.Max(crossfadeSeconds, 0.01f))
             return;
 
-        if (source.volume < volume)
+        AudioSource next = EnsureLoopSource();
+        next.clip = clip;
+        next.loop = false;
+        next.timeSamples = Mathf.Clamp(
+            (int)(loopStartSeconds * clip.frequency), 0, clip.samples - 1);
+        next.volume = 0f;
+        next.Play();
+        crossfade = 0f;
+    }
+
+    void RestartAtLoopStart()
+    {
+        source.timeSamples = Mathf.Clamp(
+            (int)(loopStartSeconds * clip.frequency), 0, clip.samples - 1);
+        source.Play();
+    }
+
+    /// <summary>
+    /// 크로스페이드 중에는 <b>equal-gain(선형)</b> 으로 두 소스에 나눠 준다. 위 클래스
+    /// 주석의 이유로 equal-power 를 쓰면 이음매가 커진다.
+    /// </summary>
+    void ApplyVolume()
+    {
+        if (crossfade >= 0f && crossfadeSeconds > 0f && loopSource != null)
         {
-            source.volume = Mathf.MoveTowards(
-                source.volume, volume, volume / fadeInSeconds * Time.unscaledDeltaTime);
+            float t = Mathf.Clamp01(crossfade / crossfadeSeconds);
+            source.volume = master * (1f - t);
+            loopSource.volume = master * t;
+            return;
         }
+
+        source.volume = master;
+        if (loopSource != null && !loopSource.isPlaying)
+            loopSource.volume = 0f;
     }
 
     /// <summary>

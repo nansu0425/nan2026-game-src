@@ -22,12 +22,15 @@ public sealed class TitleScreen : MonoBehaviour
         "UI/TitleScreen/title-logo-citadel-frame";
     const string StartButtonFrameResource =
         "UI/TitleScreen/title-start-button-frame";
-    const float TitleBgmVolume = 0.2f;
     const float TitleBgmFadeInSeconds = 2f;
 
     [SerializeField] AudioClip uiHoverClip;
     [SerializeField] AudioClip uiClickClip;
     [SerializeField] AudioClip titleBgmClip;
+
+    [Tooltip("타이틀 BGM 음량. 효과음이 묻히지 않도록 낮게 둔다")]
+    [Range(0f, 1f)]
+    [SerializeField] float titleBgmVolume = 0.2f;
 
     GameFlowController flow;
     CharacterSelectionScreen characterSelection;
@@ -68,8 +71,22 @@ public sealed class TitleScreen : MonoBehaviour
         if (bgmPlayer == null || bgmPlayer.CurrentClip == clip)
             return;
 
-        bgmPlayer.Configure(clip, TitleBgmVolume, fadeInSeconds);
+        bgmPlayer.Configure(clip, titleBgmVolume, fadeInSeconds);
     }
+
+#if UNITY_EDITOR
+    /// <summary>
+    /// 인스펙터에서 음량 슬라이더를 끌면 재생 중에도 곧바로 반영한다 — 값을 바꾼 뒤
+    /// 재생을 다시 시작해야 들리는 구조면 귀로 맞출 수가 없다. 곡을 다시 대입하지 않고
+    /// <see cref="BgmPlayer.SetVolume"/> 만 부르는 이유는 재생 위치를 지키기 위해서다.
+    /// </summary>
+    void OnValidate()
+    {
+        titleBgmVolume = Mathf.Clamp01(titleBgmVolume);
+        if (bgmPlayer != null)
+            bgmPlayer.SetVolume(titleBgmVolume);
+    }
+#endif
 
     void OnEnable()
     {
@@ -227,7 +244,7 @@ public sealed class TitleScreen : MonoBehaviour
         GameObject buttonObject = buttonImage.gameObject;
         Place(buttonObject.GetComponent<RectTransform>(),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -350f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -300f),
             new Vector2(620f, 190f));
 
         startButton = buttonObject.AddComponent<Button>();
@@ -269,7 +286,7 @@ public sealed class TitleScreen : MonoBehaviour
             "Hint", veil.transform, "Enter 또는 클릭",
             16, FontStyle.Normal, TextAnchor.MiddleCenter,
             new Color(0.58f, 0.56f, 0.55f),
-            new Vector2(0f, -440f), new Vector2(300f, 30f));
+            new Vector2(0f, -370f), new Vector2(300f, 30f));
 
         // 브라우저는 페이지가 열리자마자 전체 화면으로 들어가는 것을 막는다
         // (Fullscreen API 는 사용자 제스처 안에서만 허용). 자동으로 넣을 수 없으니
@@ -278,7 +295,7 @@ public sealed class TitleScreen : MonoBehaviour
             "FullscreenHint", veil.transform, "전체 화면으로 즐기려면 F11",
             16, FontStyle.Normal, TextAnchor.MiddleCenter,
             new Color(0.5f, 0.48f, 0.47f),
-            new Vector2(0f, -472f), new Vector2(360f, 26f));
+            new Vector2(0f, -402f), new Vector2(360f, 26f));
     }
 
     bool TryBuildAnimatedBackground(Transform parent)

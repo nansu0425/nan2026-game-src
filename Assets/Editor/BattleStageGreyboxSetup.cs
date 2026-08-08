@@ -61,6 +61,12 @@ public static class BattleStageGreyboxSetup
         "Assets/Environment/MedCastle/Source/Terrain/Textures";
     const string BgmClipPath =
         "Assets/Audio/StableAudio_BattleBgm/Bgm_BattleLoop.wav";
+    const string BossBgmClipPath =
+        "Assets/Audio/Suno_BossBgm/Bgm_Boss.mp3";
+
+    // 근거는 EnsureBossBgm 주석에 적었다.
+    const float BossBgmLoopStart = 48.671f;
+    const float BossBgmLoopEnd = 259.763f;
 
     const string PlayerName = "Basic Character";
     const string CameraName = "Main Camera";
@@ -3619,6 +3625,37 @@ public static class BattleStageGreyboxSetup
         SerializedObject serialized = new(player);
         serialized.FindProperty("clip").objectReferenceValue = clip;
         serialized.ApplyModifiedPropertiesWithoutUndo();
+
+        EnsureBossBgm(bgmObject);
+    }
+
+    /// <summary>
+    /// 보스곡을 같은 오브젝트의 <see cref="BossBgmDirector"/> 에 물린다. 전환 시점과 정지
+    /// 규칙은 그 클래스가 가지고 있고, 여기서는 <b>클립과 루프 구간만</b> 대입한다.
+    ///
+    /// <para><b>루프 구간 값의 근거</b> — 곡(4분 22초)에서 인트로 48.7초를 지난 지점과 끝
+    /// 3초 앞 지점이 정규화 상호상관 0.577 로 가장 닮았고, 두 지점의 RMS 차가 1.1 dB 라
+    /// 이었을 때 음량이 튀지 않는다. 상관만 보고 고르면 조용한 브레이크다운을 큰 구간에
+    /// 붙여 놓게 된다(첫 탐색이 그렇게 나왔다 — <c>asset-ledger.md</c> 의 보스곡 행).</para>
+    ///
+    /// <para><b>음량은 대입하지 않는다</b> — 위 <see cref="EnsureBgm"/> 주석과 같은 이유로
+    /// 귀로 맞춘 값을 매 생성마다 되돌리지 않는다.</para>
+    /// </summary>
+    static void EnsureBossBgm(GameObject bgmObject)
+    {
+        BossBgmDirector director = EnsureComponent<BossBgmDirector>(bgmObject);
+
+        AudioClip bossClip = AssetDatabase.LoadAssetAtPath<AudioClip>(BossBgmClipPath);
+        if (bossClip == null)
+        {
+            Debug.LogWarning(
+                $"보스 BGM 클립을 찾지 못해 보스전 음악이 바뀌지 않습니다: {BossBgmClipPath}",
+                bgmObject);
+            return;
+        }
+
+        director.EditorAssign(bossClip, BossBgmLoopStart, BossBgmLoopEnd);
+        EditorUtility.SetDirty(director);
     }
 
     /// <summary>
