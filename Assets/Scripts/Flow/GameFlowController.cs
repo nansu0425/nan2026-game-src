@@ -183,6 +183,21 @@ public sealed class GameFlowController : MonoBehaviour
         Enter(GameState.Title);
     }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    /// <summary>
+    /// 디버그용으로 지정한 스테이지를 즉시 시작한다. 구역만 바꾸지 않고
+    /// <see cref="StageStarted"/> 를 정상 발행해 적·보스 방·HUD도 같은 스테이지로 맞춘다.
+    /// </summary>
+    public bool DebugBeginStage(int stage)
+    {
+        if (State != GameState.Battle)
+            return false;
+
+        BeginStage(stage);
+        return true;
+    }
+#endif
+
     // ---- 내부 --------------------------------------------------------------
 
     void BeginRun()
