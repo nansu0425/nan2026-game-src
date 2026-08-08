@@ -79,7 +79,13 @@ public static class BattleStageDressingLayouts
         // 원본 씬의 공통 기법). <b>둘레까지 다 채운 뒤</b> 부르는 것이 요점이다 — 그래야
         // <see cref="AddGroundLitter"/> 가 성벽·apron·기존 프롭 자리를 전부 알고 겹침을 피한다.
         if (layout.Index == 1)
+        {
             AddGroundLitter(plan, layout, bodies);
+
+            // 덤불 넷의 손편집도 <b>여기서</b> 덮어쓴다 — 그것을 만드는
+            // <see cref="AddInteriorBlockers"/> 가 <see cref="BuildStage1"/> 뒤에 돌기 때문이다.
+            ApplyStage1HandPlaced(plan);
+        }
 
         // <b>맨 마지막에 사람이 잡은 자리를 덮어쓴다.</b> 여기여야 하는 이유는 덮어쓸 대상이
         // <see cref="BuildStage2"/> 안이 아니라 <b>그 뒤</b>에서 생기기 때문이다 —
@@ -91,9 +97,13 @@ public static class BattleStageDressingLayouts
 
         // 스테이지 3 도 같은 이유로 <b>여기서</b>다 — 걷어낼 잔해 띠(<c>Debris_*</c>)를
         // 만드는 것이 <see cref="AddInteriorBlockers"/> 라 <see cref="BuildStage3"/> 끝에서는
-        // 아직 존재하지 않는다.
+        // 아직 존재하지 않는다. 횃불 덮어쓰기는 <see cref="BuildStage3"/> 안에서 끝나도
+        // 되지만, 손편집 백포트를 한자리에서 읽히게 여기에 나란히 둔다.
         if (layout.Index == 3)
+        {
             ApplyStage3HandRemoved(plan);
+            ApplyStage3HandPlaced(plan);
+        }
 
         return plan;
     }
@@ -2323,23 +2333,29 @@ public static class BattleStageDressingLayouts
         //      <b>격자가 잡아 준 자리는 하나뿐이었다</b> — 프롭이 199개로 빽빽해 격자점이 거의
         //      다 막혔다(실측). 그래서 <b>나머지는 씬에서 손으로 잡아 백포트했다</b>.
         //      손으로 정한 자리는 격자 대신 <b>길 축의 좌우 대칭</b>을 규칙으로 삼는다 —
-        //      짝을 지어 z 세 줄(−22.2 · −1.4 · +9.5)에 놓여, 야영지에서 성문으로 올라가는
+        //      짝을 지어 z 세 줄(−28.3 · −1.4 · +9.5)에 놓여, 야영지에서 성문으로 올라가는
         //      동선을 <b>양쪽에서 사다리처럼</b> 밝힌다.
         //
-        //      <b>야영지 줄은 −28.4 에서 −22.2 로 올라왔다.</b> 옛 자리(∓7.1 · 7.8)는 열린 폭이
-        //      30m 이던 때 잡은 것이라 <b>둘 다 새 덤불에 물렸고</b>(동쪽은 아예 장작더미
-        //      <c>Cover_CampWood</c> 안이었다), 무엇보다 <b>야영지 한복판을 밝히기만 하고
-        //      나갈 곳을 가리키지 않았다</b>. 지금 둘은 <b>다리 목(z −21, 폭 9m) 바로 앞
-        //      문설주</b>다 — 시작 지점에서 10m 앞에 불 두 점이 좌우 대칭으로 서고, 그
-        //      사이가 곧 문이다. 이어서 다리 등불(z −20 · −8)이 같은 축으로 이어지므로
-        //      <b>불이 곧 전진 방향</b>이 된다(스테이지 3 의 통로 등불과 같은 규칙).
+        //      <b>야영지 줄(01·02)은 라이트맵이 잡고 있다.</b> 한때 −28.4 에서 −22.2 로
+        //      올렸다가 z −28.3 으로 <b>되돌렸는데, 조명 판단이 아니라 베이크 때문이다</b> —
+        //      그 자리에 이미 라이트 베이킹이 구워져 있어 불을 베이크에 맞추면 다시 굽고
+        //      기다리지 않아도 된다(백포트 2026-08-09). <b>이 두 줄을 옮기려면 라이트
+        //      베이킹을 다시 돌려야 한다.</b>
+        //
+        //      원래 판단은 <b>다리 목(z −21, 폭 9m) 바로 앞 문설주</b>였다 — 시작 지점에서
+        //      10m 앞에 불 두 점이 좌우 대칭으로 서고 그 사이가 곧 문이며, 다리 등불
+        //      (z −20 · −8)이 같은 축으로 이어져 <b>불이 곧 전진 방향</b>이 된다(스테이지 3 의
+        //      통로 등불과 같은 규칙). 지금 자리는 그 대신 <b>야영지 한복판</b>이라 나갈 곳을
+        //      가리키지 않고, 이 자리를 떠났던 이유인 <b>덤불에 물리는 문제</b>도 그대로여서
+        //      <see cref="Stage1HandPlaced"/> 가 덤불 넷을 옆으로 밀어 자리를 냈다.
+        //      <b>다시 베이크할 일이 생기면 −22.2 로 되돌리는 것을 먼저 검토한다.</b>
         //
         //      <c>Brazier_07</c> 은 그 대신 <b>모닥불</b>이다 — 문설주가 위로 올라가면서 시작
         //      지점 앞 8m 가 어두워지는데, 야영지에 불 피운 자리가 하나도 없는 편이 더 이상하다.
         plan.Props.Add(new PropPlacement("Brazier_01", "SM_bowlwfire",
-            new Vector3(-4.2f, 0f, -22.2f)));
+            new Vector3(-6.99f, 0f, -28.28f)));
         plan.Props.Add(new PropPlacement("Brazier_02", "SM_bowlwfire",
-            new Vector3(4.2f, 0f, -22.2f)));
+            new Vector3(7.804f, 0f, -28.391f)));
         plan.Props.Add(new PropPlacement("Brazier_07", "SM_bowlwfire",
             new Vector3(-3f, 0f, -29.6f)));
         plan.Props.Add(new PropPlacement("Brazier_03", "SM_bowlwfire",
@@ -2996,10 +3012,9 @@ public static class BattleStageDressingLayouts
         plan.Props.Add(new PropPlacement("Store_Buttress_3", "SM_CastleWallSupport4",
             new Vector3(-8f, 0f, -18f), -8f));
 
-        //    성문 안쪽 마당이 어두워 <b>채워도 안 보였다</b>(렌더 확인). 화로 하나가
-        //    시작 화면 오른쪽 절반을 밝힌다 — 기존 <c>Brazier_06</c>(8, −30)은 너무 동쪽이다.
-        plan.Props.Add(new PropPlacement("Brazier_10", "SM_bowlwfire",
-            new Vector3(-6f, 0f, -26f)));
+        //    <b>성문 안쪽의 <c>Brazier_10</c>(−6, −26)은 걷어냈다</b> — 사람이 씬에서 지운
+        //    것을 받아 적었다(백포트 2026-08-09). 같은 실행에서 ⑧-b 의 <c>Brazier_06</c>·
+        //    <c>Brazier_08</c> 과 ⑧-c 의 벽 횃불 여섯도 함께 빠졌다.
         plan.Props.Add(new PropPlacement("Brazier_11", "SM_bowlwfire",
             new Vector3(-14f, 0f, 12f)));
 
@@ -3104,30 +3119,19 @@ public static class BattleStageDressingLayouts
             new Vector3(20f, 0f, 9f)));
         plan.Props.Add(new PropPlacement("Brazier_05", "SM_bowlwfire",
             new Vector3(27f, 0f, 19f)));
-        plan.Props.Add(new PropPlacement("Brazier_06", "SM_bowlwfire",
-            new Vector3(8f, 0f, -30f)));
+        //      <b><c>Brazier_06</c>(8, −30)·<c>Brazier_08</c>(−8, 28)은 걷어냈다</b>(백포트
+        //      2026-08-09). <b>번호는 당기지 않는다</b> — 씬 오브젝트 이름이 곧 데이터 한
+        //      줄이라, 당기면 다음 백포트 리포트가 엉뚱한 줄을 가리킨다.
         plan.Props.Add(new PropPlacement("Brazier_07", "SM_bowlwfire",
             new Vector3(24f, 0f, -12f)));
-        plan.Props.Add(new PropPlacement("Brazier_08", "SM_bowlwfire",
-            new Vector3(-8f, 0f, 28f)));
         plan.Props.Add(new PropPlacement("Brazier_09", "SM_bowlwfire",
             new Vector3(-24f, 0f, 12f)));
 
-        // ⑧-c 벽 횃불 — 규칙은 Stage 1 의 ⑧-c 와 같다(벽마다 하나 · 배경 변만 · 기존 광원 8m 밖).
-        //      북쪽 성벽(z 36)과 서쪽 성벽(x −32)이 배경 변이다. 둘 다 카메라 반대편이라
-        //      성벽이 경계선 위에 그대로 서므로, 안쪽 면에서 2.3m 자리에 건다.
-        plan.Props.Add(new PropPlacement("WallTorch_01", "SM_CastleTorch1",
-            new Vector3(10f, 2.6f, 33.7f), 180f));
-        plan.Props.Add(new PropPlacement("WallTorch_02", "SM_CastleTorch1",
-            new Vector3(-6f, 2.6f, 33.7f), 180f));
-        plan.Props.Add(new PropPlacement("WallTorch_03", "SM_CastleTorch1",
-            new Vector3(-20f, 2.6f, 33.7f), 180f));
-        plan.Props.Add(new PropPlacement("WallTorch_04", "SM_CastleTorch1",
-            new Vector3(-29.7f, 2.6f, 16f), 90f));
-        plan.Props.Add(new PropPlacement("WallTorch_05", "SM_CastleTorch1",
-            new Vector3(-29.7f, 2.6f, -2f), 90f));
-        plan.Props.Add(new PropPlacement("WallTorch_06", "SM_CastleTorch1",
-            new Vector3(-29.7f, 2.6f, -22f), 90f));
+        // ⑧-c <b>벽 횃불은 전부 걷어냈다</b>(<c>WallTorch_01</c>~<c>WallTorch_06</c>, 백포트
+        //      2026-08-09). 북쪽 성벽(z 36)·서쪽 성벽(x −32) 안쪽 면 2.3m 에 걸려 있던
+        //      여섯이다. 같은 날 스테이지 3 에서는 같은 프리팹의 벽 횃불이 <b>지워진 것이
+        //      아니라 전부 yaw +90 으로 돌아갔다</b> — 벽면 규약이 어긋나 있다는 신호라,
+        //      여기에 다시 달 때는 그 각도를 먼저 맞춘다(<see cref="AddWallTorches"/>).
 
         // ⑨ <b>마당 바닥 — 이 맵에서 가장 큰 몫이다.</b>
         //
@@ -3203,6 +3207,51 @@ public static class BattleStageDressingLayouts
         // <see cref="Build"/> 맨 끝에서 한다 — 덮어쓸 조각의 절반이 그 뒤에 생긴다.
 
         return plan;
+    }
+
+    /// <summary>
+    /// 스테이지 1 에서 사람이 씬에서 <b>옆으로 민 덤불</b>(백포트 2026-08-09). 야영지 화로
+    /// 둘(<c>Brazier_01</c>·<c>02</c>)이 라이트맵에 맞춰 z −28.3 으로 내려오면서 그 자리를
+    /// 물고 있던 넷을 비켰다.
+    ///
+    /// <para><b>위치만 갖는다</b> — <see cref="Stage3HandPlaced"/> 와 달리 yaw·크기는 표에
+    /// 굳히지 않고 생성값을 그대로 쓴다. 덤불의 각도와 크기는 <see cref="AddGroundBand"/> 가
+    /// 흩뿌린 값이라, 여기 적어 두면 흩뿌리기를 손볼 때 이 넷만 <b>낡은 값에 묶인다.</b>
+    /// 사람이 옮긴 것도 자리뿐이다.</para>
+    ///
+    /// <para><b>명시 <c>Props.Add</c> 로 옮기지 않는 이유</b>는 무리에서 <b>일부만</b>
+    /// 손댔기 때문이다(<c>_Fill_17</c>·<c>_Fill_13</c> 은 수십 개 중 하나다) — 무리를 통째로
+    /// 명시로 옮기려면 손대지 않은 형제 전부의 값을 지어내야 한다.</para>
+    ///
+    /// <para><b>프리팹이 다르면 건너뛴다</b> — <see cref="Stage2HandPlaced"/> 와 같은 가드다.</para>
+    /// </summary>
+    static readonly (string Name, string Prefab, Vector3 Position)[] Stage1HandPlaced =
+    {
+        ("Thicket_CampBayEast_1_Edge_00", "SM_Weed", new Vector3(9.074f, 0f, -26.694f)),
+        ("Thicket_CampBayEast_1_Fill_00", "SM_Weed", new Vector3(7.723f, 0f, -30.236f)),
+        ("Thicket_CampBayEast_2_Fill_13", "SM_Weed", new Vector3(6.71f, 0f, -31.68f)),
+        ("Thicket_CampBayWest_2_Fill_17", "SM_Grass22", new Vector3(-6.089f, 0f, -29.272f)),
+    };
+
+    static void ApplyStage1HandPlaced(DressingPlan plan)
+    {
+        for (int i = 0; i < plan.Props.Count; i++)
+        {
+            PropPlacement prop = plan.Props[i];
+            foreach ((string name, string prefab, Vector3 position) in Stage1HandPlaced)
+            {
+                if (prop.Name != name)
+                    continue;
+
+                // 표가 낡았다 — 같은 이름에 다른 조각이 왔으면 손대지 않는다.
+                if (prop.Prefab != prefab)
+                    break;
+
+                plan.Props[i] = new PropPlacement(
+                    prop.Name, prop.Prefab, position, prop.Euler, prop.Scale);
+                break;
+            }
+        }
     }
 
     /// <summary>
@@ -3292,6 +3341,11 @@ public static class BattleStageDressingLayouts
     static readonly string[] Stage2HandRemoved =
     {
         "Debris_EastWallDebris_Fill_07",
+
+        // 2026-08-09 백포트 — 마당 잔해 셋
+        "StableFrontRow_003",
+        "StoreWreckDeep_000",
+        "StableWreckSouth_014",
     };
 
     static void ApplyStage2HandPlaced(DressingPlan plan)
@@ -3376,6 +3430,80 @@ public static class BattleStageDressingLayouts
             plan.Props.RemoveAll(prop => prop.Name == name && prop.Prefab == prefab);
     }
 
+    /// <summary>
+    /// 스테이지 3 에서 사람이 씬에서 <b>옮긴 횃불</b>(백포트 2026-08-09). 자리와 yaw 만
+    /// 갈아 끼운다 — 크기는 생성값 그대로다.
+    ///
+    /// <para><b>왜 명시 <c>Props.Add</c> 로 옮기지 않는가.</b> 보스 홀 여덟(<c>Torch_Boss00</c>~
+    /// <c>07</c>) 중 <b>여섯만</b> 손댔다. <see cref="AddBossHallTorches"/> 를 지우고 명시로
+    /// 옮기려면 손대지 않은 <c>Torch_Boss05</c>·<c>06</c> 의 값을 리포트 없이 <b>지어내야
+    /// 한다.</b> 생성은 그대로 두고 뒤에서 덮어쓰면 개수도 이름도 순서도 그대로다 —
+    /// <see cref="Stage2HandPlaced"/> 가 같은 이유로 쓰는 방식이고, 벽 횃불 열여섯도 한 가지
+    /// 방식으로 묶기 위해 여기에 함께 둔다.</para>
+    ///
+    /// <para><b>벽 횃불 열여섯이 예외 없이 yaw +90 이다</b>(북벽 180 → 270 · 서벽 90 → 180,
+    /// <c>Torch_Gate_01</c> 만 285). <see cref="AddWallTorches"/> 의 벽면 규약이 90° 어긋나
+    /// 있다는 뜻인데, <b>위치는 손드래그 raw float 이라 규칙으로 접히지 않아</b>(같은 북벽에서
+    /// z −8.219 ~ −8.259) 여기에는 값 그대로 적는다. 규약을 고치는 것은 별건이다.</para>
+    ///
+    /// <para><b>프리팹이 다르면 건너뛴다</b> — <see cref="Stage2HandPlaced"/> 와 같은 가드다.</para>
+    /// </summary>
+    static readonly (string Name, string Prefab, Vector3 Position, float Yaw)[]
+        Stage3HandPlaced =
+    {
+        // 북벽 — 성문 · 대회랑 · 모퉁이
+        ("Torch_Gate_00", "SM_CastleTorch1", new Vector3(28f, 2.6f, -8.23f), 270f),
+        ("Torch_Gate_01", "SM_CastleTorch1", new Vector3(36f, 2.6f, -8.246f), 285f),
+        ("Torch_Cloister_00", "SM_CastleTorch1", new Vector3(2f, 2.6f, -8.259f), 270f),
+        ("Torch_Cloister_01", "SM_CastleTorch1", new Vector3(11.208f, 2.6f, -8.219f), 270f),
+        ("Torch_Corner_00", "SM_CastleTorch1", new Vector3(-24f, 2.6f, -8.236f), 270f),
+        ("Torch_Corner_01", "SM_CastleTorch1", new Vector3(-12f, 2.6f, -8.254f), 270f),
+
+        // 북벽 — 석관실 · 예배당
+        ("Torch_Tomb_00", "SM_CastleTorch1", new Vector3(-24f, 2.6f, 15.782f), 270f),
+        ("Torch_Tomb_01", "SM_CastleTorch1", new Vector3(-12f, 2.6f, 15.782f), 270f),
+        ("Torch_Chapel_00", "SM_CastleTorch1", new Vector3(-22.137f, 2.6f, 39.757f), 270f),
+        ("Torch_Chapel_01", "SM_CastleTorch1", new Vector3(-14.1f, 2.6f, 39.585f), 270f),
+
+        // 서벽
+        ("Torch_CornerW_00", "SM_CastleTorch1", new Vector3(-26.756f, 2.6f, -13.591f), 180f),
+        ("Torch_CornerW_01", "SM_CastleTorch1", new Vector3(-26.724f, 2.6f, -22f), 180f),
+        ("Torch_TombW_00", "SM_CastleTorch1", new Vector3(-26.742f, 2.6f, 3f), 180f),
+        ("Torch_TombW_01", "SM_CastleTorch1", new Vector3(-26.779f, 2.6f, 11f), 180f),
+        ("Torch_ChapelW_00", "SM_CastleTorch1", new Vector3(-26.751f, 2.6f, 25.58f), 180f),
+        ("Torch_ChapelW_01", "SM_CastleTorch1", new Vector3(-26.724f, 2.6f, 36.647f), 180f),
+
+        // 보스 홀 호 — 여덟 중 여섯(<c>05</c>·<c>06</c> 은 생성값 그대로)
+        ("Torch_Boss00", "SM_CastleTorch1", new Vector3(-38f, 2.6f, 44.049f), 273.75f),
+        ("Torch_Boss01", "SM_CastleTorch1", new Vector3(-44.036f, 2.6f, 45.452f), 281.25f),
+        ("Torch_Boss02", "SM_CastleTorch1", new Vector3(-48.292f, 2.6f, 44.943f), 273.75f),
+        ("Torch_Boss03", "SM_CastleTorch1", new Vector3(-53.571f, 2.6f, 42.479f), 266.25f),
+        ("Torch_Boss04", "SM_CastleTorch1", new Vector3(-58.754f, 2.6f, 34.044f), 183.75f),
+        ("Torch_Boss07", "SM_CastleTorch1", new Vector3(-58.755f, 2.6f, 27.809f), 176.25f),
+    };
+
+    static void ApplyStage3HandPlaced(DressingPlan plan)
+    {
+        for (int i = 0; i < plan.Props.Count; i++)
+        {
+            PropPlacement prop = plan.Props[i];
+            foreach ((string name, string prefab, Vector3 position, float yaw)
+                in Stage3HandPlaced)
+            {
+                if (prop.Name != name)
+                    continue;
+
+                // 표가 낡았다 — 같은 이름에 다른 조각이 왔으면 손대지 않는다.
+                if (prop.Prefab != prefab)
+                    break;
+
+                plan.Props[i] = new PropPlacement(
+                    prop.Name, prop.Prefab, position, yaw, prop.Scale);
+                break;
+            }
+        }
+    }
+
     // ---- 스테이지 3 — 본성 내부 -----------------------------------------------
 
     /// <summary>
@@ -3450,8 +3578,9 @@ public static class BattleStageDressingLayouts
         // ④ 예배당의 동상 — <b>제단(Cover_ChapelAltar) 위에 선다.</b> 이 맵의 유일한 큰
         //    단품이고, 방 북쪽 끝이라 플레이어에게서 언제나 <b>북</b>이다(= 절대 안 가린다).
         //    7.73m 를 그대로 쓸 수 있는 것이 그 덕이다.
+        //    yaw 는 사람이 씬에서 잡았다(180 → 90, 백포트 2026-08-09).
         plan.Props.Add(new PropPlacement("Chapel_Statue", "SM_Statue7",
-            new Vector3(-18f, 1.2f, 38f), 180f));
+            new Vector3(-18f, 1.2f, 38f), 90f));
 
         // ⑤ 기둥 — 방이 "홀"로 읽히게 하는 요소다. 3.87m 라 남동 4.1m 안쪽을 가리므로
         //    <b>북·서 벽 앞에만</b> 세운다(플레이어에게서 늘 북서 = 안전). 프리팹이 Z 로
@@ -3469,6 +3598,11 @@ public static class BattleStageDressingLayouts
         //    <b>북·서 벽에만 붙는다</b> — 남·동은 1.2m 턱이라 붙일 벽면이 없다. 경계선에서
         //    안쪽 0.6m 가 벽면이고(greybox 두께 1m 의 절반 + 여유), yaw 는 북벽 180 ·
         //    서벽 90 이다(스테이지 1·3 이 쓰던 값과 같다).
+        //
+        //    <b>여기서 나온 열여섯은 아래 <see cref="Stage3HandPlaced"/> 가 전부 덮어쓴다</b>
+        //    (백포트 2026-08-09) — 사람이 씬에서 하나씩 옮기고 yaw 를 +90 했다. 그래서 이
+        //    호출들의 좌표·각도는 <b>덮어쓰기 전의 자리</b>일 뿐이다. 규약 자체를 270/180 으로
+        //    고치는 것은 별건으로 남겨 뒀다 — 위치는 손드래그 raw float 이라 규칙으로 못 접는다.
         AddWallTorches(plan, "Torch_Gate", true, -8.6f, new[] { 28f, 36f });
         AddWallTorches(plan, "Torch_Cloister", true, -8.6f, new[] { 2f, 11f });
         AddWallTorches(plan, "Torch_Corner", true, -8.6f, new[] { -24f, -12f });
@@ -3480,7 +3614,8 @@ public static class BattleStageDressingLayouts
         AddWallTorches(plan, "Torch_ChapelW", false, -26.4f, new[] { 25f, 37f });
         // 보스 홀은 원이라 축에 나란한 벽이 없다 — 호를 따라 두른다.
         AddBossHallTorches(plan);
-        AddWallTorches(plan, "Torch_GateW", false, 22.6f, new[] { -26f });
+        // <c>Torch_GateW_00</c>(서벽 x 22.6 / z −26)은 사람이 씬에서 지웠다 — 그 무리의
+        // 유일한 멤버라 호출을 통째로 걷어낸다(백포트 2026-08-09).
 
         // ⑦ 화로 — 방마다 하나씩. 벽 횃불이 가장자리를 밝히므로 방 한복판이 어둠으로 남는데,
         //    전투가 벌어지는 자리가 바로 거기다. 0.64m 라 어디에 놓아도 가리지 않는 유일한
@@ -3501,8 +3636,10 @@ public static class BattleStageDressingLayouts
         //    가장 밝은 것이 북쪽이면 불이 <b>출구와 반대</b>를 가리킨다.
         plan.Props.Add(new PropPlacement("Brazier_Gate", "SM_bowlwfire",
             new Vector3(26f, 0f, -22.5f)));
+        //    <c>Brazier_Cloister</c> 는 사람이 씬에서 옮겼다((3.5, −19) → (1.74, −17.57),
+        //    백포트 2026-08-09).
         plan.Props.Add(new PropPlacement("Brazier_Cloister", "SM_bowlwfire",
-            new Vector3(3.5f, 0f, -19f)));
+            new Vector3(1.74f, 0f, -17.57f)));
         plan.Props.Add(new PropPlacement("Brazier_Corner", "SM_bowlwfire",
             new Vector3(-14f, 0f, -12.5f)));
         plan.Props.Add(new PropPlacement("Brazier_Tomb", "SM_bowlwfire",
