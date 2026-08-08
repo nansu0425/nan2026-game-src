@@ -39,9 +39,12 @@ public interface IEnemyMover
     /// 텔레그래프와 실제 궤적이 어긋나 <b>옆으로 비키는 것이 정답이 아니게 된다</b>.
     /// 돌진형이 피할 수 있는 공격인 근거가 통째로 무너진다(GAME_DESIGN.md §6-3).</para>
     ///
-    /// <para>벽은 구현체가 막는다 — 방향은 고정이되 벽을 통과하지는 않는다.</para>
+    /// <para>벽은 구현체가 막는다 — 방향은 고정이되 벽을 통과하지는 않는다.
+    /// <paramref name="ignoreAgents"/> 는 벽은 유지하면서 다른 NavMeshAgent 만
+    /// 관통해야 하는 돌진에 사용한다.</para>
     /// </summary>
-    void StartCharging(Vector3 worldDirection, float speed);
+    void StartCharging(
+        Vector3 worldDirection, float speed, bool ignoreAgents = false);
 
     /// <summary>
     /// NavMesh 경로를 따라 목적지까지 전력 돌진한다. <see cref="StartCharging"/> 과
@@ -50,10 +53,12 @@ public interface IEnemyMover
     ///
     /// <para><paramref name="arrivalDistance"/> 반경 안에 들어오면 도달로 판정한다.
     /// 경로가 막혀 더 진행하지 못하는 경우에도 짧은 유예 후 도달로 처리한다 —
-    /// 호출자의 패턴 진행이 벽에 낀 채 멈추지 않게 하기 위해서다.</para>
+    /// 호출자의 패턴 진행이 벽에 낀 채 멈추지 않게 하기 위해서다.
+    /// <paramref name="ignoreAgents"/> 는 경로상의 다른 NavMeshAgent 회피만 끈다.</para>
     /// </summary>
     void StartChargingTo(
-        Vector3 worldDestination, float speed, float arrivalDistance = 0f);
+        Vector3 worldDestination, float speed, float arrivalDistance = 0f,
+        bool ignoreAgents = false);
 
     /// <summary>
     /// 진행 중인 경로 추종 돌진의 목적지를 갱신한다(추적 돌진용). 매 프레임 불러도

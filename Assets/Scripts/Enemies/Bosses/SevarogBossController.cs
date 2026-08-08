@@ -724,7 +724,8 @@ public void Initialize(Transform playerTarget)
         // 목적지는 플레이어 지점, 도달 반경은 정지 거리 — 사이에 장애물이 있으면
         // NavMesh 경로가 돌아간다.
         mover?.StartChargingTo(
-            nearestTargetPoint, speed, definition.dashStoppingDistance);
+            nearestTargetPoint, speed, definition.dashStoppingDistance,
+            ignoreAgents: true);
         Play(DashSprintState);
         EnterState(BossState.Acting);
     }
@@ -808,7 +809,8 @@ public void Initialize(Transform playerTarget)
                     animator.speed = 1f;
                     SetDashPlayerBlockingExempt(true);
                     mover?.StartCharging(
-                        lockedChargeDirection, definition.chargeSpeed);
+                        lockedChargeDirection, definition.chargeSpeed,
+                        ignoreAgents: true);
                     fx?.PlayDash(transform.position, transform.rotation);
                     Play(JogState, 0f);
                     StartLongChargeUpperBody();
@@ -1088,6 +1090,7 @@ void UpdateDeath()
     void FaceTarget()
     {
         if (target == null || State == BossState.Dead ||
+            State == BossState.Dormant || State == BossState.Intro ||
             State == BossState.GroggyStart || State == BossState.GroggyLoop ||
             State == BossState.GroggyEnd)
             return;
