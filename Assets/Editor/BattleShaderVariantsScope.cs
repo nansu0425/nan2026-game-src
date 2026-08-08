@@ -11,9 +11,8 @@ using UnityEngine.Rendering;
 ///
 /// <para>범위 = 전투 씬 의존성 셰이더 ∪ 렌더 파이프라인 의존성 셰이더(post FX 의
 /// Hidden/ 셰이더는 씬이 아니라 URP 에셋·GlobalSettings 가 참조한다), 빼기
-/// 타이틀 SVC 가 이미 데우는 variant. 빌드 덤프(<see cref="ShaderVariantDump"/>)·
-/// 자동 병합(<see cref="BattleShaderVariantsAutoTrack"/>)·유지보수
-/// (<see cref="BattleShaderVariantsMaintenance"/>)가 같은 판정을 쓰도록 공유한다.</para>
+/// 타이틀 SVC 가 이미 데우는 variant. 빌드 덤프(<see cref="ShaderVariantDump"/>)의
+/// 분류가 이 판정을 쓴다.</para>
 /// </summary>
 static class BattleShaderVariantsScope
 {
