@@ -84,6 +84,11 @@ crashlytics-build.properties
 /Documentation/*
 !/Documentation/CHARACTER_CLASSES.md
 !/Documentation/CHARACTER_PIPELINE.md
+# 제출물 PDF 원본 (ASSIGNMENT.md #3 #4 #5). Markdown 으로 함께 쓰고 제출 직전에
+# Tools/Docs/md2pdf.mjs 로 변환한다 — 변환 산출물(.pdf/.html)은 위 규칙대로 계속 제외된다.
+!/Documentation/SUBMISSION_GAME_GUIDE.md
+!/Documentation/SUBMISSION_AI_USAGE.md
+!/Documentation/SUBMISSION_TEAM_ROLES.md
 /pic/
 /tmp/
 *.[Mm][Pp]4

@@ -28,6 +28,14 @@ using UnityEngine;
 /// <para><b>방 밖은 이 목록에 없다.</b> 밖은 <see cref="CacheOutside"/> 가 통째로 끄므로
 /// 문턱 등불도 함께 사라진다 — "문턱까지는 성"이라는 대비는 봉쇄 <b>전</b>에만 있고,
 /// 봉쇄 뒤에는 방 하나만 남는다.</para>
+///
+/// <para><b>보스가 죽으면 불만 되감긴다</b>(<see cref="RestoreFires"/>). 라임이 빠지고
+/// 주황 여덟이 도로 켜지며 바닥 문양도 식는다 — 방을 넘겨받았던 것이 물러나는 그림이다.
+/// <b>문·검은 판·바닥 판·방 밖은 그대로 둔다</b>: 그것들은 "이 방에 갇혔다"를 만드는
+/// 장치고, 출구는 어차피 방 <b>안</b>의 포탈이라(<see cref="BossHallEncounter"/>) 열
+/// 이유가 없다. 판을 처음부터 다시 밟는 <see cref="ResetLockdown"/> 과 여기가 갈리는
+/// 지점이 그것이다 — 저쪽은 봉쇄를 <b>없던 일로</b> 하고, 이쪽은 봉쇄된 방에서 불만
+/// 되돌린다.</para>
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class BossHallLockdown : MonoBehaviour
@@ -130,10 +138,18 @@ public sealed class BossHallLockdown : MonoBehaviour
     /// <summary>전멸이 있었는가. <see cref="Arm"/> 가 세운다.</summary>
     bool armed;
 
-    /// <summary>이미 잠겼는가. 한 번 잠기면 되돌리지 않는다.</summary>
+    /// <summary>
+    /// 이미 잠겼는가. 한 번 잠기면 <see cref="ResetLockdown"/> 전까지 풀리지 않는다 —
+    /// 보스 처치가 되감는 것은 불뿐이라(<see cref="RestoreFires"/>) 이 값은 그대로 선다.
+    /// </summary>
     bool locked;
 
     float lockedAt;
+
+    /// <summary>불을 봉쇄 전으로 되감는 중인가. <see cref="RestoreFires"/> 가 세운다.</summary>
+    bool restoring;
+
+    float restoreAt;
 
     Vector3 slabDown;
     Vector3 slabUp;
@@ -285,6 +301,7 @@ public sealed class BossHallLockdown : MonoBehaviour
 
         armed = false;
         locked = false;
+        restoring = false;
 
         if (slab != null)
             slab.localPosition = slabDown;
@@ -312,20 +329,8 @@ public sealed class BossHallLockdown : MonoBehaviour
         if (bossFloor != null)
             bossFloor.enabled = false;
 
-        // 꺼졌던 불을 되살린다. 세기·색은 아래 ApplyDouse(0) 이 원래 값으로 되돌리므로
-        // 여기서는 <b>다시 켜는 것</b>과 <b>다시 뿜게 하는 것</b>만 한다.
-        for (int i = 0; i < dousedLights.Count; i++)
-        {
-            if (dousedLights[i] != null)
-                dousedLights[i].enabled = dousedLightEnabledFrom[i];
-        }
-
-        for (int i = 0; i < dousedFlameRenderers.Count; i++)
-        {
-            if (dousedFlameRenderers[i] != null)
-                dousedFlameRenderers[i].enabled = dousedFlameEnabledFrom[i];
-        }
-
+        // 꺼졌던 불을 되살린다. 켜는 것도 세기·색도 아래 ApplyDouse(0) 이 함께 되돌리므로
+        // 여기서는 <b>다시 뿜게 하는 것</b>만 한다.
         for (int i = 0; i < dousedFlames.Count; i++)
         {
             // 원래 안 그리던 불은 되살리지 않는다 — 렌더러와 같은 기준을 쓴다.
@@ -334,28 +339,40 @@ public sealed class BossHallLockdown : MonoBehaviour
         }
 
         ApplyDouse(0f);
-        ApplySoulFlameTint(0f);
+        ApplySoulFires(0f);
         ApplySigilGlow(0f);
 
-        for (int i = 0; i < soulLights.Count; i++)
-        {
-            if (soulLights[i] == null)
-                continue;
-
-            soulLights[i].color = soulLightFrom[i];
-            soulLights[i].intensity = soulLightIntensityFrom[i];
-        }
-
-        for (int i = 0; i < soulFlames.Count; i++)
-        {
-            if (soulFlames[i] == null)
-                continue;
-
-            ParticleSystem.MainModule main = soulFlames[i].main;
-            main.startColor = soulFlameFrom[i];
-        }
-
         // 잠긴 뒤 연출이 끝나면 스스로 꺼졌다(Update 끝). 되감았으니 다시 돌아야 한다.
+        enabled = true;
+    }
+
+    /// <summary>
+    /// 보스가 죽었다 — <b>불만</b> 봉쇄 전으로 되감는다(<see cref="BossHallEncounter"/> 가
+    /// 부른다). 무엇을 되돌리고 무엇을 두는지는 클래스 주석에 적었다.
+    ///
+    /// <para><b>잠금 곡선을 시간축만 뒤집어 다시 먹인다</b>(<see cref="UpdateRestore"/>) —
+    /// 되돌림 전용 시간을 따로 두지 않는 이유는 그래야 두 방향이 어긋날 자리가 없기
+    /// 때문이다. 라임이 빠지는 데 <see cref="tintSeconds"/>, 주황이 차오르는 데
+    /// <see cref="douseSeconds"/> 가 그대로 쓰인다.</para>
+    /// </summary>
+    public void RestoreFires()
+    {
+        if (!cached || !locked || restoring)
+            return;
+
+        restoring = true;
+        restoreAt = Time.time;
+
+        // 잠글 때 방출을 끊어 뒀으므로(<see cref="TryLock"/>) 다시 뿜게 해야 새 불씨가
+        // 난다. 색·세기는 아래 곡선이 올려 준다. 원래 그리지 않던 불은 되살리지 않는다 —
+        // <see cref="ResetLockdown"/> 과 같은 기준이다.
+        for (int i = 0; i < dousedFlames.Count; i++)
+        {
+            if (dousedFlames[i] != null && dousedFlameEnabledFrom[i])
+                dousedFlames[i].Play(true);
+        }
+
+        // 봉쇄 연출이 끝나면 스스로 꺼졌다(Update 끝). 되감으려면 다시 돌아야 한다.
         enabled = true;
     }
 
@@ -499,10 +516,18 @@ public sealed class BossHallLockdown : MonoBehaviour
     /// 쪽 색을 낮춘다 — 살아 있는 불씨까지 한꺼번에 사라진다. 두 머티리얼 다
     /// <c>_ColorMode</c> 가 Multiply 이고 <c>_EMISSION</c> 키워드가 꺼져 있어(실측)
     /// 이 색 하나가 화면에 남는 전부다.</para>
+    ///
+    /// <para><b>켜고 끄는 것도 이 값 하나를 따른다 — 한쪽으로만 가지 않는다.</b> 끄기만
+    /// 하면 되감을 때(<see cref="RestoreFires"/>) 세기와 색은 차오르는데 광원·렌더러는
+    /// 꺼진 채 남아 <b>불이 영영 돌아오지 않는다.</b> 다시 켜는 값은 <c>true</c> 가 아니라
+    /// 봉쇄 전에 찍어 둔 것이다 — 프롭에 가려 원래부터 꺼져 있던 불이 섞여 있어
+    /// (<see cref="outsideRendererEnabledFrom"/> 와 같은 사정) 일괄로 켜면 없던 불이
+    /// 생긴다.</para>
     /// </summary>
     void ApplyDouse(float douse)
     {
         float keep = 1f - douse;
+        bool lit = douse < 1f;
 
         for (int i = 0; i < dousedLights.Count; i++)
         {
@@ -510,8 +535,7 @@ public sealed class BossHallLockdown : MonoBehaviour
                 continue;
 
             dousedLights[i].intensity = dousedLightFrom[i] * keep;
-            if (douse >= 1f)
-                dousedLights[i].enabled = false;
+            dousedLights[i].enabled = lit && dousedLightEnabledFrom[i];
         }
 
         for (int i = 0; i < dousedFlameRenderers.Count; i++)
@@ -520,11 +544,13 @@ public sealed class BossHallLockdown : MonoBehaviour
             if (renderer == null)
                 continue;
 
-            if (douse >= 1f)
+            if (!lit)
             {
                 renderer.enabled = false;
                 continue;
             }
+
+            renderer.enabled = dousedFlameEnabledFrom[i];
 
             // 알파도 같은 배율로 함께 내려간다 — 두 머티리얼 다 SrcAlpha 로 섞으므로
             // 알파 하나만으로도 사라지지만, rgb 까지 내려야 블렌드 모드에 기대지 않는다.
@@ -686,6 +712,12 @@ public sealed class BossHallLockdown : MonoBehaviour
 
     void Update()
     {
+        if (restoring)
+        {
+            UpdateRestore();
+            return;
+        }
+
         if (!locked)
             return;
 
@@ -708,6 +740,46 @@ public sealed class BossHallLockdown : MonoBehaviour
         // 주황 불은 라임보다 먼저 죽는다 — 넘겨받는 순서다(douseSeconds 주석).
         ApplyDouse(douseSeconds > 0f ? Mathf.Clamp01(elapsed / douseSeconds) : 1f);
 
+        ApplySoulFires(tint);
+
+        if (tint >= 1f && elapsed >= douseSeconds
+            && (slab == null || Mathf.Approximately(slab.localPosition.y, slabUp.y)))
+            enabled = false;
+    }
+
+    /// <summary>
+    /// 보스 처치 뒤의 되감기 한 프레임. <b>잠금과 같은 곡선을 시간축만 뒤집어</b> 먹인다 —
+    /// τ 가 <see cref="tintSeconds"/> 에서 0 으로 줄어들므로 라임이 먼저 빠지고 주황은
+    /// <b>마지막 <see cref="douseSeconds"/> 동안</b> 차오른다. 잠길 때 "주황이 먼저 죽고
+    /// 라임이 넘겨받은" 순서의 정확한 역이라, 두 방향이 같은 두 숫자만 쓴다.
+    /// </summary>
+    void UpdateRestore()
+    {
+        float elapsed = Time.time - restoreAt;
+        float back = tintSeconds - elapsed;
+        float tint = tintSeconds > 0f ? Mathf.Clamp01(back / tintSeconds) : 0f;
+
+        // <b>문양만 오버슈트 없이</b> 곧장 식는다. 곡선까지 그대로 뒤집으면 꺼지기 직전에
+        // 한 번 밝아지는데(sin 은 중간에서 최대), 보스가 쓰러진 뒤 바닥이 다시 타오르는
+        // 것은 사건의 방향과 어긋난다 — 깨어나는 연출이지 물러나는 연출이 아니다.
+        ApplySigilGlow(tint);
+        ApplySoulFires(tint);
+        ApplyDouse(douseSeconds > 0f ? Mathf.Clamp01(back / douseSeconds) : 0f);
+
+        if (elapsed < tintSeconds)
+            return;
+
+        restoring = false;
+        enabled = false;
+    }
+
+    /// <summary>
+    /// 불기둥 여섯을 <paramref name="tint"/> (0 = 원래 주황, 1 = 라임 정착) 만큼 넘긴다.
+    /// 잠금·되감기·되돌리기가 <b>같은 식</b>을 쓰게 하려고 뽑아 두었다 — 세 곳이 각자
+    /// 색과 세기를 대입하면 한쪽만 고쳐져 갈라진다.
+    /// </summary>
+    void ApplySoulFires(float tint)
+    {
         for (int i = 0; i < soulLights.Count; i++)
         {
             if (soulLights[i] == null)
@@ -731,10 +803,6 @@ public sealed class BossHallLockdown : MonoBehaviour
         }
 
         ApplySoulFlameTint(tint);
-
-        if (tint >= 1f && elapsed >= douseSeconds
-            && (slab == null || Mathf.Approximately(slab.localPosition.y, slabUp.y)))
-            enabled = false;
     }
 
 #if UNITY_EDITOR

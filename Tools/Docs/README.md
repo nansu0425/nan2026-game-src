@@ -1,0 +1,32 @@
+# Docs — Markdown 을 제출용 PDF 로
+
+[ASSIGNMENT.md](../../Documentation/ASSIGNMENT.md) 의 제출물 #3 #4 #5 는 **PDF** 다. 문서는
+Markdown 으로 쓰고 제출 직전에 변환한다 — 원본 하나만 고치면 되게.
+
+```powershell
+node Tools\Docs\md2pdf.mjs Documentation\SUBMISSION_AI_USAGE.md
+node Tools\Docs\md2pdf.mjs <입력.md> -o <출력.pdf>
+node Tools\Docs\md2pdf.mjs <입력.md> --html      # 중간 HTML 도 남긴다 (레이아웃 확인용)
+```
+
+`pandoc` 도 `wkhtmltopdf` 도 필요 없다. **Node 내장 + 설치된 Chrome** 만 쓴다
+(`Tools/WebPlay` 와 같은 규율 — 의존성 0). Chrome 을 `--headless=new --print-to-pdf` 로
+돌리므로 한글 폰트는 시스템 것(맑은 고딕)을 그대로 탄다.
+
+## 알아 둘 것
+
+- **지원 문법은 이 저장소 문서가 실제로 쓰는 것뿐이다** — 제목·표·코드펜스·인용·목록·
+  굵게·기울임·인라인코드·링크·구분선. 범용 Markdown 구현이 아니다. 각주·이미지·HTML
+  인라인은 넣지 않았다(필요해지면 그때 넣는다).
+- **저장소 안 상대 링크(`[표](asset-ledger.md)`)는 클릭 링크가 아니라 회색 참조 텍스트로
+  렌더된다.** PDF 에서 열리지 않는 링크를 파란 밑줄로 보여 주는 것이 더 나쁘다. `http(s)`
+  링크는 그대로 살아 있다.
+- 표·코드블록·인용은 `break-inside: avoid` 라 페이지 경계에서 잘리지 않는다. 대신 한 덩어리가
+  한 페이지보다 크면 그 규칙이 무시된다 — 표가 길면 문서 쪽에서 쪼개라.
+- 성공 판정은 종료 코드가 아니라 **산출물의 mtime** 으로 한다. Chrome 은 경고를 stderr 로
+  흘리면서도 성공하기 때문이다.
+
+## 생성물은 커밋하지 않는다
+
+`.pdf`·중간 `.html` 은 언제든 다시 만들 수 있다. 커밋하는 것은 **`.md` 원본과 이 변환기**다.
+제출 시점에 한 번 돌려 나온 PDF 를 대회 폼에 올린다.
