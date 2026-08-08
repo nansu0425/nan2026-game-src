@@ -69,6 +69,7 @@ public static class BattleStageGreyboxSetup
     const float BossBgmLoopEnd = 259.763f;
 
     const string PlayerName = "Basic Character";
+    const string AudioListenerName = "Audio Listener";
     const string CameraName = "Main Camera";
     const string LightName = "Directional Light";
     const string VolumeName = "Global Volume";
@@ -3351,7 +3352,7 @@ public static class BattleStageGreyboxSetup
                 sourceData, EnsureComponent<UniversalAdditionalCameraData>(cameraObject));
         }
 
-        EnsureComponent<AudioListener>(cameraObject);
+        EnsureAudioListenerRig(scene, cameraObject);
     }
 
     static void CopyLight(Scene scene, GameObject sourceLightObject)
@@ -3656,7 +3657,7 @@ public static class BattleStageGreyboxSetup
             cameraObject.AddComponent<UniversalAdditionalCameraData>();
         }
 
-        EnsureComponent<AudioListener>(cameraObject);
+        EnsureAudioListenerRig(scene, cameraObject);
 
         GameObject lightObject = EnsureRoot(scene, LightName);
         if (lightObject.GetComponent<Light>() == null)
@@ -3734,6 +3735,47 @@ public static class BattleStageGreyboxSetup
         AudioClip bossClip = AssetDatabase.LoadAssetAtPath<AudioClip>(BossBgmClipPath);
         if (bossClip == null)
         {
+    /// <summary>
+    /// 귀를 <b>카메라에서 떼어 플레이어 위치로</b> 옮긴다(<see cref="AudioListenerRig"/>).
+    ///
+    /// <para><b>왜 카메라에 두면 안 되는가</b> — 쿼터뷰 카메라는 플레이어를 오프셋
+    /// <c>(8.1, 16.4, -8.1)</c> 로 따라다녀 <b>항상 정확히 20.0m</b> 떨어져 있다. 효과음은
+    /// 3D + 선형 감쇠(<c>SfxPlayer</c> 의 min 3m / max 35m)라 20m 에서 음량이 0.47 로
+    /// 깎이고, 무엇보다 <b>발밑의 적(20.0m)과 5m 밖의 적(20.6m)이 리스너 기준 4% 차이</b>
+    /// 밖에 안 나 거리 감쇠도 좌우 정위도 죽는다. 이 리그는 그 문제를 풀려고 만들어졌지만
+    /// 테스트 씬에만 있었고 전투 씬에는 옮겨지지 않았다(2026-08-09 확인).</para>
+    ///
+    /// <para><b>positionSource 가 비어도 치명적이지 않다</b> — 생성 순서상 카메라가 플레이어보다
+    /// 먼저 만들어지므로 완전히 새 씬에서는 여기서 플레이어를 못 찾을 수 있다. 그 경우
+    /// <see cref="AudioListenerRig"/> 가 런타임에 스스로 찾아 붙는다.</para>
+    /// </summary>
+    static void EnsureAudioListenerRig(Scene scene, GameObject cameraObject)
+    {
+        // 카메라에 붙어 있던 귀를 뗀다. 남겨 두면 리스너가 2개가 되어 Unity 가 경고를
+        // 내고 어느 쪽이 쓰이는지 모호해진다.
+        AudioListener onCamera = cameraObject.GetComponent<AudioListener>();
+        if (onCamera != null)
+            UnityEngine.Object.DestroyImmediate(onCamera);
+
+        GameObject rigObject = EnsureRoot(scene, AudioListenerName);
+        rigObject.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        EnsureComponent<AudioListener>(rigObject);
+        AudioListenerRig rig = EnsureComponent<AudioListenerRig>(rigObject);
+
+        SerializedObject serialized = new(rig);
+        serialized.FindProperty("rotationSource").objectReferenceValue =
+            cameraObject.transform;
+
+        GameObject player = FindRoot(scene, PlayerName);
+        if (player != null)
+        {
+            serialized.FindProperty("positionSource").objectReferenceValue =
+                player.transform;
+        }
+
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+    }
+
             Debug.LogWarning(
                 $"보스 BGM 클립을 찾지 못해 보스전 음악이 바뀌지 않습니다: {BossBgmClipPath}",
                 bgmObject);
