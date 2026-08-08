@@ -1157,6 +1157,15 @@ public static class BattleStageGreyboxSetup
     /// 보스 프리팹 인스턴스를 <b>재사용한다</b> — 이유는 <see cref="EnsureEnemy"/> 와 같다
     /// (매번 새로 만들면 씬 fileID 가 바뀌어 재실행마다 diff 가 난다, 규칙 18 ①).
     /// </summary>
+    /// <summary>
+    /// 보스를 구역에 배치한다. 위치·회전·비활성만 정하고 <b>스케일은 건드리지 않는다.</b>
+    ///
+    /// <para><b>왜 스케일을 쓰지 않는가</b> — 프리팹 루트가 <c>1.25</c> 로 저자화돼 있다
+    /// (커밋 <c>2ef1e17 tune(boss): 보스를 1.25배로 키우고…</c>). 여기서
+    /// <c>localScale = Vector3.one</c> 을 쓰면 그 값을 씬 인스턴스 오버라이드로 덮어
+    /// <b>전투 씬의 보스만 1.0 이 된다</b> — 테스트 씬은 오버라이드가 없어 1.25 로 보이므로
+    /// 두 씬의 보스 크기가 갈린다(2026-08-09 확인). 크기는 프리팹이 정할 일이다.</para>
+    /// </summary>
     static void EnsureBoss(
         Transform parent,
         string name,
@@ -1179,7 +1188,6 @@ public static class BattleStageGreyboxSetup
             {
                 existing.localPosition = localPosition;
                 existing.localRotation = localRotation;
-                existing.localScale = Vector3.one;
                 existing.gameObject.SetActive(false);
                 return;
             }
@@ -1197,7 +1205,6 @@ public static class BattleStageGreyboxSetup
         boss.name = name;
         boss.transform.localPosition = localPosition;
         boss.transform.localRotation = localRotation;
-        boss.transform.localScale = Vector3.one;
         boss.SetActive(false);
     }
 
@@ -3728,13 +3735,6 @@ public static class BattleStageGreyboxSetup
     /// <para><b>음량은 대입하지 않는다</b> — 위 <see cref="EnsureBgm"/> 주석과 같은 이유로
     /// 귀로 맞춘 값을 매 생성마다 되돌리지 않는다.</para>
     /// </summary>
-    static void EnsureBossBgm(GameObject bgmObject)
-    {
-        BossBgmDirector director = EnsureComponent<BossBgmDirector>(bgmObject);
-
-        AudioClip bossClip = AssetDatabase.LoadAssetAtPath<AudioClip>(BossBgmClipPath);
-        if (bossClip == null)
-        {
     /// <summary>
     /// 귀를 <b>카메라에서 떼어 플레이어 위치로</b> 옮긴다(<see cref="AudioListenerRig"/>).
     ///
@@ -3776,6 +3776,13 @@ public static class BattleStageGreyboxSetup
         serialized.ApplyModifiedPropertiesWithoutUndo();
     }
 
+    static void EnsureBossBgm(GameObject bgmObject)
+    {
+        BossBgmDirector director = EnsureComponent<BossBgmDirector>(bgmObject);
+
+        AudioClip bossClip = AssetDatabase.LoadAssetAtPath<AudioClip>(BossBgmClipPath);
+        if (bossClip == null)
+        {
             Debug.LogWarning(
                 $"보스 BGM 클립을 찾지 못해 보스전 음악이 바뀌지 않습니다: {BossBgmClipPath}",
                 bgmObject);
