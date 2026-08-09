@@ -98,6 +98,13 @@ crashlytics-build.properties
 !/Documentation/submission-pdf/
 /Documentation/submission-pdf/*.pdf
 /Documentation/submission-pdf/*.self.html
+# 예외 — 제출본 PDF 3개는 커밋한다. GitHub 이 .pdf 를 내장 뷰어로 렌더하므로
+# 심사자가 저장소에서 제출본 그대로를 바로 볼 수 있다(.html 은 소스로만 보이고,
+# .md 는 손으로 짠 조판이 빠진다). 이름을 하나씩 적어 두어 --outdir 실험 산출물
+# 같은 다른 PDF 는 계속 막는다. 갱신 절차는 Tools/Docs/README.md 를 따른다.
+!/Documentation/submission-pdf/game-guide.pdf
+!/Documentation/submission-pdf/ai-usage.pdf
+!/Documentation/submission-pdf/team-roles.pdf
 /pic/
 /tmp/
 *.[Mm][Pp]4

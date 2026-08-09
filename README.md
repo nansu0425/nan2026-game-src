@@ -16,7 +16,7 @@
 
 > **NHN 채용 연계형 해커톤 [Next AI Network 2026](Documentation/NAN_2026.md) 예선 사전 과제 제출작** — 팀 TechLab(3인)이 2026년 7월 24일부터 8월 9일까지 17일간 만들었습니다.
 >
-> 주제는 *"AI를 활용한 게임 제작"* 입니다. 이 저장소에는 게임과 함께 **AI를 어떻게 설계·지휘해 만들었는지**가 문서와 커밋 기록으로 남아 있습니다 → [AI 활용 기술 문서](Documentation/SUBMISSION_AI_USAGE.md)
+> 주제는 *"AI를 활용한 게임 제작"* 입니다. 이 저장소에는 게임과 함께 **AI를 어떻게 설계·지휘해 만들었는지**가 문서와 커밋 기록으로 남아 있습니다 → [AI 활용 기술 문서](Documentation/submission-pdf/ai-usage.pdf)
 
 ## 게임 소개
 
@@ -72,17 +72,17 @@
 
 ## 제출물
 
-대회 제출 형태는 PDF지만, 저장소에는 **다시 만들 수 있는 원본 Markdown**을 커밋합니다(변환기: [`Tools/Docs`](Tools/Docs/README.md)).
+문서 3종은 **대회에 낸 PDF 그대로**입니다. 아래 링크를 누르면 GitHub 뷰어에서 바로 열립니다.
 
 | # | 제출물 | 위치 |
 | --- | --- | --- |
 | 1 | 플레이 가능한 빌드 · 소스 코드 | [플레이 링크](https://nansu0425.github.io/nan2026-game/) · 이 저장소 |
 | 2 | 플레이 동영상 | [YouTube](https://youtu.be/fBrRWKRPV-A) |
-| 3 | 게임 소개 및 설명 문서 | [SUBMISSION_GAME_GUIDE.md](Documentation/SUBMISSION_GAME_GUIDE.md) |
-| 4 | AI 활용 기술 문서 | [SUBMISSION_AI_USAGE.md](Documentation/SUBMISSION_AI_USAGE.md) |
-| 5 | 팀원 롤 기술서 | [SUBMISSION_TEAM_ROLES.md](Documentation/SUBMISSION_TEAM_ROLES.md) |
+| 3 | 게임 소개 및 설명 문서 | 📄 [game-guide.pdf](Documentation/submission-pdf/game-guide.pdf) |
+| 4 | AI 활용 기술 문서 | 📄 [ai-usage.pdf](Documentation/submission-pdf/ai-usage.pdf) |
+| 5 | 팀원 롤 기술서 | 📄 [team-roles.pdf](Documentation/submission-pdf/team-roles.pdf) |
 
-제출 요건 원문은 [ASSIGNMENT.md](Documentation/ASSIGNMENT.md), 대회 개요는 [NAN_2026.md](Documentation/NAN_2026.md)에 있습니다.
+PDF 를 만든 HTML 원본과 변환기는 `Documentation/submission-pdf/` · [`Tools/Docs`](Tools/Docs/README.md)에 있습니다. 제출 요건 원문은 [ASSIGNMENT.md](Documentation/ASSIGNMENT.md), 대회 개요는 [NAN_2026.md](Documentation/NAN_2026.md)에 있습니다.
 
 ## 팀
 
@@ -92,7 +92,7 @@
 | 신동민 | [TeshShin](https://github.com/TeshShin) | 게임 시스템 · 적 · 보스 AI · 성장 시스템 · HUD · 사운드 |
 | 정찬호 | [Chanpago](https://github.com/chanpago) | 플레이어 조작·전투 시스템 · 캐릭터별 스킬 · VFX·애니메이션 · UI 및 화면 연출 |
 
-각자가 **실제로 구현한 영역**과 협업 방식은 [팀원 롤 기술서](Documentation/SUBMISSION_TEAM_ROLES.md)에 있습니다.
+각자가 **실제로 구현한 영역**과 협업 방식은 [팀원 롤 기술서](Documentation/submission-pdf/team-roles.pdf)에 있습니다.
 
 ## AI 활용
 
@@ -100,7 +100,7 @@
 
 판단과 감독은 사람이 했습니다. 움직임·분위기·조작감처럼 눈과 손으로만 알 수 있는 것은 직접 렌더하거나 플레이해서 판정했습니다.
 
-도구 목록, 실제 프롬프트, 외부 에셋·오픈소스 출처, **AI가 하지 못해 사람이 한 일**까지 → [AI 활용 기술 문서](Documentation/SUBMISSION_AI_USAGE.md)
+도구 목록, 실제 프롬프트, 외부 에셋·오픈소스 출처, **AI가 하지 못해 사람이 한 일**까지 → [AI 활용 기술 문서](Documentation/submission-pdf/ai-usage.pdf)
 
 ## 개발 환경 · 빌드
 
