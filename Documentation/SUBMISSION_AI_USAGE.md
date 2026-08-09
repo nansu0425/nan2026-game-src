@@ -54,7 +54,8 @@ PDF 변환: node Tools\Docs\md2pdf.mjs Documentation\SUBMISSION_AI_USAGE.md
 | **Meshy AI** (Pro · image→3D) | 몽크·소서리스 메시, 장봉·범종·물약 등 소품 | 허준 |
 | **fal.ai — FLUX.2 [dev]** (text/image→image) | 3D 생성 전 2D 컨셉, 로딩 화면 조작키 아이콘, VFX 스프라이트 | 허준 |
 | **fal.ai — Stable Audio 2.5** (text→audio) | 전투 씬 BGM 루프 | 허준 |
-| **OpenAI GPT Image 2** (ImageGen) | 캐릭터 선택 초상 3종, 타이틀 배경·로고·버튼 프레임, 보스 지면 데칼 | 정찬호 · 신동민 |
+| **OpenAI GPT Image 2** (ImageGen) | 캐릭터 선택 초상 3종, 타이틀 배경·로고·버튼 프레임, 보스 지면 데칼, 전투 HUD 아이콘·프레임, 전투 VFX 텍스처 | 정찬호 · 신동민 |
+| **OpenAI ChatGPT** | UI·몽크 효과음 | 정찬호 |
 | **Suno** (무료 티어 · Instrumental) | 타이틀 화면·보스전 BGM | 신동민 |
 
 <!--
@@ -462,21 +463,23 @@ AI 구현·검증` 절차를 담당 구현 범위에 반복 적용했습니다. 
 | **Meshy AI** (Pro · image→3D) | 몽크 메시, 장봉·범종·체력 물약·전리품 오브 | 유료 플랜 소유(private ownership) | 없음 |
 | **fal.ai — FLUX.2 [dev]** | 2D 컨셉, 로딩 화면 조작키 아이콘, 전리품 오브 스프라이트 | 모델 페이지 `Commercial use` 배지 확인(2026-08-03) | 없음 |
 | **fal.ai — Stable Audio 2.5** | 전투 씬 BGM 루프 | 위와 같은 근거 | 없음 |
-| **OpenAI ImageGen** (GPT Image 2) | 캐릭터 초상 3종, 타이틀 배경·로고·버튼 프레임, 보스 지면 데칼 | OpenAI Terms of Use — Output 은 사용자 소유 | 없음 |
+| **OpenAI ImageGen** (GPT Image 2) | 캐릭터 초상 3종, 타이틀 배경·로고·버튼 프레임, 보스 지면 데칼, 전투 HUD 아이콘·프레임, 전투 VFX 텍스처 | OpenAI Terms of Use — Output 은 사용자 소유 | 없음 |
+| **OpenAI ChatGPT** | UI·몽크 효과음 | 위와 같은 근거 — Output 은 사용자 소유 | 없음 |
 | **Suno** (무료 티어) | 타이틀·보스전 BGM 2곡 | ⚠ **비상업 사용 한정** — 무료 티어라 CC BY-NC 4.0 형태로 취급 | **있음** |
 | **Adobe Mixamo** | 생성 메시 auto-rig, 애니메이션 클립 | royalty-free · 상업 사용 무제한 | 없음 |
-| **Fab** | Dark Knight(AhmedSagov) · Medieval Castle URP(DEXSOFT) · Paragon: Sevarog(Epic Games) · Human Vocalizations(Gamemaster Audio) | Fab Standard License — **원본 재배포 금지** | 없음 |
-| **Unity Asset Store** | Kevin Iglesias 무료 애니메이션 4종 · Book Head Monster(h3llowner) · Skeleton Knight Modular · Nature Sound FX(lumino) | 표준 Unity Asset Store EULA | 없음 |
+| **Fab** | Dark Knight(AhmedSagov) · Medieval Castle URP(Dexsoft Games) · Skeleton Knight Modular(buxoided) · Sword Animation Pack(9CG) · Mega Spear Animation Pack(Infectedfury) · Paragon: Sevarog(Epic Games) · Human Vocalizations(Gamemaster Audio) | Fab Standard License — **원본 재배포 금지**. 매출 $100,000 을 경계로 Personal · Professional 두 티어가 있고 조항은 같다 | 없음 |
+| **Unity Asset Store** | Kevin Iglesias 무료 애니메이션 4종 · Book Head Monster(h3llowner) · Nature Sound FX(lumino) | 표준 Unity Asset Store EULA | 없음 |
 | **Unreal Engine 5 템플릿** | Epic Manny 스켈레톤·메시(플레이어 rig 기준) | Unreal Engine EULA — Epic 이 배포하는 콘텐츠(FBX 헤더로 출처를 직접 확인) | 없음 |
 | **itch.io · GitHub 무료 팩** | TomMusic Free Fantasy SFX · Hove Audio Lightning Magic · Footsteps Vol.02(The Sound Guild) · DSOP Asset Pack Jam 2022 | CC0 1.0 또는 배포자 자체 무료 라이선스(상업 사용 허용 · 재배포 금지) | 없음(권장) |
 | **CC BY 4.0 항목** | Swords & Blades Sound Pack · Freesound "Low Thump Impact" | CC BY 4.0 | **있음**(바로 아래 4-2) |
 | **CC0 · 퍼블릭 도메인** | OpenGameArt 가죽 발소리, Freesound 회피·타격 원음 | CC0 1.0 | 없음 |
 | **Pixabay · Mixkit** | 물약 음용, 몽크 타격음, 좀비 스윙, 철갑옷 발소리 | Pixabay Content License · Mixkit Free License | 없음(권장) |
+| **Freesound · Pixabay** (보스 패턴 SFX) | 보스 카운터·3중 도넛 파동·검은 안개·잡몹 소환·휘두르기 18종 | Freesound 원음 **9개를 특정** — 8개는 CC0 1.0, `Dirt Slide 02` 하나가 **CC BY 4.0**. 나머지는 Pixabay Content License | **있음** — CC BY 원음 1건(바로 아래 4-2) |
 | **폰트** | `Assets/Resources/Fonts/NotoSerifKR-Medium-Subset.ttf` (한국어 서브셋) | SIL Open Font License 1.1 | **있음**(사본 동봉) |
 
 ### 4-2. 표기 의무가 있는 항목
 
-라이선스가 저작자 표기를 요구하는 것은 아래 넷이다. 프로젝트 안에도 같은 내용이 각 폴더의
+라이선스가 저작자 표기를 요구하는 것은 아래 다섯이다. 프로젝트 안에도 같은 내용이 각 폴더의
 `Attribution.txt` 로 함께 들어 있다.
 
 - **Swords & Blades Sound Pack** — Leonardo Calvo (The Sound Rack) ·
@@ -485,11 +488,15 @@ AI 구현·검증` 절차를 담당 구현 범위에 반복 적용했습니다. 
 - **"Low Thump Impact"** — Geoff-Bremner-Audio (Freesound) ·
   [https://freesound.org/people/Geoff-Bremner-Audio/sounds/651685/](https://freesound.org/people/Geoff-Bremner-Audio/sounds/651685/) ·
   CC BY 4.0 · **변경함**(다른 CC0 음원 2개와 믹스해 `Knight_ESlam_Tight.wav` 로 가공)
+- **"Dirt Slide 02"** — dheming (Freesound) ·
+  [https://freesound.org/people/dheming/sounds/240977/](https://freesound.org/people/dheming/sounds/240977/) ·
+  CC BY 4.0 · **변경함**(다른 CC0 음원과 섞어 보스 잡몹 소환음 `Boss_Summon_GroundEmerge_01~05`
+  다섯 개로 가공)
 - **타이틀·보스전 BGM** — Suno 무료 티어로 이 프로젝트를 위해 생성한 instrumental 2곡
   ("The Stone's Lament" · "The Last Cathedral"). ⚠ 무료 티어는 상업적 사용 권리를 주지 않아
   **비상업 · 표기 필수(CC BY-NC 4.0 형태)** 로 취급한다. 이 제출물은 무상 배포라 그대로 쓴다
 - **Noto Serif KR** — SIL OFL 1.1. 라이선스 전문을
-  [`Assets/ThirdPartyLicenses/OFL-NotoSansKR.txt`](../Assets/ThirdPartyLicenses/OFL-NotoSansKR.txt)
+  [`ThirdPartyNotices/Fonts/NotoSerifKR-OFL.txt`](../ThirdPartyNotices/Fonts/NotoSerifKR-OFL.txt)
   에 동봉했다(한국어 글리프만 남긴 서브셋 폰트를 사용)
 
 ### 4-3. 오픈소스 · 개발 도구
@@ -506,27 +513,3 @@ AI 구현·검증` 절차를 담당 구현 범위에 반복 적용했습니다. 
 MCP for Unity 는 에디터 전용 도구다 — `Assets/` 의 게임 코드가 이 패키지를 참조하지 않는다
 (확인). Unity 공식 패키지(`com.unity.*`)는 엔진과 함께 배포되는 것이라 외부 조달 항목으로
 세지 않는다.
-
-### 4-4. 제출 전 확인이 필요한 항목
-
-숨기지 않고 그대로 적는다. 2026-08-09 기준 아래 항목은 출처나 라이선스 종류가 아직
-확정되지 않았다. 전부 사람이 직접 확인해야 하는 것들이다 — 구매 계정 이력 조회, 로그인이
-필요한 상품 페이지, 파일을 전달한 사람에게 되묻기.
-
-| 항목 | 무엇이 미확인인가 | 게임에 쓰이나 |
-| --- | --- | --- |
-| `Roll_Combat_*` 클립 8종 (`Assets/Animations/Roll/`) | 출처·제작자·라이선스 전부 미확인 | **쓰인다** — 기사 회피 구르기 |
-| `Assets/Audio/BossPatterns/` (보스 패턴 효과음) | 장부에 확인된 Freesound 원음 9개와 파일별 파생 관계·CC0/CC BY 조건을 보완했다. 다만 Pixabay 그룹 5개의 **개별 원본 페이지·업로더**가 없고, `Boss_Counter_Start.wav`는 작업 기록(Freesound 519414)과 최종 Attribution(Pixabay)이 충돌한다 | **쓰인다** — 보스 전투 |
-| 몽크 루트 효과음·음성 (`Assets/Audio/Monk/`) | 이동음과 생성 스킬음은 출처를 복원했으나 `die`, `hit1/2`, `roll1/2`, `lmb2`, 종 타격 2종 및 옛 LMB Impact의 조달처·라이선스가 없다 | **대부분 쓰인다** — 공격·회피·피격·사망·종 타격 |
-| UI 효과음 (`Assets/Audio/UI/`) | `dark_character_select`, `dark_heavy_ui_click`, `hover`의 조달/생성 기록·라이선스가 없다. 옛 30초 드론도 파일은 남아 있다 | **앞 3개는 쓰인다** — 타이틀·캐릭터 선택 UI |
-| 공용/소서리스/몽크 VFX 원본 | `RedLightning`, ChainLightning·차징 아틀라스, Ice Magic, `NS_Sub_EXP_*`, `P_Smoke_C`, Vefects Easy Shockwaves 선택분의 원 상품·라이선스 증빙이 일부 또는 전부 없다. Free Fire VFX와 Realistic Starter VFX Vol 2는 상품까지 식별해 장부에 보완했다 | **쓰인다** — 세 직업 전투 VFX |
-| HUD 이미지·기본 로딩 프로필 | 전투 HUD 아이콘·프레임의 이미지별 제작/조달 기록이 없고 `character-profile.png` 기본 프레임도 출처가 없다. 직업 프로필 3장은 기존 ImageGen 초상의 파생 크롭으로 확인했다 | **대부분 쓰인다** — HUD·로딩 화면 |
-| MedCastle (Fab, DEXSOFT) | Standard / Personal / Professional 중 어느 라이선스인지 미확인 (상품 페이지가 봇 차단으로 조회 불가 — 로그인 상태에서 사람이 확인해야 함) | **쓰인다** — 맵 프롭 전반 |
-| `Assets/Skeleton_Knight_Modular/` | 정품 구매 이력은 확인됐으나(Unity 계정의 보유 에셋에서 다시 받아 반입) **상품명·판매자·상품 페이지 주소가 기록되지 않았다** | **쓰인다** — 추격형·사격형 적 모델 |
-| `Mega Spear Animation Pack` 유래 몽크 클립 | 구매처·제작자 미확인 | 아니오 — 런타임 미할당 |
-| Paragon `Primary_Melee_C_Slow` | Epic Content License 로 추정되나 **Unity 프로젝트 사용이 허용 범위인지** 미확인 | 아니오 — 프리뷰에만 등록 |
-| Noto Serif KR (본문 폰트) | **해결됨** — Google Noto Serif KR, OFL 1.1, 서브셋 과정과 정확한 사본 경로를 라이선스 장부에 등재했다 | 쓰인다 — UI 텍스트 전반 |
-
-`해결됨`으로 표시한 폰트를 제외하면 실제 빌드에 들어가는 항목이 많다. **제출 전에 출처를
-확정하거나 해당 에셋을 교체해야 한다.** 런타임 미할당인 Mega Spear·Paragon 클립도 저장소에
-파일이 남아 있으므로 공개 배포 범위에서는 별도로 확인해야 한다.
