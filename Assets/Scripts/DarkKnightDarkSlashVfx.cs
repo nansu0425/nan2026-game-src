@@ -232,6 +232,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
     public bool UsesRibbonTextureColor => useRibbonTextureColor;
     public Color RibbonTint => ribbonTint;
     public float RibbonEmissionIntensity => ribbonEmissionIntensity;
+    public float RibbonTrailLifetime => ribbonTrailLifetime;
     public Vector3 RibbonBaseLocalPosition => ribbonBaseLocalPosition;
     public Vector3 RibbonTipLocalPosition => ribbonTipLocalPosition;
     public float PrimaryRibbonTipScale => primaryRibbonTipScale;
@@ -371,6 +372,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         float ribbonTipScale,
         bool useTextureColor,
         float emissionIntensity,
+        float trailLifetime,
         bool matchCombatSweep,
         bool reverseSecondSlashDirection)
     {
@@ -403,6 +405,7 @@ public sealed class DarkKnightDarkSlashVfx : MonoBehaviour
         primaryRibbonTipScale = Mathf.Max(1f, ribbonTipScale);
         useRibbonTextureColor = useTextureColor;
         ribbonEmissionIntensity = Mathf.Clamp(emissionIntensity, 0f, 8f);
+        ribbonTrailLifetime = Mathf.Max(0.02f, trailLifetime);
         matchCombatSweepSegment = matchCombatSweep;
         reverseSecondPrimarySlashDirection =
             reverseSecondSlashDirection;

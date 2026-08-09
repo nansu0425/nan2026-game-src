@@ -39,6 +39,8 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
     [SerializeField] Vector3 boxSize = new(1.2f, 1.6f, 0.8f);
     [SerializeField, Min(0.01f)] float minimumSize = 0.65f;
     [SerializeField, Min(0.01f)] float maximumSize = 1.25f;
+    [SerializeField] ParticleSystemSimulationSpace simulationSpace =
+        ParticleSystemSimulationSpace.Local;
 
     [Header("Rendering")]
     [SerializeField] Texture2D lightningAtlas;
@@ -55,6 +57,7 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
 
     public bool IsPlaying => particles != null && particles.isPlaying;
     public ParticleSystem ParticleSystem => particles;
+    public ParticleSystemSimulationSpace SimulationSpace => simulationSpace;
 
     public void ConfigureAura(
         Vector3 center,
@@ -100,6 +103,44 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
         float rotationDegrees,
         float sizeMultiplier = 1f)
     {
+        EmitAtSimulationPositionAndRotation(
+            localPosition,
+            rotationDegrees,
+            sizeMultiplier);
+    }
+
+    public void EmitAtWorldPositionAndRotation(
+        Vector3 worldPosition,
+        float rotationDegrees,
+        float sizeMultiplier = 1f)
+    {
+        Vector3 simulationPosition =
+            simulationSpace == ParticleSystemSimulationSpace.World
+                ? worldPosition
+                : transform.InverseTransformPoint(worldPosition);
+        EmitAtSimulationPositionAndRotation(
+            simulationPosition,
+            rotationDegrees,
+            sizeMultiplier);
+    }
+
+    public void SetSimulationSpace(
+        ParticleSystemSimulationSpace space)
+    {
+        simulationSpace = space;
+        ResolveComponents();
+        if (particles == null)
+            return;
+
+        ParticleSystem.MainModule main = particles.main;
+        main.simulationSpace = simulationSpace;
+    }
+
+    void EmitAtSimulationPositionAndRotation(
+        Vector3 simulationPosition,
+        float rotationDegrees,
+        float sizeMultiplier)
+    {
         ResolveComponents();
         if (particles == null || !gameObject.activeInHierarchy)
             return;
@@ -107,7 +148,7 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
         ParticleSystem.EmitParams emitParams =
             new()
             {
-                position = localPosition,
+                position = simulationPosition,
                 applyShapeToPosition = false,
                 startLifetime =
                     Random.Range(minimumLifetime, maximumLifetime),
@@ -277,7 +318,7 @@ public sealed class RedLightningSpriteEmitter : MonoBehaviour
             0f,
             Mathf.PI * 2f);
         main.startColor = Color.white;
-        main.simulationSpace = ParticleSystemSimulationSpace.Local;
+        main.simulationSpace = simulationSpace;
         main.scalingMode = ParticleSystemScalingMode.Hierarchy;
         main.maxParticles = maximumParticles;
         main.stopAction = ParticleSystemStopAction.None;

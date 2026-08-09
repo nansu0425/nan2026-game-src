@@ -42,8 +42,9 @@ public static class MonkRuntimeSetup
     public const string PrimarySlashEffectName = "MonkStaffVFX";
     public const string PrimarySlashMaterialName =
         "MI_SlashTrail_Monk_Runtime";
-    public const float PrimarySlashRibbonTipScale = 1.05f;
-    public const float PrimarySlashEmissionIntensity = 2.2f;
+    public const float PrimarySlashRibbonTipScale = 1.25f;
+    public const float PrimarySlashEmissionIntensity = 1f;
+    public const float PrimarySlashOpacity = 0.4f;
     public const float PrimarySlashTrailLifetime = 0.22f;
     public const float RightClickPlaybackDuration = 0.78f;
     public const float RightClickRushSfxVolume = 0.9f;
@@ -58,7 +59,7 @@ public static class MonkRuntimeSetup
     public const int RightClickMaximumHologramCount = 4;
     public const float RightClickHologramBackwardDriftSpeed = 0.12f;
     public const float LightningAuraIntensity = 5.8f;
-    public const float LightningSlashParticleIntensity = 4f;
+    public const float LightningSlashParticleIntensity = 2f;
     public const int LightningSlashParticlesPerSample = 3;
     public const int LightningSlashMaximumParticles = 48;
     public const float LightningSlashMinimumLifetime = 0.08f;
@@ -106,11 +107,13 @@ public static class MonkRuntimeSetup
         new(0f, -0.68f, 0f);
     public static readonly Vector3 PrimarySlashRibbonTip =
         new(0f, 1.05f, 0f);
+    public static readonly Color PrimarySlashColor =
+        new(1f, 1f, 1f, PrimarySlashOpacity);
     public static readonly Color RightClickHologramColor =
         new(0.12f, 0.72f, 1f, 0.6f);
     public static readonly Color LightningAuraColor = Color.cyan;
     public static readonly Color LightningSlashColor =
-        new(0.08f, 0.82f, 1f, 1f);
+        new(0.08f, 0.82f, 1f, PrimarySlashOpacity);
     public static readonly Vector2Int BasicAttackSourceFrames =
         new(-1, -1);
     public static readonly Vector2Int BasicAttackFollowUpSourceFrames =
@@ -578,6 +581,7 @@ public static class MonkRuntimeSetup
                 PrimarySlashTrailLifetime,
                 true,
                 true);
+            slashVfx.SetRibbonTint(PrimarySlashColor);
             EditorUtility.SetDirty(slashVfx);
 
             MonkIceSpikeSkill iceSpikeSkill =
@@ -838,6 +842,8 @@ public static class MonkRuntimeSetup
                 CyanLightningAtlasPath ||
             lightningAura.Tint != LightningAuraColor ||
             lightningAura.LightningSlashTint != LightningSlashColor ||
+            lightningAura.LightningSlashSpriteTint !=
+                LightningSlashColor ||
             !Mathf.Approximately(
                 lightningAura.SlashLightningIntensity,
                 LightningSlashParticleIntensity) ||
@@ -913,6 +919,7 @@ public static class MonkRuntimeSetup
             !Mathf.Approximately(
                 slashVfx.RibbonEmissionIntensity,
                 PrimarySlashEmissionIntensity) ||
+            slashVfx.RibbonTint != PrimarySlashColor ||
             !Mathf.Approximately(
                 slashVfx.RibbonTrailLifetime,
                 PrimarySlashTrailLifetime) ||

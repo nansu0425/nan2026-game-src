@@ -20,9 +20,9 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
     Color tint = Color.cyan;
     [SerializeField, Range(0f, 8f)] float auraIntensity = 5.8f;
     [SerializeField, ColorUsage(true, true)]
-    Color lightningSlashTint = new(0.08f, 0.82f, 1f, 1f);
+    Color lightningSlashTint = new(0.08f, 0.82f, 1f, 0.4f);
     [SerializeField, ColorUsage(true, true)]
-    Color lightningSlashSpriteTint = new(0.08f, 0.82f, 1f, 1f);
+    Color lightningSlashSpriteTint = new(0.08f, 0.82f, 1f, 0.4f);
     [SerializeField, Range(0f, 1f)] float whiteCoreStrength = 0.82f;
     [SerializeField, Min(0f)] float fadeInDuration = 0.12f;
 
@@ -47,7 +47,7 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
     [SerializeField, Min(0.01f)] float maximumNoiseInterval = 0.208f;
 
     [Header("Lightning Slash")]
-    [SerializeField, Range(0f, 8f)] float slashLightningIntensity = 4f;
+    [SerializeField, Range(0f, 8f)] float slashLightningIntensity = 2f;
     [SerializeField, Range(1, 4)] int slashParticlesPerSample = 3;
     [SerializeField, Min(1)] int maximumSlashParticles = 48;
     [SerializeField, Min(0.01f)] float minimumSlashLifetime = 0.08f;
@@ -209,6 +209,13 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
     public float SlashUpperBandMaximumInset => slashUpperBandMaximumInset;
     public float SlashUpperBandBiasPower => slashUpperBandBiasPower;
     public bool HasSlashLightningEmitter => slashEmitter != null;
+    public bool UsesWorldSpaceSlashParticles =>
+        slashEmitter != null &&
+        slashEmitter.SimulationSpace ==
+            ParticleSystemSimulationSpace.World &&
+        slashEmitter.ParticleSystem != null &&
+        slashEmitter.ParticleSystem.main.simulationSpace ==
+            ParticleSystemSimulationSpace.World;
     public int LiveSlashParticleCount =>
         slashEmitter != null && slashEmitter.ParticleSystem != null
             ? slashEmitter.ParticleSystem.particleCount
@@ -254,6 +261,7 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
         tint = auraTint;
         auraIntensity = Mathf.Max(0f, intensity);
         lightningSlashTint = slashTint;
+        lightningSlashSpriteTint = slashTint;
 
         if (Application.isPlaying)
         {
@@ -774,10 +782,10 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
         if (slashVfx == null)
             return;
 
-        slashVfx.SetRibbonTint(
-            element == MonkElement.Lightning
-                ? lightningSlashTint
-                : Color.white);
+        Color slashTint = element == MonkElement.Lightning
+            ? lightningSlashTint
+            : new Color(1f, 1f, 1f, lightningSlashTint.a);
+        slashVfx.SetRibbonTint(slashTint);
     }
 
     void CreateEffects()
@@ -998,6 +1006,8 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
             maximumSlashSize,
             false,
             whiteCoreStrength);
+        slashEmitter.SetSimulationSpace(
+            ParticleSystemSimulationSpace.World);
         slashEmitter.SetAtlasOverride(lightningAtlas);
 
         if (activateAfterConfiguration)
@@ -1486,13 +1496,10 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
                     continue;
                 }
 
-                Vector3 localPosition =
-                    slashEffectObject.transform.InverseTransformPoint(
-                        worldPosition);
                 float rotationDegrees =
                     CalculateSlashBillboardRotationDegrees(trajectory);
-                slashEmitter.EmitAtLocalPositionAndRotation(
-                    localPosition,
+                slashEmitter.EmitAtWorldPositionAndRotation(
+                    worldPosition,
                     rotationDegrees,
                     Random.Range(0.85f, 1.15f));
                 SlashParticleEmissionCount++;

@@ -298,6 +298,8 @@ public static class MonkCharacterPlayModeValidator
             lightningAura.Tint != MonkRuntimeSetup.LightningAuraColor ||
             lightningAura.LightningSlashTint !=
                 MonkRuntimeSetup.LightningSlashColor ||
+            lightningAura.LightningSlashSpriteTint !=
+                MonkRuntimeSetup.LightningSlashColor ||
             !Mathf.Approximately(
                 lightningAura.SlashLightningIntensity,
                 MonkRuntimeSetup.LightningSlashParticleIntensity) ||
@@ -315,6 +317,7 @@ public static class MonkCharacterPlayModeValidator
                 lightningAura.SlashUpperBandBiasPower,
                 MonkRuntimeSetup.LightningSlashUpperBandBiasPower) ||
             !lightningAura.HasSlashLightningEmitter ||
+            !lightningAura.UsesWorldSpaceSlashParticles ||
             lightningAura.LiveSlashParticleCount != 0 ||
             lightningAura.SlashParticleEmissionCount != 0 ||
             lightningAura.SlashTrajectoryAlignedEmissionCount != 0 ||
@@ -331,7 +334,7 @@ public static class MonkCharacterPlayModeValidator
             AssetDatabase.GetAssetPath(iceAura.MistShader) !=
                 MonkRuntimeSetup.IceElementMistShaderPath ||
             slashVfx == null ||
-            slashVfx.RibbonTint != Color.white ||
+            slashVfx.RibbonTint != MonkRuntimeSetup.PrimarySlashColor ||
             targetRush == null ||
             !targetRush.HasValidRushAnimation ||
             AssetDatabase.GetAssetPath(targetRush.RushAnimation) !=
@@ -914,7 +917,8 @@ public static class MonkCharacterPlayModeValidator
             lightningAura == null ||
             lightningAura.IsAuraActive ||
             lightningAura.LiveParticleCount != 0 ||
-            lightningAura.CurrentSlashTint != Color.white ||
+            lightningAura.CurrentSlashTint !=
+                MonkRuntimeSetup.PrimarySlashColor ||
             iceAura == null ||
             !iceAura.IsAuraActive ||
             iceAura.ActivationCount != 1 ||
