@@ -50,6 +50,26 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
     bool returningToPool;
 
     static AudioClip previousImpactClip;
+    static readonly Dictionary<Mesh, bool[]> weightedBoneUsageByMesh = new();
+    static readonly string[] burnAnchorFallbackNames =
+    {
+        "spine_01",
+        "spine_01.x",
+        "spine"
+    };
+    static readonly HashSet<string> sevarogRandomBurnAnchorNames =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "neck_01",
+            "clavicle_l",
+            "clavicle_r",
+            "upperarm_l",
+            "upperarm_r"
+        };
+    static readonly string[] sevarogBurnAnchorFallbackNames =
+    {
+        "spine_03"
+    };
 
     public bool HasImpacted { get; private set; }
     public Vector3 Direction => direction;
@@ -235,7 +255,6 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
                     DamageType.Fire));
             CreateAttachedBurningVisual(
                 directTarget,
-                directCollider.transform,
                 point);
         }
 
@@ -274,7 +293,6 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
                         DamageType.Fire));
                 CreateAttachedBurningVisual(
                     enemy,
-                    candidate.transform,
                     splashHitPoint);
             }
         }
@@ -288,7 +306,6 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
 
     void CreateAttachedBurningVisual(
         EnemyHealth target,
-        Transform fallbackAnchor,
         Vector3 worldHitPoint)
     {
         if (burningHitPrefab == null || target == null)
@@ -296,15 +313,15 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
 
         Transform anchor = FindClosestBurnAnchor(
             target,
-            fallbackAnchor,
-            worldHitPoint);
+            worldHitPoint,
+            out Vector3 anchorLocalPosition);
         SorceressAttachedBurningVfx.Spawn(
             burningHitPrefab,
             target,
             instigator,
             direction,
             anchor,
-            worldHitPoint - direction * 0.025f + Vector3.up * 0.025f,
+            anchorLocalPosition,
             BurnDuration,
             BurnDamagePerTick,
             BurnTickInterval);
@@ -331,41 +348,58 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
     static void ResetAudioHistory()
     {
         previousImpactClip = null;
+        weightedBoneUsageByMesh.Clear();
     }
 
     static Transform FindClosestBurnAnchor(
         EnemyHealth target,
-        Transform fallbackAnchor,
-        Vector3 worldHitPoint)
+        Vector3 worldHitPoint,
+        out Vector3 anchorLocalPosition)
     {
+        anchorLocalPosition = Vector3.zero;
         EnemyController controller =
             target.GetComponentInParent<EnemyController>();
         Transform searchRoot = controller != null
             ? controller.transform
             : target.transform;
-        Transform closest =
-            fallbackAnchor != null &&
-            !IsWeaponAnchor(fallbackAnchor, searchRoot)
-            ? fallbackAnchor
-            : searchRoot;
-        float closestDistance = closest != null
-            ? (closest.position - worldHitPoint).sqrMagnitude
-            : float.PositiveInfinity;
+        bool useSevarogRandomAnchors =
+            target.GetComponentInParent<SevarogBossController>() != null;
+        if (useSevarogRandomAnchors)
+        {
+            Transform randomAnchor = FindRandomSevarogBurnAnchor(searchRoot);
+            if (randomAnchor != null)
+                return randomAnchor;
+
+            Transform sevarogFallback = FindNamedBurnAnchorFallback(
+                searchRoot,
+                sevarogBurnAnchorFallbackNames);
+            if (sevarogFallback != null)
+                return sevarogFallback;
+
+            anchorLocalPosition = GetRootTorsoLocalPosition(searchRoot);
+            return searchRoot;
+        }
+
+        Transform closest = null;
+        float closestDistance = float.PositiveInfinity;
 
         SkinnedMeshRenderer[] skins =
             searchRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true);
         foreach (SkinnedMeshRenderer skin in skins)
         {
             if (skin == null ||
+                skin.GetComponent<Cloth>() != null ||
                 IsWeaponAnchor(skin.transform, searchRoot))
             {
                 continue;
             }
 
             Transform[] bones = skin.bones;
-            foreach (Transform bone in bones)
+            for (int boneIndex = 0; boneIndex < bones.Length; boneIndex++)
             {
+                Transform bone = bones[boneIndex];
                 if (bone == null ||
+                    !HasWeightedVertices(skin, boneIndex) ||
                     IsWeaponAnchor(bone, searchRoot))
                 {
                     continue;
@@ -381,7 +415,149 @@ public sealed class SorceressFireBoltProjectile : MonoBehaviour
             }
         }
 
-        return closest;
+        if (closest != null)
+            return closest;
+
+        Transform namedFallback = FindNamedBurnAnchorFallback(
+            searchRoot,
+            burnAnchorFallbackNames);
+        if (namedFallback != null)
+            return namedFallback;
+
+        anchorLocalPosition = GetRootTorsoLocalPosition(searchRoot);
+        return searchRoot;
+    }
+
+    static Transform FindRandomSevarogBurnAnchor(Transform searchRoot)
+    {
+        if (searchRoot == null)
+            return null;
+
+        Transform[] descendants =
+            searchRoot.GetComponentsInChildren<Transform>(true);
+        List<Transform> candidates = new(5);
+        foreach (Transform candidate in descendants)
+        {
+            if (candidate != null &&
+                sevarogRandomBurnAnchorNames.Contains(candidate.name))
+            {
+                candidates.Add(candidate);
+            }
+        }
+
+        if (candidates.Count == 0)
+            return null;
+
+        return candidates[UnityEngine.Random.Range(0, candidates.Count)];
+    }
+
+    static Transform FindNamedBurnAnchorFallback(
+        Transform searchRoot,
+        string[] fallbackNames)
+    {
+        if (searchRoot == null || fallbackNames == null)
+            return null;
+
+        Transform[] descendants =
+            searchRoot.GetComponentsInChildren<Transform>(true);
+        foreach (string fallbackName in fallbackNames)
+        {
+            foreach (Transform candidate in descendants)
+            {
+                if (candidate != null &&
+                    string.Equals(
+                        candidate.name,
+                        fallbackName,
+                        StringComparison.OrdinalIgnoreCase) &&
+                    !IsWeaponAnchor(candidate, searchRoot))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    static Vector3 GetRootTorsoLocalPosition(Transform searchRoot)
+    {
+        if (searchRoot == null)
+            return Vector3.zero;
+
+        CapsuleCollider capsule = searchRoot.GetComponent<CapsuleCollider>();
+        if (capsule != null && capsule.enabled)
+            return capsule.center;
+
+        Collider rootCollider = searchRoot.GetComponent<Collider>();
+        if (rootCollider != null && rootCollider.enabled)
+        {
+            return searchRoot.InverseTransformPoint(
+                rootCollider.bounds.center);
+        }
+
+        return Vector3.up * 0.9f;
+    }
+
+    static bool HasWeightedVertices(
+        SkinnedMeshRenderer skin,
+        int boneIndex)
+    {
+        Mesh mesh = skin != null ? skin.sharedMesh : null;
+        if (mesh == null || boneIndex < 0)
+            return false;
+
+        if (!weightedBoneUsageByMesh.TryGetValue(
+                mesh,
+                out bool[] weightedBones))
+        {
+            weightedBones = BuildWeightedBoneUsage(mesh);
+            weightedBoneUsageByMesh.Add(mesh, weightedBones);
+        }
+
+        // A null entry means Unity could not expose the imported weight data.
+        // Preserve the previous candidate behavior instead of losing all
+        // attachment anchors for that renderer.
+        return weightedBones == null ||
+               boneIndex < weightedBones.Length && weightedBones[boneIndex];
+    }
+
+    static bool[] BuildWeightedBoneUsage(Mesh mesh)
+    {
+        try
+        {
+            var allBoneWeights = mesh.GetAllBoneWeights();
+            int maximumBoneIndex = -1;
+            for (int index = 0; index < allBoneWeights.Length; index++)
+            {
+                BoneWeight1 weight = allBoneWeights[index];
+                if (weight.weight > 0f)
+                {
+                    maximumBoneIndex = Mathf.Max(
+                        maximumBoneIndex,
+                        weight.boneIndex);
+                }
+            }
+
+            if (maximumBoneIndex < 0)
+                return Array.Empty<bool>();
+
+            bool[] weightedBones = new bool[maximumBoneIndex + 1];
+            for (int index = 0; index < allBoneWeights.Length; index++)
+            {
+                BoneWeight1 weight = allBoneWeights[index];
+                if (weight.weight > 0f)
+                    weightedBones[weight.boneIndex] = true;
+            }
+            return weightedBones;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogWarning(
+                $"[SorceressFireBolt] Could not inspect bone weights for " +
+                $"'{mesh.name}'. Existing bone candidates will be used. " +
+                exception.Message);
+            return null;
+        }
     }
 
     static bool IsWeaponAnchor(Transform candidate, Transform searchRoot)
@@ -939,7 +1115,7 @@ sealed class SorceressAttachedBurningVfx : MonoBehaviour
         GameObject damageInstigator,
         Vector3 damageDirection,
         Transform anchor,
-        Vector3 worldPosition,
+        Vector3 anchorLocalPosition,
         float lifetime,
         float tickDamage,
         float damageInterval)
@@ -954,9 +1130,17 @@ sealed class SorceressAttachedBurningVfx : MonoBehaviour
         Transform effectTransform = instance.transform;
         effectTransform.SetParent(null, false);
         effectTransform.localScale = Vector3.one * 0.68f;
-        effectTransform.SetPositionAndRotation(worldPosition, Quaternion.identity);
+        Vector3 attachedWorldPosition = anchorLocalPosition;
         if (anchor != null)
+            attachedWorldPosition = anchor.TransformPoint(anchorLocalPosition);
+        effectTransform.SetPositionAndRotation(
+            attachedWorldPosition,
+            Quaternion.identity);
+        if (anchor != null)
+        {
             effectTransform.SetParent(anchor, true);
+            effectTransform.localPosition = anchorLocalPosition;
+        }
         instance.gameObject.SetActive(true);
         instance.Initialize(
             burnTarget,
