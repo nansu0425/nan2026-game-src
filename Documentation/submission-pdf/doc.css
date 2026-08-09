@@ -1,0 +1,572 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   NAN 2026 제출 문서 공통 스타일
+
+   화면(기술 문서 사이트)과 인쇄(A4 PDF) 두 가지로 쓴다. 크기는 전부 rem 이고
+   root 폰트 크기만 화면 16px / 인쇄 10.4pt 로 갈아끼워 한 벌로 두 매체를 낸다.
+
+   색 규칙 — 문서 크롬은 무채색으로 두고, 색은 "의미"에만 준다:
+     · 세 사람/세 직업의 구분  → --c1 --c2 --c3 (CVD 검증된 blue/orange/aqua)
+     · 상태(주의·확인)          → --warn / --ok
+   링크·제목까지 색을 쓰면 의미 있는 색이 묻힌다.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+:root {
+  --ink:   #15171b;
+  --ink2:  #474d57;
+  --ink3:  #767c87;
+  --line:  #e3e5e9;
+  --line2: #cbcfd6;
+  --bg:    #ffffff;
+  --soft:  #f7f8fa;
+  --soft2: #eef0f4;
+
+  --c1: #2a78d6;  /* categorical 1 */
+  --c2: #eb6834;  /* categorical 2 */
+  --c3: #1baf7a;  /* categorical 3 */
+  --c1-bg: #eaf2fd;
+  --c2-bg: #fdefe9;
+  --c3-bg: #e7f7f1;
+
+  --warn:      #a9741a;
+  --warn-line: #e2a02a;
+  --warn-bg:   #fdf7ea;
+  --ok:        #147a55;
+  --ok-line:   #1baf7a;
+  --ok-bg:     #edf9f4;
+
+  --mute-bar: #8d939c;   /* before/after 차트의 "이전" 막대 */
+
+  --r: 8px;
+  --sans: "Noto Sans KR", "Malgun Gothic", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "D2Coding", monospace;
+}
+
+* { box-sizing: border-box; }
+
+html { font-size: 16px; }
+
+body {
+  margin: 0;
+  background: #eef0f3;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 1rem;
+  line-height: 1.72;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page {
+  max-width: 74rem;
+  margin: 2.5rem auto;
+  padding: 3.2rem 3.4rem 4rem;
+  background: var(--bg);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 12px 40px rgba(0, 0, 0, .07);
+}
+
+/* ── 표지 ────────────────────────────────────────────────────────────────── */
+
+.cover {
+  padding-bottom: 1.5rem;
+  border-bottom: 3px solid var(--ink);
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .14em;
+  color: var(--ink3);
+}
+
+.cover h1 {
+  margin: .5rem 0 .45rem;
+  font-size: 2.15rem;
+  font-weight: 700;
+  letter-spacing: -.025em;
+  line-height: 1.25;
+}
+
+.cover .sub {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--ink2);
+  max-width: 44em;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem 1.7rem;
+  margin: 1.2rem 0 0;
+  font-size: .82rem;
+  color: var(--ink2);
+}
+
+.meta div { display: flex; gap: .5em; }
+.meta b { color: var(--ink3); font-weight: 700; letter-spacing: .02em; }
+
+/* ── 레이아웃 · 목차 ─────────────────────────────────────────────────────── */
+
+.layout { display: block; }
+
+@media screen and (min-width: 68rem) {
+  .layout {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+    gap: 3.2rem;
+    align-items: start;
+  }
+  .rail { position: sticky; top: 2rem; }
+}
+
+.rail { padding-top: 2.4rem; }
+
+.rail h2 {
+  margin: 0 0 .6rem;
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .14em;
+  color: var(--ink3);
+  border: 0;
+  padding: 0;
+}
+
+.toc, .toc ol { list-style: none; margin: 0; padding: 0; }
+
+.toc a {
+  display: block;
+  padding: .26rem 0 .26rem .8rem;
+  border-left: 2px solid var(--line);
+  color: var(--ink2);
+  font-size: .85rem;
+  line-height: 1.45;
+  text-decoration: none;
+}
+
+.toc a:hover { color: var(--ink); border-left-color: var(--ink3); }
+.toc ol ol a { padding-left: 1.7rem; font-size: .8rem; color: var(--ink3); }
+
+/* ── 본문 ────────────────────────────────────────────────────────────────── */
+
+.doc { padding-top: 1rem; min-width: 0; }
+
+.doc > section { margin-bottom: .5rem; }
+
+h2, h3, h4, h5 { line-height: 1.4; letter-spacing: -.012em; }
+
+.doc h2 {
+  margin: 2.7rem 0 1rem;
+  padding-bottom: .45rem;
+  font-size: 1.42rem;
+  font-weight: 700;
+  border-bottom: 1px solid var(--line);
+}
+
+.doc > section:first-child h2 { margin-top: 1.6rem; }
+
+.doc h2 .n {
+  display: inline-block;
+  min-width: 1.5em;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+
+.doc h3 {
+  margin: 2rem 0 .7rem;
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.doc h4 {
+  margin: 1.5rem 0 .5rem;
+  font-size: .95rem;
+  font-weight: 700;
+}
+
+h5 {
+  margin: 0 0 .45rem;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  color: var(--ink3);
+}
+
+p { margin: 0 0 .8rem; }
+.doc > section > p, .doc > section > div > p { max-width: 46em; }
+
+ul, ol { margin: 0 0 1rem; padding-left: 1.3rem; }
+li { margin: .3rem 0; }
+li > ul, li > ol { margin: .3rem 0 .2rem; }
+
+a { color: var(--ink); text-underline-offset: 2px; text-decoration-color: var(--line2); }
+a:hover { text-decoration-color: var(--ink3); }
+
+strong { font-weight: 700; }
+em { font-style: normal; background: linear-gradient(transparent 62%, #ffe9a8 62%); }
+
+code {
+  font-family: var(--mono);
+  font-size: .86em;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: .05em .34em;
+  word-break: break-all;
+}
+
+hr { border: 0; border-top: 1px solid var(--line); margin: 2rem 0; }
+
+/* ── 표 ──────────────────────────────────────────────────────────────────── */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 1.2rem;
+  font-size: .84rem;
+  line-height: 1.55;
+}
+
+thead { background: var(--soft); }
+thead th {
+  font-weight: 700;
+  text-align: left;
+  color: var(--ink2);
+  font-size: .78rem;
+  letter-spacing: .01em;
+}
+
+th, td {
+  border: 1px solid var(--line);
+  padding: .48rem .6rem;
+  vertical-align: top;
+}
+
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr:nth-child(even) { background: #fcfcfd; }
+
+table.compact { font-size: .8rem; }
+table.compact th, table.compact td { padding: .38rem .5rem; }
+
+/* 표 안의 묶음 머리글 (계층 · 조달 경로 등) */
+tr.grp td {
+  background: var(--soft2);
+  border-top: 1px solid var(--line2);
+  font-weight: 700;
+  font-size: .78rem;
+  color: var(--ink2);
+}
+
+/* ── 코드 블록 ───────────────────────────────────────────────────────────── */
+
+pre {
+  margin: 0 0 1.1rem;
+  padding: .8rem 1rem;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  font-family: var(--mono);
+  font-size: .8rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+pre code { background: none; border: 0; padding: 0; font-size: 1em; }
+
+/* ── 콜아웃 ──────────────────────────────────────────────────────────────── */
+
+.note {
+  margin: 0 0 1.2rem;
+  padding: .8rem 1rem;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ink3);
+  border-radius: 0 var(--r) var(--r) 0;
+  font-size: .88rem;
+}
+
+.note > :last-child { margin-bottom: 0; }
+.note .tag {
+  display: block;
+  margin-bottom: .3rem;
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+  color: var(--ink3);
+}
+
+.note.warn { background: var(--warn-bg); border-color: #efdcb6; border-left-color: var(--warn-line); }
+.note.warn .tag { color: var(--warn); }
+.note.ok { background: var(--ok-bg); border-color: #c8ebdd; border-left-color: var(--ok-line); }
+.note.ok .tag { color: var(--ok); }
+
+/* ── 카드 ────────────────────────────────────────────────────────────────── */
+
+.cards { display: grid; gap: .8rem; margin: 0 0 1.3rem; }
+.cards.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cards.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cards.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.card {
+  padding: .9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+  font-size: .88rem;
+}
+
+.card > :last-child { margin-bottom: 0; }
+.card h4 { margin: 0 0 .45rem; font-size: .96rem; }
+.card .cap { font-size: .78rem; color: var(--ink3); }
+
+/* 색으로 주체를 구분하는 카드 */
+.card.k1 { border-top: 3px solid var(--c1); }
+.card.k2 { border-top: 3px solid var(--c2); }
+.card.k3 { border-top: 3px solid var(--c3); }
+
+.dot { display: inline-block; width: .55em; height: .55em; border-radius: 50%; margin-right: .45em; vertical-align: .06em; }
+.dot.k1 { background: var(--c1); }
+.dot.k2 { background: var(--c2); }
+.dot.k3 { background: var(--c3); }
+
+/* ── 지표 타일 ───────────────────────────────────────────────────────────── */
+
+.stats { display: grid; gap: .7rem; margin: 0 0 1.3rem; }
+.stats.s3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stats.s4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.stats.s5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+.stat {
+  padding: .7rem .8rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--soft);
+}
+
+.stat .v { font-size: 1.5rem; font-weight: 700; letter-spacing: -.03em; line-height: 1.2; }
+.stat .v small { font-size: .58em; font-weight: 700; letter-spacing: 0; margin-left: .15em; }
+.stat .l { margin-top: .1rem; font-size: .76rem; color: var(--ink2); }
+.stat .n { margin-top: .15rem; font-size: .72rem; color: var(--ink3); line-height: 1.45; }
+
+/* ── 프롬프트 인용 ───────────────────────────────────────────────────────── */
+
+.prompt {
+  margin: 0 0 .8rem;
+  padding: .75rem 1rem;
+  background: #fbfcfd;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ink3);
+  border-radius: 0 var(--r) var(--r) 0;
+}
+
+.prompt p { margin: 0 0 .3rem; font-size: .9rem; }
+.prompt p:last-of-type { margin-bottom: 0; }
+.prompt .src { display: block; margin-top: .4rem; font-size: .75rem; color: var(--ink3); }
+.prompt.k1 { border-left-color: var(--c1); }
+.prompt.k2 { border-left-color: var(--c2); }
+.prompt.k3 { border-left-color: var(--c3); }
+
+.prompt-h {
+  margin: 1.2rem 0 .5rem;
+  font-size: .8rem;
+  font-weight: 700;
+  color: var(--ink2);
+}
+
+/* ── 두 열 대비 (AI / 사람) ──────────────────────────────────────────────── */
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 0 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  overflow: hidden;
+  font-size: .88rem;
+}
+
+.split > div { padding: .85rem 1rem; }
+.split > div + div { border-left: 1px solid var(--line); background: var(--soft); }
+.split ul { margin: 0; padding-left: 1.1rem; }
+.split li { margin: .22rem 0; }
+
+/* ── 번호 단계 ───────────────────────────────────────────────────────────── */
+
+.steps { list-style: none; counter-reset: step; margin: 0 0 1.2rem; padding: 0; }
+
+.steps li {
+  position: relative;
+  margin: 0 0 .6rem;
+  padding-left: 2.2rem;
+}
+
+.steps li::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: .16rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font-size: .76rem;
+  font-weight: 700;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+/* ── 칩 ──────────────────────────────────────────────────────────────────── */
+
+.chips { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0 0 1rem; }
+
+.chip {
+  padding: .1rem .55rem;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  font-size: .74rem;
+  color: var(--ink2);
+  background: var(--bg);
+  white-space: nowrap;
+}
+
+.chip.k1 { border-color: #b8d3f4; background: var(--c1-bg); }
+.chip.k2 { border-color: #f6cbb6; background: var(--c2-bg); }
+.chip.k3 { border-color: #b3e5d2; background: var(--c3-bg); }
+
+/* ── 그림 ────────────────────────────────────────────────────────────────── */
+
+figure { margin: 0 0 1.4rem; }
+figure svg { display: block; width: 100%; height: auto; }
+
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+figcaption {
+  margin-top: .5rem;
+  font-size: .78rem;
+  line-height: 1.55;
+  color: var(--ink3);
+}
+
+.fig-frame {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+
+/* ── 막대 (before/after · 구성비) ────────────────────────────────────────── */
+
+.legend { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin: 0 0 .7rem; font-size: .78rem; color: var(--ink2); }
+.legend span { display: flex; align-items: center; gap: .4em; }
+.legend i { width: .75rem; height: .55rem; border-radius: 2px; }
+
+.bars { display: grid; gap: .3rem; }
+
+/* 라벨 | 트랙 | 값 — 세 칸 고정 그리드다. 값을 트랙과 같은 칸에 두면(flex) 막대가
+   값 너비만큼 줄어 큰 막대만 짧아진다 = 비율이 거짓말을 한다. */
+.bar-row {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) 3.2rem;
+  align-items: center;
+  gap: .7rem;
+  font-size: .8rem;
+}
+
+.bar-row .k { color: var(--ink2); }
+.bar-track { min-width: 0; }
+.bar { display: block; height: .8rem; border-radius: 0 3px 3px 0; }
+.bar.before { background: var(--mute-bar); }
+.bar.after  { background: var(--c1); }
+.bar-val { font-size: .78rem; font-variant-numeric: tabular-nums; color: var(--ink2); white-space: nowrap; }
+.bar-val b { color: var(--ink); }
+
+.bar-group { padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.bar-group:last-child { border-bottom: 0; }
+.bar-group .gt { font-size: .85rem; font-weight: 700; margin-bottom: .35rem; }
+.bar-group .gd { font-size: .76rem; color: var(--ink3); margin-top: .3rem; }
+
+/* 단일 스택 막대 (구성비) */
+.stackbar { display: flex; height: 1.5rem; border-radius: 4px; overflow: hidden; gap: 2px; margin: 0 0 .5rem; }
+.stackbar span { display: grid; place-items: center; font-size: .74rem; font-weight: 700; color: #fff; }
+.stackbar .p1 { background: #256abf; }
+.stackbar .p2 { background: #5598e7; }
+.stackbar .p3 { background: #9ec5f4; color: var(--ink); }
+.stackbar .p4 { background: #cde2fb; color: var(--ink); }
+
+/* ── 키 배치 (조작 안내) ─────────────────────────────────────────────────── */
+
+kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: .06em .45em;
+  border: 1px solid var(--line2);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: #fff;
+  font-family: var(--mono);
+  font-size: .8em;
+  font-weight: 700;
+  text-align: center;
+  color: var(--ink);
+}
+
+/* ── 인쇄 ────────────────────────────────────────────────────────────────── */
+
+@page { size: A4; margin: 16mm 15mm 15mm; }
+
+@media print {
+  html { font-size: 10.4pt; }
+
+  body { background: #fff; }
+
+  .page {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .layout { display: block; }
+
+  /* 목차는 표지 다음 한 면으로 낸다 */
+  .rail { position: static; padding-top: 1.6rem; break-after: page; }
+  .rail h2 { font-size: .8rem; }
+  .toc > ol { columns: 2; column-gap: 2rem; }
+  .toc a { color: var(--ink2); }
+
+  .doc { padding-top: 0; }
+  .doc > section:first-child h2 { margin-top: 0; }
+
+  h2, h3, h4, h5 { break-after: avoid; }
+  p, li { orphans: 2; widows: 2; }
+
+  figure, .card, .note, .prompt, .split, .stats, .stat, .bars, .stackbar, .steps li, .fig-frame, pre {
+    break-inside: avoid;
+  }
+
+  /* 제목 + 도입 문단이 지면 경계에서 한 낱말만 남기고 갈라지는 것을 막는다 */
+  .keep { break-inside: avoid; }
+
+  /* 긴 표는 쪼개지되 행은 안 쪼개고 머리글은 매 면에 다시 찍는다 */
+  table { break-inside: auto; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+
+  a { text-decoration: none; }
+
+  .no-print { display: none !important; }
+  .print-only { display: revert !important; }
+}
+
+.print-only { display: none; }

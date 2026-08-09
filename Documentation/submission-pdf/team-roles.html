@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>팀원 롤 기술서 — 무너진 성채</title>
+<link rel="stylesheet" href="doc.css">
+</head>
+<body>
+<div class="page">
+
+  <header class="cover">
+    <p class="eyebrow">NAN 2026 예선 사전 과제 · 제출물 #5</p>
+    <h1>팀원 롤 기술서</h1>
+    <p class="sub">『무너진 성채 — The Fallen Citadel』 · 팀 TechLab 3인이 각각 무엇을 맡아 실제로 구현했고,
+    겹치는 영역을 어떻게 나눠 통합했는지 정리했습니다.</p>
+    <div class="meta">
+      <div><b>팀</b> TechLab (3인)</div>
+      <div><b>개발 기간</b> 2026-07-24 ~ 08-09 (17일)</div>
+      <div><b>통합 방식</b> 기능 단위 브랜치 → Pull Request → <code>main</code></div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="rail">
+      <h2>목차</h2>
+      <nav class="toc">
+        <ol>
+          <li><a href="#s1">1. 팀 구성</a></li>
+          <li><a href="#s2">2. 담당 영역 지도</a></li>
+          <li><a href="#s3">3. 팀원별 구현 영역</a>
+            <ol>
+              <li><a href="#s3-1">3-1. 허준</a></li>
+              <li><a href="#s3-2">3-2. 신동민</a></li>
+              <li><a href="#s3-3">3-3. 정찬호</a></li>
+            </ol>
+          </li>
+          <li><a href="#s4">4. 협업 · 분업 방식</a>
+            <ol>
+              <li><a href="#s4-1">4-1. 영역을 나눈 기준</a></li>
+              <li><a href="#s4-2">4-2. 겹치는 지점</a></li>
+              <li><a href="#s4-3">4-3. 충돌을 줄인 규칙</a></li>
+              <li><a href="#s4-4">4-4. 통합과 검증</a></li>
+            </ol>
+          </li>
+        </ol>
+      </nav>
+    </aside>
+
+    <article class="doc">
+
+      <!-- ─────────────────────────────────────────────────────────────── -->
+      <section id="s1">
+        <h2><span class="n">1</span>팀 구성</h2>
+
+        <div class="cards c3">
+          <div class="card k1">
+            <h4><span class="dot k1"></span>허준</h4>
+            <p class="cap"><code>nansu0425</code></p>
+            <p style="margin:.5rem 0 .4rem"><strong>프로젝트 기반 · WebGL 최적화 · 레벨 디자인 · 테크아트</strong></p>
+            <div class="chips" style="margin:0">
+              <span class="chip">Claude Code</span><span class="chip">Unity MCP</span>
+              <span class="chip">Unreal MCP</span><span class="chip">Meshy</span><span class="chip">fal.ai</span>
+            </div>
+          </div>
+          <div class="card k2">
+            <h4><span class="dot k2"></span>신동민</h4>
+            <p class="cap"><code>TeshShin</code></p>
+            <p style="margin:.5rem 0 .4rem"><strong>게임 시스템 · 적/보스 AI · 성장 시스템 · HUD · 사운드</strong></p>
+            <div class="chips" style="margin:0">
+              <span class="chip">Claude Code</span><span class="chip">Codex</span>
+              <span class="chip">Unity · Unreal MCP</span><span class="chip">ImageGen</span><span class="chip">Suno</span>
+            </div>
+          </div>
+          <div class="card k3">
+            <h4><span class="dot k3"></span>정찬호</h4>
+            <p class="cap"><code>Chanpago</code> / <code>jch8659</code></p>
+            <p style="margin:.5rem 0 .4rem"><strong>플레이어 조작·전투 · 직업별 스킬 · VFX·애니메이션 · UI 연출</strong></p>
+            <div class="chips" style="margin:0">
+              <span class="chip">Codex 5.6-sol</span><span class="chip">Unity MCP</span><span class="chip">GPT Image 2</span>
+            </div>
+          </div>
+        </div>
+
+        <p>위 표기는 <strong>주 담당</strong>입니다. 한 사람이 한 영역만 가진 것은 아니며, 실제로 구현한 범위는
+        3장에 풀어 적었습니다. AI 도구를 어떻게 썼는지에 대한 상세는 제출물 #4 「AI 활용 기술 문서」가 갖습니다.</p>
+      </section>
+
+      <!-- ─────────────────────────────────────────────────────────────── -->
+      <section id="s2">
+        <h2><span class="n">2</span>담당 영역 지도</h2>
+
+        <p>게임을 구성하는 블록을 담당자 색으로 칠한 것입니다. 아래로 갈수록 플레이어가 직접 만지는 층입니다.
+        <strong>같은 층 안에서 색이 섞이는 곳이 곧 협의가 필요했던 지점</strong>이며, 그 접점은 4-2에 정리했습니다.</p>
+
+        <figure>
+          <div class="fig-frame">
+            <svg viewBox="0 0 880 356" role="img" aria-label="게임 구성 블록을 담당자별 색으로 표시한 지도">
+              <style>
+                .mp-l  { font:700 13.5px "Noto Sans KR","Malgun Gothic",sans-serif; fill:#767c87; text-anchor:end; letter-spacing:.02em; }
+                .mp-t  { font:600 14px "Noto Sans KR","Malgun Gothic",sans-serif; fill:#15171b; text-anchor:middle; }
+                .mp-s  { font:400 12.5px "Noto Sans KR","Malgun Gothic",sans-serif; fill:#5b616b; text-anchor:middle; }
+                .mp-lg { font:400 13px "Noto Sans KR","Malgun Gothic",sans-serif; fill:#474d57; }
+                .k1 { fill:#eaf2fd; stroke:#a9cbf3; stroke-width:1.2; }
+                .k2 { fill:#fdefe9; stroke:#f4c0a5; stroke-width:1.2; }
+                .k3 { fill:#e7f7f1; stroke:#a5dfc9; stroke-width:1.2; }
+              </style>
+
+              <!-- 범례 -->
+              <rect x="104" y="5" width="12" height="12" rx="2" class="k1"/>
+              <text class="mp-lg" x="123" y="16">허준</text>
+              <rect x="192" y="5" width="12" height="12" rx="2" class="k2"/>
+              <text class="mp-lg" x="211" y="16">신동민</text>
+              <rect x="292" y="5" width="12" height="12" rx="2" class="k3"/>
+              <text class="mp-lg" x="311" y="16">정찬호</text>
+
+              <!-- 1. 기반 · 배포 -->
+              <text class="mp-l" x="92" y="64">기반 · 배포</text>
+              <rect class="k1" x="104" y="34" width="249" height="52" rx="6"/>
+              <text class="mp-t" x="228" y="56">Unity 프로젝트 설정</text>
+              <text class="mp-s" x="228" y="72">Git LFS · 협업 규칙</text>
+              <rect class="k1" x="363" y="34" width="249" height="52" rx="6"/>
+              <text class="mp-t" x="487" y="56">WebGL 자동 빌드</text>
+              <text class="mp-s" x="487" y="72">GitHub Pages 배포</text>
+              <rect class="k1" x="622" y="34" width="249" height="52" rx="6"/>
+              <text class="mp-t" x="746" y="56">첫 로딩 · 셰이더 최적화</text>
+              <text class="mp-s" x="746" y="72">타이틀 / 전투 씬 분리</text>
+
+              <!-- 2. 씬 · 에셋 -->
+              <text class="mp-l" x="92" y="128">씬 · 에셋</text>
+              <rect class="k1" x="104" y="98" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="196" y="120">전투 스테이지 3종</text>
+              <text class="mp-s" x="196" y="136">지형 · 동선 · 프롭</text>
+              <rect class="k1" x="298" y="98" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="390" y="120">원형 보스 홀</text>
+              <text class="mp-s" x="390" y="136">봉쇄 · 조명 연출</text>
+              <rect class="k1" x="492" y="98" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="584" y="120">캐릭터 · 보스 에셋</text>
+              <text class="mp-s" x="584" y="136">메시 · 리깅 반입</text>
+              <rect class="k1" x="686" y="98" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="778" y="120">씬 생성 · 검증</text>
+              <text class="mp-s" x="778" y="136">에디터 도구 · 디버그 키</text>
+
+              <!-- 3. 게임 흐름 -->
+              <text class="mp-l" x="92" y="192">게임 흐름</text>
+              <rect class="k2" x="104" y="162" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="196" y="184">진행 상태 머신</text>
+              <text class="mp-s" x="196" y="200">시작 · 클리어 · 재시작</text>
+              <rect class="k2" x="298" y="162" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="390" y="184">전리품 · 증강 3택</text>
+              <text class="mp-s" x="390" y="200">중첩 성장 · 물약</text>
+              <rect class="k3" x="492" y="162" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="584" y="184">캐릭터 선택 구조</text>
+              <text class="mp-s" x="584" y="200">타이틀 · 초상 연출</text>
+              <rect class="k3" x="686" y="162" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="778" y="184">결과 · 게임 오버</text>
+              <text class="mp-s" x="778" y="200">일시정지 화면</text>
+
+              <!-- 4. 전투 -->
+              <text class="mp-l" x="92" y="256">전투</text>
+              <rect class="k3" x="104" y="226" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="196" y="248">조작 · 쿼터뷰 카메라</text>
+              <text class="mp-s" x="196" y="264">조준 · 구르기 · 입력 버퍼</text>
+              <rect class="k3" x="298" y="226" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="390" y="248">직업별 스킬</text>
+              <text class="mp-s" x="390" y="264">기사 · 마법사 · 수도승</text>
+              <rect class="k2" x="492" y="226" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="584" y="248">적 3유형 AI</text>
+              <text class="mp-s" x="584" y="264">추격 · 사격 · 돌진</text>
+              <rect class="k2" x="686" y="226" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="778" y="248">보스 패턴 · 카운터</text>
+              <text class="mp-s" x="778" y="264">소환 · 그로기 · 사망</text>
+
+              <!-- 5. 표현 -->
+              <text class="mp-l" x="92" y="320">표현</text>
+              <rect class="k3" x="104" y="290" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="196" y="312">전투 VFX</text>
+              <text class="mp-s" x="196" y="328">검기 · 화염 · 지면 균열</text>
+              <rect class="k2" x="298" y="290" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="390" y="312">전투 HUD</text>
+              <text class="mp-s" x="390" y="328">체력 · 스킬 · 보스 체력바</text>
+              <rect class="k2" x="492" y="290" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="584" y="312">BGM · 음성 · SFX</text>
+              <text class="mp-s" x="584" y="328">생성 · 편집 · 판정 연결</text>
+              <rect class="k3" x="686" y="290" width="184" height="52" rx="6"/>
+              <text class="mp-t" x="778" y="312">화면 연출</text>
+              <text class="mp-s" x="778" y="328">저체력 비네트 · UI 사운드</text>
+            </svg>
+          </div>
+          <figcaption><strong>담당 영역 지도.</strong> 위 두 층은 한 사람이 온전히 소유했고, 아래 세 층은
+          두 사람 이상이 나눠 가졌습니다.</figcaption>
+        </figure>
+      </section>
+
+      <!-- ─────────────────────────────────────────────────────────────── -->
+      <section id="s3">
+        <h2><span class="n">3</span>팀원별 구현 영역</h2>
+
+        <h3 id="s3-1"><span class="dot k1"></span>3-1. 허준 — 프로젝트 기반, WebGL 최적화, 레벨 디자인, 테크아트</h3>
+        <ol>
+          <li>Unity 프로젝트 설정, Git LFS와 협업 규칙, WebGL 자동 빌드 및 GitHub Pages 배포 환경을 구축했습니다.</li>
+          <li>타이틀과 전투 씬 분리, 텍스처·메모리 최적화, 셰이더 사전 로딩을 적용하여 WebGL 로딩과 전투 진입 시간을 단축했습니다.</li>
+          <li>성 밖 진입로, 함락된 안뜰, 본성 내부로 이어지는 3개의 전투 스테이지와 진행 동선을 제작했습니다.</li>
+          <li>원형 보스 홀, 봉쇄 돌문, 룬 문양, 조명과 불기둥 연출 및 보스 처치 후 출구가 개방되는 흐름을 구현했습니다.</li>
+          <li>마법사, 수도승, Sevarog 보스의 메시·리깅·애니메이션·Cloth 에셋을 Unity에 반입하고 최적화했습니다.</li>
+          <li>씬 변경사항을 데이터에 반영하는 에디터 도구와 적 전멸, 스테이지 클리어, 보스 테스트용 디버그 기능을 제작했습니다.</li>
+        </ol>
+
+        <h3 id="s3-2"><span class="dot k2"></span>3-2. 신동민 — 게임 시스템, 적·보스 AI, 성장 시스템, HUD, 사운드</h3>
+        <ol>
+          <li>게임 기획서와 전투·증강 구조를 정리하고, 타이틀·전투·증강 선택·스테이지 클리어·게임 오버·재시작을
+              연결하는 상태 머신 기반 전체 게임 진행 시스템을 구현했습니다.</li>
+          <li>추격형·사격형·돌진형 적의 이동·추적·조준·공격, 오브젝트 풀과 NavMesh 군중 교전 규칙을 구현하고,
+              스켈레톤 기사 모델·애니메이션·Animator 반입을 자동화했습니다.</li>
+          <li>적의 피격 모션·경직·플래시·히트스톱·체력바와 타격 VFX를 연결하고, 전리품 획득·증강 3택·중첩 성장·
+              캐릭터 능력 강화·회복 물약 시스템을 구현했습니다.</li>
+          <li>플레이어 체력·스킬·전리품·증강 카드·보스 체력바·상태 안내·결과 화면으로 구성된 전투 HUD와
+              캐릭터 선택 카드, 타이틀 화면 및 생성 AI 기반 직업·타이틀 이미지를 제작·연결했습니다.</li>
+          <li>Sevarog 보스의 거리별 패턴 선택과 망치 성장·전장 폭발 카운터, 근접 3연격, 돌진 후 휘두르기,
+              추적 낙하 장판, 관통 돌진, 3단 도넛 장판, 잡몹 소환·그로기·사망을 구현하고, Unreal 원본 FX를
+              Unity 셰이더·파티클·데칼로 이식해 풀링과 패턴별 테스트 하네스를 구성했습니다.</li>
+          <li>타이틀·보스 BGM을 생성·선정해 구간 루프와 전환 페이드를 구현하고, 외부 원음을 선별·편집하여
+              적·플레이어·보스 음성 및 패턴 효과음을 실제 판정·애니메이션에 연결했습니다.</li>
+          <li>Unity 실재생과 콘솔·직렬화 값·애니메이션 프레임·오디오 파형을 바탕으로 전투·UI·VFX·사운드를
+              반복 검증하고, 에셋 출처·라이선스와 AI 프롬프트·채택·기각 과정을 문서화했습니다.</li>
+        </ol>
+
+        <h3 id="s3-3"><span class="dot k3"></span>3-3. 정찬호 — 플레이어 조작·전투, 직업별 스킬, VFX·애니메이션, UI 연출</h3>
+        <p>구현에 앞서 <em>Path of Exile 2</em>의 전투 방식과 캐릭터별 스킬·시각 연출을 레퍼런스로 분석했습니다.
+        분석한 요소를 그대로 모방하지 않고, 프로젝트의 구현 범위와 Unity 구조 및 WebGL 성능 제약에 맞는 형태로
+        구현 방향을 정한 뒤 아래 기능을 제작했습니다.</p>
+        <ol>
+          <li>쿼터뷰 카메라, 상하체 분리 로코모션, WASD 이동, 마우스 조준, 방향별 구르기, 입력 버퍼와
+              Root Motion 기반 공격 시스템을 구현했습니다.</li>
+          <li>기사의 연속 검격, 우클릭 강공격, <code>Q</code> 포효·기절·공격 강화, <code>E</code> 도약 내려찍기와
+              지면 균열 스킬을 구현했습니다.</li>
+          <li>마법사의 파이어볼·화상, 체인 라이트닝, 프로스트 노바·빙결, 메테오와 지속 화염 장판을 구현했습니다.</li>
+          <li>수도승의 장봉 연속 공격, 순보·충전 회복, 번개·얼음 속성 전환, 폭풍의 종과 참격파를 구현했습니다.</li>
+          <li>검기, 화염, 냉기, 번개, 지면 균열과 피격 파티클 등의 전투 VFX를 제작하고 최적화했으며,
+              스킬 판정 및 애니메이션과 연결했습니다.</li>
+          <li>캐릭터 선택 구조, 타이틀·초상화 2.5D 연출, 버튼 호버, 로딩 화면 캐릭터 소개, UI 사운드와 타이틀 BGM,
+              저체력 비네트, 사망·게임 오버, 일시정지, 보스 처치 연출을 구현했습니다.</li>
+        </ol>
+      </section>
+
+      <!-- ─────────────────────────────────────────────────────────────── -->
+      <section id="s4">
+        <h2><span class="n">4</span>협업 · 분업 방식</h2>
+
+        <p>개발 기간에는 매일 한 차례 정기 회의를 열어 각자의 진행 상황과 다음 작업을 공유했으며, 회의 외에도
+        Discord 음성 채널을 활용해 기능의 구체적인 구현 방향과 발생한 문제를 지속적으로 논의했습니다.</p>
+
+        <h3 id="s4-1">4-1. 영역을 나눈 기준</h3>
+
+        <p>개발 초기에는 각 팀원이 <strong>자신 있는 분야</strong>를 기준으로 프로젝트의 큰 작업 영역을 나눴습니다.
+        역할을 나눈 뒤에는 각자 담당 기능의 구현 방향과 다른 시스템에 필요한 연결 지점을 나머지 팀원에게
+        설명했습니다. 이를 통해 팀원 모두가 서로의 작업 범위와 진행 상황을 이해할 수 있었고,
+        <strong>두 명 이상의 작업이 겹칠 수 있는 영역도 미리 파악</strong>할 수 있었습니다.</p>
+
+        <p>작업 범위가 겹치는 경우에는 구현 전에 주 담당자와 연결 방식을 정하고 필요한 부분을 나누어 작업했습니다.</p>
+
+        <h3 id="s4-2">4-2. 겹치는 지점 — 규격을 먼저 맞추고 각자 구현</h3>
+
+        <figure>
+          <div class="fig-frame">
+            <svg viewBox="0 0 880 248" role="img" aria-label="담당자가 다른 시스템끼리 맞물리는 네 개의 접점">
+              <style>
+                .jn-b { fill:#fff; stroke:#cbcfd6; stroke-width:1.2; }
+                .jn-t { font:600 15px "Noto Sans KR","Malgun Gothic",sans-serif; fill:#15171b; }
+                .jn-o { font:400 12.5px "Noto Sans KR","Malgun Gothic",sans-serif; fill:#767c87; }
+                .jn-c { font:600 13px "Noto Sans KR","Malgun Gothic",sans-serif; fill:#474d57; text-anchor:middle; }
+                .jn-l { fill:none; stroke:#9aa0a9; stroke-width:1.3; marker-start:url(#jn-s); marker-end:url(#jn-e); }
+              </style>
+              <defs>
+                <marker id="jn-e" viewBox="0 0 8 8" refX="6.6" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0,0.6 L7.4,4 L0,7.4 Z" fill="#9aa0a9"/>
+                </marker>
+                <marker id="jn-s" viewBox="0 0 8 8" refX="1.4" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M8,0.6 L0.6,4 L8,7.4 Z" fill="#9aa0a9"/>
+                </marker>
+              </defs>
+
+              <!-- 1 -->
+              <rect class="jn-b" x="20" y="24" width="290" height="44" rx="6"/>
+              <rect x="20" y="24" width="4" height="44" rx="2" fill="#1baf7a"/>
+              <text class="jn-t" x="38" y="43">직업별 스킬 · 타격 판정</text>
+              <text class="jn-o" x="38" y="59">정찬호</text>
+              <text class="jn-c" x="440" y="40">피해 · 상태이상 규격</text>
+              <path class="jn-l" d="M316,52 H564"/>
+              <rect class="jn-b" x="570" y="24" width="290" height="44" rx="6"/>
+              <rect x="570" y="24" width="4" height="44" rx="2" fill="#eb6834"/>
+              <text class="jn-t" x="588" y="43">적 피격 · 경직 · 체력바</text>
+              <text class="jn-o" x="588" y="59">신동민</text>
+
+              <!-- 2 -->
+              <rect class="jn-b" x="20" y="80" width="290" height="44" rx="6"/>
+              <rect x="20" y="80" width="4" height="44" rx="2" fill="#1baf7a"/>
+              <text class="jn-t" x="38" y="99">세 직업의 <tspan style="font-family:'Cascadia Mono',Consolas,monospace">Q</tspan> 제어기</text>
+              <text class="jn-o" x="38" y="115">정찬호</text>
+              <text class="jn-c" x="440" y="96">제어 판정 전달</text>
+              <path class="jn-l" d="M316,108 H564"/>
+              <rect class="jn-b" x="570" y="80" width="290" height="44" rx="6"/>
+              <rect x="570" y="80" width="4" height="44" rx="2" fill="#eb6834"/>
+              <text class="jn-t" x="588" y="99">보스 카운터 창 · 그로기</text>
+              <text class="jn-o" x="588" y="115">신동민</text>
+
+              <!-- 3 -->
+              <rect class="jn-b" x="20" y="136" width="290" height="44" rx="6"/>
+              <rect x="20" y="136" width="4" height="44" rx="2" fill="#eb6834"/>
+              <text class="jn-t" x="38" y="155">증강 성장축 · 중첩</text>
+              <text class="jn-o" x="38" y="171">신동민</text>
+              <text class="jn-c" x="440" y="152">공격력 · Q/E 수치</text>
+              <path class="jn-l" d="M316,164 H564"/>
+              <rect class="jn-b" x="570" y="136" width="290" height="44" rx="6"/>
+              <rect x="570" y="136" width="4" height="44" rx="2" fill="#1baf7a"/>
+              <text class="jn-t" x="588" y="155">캐릭터 전투 수치</text>
+              <text class="jn-o" x="588" y="171">정찬호</text>
+
+              <!-- 4 -->
+              <rect class="jn-b" x="20" y="192" width="290" height="44" rx="6"/>
+              <rect x="20" y="192" width="4" height="44" rx="2" fill="#2a78d6"/>
+              <text class="jn-t" x="38" y="211">스테이지 배치 · 전리품 · 포탈</text>
+              <text class="jn-o" x="38" y="227">허준</text>
+              <text class="jn-c" x="440" y="208">클리어 조건</text>
+              <path class="jn-l" d="M316,220 H564"/>
+              <rect class="jn-b" x="570" y="192" width="290" height="44" rx="6"/>
+              <rect x="570" y="192" width="4" height="44" rx="2" fill="#eb6834"/>
+              <text class="jn-t" x="588" y="211">런 진행 · 클리어 판정</text>
+              <text class="jn-o" x="588" y="227">신동민</text>
+            </svg>
+          </div>
+          <figcaption><strong>담당자가 다른 시스템이 맞물리는 네 지점.</strong> 각 접점에서 <em>먼저 규격을 합의</em>한 뒤
+          양쪽이 자기 영역에서 구현했습니다.</figcaption>
+        </figure>
+
+        <h3 id="s4-3">4-3. 충돌을 줄인 규칙</h3>
+
+        <div class="cards c2">
+          <div class="card">
+            <h4>동시 수정에 약한 파일은 담당을 지정</h4>
+            <p>Unity의 씬, 프리팹, Animator Controller처럼 동시에 수정하면 충돌하기 쉬운 파일은 작업자별로
+            담당을 구분했습니다. 다른 팀원의 담당 파일을 수정해야 할 때는 Discord에서
+            <strong>변경 범위를 먼저 공유</strong>했습니다.</p>
+          </div>
+          <div class="card">
+            <h4>기능 단위 브랜치 → Pull Request</h4>
+            <p>작업은 기능 단위 브랜치에서 진행하고 완료된 기능은 Pull Request로 통합하여, 중복 구현과 파일
+            충돌을 줄이고 <code>main</code>이 <strong>항상 실행 가능한 상태</strong>를 유지하도록 했습니다.</p>
+          </div>
+        </div>
+
+        <h3 id="s4-4">4-4. 통합과 검증</h3>
+
+        <p>기능 통합 후에는 타이틀 → 캐릭터 선택 → 일반 전투 → 전리품·증강 선택 → 보스전 → 결과 화면으로
+        이어지는 <strong>전체 플레이 흐름을 함께 확인</strong>했습니다. 발견된 문제는 담당 영역에 따라 나누어
+        수정한 뒤 Unity Editor와 WebGL 빌드에서 다시 검증했습니다.</p>
+
+        <figure>
+          <div class="fig-frame">
+            <svg viewBox="0 0 880 128" role="img" aria-label="회의에서 브랜치, PR, main 통합, 전체 플레이 확인으로 이어지는 협업 루프">
+              <style>
+                .cy-b { fill:#fff; stroke:#cbcfd6; stroke-width:1.2; }
+                .cy-e { fill:#f7f8fa; stroke:#15171b; stroke-width:1.5; }
+                .cy-t { font:600 14px "Noto Sans KR","Malgun Gothic",sans-serif; fill:#15171b; text-anchor:middle; }
+                .cy-s { font:400 12.5px "Noto Sans KR","Malgun Gothic",sans-serif; fill:#767c87; text-anchor:middle; }
+                .cy-a { fill:none; stroke:#767c87; stroke-width:1.4; marker-end:url(#cy-ah); }
+                .cy-r { fill:none; stroke:#a4a9b2; stroke-width:1.4; stroke-dasharray:4 3; marker-end:url(#cy-ah); }
+              </style>
+              <defs>
+                <marker id="cy-ah" viewBox="0 0 8 8" refX="6.6" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0,0.6 L7.4,4 L0,7.4 Z" fill="#767c87"/>
+                </marker>
+              </defs>
+
+              <rect class="cy-b" x="16"  y="20" width="152" height="50" rx="7"/>
+              <text class="cy-t" x="92"  y="42">매일 회의</text>
+              <text class="cy-s" x="92"  y="60">Discord 음성 채널</text>
+
+              <rect class="cy-b" x="190" y="20" width="152" height="50" rx="7"/>
+              <text class="cy-t" x="266" y="42">기능 단위 브랜치</text>
+              <text class="cy-s" x="266" y="60">각자 담당 영역 구현</text>
+
+              <rect class="cy-b" x="364" y="20" width="152" height="50" rx="7"/>
+              <text class="cy-t" x="440" y="42">Pull Request</text>
+              <text class="cy-s" x="440" y="60">변경 범위 확인</text>
+
+              <rect class="cy-b" x="538" y="20" width="152" height="50" rx="7"/>
+              <text class="cy-t" x="614" y="42">main 통합</text>
+              <text class="cy-s" x="614" y="60">항상 실행 가능한 상태</text>
+
+              <rect class="cy-e" x="712" y="20" width="152" height="50" rx="7"/>
+              <text class="cy-t" x="788" y="42">전체 플레이 확인</text>
+              <text class="cy-s" x="788" y="60">Editor · WebGL 빌드</text>
+
+              <path class="cy-a" d="M168,45 H186"/>
+              <path class="cy-a" d="M342,45 H360"/>
+              <path class="cy-a" d="M516,45 H534"/>
+              <path class="cy-a" d="M690,45 H708"/>
+              <path class="cy-r" d="M788,70 V96 H266 V74"/>
+              <text class="cy-s" x="527" y="114">문제 발견 시 담당 영역별로 나누어 수정 후 재검증</text>
+            </svg>
+          </div>
+          <figcaption>한 바퀴가 도는 단위는 <strong>기능</strong>입니다 — 회의에서 규격을 맞추고, 브랜치에서
+          구현하고, PR로 합치고, 합친 결과를 셋이 함께 플레이해 봅니다.</figcaption>
+        </figure>
+
+        <p>이러한 협업 방식 덕분에 개발 영역의 조율과 의사결정을 빠르게 진행하고, 서로 연결되는 기능을 안정적으로
+        통합할 수 있었습니다.</p>
+      </section>
+
+    </article>
+  </div>
+</div>
+</body>
+</html>
