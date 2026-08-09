@@ -516,12 +516,17 @@ MCP for Unity 는 에디터 전용 도구다 — `Assets/` 의 게임 코드가 
 | 항목 | 무엇이 미확인인가 | 게임에 쓰이나 |
 | --- | --- | --- |
 | `Roll_Combat_*` 클립 8종 (`Assets/Animations/Roll/`) | 출처·제작자·라이선스 전부 미확인 | **쓰인다** — 기사 회피 구르기 |
-| `Assets/Audio/BossPatterns/` (보스 패턴 효과음) | Freesound·Pixabay 유래인 것만 알고 **개별 원본 페이지·저작자가 기재돼 있지 않다.** 라이선스 장부에도 등재되지 않았다 | **쓰인다** — 보스 전투 |
+| `Assets/Audio/BossPatterns/` (보스 패턴 효과음) | 장부에 확인된 Freesound 원음 9개와 파일별 파생 관계·CC0/CC BY 조건을 보완했다. 다만 Pixabay 그룹 5개의 **개별 원본 페이지·업로더**가 없고, `Boss_Counter_Start.wav`는 작업 기록(Freesound 519414)과 최종 Attribution(Pixabay)이 충돌한다 | **쓰인다** — 보스 전투 |
+| 몽크 루트 효과음·음성 (`Assets/Audio/Monk/`) | 이동음과 생성 스킬음은 출처를 복원했으나 `die`, `hit1/2`, `roll1/2`, `lmb2`, 종 타격 2종 및 옛 LMB Impact의 조달처·라이선스가 없다 | **대부분 쓰인다** — 공격·회피·피격·사망·종 타격 |
+| UI 효과음 (`Assets/Audio/UI/`) | `dark_character_select`, `dark_heavy_ui_click`, `hover`의 조달/생성 기록·라이선스가 없다. 옛 30초 드론도 파일은 남아 있다 | **앞 3개는 쓰인다** — 타이틀·캐릭터 선택 UI |
+| 공용/소서리스/몽크 VFX 원본 | `RedLightning`, ChainLightning·차징 아틀라스, Ice Magic, `NS_Sub_EXP_*`, `P_Smoke_C`, Vefects Easy Shockwaves 선택분의 원 상품·라이선스 증빙이 일부 또는 전부 없다. Free Fire VFX와 Realistic Starter VFX Vol 2는 상품까지 식별해 장부에 보완했다 | **쓰인다** — 세 직업 전투 VFX |
+| HUD 이미지·기본 로딩 프로필 | 전투 HUD 아이콘·프레임의 이미지별 제작/조달 기록이 없고 `character-profile.png` 기본 프레임도 출처가 없다. 직업 프로필 3장은 기존 ImageGen 초상의 파생 크롭으로 확인했다 | **대부분 쓰인다** — HUD·로딩 화면 |
 | MedCastle (Fab, DEXSOFT) | Standard / Personal / Professional 중 어느 라이선스인지 미확인 (상품 페이지가 봇 차단으로 조회 불가 — 로그인 상태에서 사람이 확인해야 함) | **쓰인다** — 맵 프롭 전반 |
 | `Assets/Skeleton_Knight_Modular/` | 정품 구매 이력은 확인됐으나(Unity 계정의 보유 에셋에서 다시 받아 반입) **상품명·판매자·상품 페이지 주소가 기록되지 않았다** | **쓰인다** — 추격형·사격형 적 모델 |
 | `Mega Spear Animation Pack` 유래 몽크 클립 | 구매처·제작자 미확인 | 아니오 — 런타임 미할당 |
 | Paragon `Primary_Melee_C_Slow` | Epic Content License 로 추정되나 **Unity 프로젝트 사용이 허용 범위인지** 미확인 | 아니오 — 프리뷰에만 등록 |
-| Noto Serif KR (본문 폰트) | 라이선스는 확정(OFL 1.1, 전문 동봉)이나 **라이선스 장부에 등재되지 않았다** | 쓰인다 — UI 텍스트 전반 |
+| Noto Serif KR (본문 폰트) | **해결됨** — Google Noto Serif KR, OFL 1.1, 서브셋 과정과 정확한 사본 경로를 라이선스 장부에 등재했다 | 쓰인다 — UI 텍스트 전반 |
 
-앞의 넷은 실제 빌드에 들어가므로 **제출 전에 출처를 확정하거나 해당 에셋을 교체해야 한다.**
-뒤의 셋은 빌드에 영향이 없거나 기재만 보완하면 된다.
+`해결됨`으로 표시한 폰트를 제외하면 실제 빌드에 들어가는 항목이 많다. **제출 전에 출처를
+확정하거나 해당 에셋을 교체해야 한다.** 런타임 미할당인 Mega Spear·Paragon 클립도 저장소에
+파일이 남아 있으므로 공개 배포 범위에서는 별도로 확인해야 한다.
