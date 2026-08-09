@@ -92,6 +92,12 @@ crashlytics-build.properties
 # 제출 문서가 싣는 그림. md2pdf 가 data URI 로 PDF 안에 넣는다.
 !/Documentation/images/
 !/Documentation/images/**
+# 제출본 HTML (Tools/Docs/html2pdf.mjs 입력). 다이어그램까지 손으로 짠 원본이라
+# 다시 만들 수 없다 — /Documentation/* 가 폴더째 막아 git 이 안으로 들어가지도 않으므로
+# 폴더를 먼저 풀고, 생성물만 다시 막는다(순서가 뒤집히면 규칙이 안 먹는다).
+!/Documentation/submission-pdf/
+/Documentation/submission-pdf/*.pdf
+/Documentation/submission-pdf/*.self.html
 /pic/
 /tmp/
 *.[Mm][Pp]4

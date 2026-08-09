@@ -98,10 +98,6 @@
 
 **https://nansu0425.github.io/nan2026-game/**
 
-> **TODO(제출 직전):** 저장소 공개 범위 결정([asset-ledger.md](asset-ledger.md) 머리말)에 따라
-> 배포 경로가 바뀔 수 있다. 제출 직전에 **실제로 열어 보고** 확정한다.
-
 ## 5. 플레이 영상 링크
 
-> **TODO:** YouTube URL (30~60초, 공개 또는 링크 공유). AI 합성·타인 영상 사용 불가 —
-> 실제 플레이 화면이어야 한다.
+**https://youtu.be/fBrRWKRPV-A?si=You0JAr1Pl79eQAx**
