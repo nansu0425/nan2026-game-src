@@ -45,7 +45,26 @@ node Tools\Docs\html2pdf.mjs <입력.html> --outdir <폴더>
 - 성공 판정은 종료 코드가 아니라 **산출물의 mtime** 으로 한다. Chrome 은 경고를 stderr 로
   흘리면서도 성공하기 때문이다.
 
-## 생성물은 커밋하지 않는다
+## 생성물은 커밋하지 않는다 — 제출본 PDF 3개만 예외
 
-`.pdf`·중간 `.html` 은 언제든 다시 만들 수 있다. 커밋하는 것은 **`.md` 원본과 이 변환기**다.
-제출 시점에 한 번 돌려 나온 PDF 를 대회 폼에 올린다.
+원칙은 그대로다. `.pdf`·중간 `.html` 은 언제든 다시 만들 수 있으므로 커밋하는 것은
+**`.md`·`.html` 원본과 이 변환기**다.
+
+**예외는 셋뿐이다** — `Documentation/submission-pdf/` 의 `game-guide.pdf` ·
+`ai-usage.pdf` · `team-roles.pdf`. 이것만 커밋한다.
+
+이유는 심사자다. GitHub 저장소에서 `.html` 링크는 렌더된 페이지가 아니라 **소스**를
+보여 주고, `.md` 는 손으로 짠 조판(다이어그램·카드·지표 타일)이 빠진다. `.pdf` 는
+GitHub 이 **내장 뷰어로 렌더**하므로, README 에서 링크 하나로 제출본 그대로를 보여 줄 수
+있다. `.gitignore` 는 이 세 이름만 풀어 두었고 `--outdir` 실험 산출물 같은 다른 PDF 는
+계속 막는다.
+
+**HTML 을 고쳤으면 PDF 를 다시 뽑아 같은 커밋에 넣는다.** 안 그러면 저장소가 보여 주는
+제출본이 원본과 어긋난다 — 그리고 그 어긋남은 아무 검사에도 안 걸린다.
+
+```powershell
+node Tools\Docs\html2pdf.mjs Documentation\submission-pdf\game-guide.html Documentation\submission-pdf\ai-usage.html Documentation\submission-pdf\team-roles.html
+```
+
+`*.html` 로 뭉뚱그리면 `*.self.html` 까지 입력으로 잡혀 커밋 대상이 아닌 PDF 가 함께
+나오므로, 세 파일을 그대로 적는다.
