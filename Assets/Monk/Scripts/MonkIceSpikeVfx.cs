@@ -11,20 +11,26 @@ using UnityEngine.Rendering;
 [DisallowMultipleComponent]
 public sealed class MonkIceSpikeVfx : MonoBehaviour
 {
+    public const float PrimarySpikeScatterRadius = 0.3f;
+    public const float EndpointSpikeScatterRadius = 1f;
+
     const float CrystalLifetime = 2f;
     const float ShatterParticleMaximumLifetime = 1.05f;
     const float EndpointStagger = 0.12f;
     const float MinimumVisualSpacing = 0.135f;
-    const float Stone1DiscRadius = 0.3f;
-    const float Stone2DiscRadius = 1f;
     const float Stone1UniformScaleMinimum = 0.8f;
     const float Stone1UniformScaleMaximum = 1.6f;
     const float Stone2UniformScaleMinimum = 1.5f;
     const float Stone2UniformScaleMaximum = 3f;
     const float RotationVectorTiltTurns = 0.1f;
     const float RotationVectorYawTurns = 1f;
-    const float EndpointOuterHalfWidth = Stone2DiscRadius;
+    const float EndpointOuterHalfWidth = EndpointSpikeScatterRadius;
     const float SmokeExtraFullConeAngle = 20f;
+    const int GroundSampleWallHitCapacity = 16;
+    const float GroundSampleWallProbeHeight = 0.24f;
+    const float GroundSampleWallProbeRadius = 0.04f;
+    const float GroundSampleWallStopPadding = 0.05f;
+    const float GroundSampleWallNormalUpLimit = 0.65f;
 
     static readonly int VisibilityId =
         Shader.PropertyToID("_Visibility");
@@ -35,6 +41,8 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         Shader.PropertyToID("_CrystalLifetime");
     static readonly int CombinedAnimationId =
         Shader.PropertyToID("_UseCombinedAnimation");
+    static readonly RaycastHit[] GroundSampleWallHits =
+        new RaycastHit[GroundSampleWallHitCapacity];
 
     readonly List<SpikeVisual> spikes = new();
     readonly List<BurstSheetVisual> burstSheets = new();
@@ -301,7 +309,7 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
             direction.normalized,
             Vector3.up);
 
-        float safeDistance = Mathf.Max(0.5f, distance);
+        float safeDistance = Mathf.Max(0.12f, distance);
         directionalSmokeHalfAngle =
             Mathf.Atan2(EndpointOuterHalfWidth, safeDistance) *
             Mathf.Rad2Deg + SmokeExtraFullConeAngle * 0.5f;
@@ -328,12 +336,18 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
             // is fixed along the whole path; it is not a widening cone.
             Vector2 discOffset = RandomPointInDisc(
                 random,
-                Stone1DiscRadius);
+                PrimarySpikeScatterRadius);
             Vector3 localPosition = new(
                 discOffset.x,
                 0f,
                 safeDistance * lineProgress + discOffset.y);
             Vector3 worldPosition = transform.TransformPoint(localPosition);
+            Vector3 lineCenter = transform.TransformPoint(
+                new Vector3(0f, 0f, safeDistance * lineProgress));
+            worldPosition = ClampGroundSampleToWalls(
+                lineCenter,
+                worldPosition,
+                groundLayers);
             worldPosition = ProjectToGround(
                 worldPosition,
                 groundLayers,
@@ -359,18 +373,25 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
                 random);
         }
 
+        Vector3 endpointCenter = transform.TransformPoint(
+            new Vector3(0f, 0f, safeDistance));
         for (int index = 0; index < EndpointSpikeCount; index++)
         {
             // Stone2 receives the REF death event and samples its terminal
             // crystals from a separate one-metre disc.
             Vector2 discOffset = RandomPointInDisc(
                 random,
-                Stone2DiscRadius);
+                EndpointSpikeScatterRadius);
+            Vector3 endpointSample = transform.TransformPoint(new Vector3(
+                discOffset.x,
+                0f,
+                safeDistance + discOffset.y));
+            endpointSample = ClampGroundSampleToWalls(
+                endpointCenter,
+                endpointSample,
+                groundLayers);
             Vector3 worldPosition = ProjectToGround(
-                transform.TransformPoint(new Vector3(
-                    discOffset.x,
-                    0f,
-                    safeDistance + discOffset.y)),
+                endpointSample,
                 groundLayers,
                 groundOffset);
             float spawnTime = travelDuration +
@@ -393,6 +414,61 @@ public sealed class MonkIceSpikeVfx : MonoBehaviour
         effectLifetime = travelDuration + EndpointStagger +
             CrystalLifetime + ShatterParticleMaximumLifetime + 0.1f;
         initialized = true;
+    }
+
+    Vector3 ClampGroundSampleToWalls(
+        Vector3 sampleCenter,
+        Vector3 groundSample,
+        LayerMask layers)
+    {
+        float sampleY = groundSample.y;
+        float probeY = transform.position.y + GroundSampleWallProbeHeight;
+        sampleCenter.y = probeY;
+        groundSample.y = probeY;
+        Vector3 sampleOffset = groundSample - sampleCenter;
+        float sampleDistance = sampleOffset.magnitude;
+        if (sampleDistance <= 0.0001f)
+        {
+            groundSample.y = sampleY;
+            return groundSample;
+        }
+
+        Vector3 sampleDirection = sampleOffset / sampleDistance;
+        int hitCount = Physics.SphereCastNonAlloc(
+            sampleCenter,
+            GroundSampleWallProbeRadius,
+            sampleDirection,
+            GroundSampleWallHits,
+            sampleDistance,
+            layers,
+            QueryTriggerInteraction.Ignore);
+        float closestWallDistance = sampleDistance;
+        for (int index = 0; index < hitCount; index++)
+        {
+            RaycastHit hit = GroundSampleWallHits[index];
+            if (hit.collider == null ||
+                Mathf.Abs(Vector3.Dot(hit.normal, Vector3.up)) >
+                GroundSampleWallNormalUpLimit)
+            {
+                continue;
+            }
+
+            closestWallDistance = Mathf.Min(
+                closestWallDistance,
+                hit.distance);
+        }
+
+        if (closestWallDistance >= sampleDistance)
+        {
+            groundSample.y = sampleY;
+            return groundSample;
+        }
+
+        Vector3 clampedSample = sampleCenter + sampleDirection * Mathf.Max(
+            0f,
+            closestWallDistance - GroundSampleWallStopPadding);
+        clampedSample.y = sampleY;
+        return clampedSample;
     }
 
     void Update()

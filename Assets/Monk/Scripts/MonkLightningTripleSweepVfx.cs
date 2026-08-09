@@ -69,6 +69,13 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     const float GroundTrenchWidthReductionPerSide = 0.05f;
     const float GroundTrenchTextureLengthTilesPerMeter = 0.6f;
     const float GroundTrenchTextureProfileTilesPerMeter = 1.3f;
+    const int GroundPathWallHitCapacity = 32;
+    const int GroundPathWallOverlapCapacity = 12;
+    const float GroundPathWallProbeHeight = 0.24f;
+    const float GroundPathWallProbeRadius = 0.09f;
+    const float GroundPathWallStopPadding = 0.08f;
+    const float GroundPathMinimumStopDistance = 0.12f;
+    const float GroundPathWallNormalUpLimit = 0.65f;
 
     static readonly int MainTextureId = Shader.PropertyToID("_MainTex");
     static readonly int TintId = Shader.PropertyToID("_Tint");
@@ -104,6 +111,10 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     static Material sharedGroundTrenchDepthMaskMaterial;
     static Material sharedGroundTrenchInteriorMaterial;
     static Material sharedGroundTrenchSmokeMaterial;
+    static readonly RaycastHit[] GroundPathWallHits =
+        new RaycastHit[GroundPathWallHitCapacity];
+    static readonly Collider[] GroundPathWallOverlaps =
+        new Collider[GroundPathWallOverlapCapacity];
 
     readonly List<BeamLane> lanes = new();
     readonly List<Mesh> runtimeMeshes = new();
@@ -114,6 +125,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     int noiseGeneration;
     int baseSeed;
     float castDistance;
+    float sharedWallStopDistance;
     LayerMask groundLayers;
     float groundOffset;
     System.Action<MonkLightningTripleSweepVfx> releaseToPool;
@@ -262,6 +274,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         nextNoiseRefreshTime = 0f;
         noiseGeneration = 0;
         NoiseRegenerationCount = 0;
+        sharedWallStopDistance = float.PositiveInfinity;
         groundTrenchSmokeBurstScheduled = false;
         groundTrenchSmokeBurstCount = 0;
         groundTrenchSmokeEmittedCount = 0;
@@ -1034,6 +1047,17 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 baseSeed +
                 noiseGeneration * 104729 +
                 lane.Index * 7919);
+        }
+
+        ResolveSharedWallStopDistance();
+        if (!float.IsPositiveInfinity(sharedWallStopDistance))
+        {
+            foreach (BeamLane lane in lanes)
+                ClampLanePathToWallStop(lane, sharedWallStopDistance);
+        }
+
+        foreach (BeamLane lane in lanes)
+        {
             if (refreshNoise)
             {
                 UpdateArcRangesFromCurvature(
@@ -1048,6 +1072,166 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             lane.MidpointLight.transform.localPosition =
                 lane.Path[lane.Path.Length / 2];
         }
+    }
+
+    void ResolveSharedWallStopDistance()
+    {
+        float nearestStopDistance = sharedWallStopDistance;
+        foreach (BeamLane lane in lanes)
+        {
+            if (!TryResolveLaneWallStopDistance(
+                    lane,
+                    out float laneStopDistance))
+            {
+                continue;
+            }
+
+            nearestStopDistance = Mathf.Min(
+                nearestStopDistance,
+                laneStopDistance);
+        }
+
+        sharedWallStopDistance = nearestStopDistance;
+    }
+
+    bool TryResolveLaneWallStopDistance(
+        BeamLane lane,
+        out float stopDistance)
+    {
+        stopDistance = float.PositiveInfinity;
+        if (lane?.Path == null || lane.Path.Length < 2)
+            return false;
+
+        float probeY = transform.position.y + GroundPathWallProbeHeight;
+        Vector3 castForward = transform.forward;
+        castForward.y = 0f;
+        if (castForward.sqrMagnitude <= 0.0001f)
+            castForward = Vector3.forward;
+        else
+            castForward.Normalize();
+
+        Vector3 firstProbe = transform.TransformPoint(lane.Path[0]);
+        firstProbe.y = probeY;
+        if (IsGroundPathWallOverlap(firstProbe))
+        {
+            stopDistance = GroundPathMinimumStopDistance;
+            return true;
+        }
+
+        for (int index = 1; index < lane.Path.Length; index++)
+        {
+            Vector3 segmentStart =
+                transform.TransformPoint(lane.Path[index - 1]);
+            Vector3 segmentEnd = transform.TransformPoint(lane.Path[index]);
+            segmentStart.y = probeY;
+            segmentEnd.y = probeY;
+
+            Vector3 segment = segmentEnd - segmentStart;
+            float segmentLength = segment.magnitude;
+            if (segmentLength <= 0.0001f)
+                continue;
+
+            Vector3 segmentDirection = segment / segmentLength;
+            int hitCount = Physics.SphereCastNonAlloc(
+                segmentStart,
+                GroundPathWallProbeRadius,
+                segmentDirection,
+                GroundPathWallHits,
+                segmentLength,
+                groundLayers,
+                QueryTriggerInteraction.Ignore);
+            for (int hitIndex = 0; hitIndex < hitCount; hitIndex++)
+            {
+                RaycastHit hit = GroundPathWallHits[hitIndex];
+                if (hit.collider == null ||
+                    Mathf.Abs(Vector3.Dot(hit.normal, Vector3.up)) >
+                    GroundPathWallNormalUpLimit)
+                {
+                    continue;
+                }
+
+                float safeTravel = Mathf.Max(
+                    0f,
+                    hit.distance - GroundPathWallStopPadding);
+                Vector3 safePoint =
+                    segmentStart + segmentDirection * safeTravel;
+                float hitStopDistance = Vector3.Dot(
+                    safePoint - transform.position,
+                    castForward);
+                stopDistance = Mathf.Min(
+                    stopDistance,
+                    Mathf.Max(
+                        GroundPathMinimumStopDistance,
+                        hitStopDistance));
+            }
+        }
+
+        return !float.IsPositiveInfinity(stopDistance);
+    }
+
+    bool IsGroundPathWallOverlap(Vector3 probeCenter)
+    {
+        int overlapCount = Physics.OverlapSphereNonAlloc(
+            probeCenter,
+            GroundPathWallProbeRadius,
+            GroundPathWallOverlaps,
+            groundLayers,
+            QueryTriggerInteraction.Ignore);
+        for (int index = 0; index < overlapCount; index++)
+        {
+            Collider overlap = GroundPathWallOverlaps[index];
+            if (overlap == null)
+                continue;
+
+            Vector3 closestPoint = overlap.ClosestPoint(probeCenter);
+            Vector3 surfaceDirection = probeCenter - closestPoint;
+            if (surfaceDirection.sqrMagnitude <= 0.000001f)
+                return true;
+            if (Mathf.Abs(Vector3.Dot(
+                    surfaceDirection.normalized,
+                    Vector3.up)) <= GroundPathWallNormalUpLimit)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    void ClampLanePathToWallStop(BeamLane lane, float stopDistance)
+    {
+        if (lane?.Path == null || lane.Path.Length < 2)
+            return;
+
+        int crossingIndex = -1;
+        for (int index = 1; index < lane.Path.Length; index++)
+        {
+            if (lane.Path[index].z + 0.0001f < stopDistance)
+                continue;
+
+            crossingIndex = index;
+            break;
+        }
+        if (crossingIndex < 0)
+            return;
+
+        Vector3 previous = lane.Path[crossingIndex - 1];
+        Vector3 current = lane.Path[crossingIndex];
+        float forwardDelta = current.z - previous.z;
+        float interpolation = Mathf.Abs(forwardDelta) <= 0.0001f
+            ? 0f
+            : Mathf.Clamp01(
+                (stopDistance - previous.z) / forwardDelta);
+        Vector3 stopLocal = Vector3.Lerp(previous, current, interpolation);
+        Vector3 stopWorld = transform.TransformPoint(stopLocal);
+        stopWorld = ProjectToGround(
+            stopWorld,
+            groundLayers,
+            groundOffset) + Vector3.up * lane.EndpointHeight;
+        stopLocal = transform.InverseTransformPoint(stopWorld);
+
+        for (int index = crossingIndex; index < lane.Path.Length; index++)
+            lane.Path[index] = stopLocal;
     }
 
     void UpdateGroundTrenchGeometry(BeamLane lane)

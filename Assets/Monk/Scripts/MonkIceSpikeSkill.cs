@@ -10,19 +10,24 @@ using UnityEngine;
 public sealed class MonkIceSpikeSkill : MonoBehaviour
 {
     public const int ReleaseFrame = 9;
-    const int LightningWallHitCapacity = 32;
-    const int LightningWallOverlapCapacity = 8;
+    const int GroundWaveWallHitCapacity = 32;
+    const int GroundWaveWallOverlapCapacity = 8;
     const float LightningWallProbeHeight = 0.24f;
     const float LightningWallProbeRadius = 0.09f;
     const float LightningWallStopPadding = 0.08f;
     const float LightningMinimumStoppedDistance = 0.12f;
-    const float LightningWallNormalUpLimit = 0.65f;
+    const float IceWallProbeHeight = 0.4f;
+    const float IceWallStopPadding =
+        MonkIceSpikeVfx.EndpointSpikeScatterRadius -
+        MonkIceSpikeVfx.PrimarySpikeScatterRadius + 0.08f;
+    const float IceMinimumStoppedDistance = 0.12f;
+    const float GroundWaveWallNormalUpLimit = 0.65f;
     const float BaseIceVisualSpacing = 0.135f;
 
-    static readonly RaycastHit[] LightningWallHits =
-        new RaycastHit[LightningWallHitCapacity];
-    static readonly Collider[] LightningWallOverlaps =
-        new Collider[LightningWallOverlapCapacity];
+    static readonly RaycastHit[] GroundWaveWallHits =
+        new RaycastHit[GroundWaveWallHitCapacity];
+    static readonly Collider[] GroundWaveWallOverlaps =
+        new Collider[GroundWaveWallOverlapCapacity];
 
     [Header("Cast")]
     [SerializeField, Min(1f)] float maximumRange = 7f;
@@ -249,6 +254,10 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             out castDirection,
             out Vector3 castOrigin,
             out float castDistance);
+        castDistance = ResolveIceCastDistance(
+            castOrigin,
+            castDirection,
+            castDistance);
 
         EnsureVfxPool();
         Quaternion effectRotation = Quaternion.LookRotation(
@@ -485,37 +494,71 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         Vector3 castDirection,
         float requestedDistance)
     {
+        return ResolveGroundWaveCastDistance(
+            castOrigin,
+            castDirection,
+            requestedDistance,
+            LightningWallProbeHeight,
+            LightningWallProbeRadius,
+            LightningWallStopPadding,
+            LightningMinimumStoppedDistance);
+    }
+
+    float ResolveIceCastDistance(
+        Vector3 castOrigin,
+        Vector3 castDirection,
+        float requestedDistance)
+    {
+        return ResolveGroundWaveCastDistance(
+            castOrigin,
+            castDirection,
+            requestedDistance,
+            IceWallProbeHeight,
+            MonkIceSpikeVfx.PrimarySpikeScatterRadius,
+            IceWallStopPadding,
+            IceMinimumStoppedDistance);
+    }
+
+    float ResolveGroundWaveCastDistance(
+        Vector3 castOrigin,
+        Vector3 castDirection,
+        float requestedDistance,
+        float probeHeight,
+        float probeRadius,
+        float stopPadding,
+        float minimumStoppedDistance)
+    {
         float safeDistance = Mathf.Max(
-            LightningMinimumStoppedDistance,
+            minimumStoppedDistance,
             requestedDistance);
         Vector3 probeOrigin = castOrigin +
-            Vector3.up * LightningWallProbeHeight;
+            Vector3.up * probeHeight;
 
         int overlapCount = Physics.OverlapSphereNonAlloc(
             probeOrigin,
-            LightningWallProbeRadius,
-            LightningWallOverlaps,
+            probeRadius,
+            GroundWaveWallOverlaps,
             groundLayers,
             QueryTriggerInteraction.Ignore);
         if (overlapCount > 0)
-            return LightningMinimumStoppedDistance;
+            return minimumStoppedDistance;
 
         int hitCount = Physics.SphereCastNonAlloc(
             probeOrigin,
-            LightningWallProbeRadius,
+            probeRadius,
             castDirection,
-            LightningWallHits,
+            GroundWaveWallHits,
             safeDistance,
             groundLayers,
             QueryTriggerInteraction.Ignore);
         float closestWallDistance = safeDistance;
         for (int index = 0; index < hitCount; index++)
         {
-            RaycastHit hit = LightningWallHits[index];
+            RaycastHit hit = GroundWaveWallHits[index];
             if (hit.collider == null)
                 continue;
             if (Mathf.Abs(Vector3.Dot(hit.normal, Vector3.up)) >
-                LightningWallNormalUpLimit)
+                GroundWaveWallNormalUpLimit)
             {
                 continue;
             }
@@ -528,8 +571,8 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
         if (closestWallDistance >= safeDistance)
             return safeDistance;
         return Mathf.Max(
-            LightningMinimumStoppedDistance,
-            closestWallDistance - LightningWallStopPadding);
+            minimumStoppedDistance,
+            closestWallDistance - stopPadding);
     }
 
     void UpdateDamageWaves()
@@ -674,9 +717,47 @@ public sealed class MonkIceSpikeSkill : MonoBehaviour
             if (!lineHit && !endpointHit)
                 continue;
 
+            float contactAlong = Mathf.Min(clampedAlong, frontDistance);
+            Vector3 contactPoint =
+                wave.Origin + wave.Direction * contactAlong;
+            if (IsGroundWaveWallOccluded(contactPoint, targetCenter))
+                continue;
+
             wave.HitEnemies.Add(enemy);
             ApplyHit(wave.Instigator, enemy, closest, wave.Direction);
         }
+    }
+
+    bool IsGroundWaveWallOccluded(
+        Vector3 sourcePoint,
+        Vector3 targetPoint)
+    {
+        sourcePoint.y += LightningWallProbeHeight;
+        targetPoint.y = sourcePoint.y;
+        Vector3 toTarget = targetPoint - sourcePoint;
+        float distance = toTarget.magnitude;
+        if (distance <= 0.0001f)
+            return false;
+
+        int hitCount = Physics.RaycastNonAlloc(
+            sourcePoint,
+            toTarget / distance,
+            GroundWaveWallHits,
+            distance,
+            groundLayers,
+            QueryTriggerInteraction.Ignore);
+        for (int index = 0; index < hitCount; index++)
+        {
+            RaycastHit hit = GroundWaveWallHits[index];
+            if (hit.collider != null &&
+                Mathf.Abs(Vector3.Dot(hit.normal, Vector3.up)) <=
+                GroundWaveWallNormalUpLimit)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     void ApplyHit(
