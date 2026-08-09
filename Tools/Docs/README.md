@@ -1,13 +1,27 @@
-# Docs — Markdown 을 제출용 PDF 로
+# Docs — 문서를 제출용 PDF 로
 
-[ASSIGNMENT.md](../../Documentation/ASSIGNMENT.md) 의 제출물 #3 #4 #5 는 **PDF** 다. 문서는
-Markdown 으로 쓰고 제출 직전에 변환한다 — 원본 하나만 고치면 되게.
+[ASSIGNMENT.md](../../Documentation/ASSIGNMENT.md) 의 제출물 #3 #4 #5 는 **PDF** 다.
+변환기는 둘이고 **입력이 무엇이냐로 갈린다.**
+
+| 변환기 | 입력 | 쓰는 때 |
+| --- | --- | --- |
+| `md2pdf.mjs` | `Documentation/*.md` | 팀이 계속 고치는 Markdown 원본을 그대로 뽑을 때 |
+| `html2pdf.mjs` | `Documentation/submission-pdf/*.html` | 다이어그램·카드·지표 타일까지 손으로 짠 제출본을 뽑을 때 |
 
 ```powershell
 node Tools\Docs\md2pdf.mjs Documentation\SUBMISSION_AI_USAGE.md
 node Tools\Docs\md2pdf.mjs <입력.md> -o <출력.pdf>
 node Tools\Docs\md2pdf.mjs <입력.md> --html      # 중간 HTML 도 남긴다 (레이아웃 확인용)
+
+node Tools\Docs\html2pdf.mjs Documentation\submission-pdf\game-guide.html
+node Tools\Docs\html2pdf.mjs Documentation\submission-pdf\*.html --keep-html
+node Tools\Docs\html2pdf.mjs <입력.html> --outdir <폴더>
 ```
+
+`html2pdf.mjs` 는 `<link rel=stylesheet>` 와 상대 경로 `<img>` 를 파일 안으로 들여
+**자족 HTML** 을 만든 뒤 인쇄한다(`--keep-html` 이면 그 파일을 `*.self.html` 로 남긴다).
+`--print-to-pdf` 플래그 대신 CDP `Page.printToPDF` 를 쓰므로 **쪽 번호가 들어간 꼬리말**이
+붙는다. 지면 크기·여백은 CSS `@page` 가 정한다(`preferCSSPageSize`).
 
 `pandoc` 도 `wkhtmltopdf` 도 필요 없다. **Node 내장 + 설치된 Chrome** 만 쓴다
 (`Tools/WebPlay` 와 같은 규율 — 의존성 0). Chrome 을 `--headless=new --print-to-pdf` 로
