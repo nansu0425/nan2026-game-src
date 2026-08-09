@@ -368,6 +368,9 @@ public static class MonkCharacterPlayModeValidator
             !Mathf.Approximately(
                 slashVfx.RibbonEmissionIntensity,
                 MonkRuntimeSetup.PrimarySlashEmissionIntensity) ||
+            !Mathf.Approximately(
+                slashVfx.RibbonTrailLifetime,
+                MonkRuntimeSetup.PrimarySlashTrailLifetime) ||
             !slashVfx.MatchesCombatSweepSegment ||
             !slashVfx.ReversesSecondPrimarySlashDirection ||
             slashVfx.SecondaryAttackRibbonEnabled ||

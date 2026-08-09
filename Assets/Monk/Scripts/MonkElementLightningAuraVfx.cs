@@ -47,7 +47,7 @@ public sealed class MonkElementLightningAuraVfx : MonoBehaviour
     [SerializeField, Min(0.01f)] float maximumNoiseInterval = 0.208f;
 
     [Header("Lightning Slash")]
-    [SerializeField, Range(0f, 8f)] float slashLightningIntensity = 6.2f;
+    [SerializeField, Range(0f, 8f)] float slashLightningIntensity = 4f;
     [SerializeField, Range(1, 4)] int slashParticlesPerSample = 3;
     [SerializeField, Min(1)] int maximumSlashParticles = 48;
     [SerializeField, Min(0.01f)] float minimumSlashLifetime = 0.08f;

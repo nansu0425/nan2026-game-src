@@ -42,8 +42,9 @@ public static class MonkRuntimeSetup
     public const string PrimarySlashEffectName = "MonkStaffVFX";
     public const string PrimarySlashMaterialName =
         "MI_SlashTrail_Monk_Runtime";
-    public const float PrimarySlashRibbonTipScale = 1.25f;
-    public const float PrimarySlashEmissionIntensity = 4f;
+    public const float PrimarySlashRibbonTipScale = 1.05f;
+    public const float PrimarySlashEmissionIntensity = 2.2f;
+    public const float PrimarySlashTrailLifetime = 0.22f;
     public const float RightClickPlaybackDuration = 0.78f;
     public const float RightClickRushSfxVolume = 0.9f;
     public const float RightClickMaximumTargetRange = 7f;
@@ -57,7 +58,7 @@ public static class MonkRuntimeSetup
     public const int RightClickMaximumHologramCount = 4;
     public const float RightClickHologramBackwardDriftSpeed = 0.12f;
     public const float LightningAuraIntensity = 5.8f;
-    public const float LightningSlashParticleIntensity = 6.2f;
+    public const float LightningSlashParticleIntensity = 4f;
     public const int LightningSlashParticlesPerSample = 3;
     public const int LightningSlashMaximumParticles = 48;
     public const float LightningSlashMinimumLifetime = 0.08f;
@@ -96,6 +97,10 @@ public static class MonkRuntimeSetup
     public static readonly Vector2Int PrimaryFirstHitFrames =
         new(11, 26);
     public static readonly Vector2Int PrimarySecondHitFrames =
+        new(31, 46);
+    public static readonly Vector2Int PrimaryFirstSlashFrames =
+        new(11, 24);
+    public static readonly Vector2Int PrimarySecondSlashFrames =
         new(31, 46);
     public static readonly Vector3 PrimarySlashRibbonBase =
         new(0f, -0.68f, 0f);
@@ -563,13 +568,14 @@ public static class MonkRuntimeSetup
                 PrimarySlashEffectName,
                 PrimarySlashMaterialName,
                 PrimaryAttackHitFrameRate,
-                PrimaryFirstHitFrames,
-                PrimarySecondHitFrames,
+                PrimaryFirstSlashFrames,
+                PrimarySecondSlashFrames,
                 PrimarySlashRibbonBase,
                 PrimarySlashRibbonTip,
                 PrimarySlashRibbonTipScale,
                 true,
                 PrimarySlashEmissionIntensity,
+                PrimarySlashTrailLifetime,
                 true,
                 true);
             EditorUtility.SetDirty(slashVfx);
@@ -907,6 +913,9 @@ public static class MonkRuntimeSetup
             !Mathf.Approximately(
                 slashVfx.RibbonEmissionIntensity,
                 PrimarySlashEmissionIntensity) ||
+            !Mathf.Approximately(
+                slashVfx.RibbonTrailLifetime,
+                PrimarySlashTrailLifetime) ||
             !slashVfx.MatchesCombatSweepSegment ||
             !slashVfx.ReversesSecondPrimarySlashDirection ||
             slashVfx.PrimaryAttackIndex != 0 ||
@@ -915,13 +924,13 @@ public static class MonkRuntimeSetup
                 slashVfx.PrimaryAttackFrameRate,
                 PrimaryAttackHitFrameRate) ||
             slashVfx.FirstSlashStartFrame !=
-                PrimaryFirstHitFrames.x ||
+                PrimaryFirstSlashFrames.x ||
             slashVfx.FirstSlashEndFrame !=
-                PrimaryFirstHitFrames.y ||
+                PrimaryFirstSlashFrames.y ||
             slashVfx.SecondSlashStartFrame !=
-                PrimarySecondHitFrames.x ||
+                PrimarySecondSlashFrames.x ||
             slashVfx.SecondSlashEndFrame !=
-                PrimarySecondHitFrames.y ||
+                PrimarySecondSlashFrames.y ||
             slashVfx.RibbonBaseLocalPosition !=
                 PrimarySlashRibbonBase ||
             slashVfx.RibbonTipLocalPosition !=
