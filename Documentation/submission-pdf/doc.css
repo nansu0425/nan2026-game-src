@@ -539,11 +539,32 @@ kbd {
 
   .layout { display: block; }
 
-  /* 목차는 표지 다음 한 면으로 낸다 */
-  .rail { position: static; padding-top: 1.6rem; break-after: page; }
-  .rail h2 { font-size: .8rem; }
-  .toc > ol { columns: 2; column-gap: 2rem; }
-  .toc a { color: var(--ink2); }
+  /* 목차는 표지와 같은 면에, 한 줄기로 아래로 내려 읽는다. 2단으로 접으면 1→2→3 이
+     왼쪽 아래에서 오른쪽 위로 튀어 읽는 순서가 끊긴다 — 표지 면은 어차피 남으므로
+     단을 나눠 아낄 이유가 없다.
+
+     그리고 인쇄에서는 목차가 그 면의 본체다. 화면의 곁다리 크기(.85rem·왼쪽 세로선)
+     그대로 두면 A4 한 면에 손바닥만 하게 얹혀 면이 비어 보인다. 그래서 장을 크게
+     세우고 넉넉히 띄워, 빈 아래가 "덜 채운 면"이 아니라 "표지 면"으로 읽히게 한다.
+     가르는 것은 줄이 아니라 여백이다 — 항목이 열 줄 남짓이라 줄까지 그으면 표처럼
+     빽빽해 보인다. 화면 쪽은 건드리지 않는다 — 거기선 본문 옆 레일이라 작은 것이 맞다. */
+  .rail { position: static; padding-top: 2.2rem; break-after: page; }
+  .rail h2 { font-size: .92rem; margin-bottom: .9rem; }
+
+  .toc > ol { columns: 1; }
+  .toc a { color: var(--ink2); border-left: 0; padding: 0; }
+
+  .toc > ol > li { margin: 0; }
+  .toc > ol > li > a {
+    padding: 1.75rem .2rem;
+    font-size: 1.22rem;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .toc ol ol { margin: 0; padding: 0 0 1.1rem; }
+  .toc ol ol li { margin: 0; }
+  .toc ol ol a { padding: .8rem 0 .8rem 1.7rem; font-size: 1rem; color: var(--ink2); }
 
   .doc { padding-top: 0; }
   .doc > section:first-child h2 { margin-top: 0; }
@@ -551,17 +572,42 @@ kbd {
   h2, h3, h4, h5 { break-after: avoid; }
   p, li { orphans: 2; widows: 2; }
 
-  figure, .card, .note, .prompt, .split, .stats, .stat, .bars, .stackbar, .steps li, .fig-frame, pre {
+  figure, .card, .cards, .note, .prompt, .split, .stats, .stat, .bars, .stackbar, .steps li, .fig-frame, pre {
     break-inside: avoid;
   }
 
   /* 제목 + 도입 문단이 지면 경계에서 한 낱말만 남기고 갈라지는 것을 막는다 */
   .keep { break-inside: avoid; }
 
+  /* ── 붙어 있어야 할 것을 붙여 둔다 ────────────────────────────────────────
+     PDF 가 "잘렸다"고 읽히는 것은 대개 블록이 반으로 갈려서가 아니라, 지면 경계에
+     라벨만 · 제목만 · 캡션만 남기 때문이다. 제목의 break-after:avoid 는 제목 바로
+     뒤만 붙잡으므로 "제목 + 도입 문단 + 통짜 블록" 조합에서는 문단 뒤가 갈린다.
+     아래 셋이 그 세 가지 경우를 각각 막는다. */
+
+  /* ① 블록을 가리키는 라벨은 그 블록과 같은 면에 */
+  .prompt-h { break-after: avoid; }
+
+  /* ② 앞 블록을 설명하는 캡션·부연은 그 블록과 같은 면에 */
+  p.cap, figcaption { break-before: avoid; }
+
+  /* ③ 도입 문단은 뒤따르는 통짜 블록을 데리고 넘어간다 */
+  p:has(+ figure), p:has(+ .cards), p:has(+ .stats), p:has(+ .prompt),
+  p:has(+ .note), p:has(+ .split), p:has(+ .steps),
+  p:has(+ table) { break-after: avoid; }
+
+  /* ③ 에서 pre 를 뺀 이유 — 코드블록은 저 자신이 break-inside:avoid 다. 앞 문단까지
+     붙여 두면 "둘 다 통짜 + 사이도 못 가름"이 되어 Chrome 이 코드블록을 반으로 가른다.
+     문단만 안 갈리게 두면 문단은 앞 면에 온전히 남고 코드블록이 통째로 넘어간다. */
+  p:has(+ pre) { break-inside: avoid; }
+
   /* 긴 표는 쪼개지되 행은 안 쪼개고 머리글은 매 면에 다시 찍는다 */
   table { break-inside: auto; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; }
+
+  /* 표 안 묶음 머리글도 라벨이다 — 자기 그룹의 첫 행과 같은 면에 있어야 한다 */
+  tr.grp { break-after: avoid; }
 
   a { text-decoration: none; }
 
