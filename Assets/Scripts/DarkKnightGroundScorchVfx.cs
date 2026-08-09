@@ -105,8 +105,10 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
     [SerializeField, Range(0f, 80f)] float maximumGroundSlope = 55f;
     [SerializeField, Min(0.05f)]
     float maximumTriangleHeightDelta = 0.7f;
-    [SerializeField, Range(0.001f, 0.03f)]
-    float surfaceOffset = 0.012f;
+    // The boss-room sigil is a render-only plate at y + 0.02m, so the
+    // crater's 0.01m center inset must still remain above that plate.
+    [SerializeField, Range(0.001f, 0.05f)]
+    float surfaceOffset = 0.035f;
 
     [Header("Impact contact")]
     [SerializeField] string swordObjectName = "DarkKnightSword";
@@ -705,7 +707,7 @@ public sealed class DarkKnightGroundScorchVfx : MonoBehaviour
             Mathf.Clamp(maximumGroundSlope, 0f, 80f);
         maximumTriangleHeightDelta =
             Mathf.Max(0.05f, maximumTriangleHeightDelta);
-        surfaceOffset = Mathf.Clamp(surfaceOffset, 0.001f, 0.03f);
+        surfaceOffset = Mathf.Clamp(surfaceOffset, 0.001f, 0.05f);
         craterCenterInset = Mathf.Clamp(
             craterCenterInset,
             0f,
