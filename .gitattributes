@@ -178,3 +178,12 @@
 *.[rR][aA][rR]              filter=lfs diff=lfs merge=lfs -text
 *.[bB][uU][nN][dD][lL][eE]  filter=lfs diff=lfs merge=lfs -text
 *.[uU][nN][iI][tT][yY]3[dD] filter=lfs diff=lfs merge=lfs -text
+
+# 예외 — 제출본 PDF 3개는 LFS 에 두지 않는다.
+# GitHub 은 LFS 에 저장된 PDF 를 내장 뷰어로 렌더하지 못하고 "Unable to render code
+# block" 을 띄운다(2026-08-10 실제 확인). 이 세 파일은 심사자가 저장소에서 바로 보라고
+# 커밋하는 것이므로(README 제출물 표가 여기로 링크한다) 일반 blob 으로 둔다.
+# 합계 약 2.8 MB — 위 *.pdf 규칙보다 뒤에 와야 덮어쓴다(마지막 일치가 이긴다).
+/Documentation/submission-pdf/game-guide.pdf  -filter -diff -merge -text
+/Documentation/submission-pdf/ai-usage.pdf    -filter -diff -merge -text
+/Documentation/submission-pdf/team-roles.pdf  -filter -diff -merge -text
