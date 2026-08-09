@@ -47,8 +47,12 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     const float FadeDuration = 0.14f;
     const float ImpactLifetime = 0.15f;
     const float NoiseRefreshInterval = 0.036f;
-    const float GroundTrenchPointSpacing = 0.16f;
-    const float GroundTrenchLateralJitter = 0.045f;
+    const float GroundTrenchMinimumPointSpacing = 0.11f;
+    const float GroundTrenchMaximumPointSpacing = 0.25f;
+    const float GroundTrenchLateralJitter = 0.075f;
+    const int GroundTrenchCurveSubdivisions = 2;
+    const float GroundTrenchCurveBlend = 0.78f;
+    const float GroundTrenchPinchChance = 0.14f;
     const float GroundTrenchAfterglowDuration = 6f;
     const float GroundTrenchFinalFadeDuration = 0.65f;
     const float GroundTrenchInitialEmissionStrength = 3.2f;
@@ -57,13 +61,13 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
     const float GroundTrenchSmokeMinimumSpawnInterval = 0.035f;
     const float GroundTrenchSmokeMaximumSpawnInterval = 0.2f;
     const int GroundTrenchSurfaceColumnCount = 11;
-    const int GroundTrenchCornerSegmentCount = 4;
+    const int GroundTrenchCornerSegmentCount = 6;
     const int GroundTrenchInteriorColumnCount =
         GroundTrenchCornerSegmentCount * 2 + 4;
     const float GroundTrenchMaximumDepth = 0.2f;
     const float GroundTrenchCornerRadius = 0.05f;
     const float GroundTrenchWidthReductionPerSide = 0.05f;
-    const float GroundTrenchTextureLengthTilesPerMeter = 0.38f;
+    const float GroundTrenchTextureLengthTilesPerMeter = 0.6f;
     const float GroundTrenchTextureProfileTilesPerMeter = 1.3f;
 
     static readonly int MainTextureId = Shader.PropertyToID("_MainTex");
@@ -423,7 +427,22 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             trench.SmokeRandom = new System.Random(
                 unchecked(trenchSeed ^ 0x4A51B7D));
             trench.StablePoints.Clear();
-            trench.WidthFactors.Clear();
+            trench.LeftWidthFactors.Clear();
+            trench.RightWidthFactors.Clear();
+            trench.DepthFactors.Clear();
+            trench.LastPointWasPinched = false;
+            trench.NextPointSpacing = RandomRange(
+                trench.Random,
+                GroundTrenchMinimumPointSpacing,
+                GroundTrenchMaximumPointSpacing);
+            trench.StartTaperFraction = RandomRange(
+                trench.Random,
+                0.055f,
+                0.145f);
+            trench.EndTaperStart = RandomRange(
+                trench.Random,
+                0.82f,
+                0.94f);
             trench.SmokeParticles.Stop(
                 true,
                 ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -665,7 +684,8 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             sharedGroundTrenchSmokeMaterial);
         System.Random smokeRandom = new(unchecked(seed ^ 0x4A51B7D));
 
-        return new GroundTrenchVisual
+        System.Random geometryRandom = new(seed);
+        GroundTrenchVisual trench = new()
         {
             Root = trenchObject.transform,
             SurfaceMesh = surfaceMesh,
@@ -681,10 +701,23 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
             TextureOffset = new Vector2(
                 PositiveModulo(seed, 1009) / 1009f,
                 PositiveModulo(seed, 1013) / 1013f),
-            Random = new System.Random(seed),
+            Random = geometryRandom,
             SmokeParticles = smokeParticles,
             SmokeRandom = smokeRandom,
         };
+        trench.NextPointSpacing = RandomRange(
+            geometryRandom,
+            GroundTrenchMinimumPointSpacing,
+            GroundTrenchMaximumPointSpacing);
+        trench.StartTaperFraction = RandomRange(
+            geometryRandom,
+            0.055f,
+            0.145f);
+        trench.EndTaperStart = RandomRange(
+            geometryRandom,
+            0.82f,
+            0.94f);
+        return trench;
     }
 
     static MeshRenderer CreateGroundTrenchRenderer(
@@ -1034,14 +1067,14 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 startWorld,
                 groundLayers,
                 groundOffset + 0.008f);
-            trench.StablePoints.Add(
+            AppendGroundTrenchControlPoint(
+                trench,
                 trench.Root.InverseTransformPoint(startWorld));
-            trench.WidthFactors.Add(0.84f);
         }
 
         Vector3 stablePoint = trench.StablePoints[^1];
         Vector3 toEndpoint = endpointLocal - stablePoint;
-        while (toEndpoint.magnitude > GroundTrenchPointSpacing)
+        while (toEndpoint.magnitude > trench.NextPointSpacing)
         {
             Vector3 direction = toEndpoint.normalized;
             Vector3 side = Vector3.Cross(Vector3.up, direction);
@@ -1055,7 +1088,7 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 -GroundTrenchLateralJitter,
                 GroundTrenchLateralJitter);
             Vector3 nextPoint =
-                stablePoint + direction * GroundTrenchPointSpacing +
+                stablePoint + direction * trench.NextPointSpacing +
                 side * lateralJitter;
             Vector3 nextPointWorld = trench.Root.TransformPoint(nextPoint);
             nextPointWorld = ProjectToGround(
@@ -1064,20 +1097,103 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 groundOffset + 0.008f);
             nextPoint = trench.Root.InverseTransformPoint(nextPointWorld);
 
-            trench.StablePoints.Add(nextPoint);
-            float targetWidth = RandomRange(
+            AppendGroundTrenchControlPoint(trench, nextPoint);
+            trench.NextPointSpacing = RandomRange(
                 trench.Random,
-                0.86f,
-                1.14f);
-            trench.WidthFactors.Add(Mathf.Lerp(
-                trench.WidthFactors[^1],
-                targetWidth,
-                0.3f));
+                GroundTrenchMinimumPointSpacing,
+                GroundTrenchMaximumPointSpacing);
             stablePoint = nextPoint;
             toEndpoint = endpointLocal - stablePoint;
         }
 
         RebuildGroundTrenchMesh(trench, endpointLocal);
+    }
+
+    static void AppendGroundTrenchControlPoint(
+        GroundTrenchVisual trench,
+        Vector3 localPoint)
+    {
+        int pointIndex = trench.StablePoints.Count;
+        trench.StablePoints.Add(localPoint);
+
+        if (pointIndex == 0)
+        {
+            trench.LeftWidthFactors.Add(RandomRange(
+                trench.Random,
+                0.68f,
+                0.96f));
+            trench.RightWidthFactors.Add(RandomRange(
+                trench.Random,
+                0.68f,
+                0.96f));
+            trench.DepthFactors.Add(RandomRange(
+                trench.Random,
+                0.66f,
+                0.9f));
+            return;
+        }
+
+        bool pinch = pointIndex > 2 &&
+            !trench.LastPointWasPinched &&
+            trench.Random.NextDouble() < GroundTrenchPinchChance;
+        float sharedWidthTarget = pinch
+            ? RandomRange(trench.Random, 0.28f, 0.54f)
+            : RandomRange(trench.Random, 0.66f, 1.38f);
+        float leftTarget = sharedWidthTarget * RandomRange(
+            trench.Random,
+            0.7f,
+            1.3f);
+        float rightTarget = sharedWidthTarget * RandomRange(
+            trench.Random,
+            0.7f,
+            1.3f);
+        float widthResponse = pinch
+            ? RandomRange(trench.Random, 0.72f, 0.9f)
+            : RandomRange(trench.Random, 0.38f, 0.68f);
+
+        trench.LeftWidthFactors.Add(Mathf.Clamp(
+            Mathf.Lerp(
+                trench.LeftWidthFactors[^1],
+                leftTarget,
+                widthResponse),
+            0.24f,
+            1.52f));
+        trench.RightWidthFactors.Add(Mathf.Clamp(
+            Mathf.Lerp(
+                trench.RightWidthFactors[^1],
+                rightTarget,
+                widthResponse),
+            0.24f,
+            1.52f));
+
+        float depthTarget = pinch
+            ? RandomRange(trench.Random, 0.48f, 0.72f)
+            : RandomRange(trench.Random, 0.68f, 1.18f);
+        trench.DepthFactors.Add(Mathf.Clamp(
+            Mathf.Lerp(
+                trench.DepthFactors[^1],
+                depthTarget,
+                RandomRange(trench.Random, 0.42f, 0.72f)),
+            0.46f,
+            1.2f));
+        trench.LastPointWasPinched = pinch;
+    }
+
+    static Vector3 EvaluateCatmullRom(
+        Vector3 previous,
+        Vector3 start,
+        Vector3 end,
+        Vector3 next,
+        float t)
+    {
+        float tSquared = t * t;
+        float tCubed = tSquared * t;
+        return 0.5f *
+            (2f * start +
+             (-previous + end) * t +
+             (2f * previous - 5f * start + 4f * end - next) *
+                tSquared +
+             (-previous + 3f * start - 3f * end + next) * tCubed);
     }
 
     void UpdateGroundTrenchSmoke()
@@ -1244,28 +1360,95 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         int stableCount = trench.StablePoints.Count;
         bool appendEndpoint = stableCount == 0 ||
             Vector3.Distance(trench.StablePoints[^1], endpointLocal) > 0.01f;
-        int pointCount = stableCount + (appendEndpoint ? 1 : 0);
-        if (pointCount < 2)
+        int controlPointCount = stableCount + (appendEndpoint ? 1 : 0);
+        if (controlPointCount < 2)
         {
             trench.SurfaceMesh.Clear();
             trench.InteriorMesh.Clear();
             return;
         }
 
-        Vector3[] centers = new Vector3[pointCount];
-        float[] widthFactors = new float[pointCount];
+        Vector3[] controlCenters = new Vector3[controlPointCount];
+        float[] controlLeftWidths = new float[controlPointCount];
+        float[] controlRightWidths = new float[controlPointCount];
+        float[] controlDepths = new float[controlPointCount];
         for (int index = 0; index < stableCount; index++)
         {
-            centers[index] = trench.StablePoints[index];
-            widthFactors[index] = trench.WidthFactors[index];
+            controlCenters[index] = trench.StablePoints[index];
+            controlLeftWidths[index] = trench.LeftWidthFactors[index];
+            controlRightWidths[index] = trench.RightWidthFactors[index];
+            controlDepths[index] = trench.DepthFactors[index];
         }
         if (appendEndpoint)
         {
-            centers[^1] = endpointLocal;
-            widthFactors[^1] = stableCount > 0
-                ? trench.WidthFactors[^1]
+            controlCenters[^1] = endpointLocal;
+            controlLeftWidths[^1] = stableCount > 0
+                ? trench.LeftWidthFactors[^1]
                 : 0.84f;
+            controlRightWidths[^1] = stableCount > 0
+                ? trench.RightWidthFactors[^1]
+                : 0.84f;
+            controlDepths[^1] = stableCount > 0
+                ? trench.DepthFactors[^1]
+                : 0.78f;
         }
+
+        int sampleCapacity =
+            (controlPointCount - 1) * GroundTrenchCurveSubdivisions + 1;
+        List<Vector3> centers = new(sampleCapacity);
+        List<float> leftWidthFactors = new(sampleCapacity);
+        List<float> rightWidthFactors = new(sampleCapacity);
+        List<float> depthFactors = new(sampleCapacity);
+        for (int segmentIndex = 0;
+             segmentIndex < controlPointCount - 1;
+             segmentIndex++)
+        {
+            Vector3 previous = controlCenters[
+                Mathf.Max(0, segmentIndex - 1)];
+            Vector3 start = controlCenters[segmentIndex];
+            Vector3 end = controlCenters[segmentIndex + 1];
+            Vector3 next = controlCenters[
+                Mathf.Min(controlPointCount - 1, segmentIndex + 2)];
+
+            for (int subdivision = 0;
+                 subdivision < GroundTrenchCurveSubdivisions;
+                 subdivision++)
+            {
+                float t = subdivision /
+                    (float)GroundTrenchCurveSubdivisions;
+                Vector3 linearCenter = Vector3.Lerp(start, end, t);
+                Vector3 curvedCenter = EvaluateCatmullRom(
+                    previous,
+                    start,
+                    end,
+                    next,
+                    t);
+                centers.Add(Vector3.Lerp(
+                    linearCenter,
+                    curvedCenter,
+                    GroundTrenchCurveBlend));
+
+                float profileT = Mathf.SmoothStep(0f, 1f, t);
+                leftWidthFactors.Add(Mathf.Lerp(
+                    controlLeftWidths[segmentIndex],
+                    controlLeftWidths[segmentIndex + 1],
+                    profileT));
+                rightWidthFactors.Add(Mathf.Lerp(
+                    controlRightWidths[segmentIndex],
+                    controlRightWidths[segmentIndex + 1],
+                    profileT));
+                depthFactors.Add(Mathf.Lerp(
+                    controlDepths[segmentIndex],
+                    controlDepths[segmentIndex + 1],
+                    profileT));
+            }
+        }
+        centers.Add(controlCenters[^1]);
+        leftWidthFactors.Add(controlLeftWidths[^1]);
+        rightWidthFactors.Add(controlRightWidths[^1]);
+        depthFactors.Add(controlDepths[^1]);
+
+        int pointCount = centers.Count;
 
         Vector3[] centerWorlds = new Vector3[pointCount];
         Vector3[] sideWorlds = new Vector3[pointCount];
@@ -1320,33 +1503,39 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
                 Mathf.SmoothStep(
                     0f,
                     1f,
-                    Mathf.InverseLerp(0f, 0.11f, pathT)) *
+                    Mathf.InverseLerp(
+                        0f,
+                        trench.StartTaperFraction,
+                        pathT)) *
                 Mathf.SmoothStep(
                     0f,
                     1f,
-                    Mathf.InverseLerp(1f, 0.87f, pathT));
-            float widthTaper = Mathf.Lerp(0.48f, 1f, endTaper);
+                    Mathf.InverseLerp(
+                        1f,
+                        trench.EndTaperStart,
+                        pathT));
+            float widthTaper = Mathf.Lerp(0.36f, 1f, endTaper);
             float leftNoise = Mathf.Lerp(
-                0.9f,
-                1.1f,
+                0.84f,
+                1.18f,
                 Mathf.PerlinNoise(
                     trench.Seed * 0.00017f + 1.7f,
-                    pointIndex * 0.19f));
+                    distances[pointIndex] * 0.83f));
             float rightNoise = Mathf.Lerp(
-                0.9f,
-                1.1f,
+                0.82f,
+                1.16f,
                 Mathf.PerlinNoise(
                     trench.Seed * 0.00017f + 8.3f,
-                    pointIndex * 0.19f));
+                    distances[pointIndex] * 1.07f));
 
             centerWorlds[pointIndex] = centerWorld;
             sideWorlds[pointIndex] = sideWorld;
             leftOpeningWidths[pointIndex] =
                 trench.OpeningHalfWidth *
-                widthFactors[pointIndex] * widthTaper * leftNoise;
+                leftWidthFactors[pointIndex] * widthTaper * leftNoise;
             rightOpeningWidths[pointIndex] =
                 trench.OpeningHalfWidth *
-                widthFactors[pointIndex] * widthTaper * rightNoise;
+                rightWidthFactors[pointIndex] * widthTaper * rightNoise;
         }
 
         List<Vector3> surfaceVertices = new(
@@ -1403,7 +1592,8 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
 
         for (int pointIndex = 0; pointIndex < pointCount; pointIndex++)
         {
-            float rowDepth = GroundTrenchMaximumDepth;
+            float rowDepth = GroundTrenchMaximumDepth *
+                depthFactors[pointIndex];
             float leftCornerRadius = Mathf.Min(
                 GroundTrenchCornerRadius,
                 rowDepth * 0.45f,
@@ -2686,8 +2876,14 @@ public sealed class MonkLightningTripleSweepVfx : MonoBehaviour
         public System.Random Random;
         public ParticleSystem SmokeParticles;
         public System.Random SmokeRandom;
+        public float NextPointSpacing;
+        public float StartTaperFraction;
+        public float EndTaperStart;
+        public bool LastPointWasPinched;
         public readonly List<Vector3> StablePoints = new();
-        public readonly List<float> WidthFactors = new();
+        public readonly List<float> LeftWidthFactors = new();
+        public readonly List<float> RightWidthFactors = new();
+        public readonly List<float> DepthFactors = new();
     }
 
     sealed class IndependentArc
