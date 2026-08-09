@@ -26,7 +26,7 @@ public sealed class BloodDecalVfx : MonoBehaviour
     const int MaxDecals = 32;
 
     const float RayStartHeight = 1.5f;
-    const float RayDistance = 4f;
+    const float RayDistance = 12f;
     const float SurfaceOffset = 0.018f;
     const float AccentChance = 0.45f;
     const float FadeSeconds = 4f;
@@ -315,8 +315,7 @@ public sealed class BloodDecalVfx : MonoBehaviour
             RaycastHit candidate = GroundHits[index];
             if (candidate.collider == null ||
                 candidate.normal.y < 0.35f ||
-                candidate.collider.GetComponentInParent<EnemyController>() !=
-                null)
+                candidate.collider.GetComponentInParent<EnemyHealth>() != null)
             {
                 continue;
             }
