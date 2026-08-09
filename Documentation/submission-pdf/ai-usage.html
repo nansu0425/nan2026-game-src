@@ -547,9 +547,11 @@
         <p class="cap">이 서술만으로 원인이 셰이더 첫 사용 시 컴파일·링크로 좁혀졌고, 전투 셰이더 warm-up 구조로
         이어졌습니다. “원인을 찾아라”보다 <strong>관측된 패턴을 전부 주는 것</strong>이 효율이 가장 좋았습니다.</p>
 
-        <h4>AI의 권고를 사람이 실측으로 뒤집은 사례</h4>
+        <h4>AI 권고를 사람이 뒤집고, 실측이 최종안을 정한 사례</h4>
 
-        <p>생성 도구의 auto-rig을 쓰지 말라는 것이 AI의 초기 판단이었습니다. 근거는 있었지만 결론은 틀렸습니다.</p>
+        <p>생성 도구의 auto-rig을 쓰지 말라는 것이 AI의 초기 권고였습니다. 근거는 <strong>고유 skeleton을 붙이기
+        때문에 기존 애니메이션 클립·Avatar Mask·소켓·VFX 본 조회가 조용히 죽는다</strong>는 것이었습니다.
+        사람이 직접 해 보고 이 권고를 뒤집었습니다.</p>
 
         <div class="prompt k1">
           <p>“이전엔 skeletal mesh를 meshy ai에서 rigging하는 거 claude code가 비추천했었는데, 내가 막상 해보니까
@@ -559,7 +561,28 @@
           <span class="src">2026-08-01</span>
         </div>
 
-        <p>중요한 것은 마지막 문장입니다. 결정을 뒤집었으면 그 근거를 문서에 되먹였습니다.</p>
+        <p>그래서 auto-rig을 쓰기로 하고, <strong>같은 메시에서 출발한 세 경로를 같은 방법으로 쟀습니다.</strong></p>
+
+        <table class="compact">
+          <thead>
+            <tr><th style="width:11rem"></th><th>기존 방식<br><span class="cap">마네킹 스켈레톤 전이</span></th>
+                <th>Meshy auto-rig</th><th>Mixamo auto-rig <strong>(채택)</strong></th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>손가락 관절 웨이트</strong></td><td>32 / 38</td><td><strong>0 — 손가락 본이 없음</strong></td><td><strong>30 / 30</strong></td></tr>
+            <tr><td><strong>정점 / 삼각형</strong></td><td>27,473 / 40,000</td><td>20,644 / 39,981 <strong>리메시됨</strong></td><td><strong>26,758 / 39,999 — 입력 그대로</strong></td></tr>
+            <tr><td><strong>UV · 텍스처</strong></td><td>유실</td><td><strong>깨짐</strong>(새 UV)</td><td><strong>보존</strong></td></tr>
+            <tr><td><strong>스켈레톤</strong></td><td>UE5 89본</td><td>자체 24본</td><td>Mixamo 표준 65본</td></tr>
+          </tbody>
+        </table>
+
+        <p>결과는 사람이 처음 고른 도구도, AI가 처음 권고한 경로도 아니었습니다 — <strong>메시는 Meshy로 만들고
+        리그는 Mixamo로 붙이는 조합</strong>이 채택됐습니다. 사람이 직접 확인한 것은 “auto-rig이 쓸 만하다”까지였고,
+        <em>어느</em> auto-rig인지는 측정이 갈랐습니다.</p>
+
+        <p>AI의 원래 논거도 폐기하지 않았습니다. 기존 클립·마스크·소켓이 신규 캐릭터에서 죽는 일은
+        <strong>실제로 일어났고</strong>, 그 비용을 알고 치른 것으로 문서에 남겼습니다. 결정을 뒤집을 때 결론만
+        갈아치우지 않고 <strong>원래 논거가 왜 여전히 맞는지까지 적는다</strong>는 규칙이 여기서 나왔습니다.</p>
 
         <h4>정량 기록</h4>
 
