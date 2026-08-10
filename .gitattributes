@@ -119,6 +119,11 @@
 *.[iI][fF][fF]              filter=lfs diff=lfs merge=lfs -text
 *.[pP][iI][cC][tT]          filter=lfs diff=lfs merge=lfs -text
 
+# favicon 은 LFS 에 넣지 않는다 — 웹 산출물에 그대로 실리는 100 KB 대 파일이라
+# LFS 대역폭을 쓸 이유가 없고, 위 주석의 pointer 사고 표면을 늘릴 이유는 더 없다.
+# 다만 맨 위 `* text=auto eol=lf` 가 걸리는 것은 막아야 하므로 바이너리로 명시한다.
+*.[iI][cC][oO]              -text
+
 # 3D 모델
 *.[fF][bB][xX]              filter=lfs diff=lfs merge=lfs -text
 *.[oO][bB][jJ]              filter=lfs diff=lfs merge=lfs -text
