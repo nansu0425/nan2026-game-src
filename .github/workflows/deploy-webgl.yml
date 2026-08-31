@@ -31,6 +31,12 @@ permissions:
 jobs:
   build:
     name: Build WebGL
+    # 공개 미러(nan2026-game-src)에서는 돌지 않는다. 그쪽은 외부 에셋이 빠진 코드 전용
+    # 사본이라 Unity 빌드가 성립하지 않고, Pages 도 "Deploy from a branch" 로 파일을
+    # 그대로 서빙하므로 이 워크플로가 할 일이 없다 — 돌면 실패하거나 배포와 충돌한다.
+    # 파일을 원본과 같게 두려고 지우지 않고 조건으로 막는다. 이 조건 덕에 미러 커밋마다
+    # [skip ci] 를 붙일 필요도 없어진다.
+    if: github.repository == 'nansu0425/nan2026-game'
     runs-on: ubuntu-latest
     # 빌드 시간의 절반은 Unity 도커 이미지를 runner 디스크에 푸는 시간이다(측정치 3분 41초 중
     # 압축 해제만 3분 10초). ephemeral runner 라 이 비용은 매 run 마다 새로 든다.

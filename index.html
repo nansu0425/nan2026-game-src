@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>무너진 성채 — 코드 및 문서</title>
+<meta name="description" content="NAN 2026 제출작 '무너진 성채'의 코드 전용 공개 저장소. 기술 문서와 제출 문서를 여기서 바로 읽을 수 있습니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;700;800&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+KR:wght@400&family=Source+Serif+4:opsz,wght@8..60,400&display=swap">
+<style>
+  :root {
+    --ground:#EDEFF2; --surface:#FFFFFF; --ink:#151A21; --ink-2:#3C4654;
+    --muted:#5F6A79; --hair:#D9DEE5; --hair-2:#C0C9D4; --accent:#2F4F86;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground:#15181E; --surface:#1B1F26; --ink:#E4E8EE; --ink-2:#BCC4CF;
+      --muted:#94A0AE; --hair:#2C323C; --hair-2:#3C4451; --accent:#8DACE4;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: "Source Serif 4", "Noto Serif KR", Georgia, serif;
+    font-size: 17px; line-height: 1.7; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 72px 28px 96px; }
+  .eyebrow {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 11.5px; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--accent); margin: 0 0 18px;
+  }
+  h1 {
+    font-family: "Gothic A1", system-ui, sans-serif; font-weight: 800;
+    font-size: clamp(30px, 6vw, 44px); line-height: 1.12; letter-spacing: -.02em;
+    margin: 0 0 16px;
+  }
+  .lede { color: var(--ink-2); margin: 0 0 14px; }
+  .note {
+    font-size: 15px; color: var(--muted); margin: 0 0 44px;
+    border-left: 3px solid var(--hair-2); padding-left: 14px;
+  }
+  h2 {
+    font-family: "Gothic A1", system-ui, sans-serif; font-weight: 700;
+    font-size: 13px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--muted); margin: 44px 0 14px;
+  }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  li a {
+    display: block; background: var(--surface); border: 1px solid var(--hair-2);
+    border-radius: 3px; padding: 15px 18px; text-decoration: none; color: inherit;
+  }
+  li a:hover, li a:focus-visible { border-color: var(--accent); }
+  .t {
+    font-family: "Gothic A1", system-ui, sans-serif; font-weight: 700;
+    font-size: 16.5px; color: var(--ink); display: block; margin-bottom: 3px;
+  }
+  .d { font-size: 14.5px; color: var(--muted); line-height: 1.55; }
+  footer {
+    margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--hair);
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 11.5px; line-height: 1.8; color: var(--muted);
+  }
+  footer a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">NAN 2026 · 팀 TechLab</p>
+  <h1>무너진 성채<br>— 코드 및 문서</h1>
+  <p class="lede">3D 쿼터뷰 핵앤슬래시 로그라이크 · Unity WebGL. 이 사이트는 저장소의 문서를 그대로 서빙합니다.</p>
+  <p class="note">외부 에셋 라이선스 때문에 원본 저장소는 비공개이고, 여기에는 팀이 작성한 코드와 문서만 있습니다. 게임 자체는 아래 플레이 링크에서 완전한 형태로 동작합니다.</p>
+
+  <h2>게임</h2>
+  <ul>
+    <li><a href="https://nansu0425.github.io/nan2026-game/">
+      <span class="t">▶ 지금 플레이하기</span>
+      <span class="d">설치 없이 브라우저에서 바로 실행됩니다.</span></a></li>
+    <li><a href="https://youtu.be/fBrRWKRPV-A">
+      <span class="t">🎬 플레이 영상</span>
+      <span class="d">직접 해 보기 전에 훑어보기.</span></a></li>
+  </ul>
+
+  <h2>기술 문서</h2>
+  <ul>
+    <li><a href="Documentation/shader-precompile.html">
+      <span class="t">셰이더 병렬 사전 링크</span>
+      <span class="d">전투 전환 로딩을 cold 43.9초에서 7.7초로 줄인 과정 — 무엇이 메인 스레드를 잡고 있었는지, 어느 프로세스의 어느 스레드가 무슨 일을 하는지 그림으로 풀었습니다.</span></a></li>
+  </ul>
+
+  <h2>제출 문서</h2>
+  <ul>
+    <li><a href="Documentation/submission-pdf/game-guide.pdf">
+      <span class="t">게임 소개</span>
+      <span class="d">기획 의도 · 조작 · 진행 구조.</span></a></li>
+    <li><a href="Documentation/submission-pdf/ai-usage.pdf">
+      <span class="t">AI 활용 기술 문서</span>
+      <span class="d">AI 를 어떻게 설계·지휘해 만들었는지.</span></a></li>
+    <li><a href="Documentation/submission-pdf/team-roles.pdf">
+      <span class="t">팀원 역할</span>
+      <span class="d">3인 팀의 분담과 기여.</span></a></li>
+  </ul>
+
+  <footer>
+    <p>
+      소스와 커밋 기록: <a href="https://github.com/nansu0425/nan2026-game-src">github.com/nansu0425/nan2026-game-src</a><br>
+      NHN 채용 연계형 해커톤 Next AI Network 2026 예선 사전 과제 · 2026년 7월 24일–8월 9일
+    </p>
+  </footer>
+</div>
+</body>
+</html>
