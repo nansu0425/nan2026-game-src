@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <!-- 캔버스가 창을 전부 채우므로 확대/축소를 막아 CSS 픽셀을 창에 고정한다. -->
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
+    <title>{{{ PRODUCT_NAME }}}</title>
+    <!-- 탭 아이콘. .ico 안에 16~256 판이 함께 들어 있고, 작은 판은 성채 첨탑 쪽으로
+         더 당겨 자른 그림이라 16px 에서도 실루엣이 남는다. PNG 쪽은 북마크·홈
+         화면처럼 큰 아이콘을 쓰는 곳이 집어 간다. -->
+    <link rel="icon" href="TemplateData/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="192x192" href="TemplateData/icon-192.png">
+    <link rel="apple-touch-icon" href="TemplateData/apple-touch-icon.png">
+    <link rel="stylesheet" href="TemplateData/style.css">
+  </head>
+  <body>
+    <!--
+      Unity 기본 템플릿(APPLICATION:Default)에서 갈라져 나온 것이다. 바꾼 것은 셋:
+      ① 캔버스 크기를 JS 의 고정 px 대입에서 CSS 100% 로 옮겨 창을 전부 채운다.
+      ② #unity-footer(Unity 로고 · 빌드 제목 · fullscreen 버튼)를 통째로 뺐다 —
+         페이지가 이미 전체 창이라 fullscreen 버튼이 할 일이 없다.
+      ③ <title> 에서 "Unity Web Player | " 접두어를 뺐다 — 브라우저 탭에 게임
+         이름만 나오게 한다. 심사자가 처음 보는 창 제목이다.
+      원본에 있던 #if DEVELOPMENT_PLAYER / SHOW_DIAGNOSTICS 블록도 뺐다. 그 UI 가
+      전부 footer 에 붙던 것이라 컨테이너 없이 남기면 null 참조가 된다.
+    -->
+    <!-- 로더보다 먼저 실행돼야 한다 — GL 프로토타입을 감싸 전투 셰이더를 병렬로
+         사전 링크한다(파일 머리 주석 참조). 덤프가 없으면 스스로 비활성화된다. -->
+    <script src="TemplateData/shader-precompile.js"></script>
+    <div id="unity-container">
+      <canvas id="unity-canvas" width={{{ WIDTH }}} height={{{ HEIGHT }}} tabindex="-1"></canvas>
+      <div id="unity-loading-bar">
+        <div id="unity-logo"></div>
+        <div id="unity-progress-bar-empty">
+          <div id="unity-progress-bar-full"></div>
+        </div>
+      </div>
+      <div id="unity-warning"> </div>
+    </div>
+    <script>
+      var canvas = document.querySelector("#unity-canvas");
+
+      // Shows a temporary message banner/ribbon for a few seconds, or
+      // a permanent error message on top of the canvas if type=='error'.
+      function unityShowBanner(msg, type) {
+        var warningBanner = document.querySelector("#unity-warning");
+        function updateBannerVisibility() {
+          warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
+        }
+        var div = document.createElement('div');
+        div.innerHTML = msg;
+        warningBanner.appendChild(div);
+        if (type == 'error') div.style = 'background: red; padding: 10px;';
+        else {
+          if (type == 'warning') div.style = 'background: yellow; padding: 10px;';
+          setTimeout(function() {
+            warningBanner.removeChild(div);
+            updateBannerVisibility();
+          }, 5000);
+        }
+        updateBannerVisibility();
+      }
+
+      var buildUrl = "Build";
+      var loaderUrl = buildUrl + "/{{{ LOADER_FILENAME }}}";
+      var config = {
+        arguments: [],
+        dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+        frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_THREADS
+        workerUrl: buildUrl + "/{{{ WORKER_FILENAME }}}",
+#endif
+#if USE_WASM
+        codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+        symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
+#endif
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+        productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+        productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+        showBanner: unityShowBanner,
+      };
+
+      // 캔버스 크기는 style.css 가 100% 로 정한다. Unity 는 matchWebGLToCanvasSize
+      // (기본 켜짐)로 렌더 타깃을 그 DOM 크기 × devicePixelRatio 에 맞추므로,
+      // 창을 리사이즈하면 게임 해상도가 따라온다 — 여기서 px 를 대입하지 않는다.
+
+#if BACKGROUND_FILENAME
+      canvas.style.background = "url('" + buildUrl + "/{{{ BACKGROUND_FILENAME.replace(/'/g, '%27') }}}') center / cover";
+#endif
+      document.querySelector("#unity-loading-bar").style.display = "block";
+
+      var script = document.createElement("script");
+      script.src = loaderUrl;
+      script.onload = () => {
+        createUnityInstance(canvas, config, (progress) => {
+          document.querySelector("#unity-progress-bar-full").style.width = 100 * progress + "%";
+              }).then(() => {
+                document.querySelector("#unity-loading-bar").style.display = "none";
+              }).catch((message) => {
+                // 원본은 alert() 였다. 모달은 페이지를 통째로 멈춰 세우고 자동화도
+                // 막으므로, 같은 내용을 화면 위 배너 + 콘솔로 낸다.
+                console.error(message);
+                unityShowBanner(message, 'error');
+              });
+            };
+
+      document.body.appendChild(script);
+
+    </script>
+  </body>
+</html>

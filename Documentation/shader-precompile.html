@@ -1,0 +1,1881 @@
+<title>셰이더 병렬 사전 링크</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Gothic+A1:wght@400;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Noto+Serif+KR:wght@400;600&family=JetBrains+Mono:wght@400;500;700&display=swap">
+
+<style>
+/* ─────────────────────────────────────────────────────────────
+   토큰 — light 가 기본. dark 는 토큰만 다시 정의한다.
+   ───────────────────────────────────────────────────────────── */
+:root {
+  --ground:      #EDEFF2;
+  --surface:     #FFFFFF;
+  --panel:       #F5F7F9;
+  --code-bg:     #F2F5F8;
+  --ink:         #151A21;
+  --ink-2:       #3C4654;
+  --muted:       #5F6A79;
+  --hair:        #D9DEE5;
+  --hair-2:      #C0C9D4;
+  --accent:      #2F4F86;
+  --accent-soft: #E3EAF5;
+  --before:      #BE4526;
+  --after:       #00897B;
+  --before-soft: #F3DFD8;
+  --after-soft:  #D6EDE9;
+  --shadow:      0 1px 2px rgba(21,26,33,.05), 0 8px 24px -16px rgba(21,26,33,.28);
+
+  --tok-comment: #7A8697;
+  --tok-string:  #9A5B2A;
+  --tok-key:     #2F4F86;
+  --tok-num:     #00726A;
+  --tok-fn:      #6A3E8E;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground:      #15181E;
+    --surface:     #1B1F26;
+    --panel:       #20252D;
+    --code-bg:     #161A20;
+    --ink:         #E4E8EE;
+    --ink-2:       #BCC4CF;
+    --muted:       #94A0AE;
+    --hair:        #2C323C;
+    --hair-2:      #3C4451;
+    --accent:      #8DACE4;
+    --accent-soft: #212C40;
+    --before:      #DD6E3E;
+    --after:       #00A692;
+    --before-soft: #35211A;
+    --after-soft:  #0D2C29;
+    --shadow:      0 1px 2px rgba(0,0,0,.4), 0 10px 30px -18px rgba(0,0,0,.8);
+
+    --tok-comment: #737F8E;
+    --tok-string:  #D69A62;
+    --tok-key:     #8DACE4;
+    --tok-num:     #4FC2AF;
+    --tok-fn:      #BD9BE0;
+  }
+}
+:root[data-theme="dark"] {
+  --ground:      #15181E;
+  --surface:     #1B1F26;
+  --panel:       #20252D;
+  --code-bg:     #161A20;
+  --ink:         #E4E8EE;
+  --ink-2:       #BCC4CF;
+  --muted:       #94A0AE;
+  --hair:        #2C323C;
+  --hair-2:      #3C4451;
+  --accent:      #8DACE4;
+  --accent-soft: #212C40;
+  --before:      #DD6E3E;
+  --after:       #00A692;
+  --before-soft: #35211A;
+  --after-soft:  #0D2C29;
+  --shadow:      0 1px 2px rgba(0,0,0,.4), 0 10px 30px -18px rgba(0,0,0,.8);
+
+  --tok-comment: #737F8E;
+  --tok-string:  #D69A62;
+  --tok-key:     #8DACE4;
+  --tok-num:     #4FC2AF;
+  --tok-fn:      #BD9BE0;
+}
+
+/* ── 타이포 ─────────────────────────────────────────────── */
+:root {
+  --display: "Bricolage Grotesque", "Gothic A1", system-ui, sans-serif;
+  --body:    "Source Serif 4", "Noto Serif KR", Georgia, serif;
+  --mono:    "JetBrains Mono", "Noto Sans KR", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 17px;
+  line-height: 1.72;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── 레이아웃: 읽는 칼럼 + 브레이크아웃 패널 ────────────── */
+.wrap {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 0 28px 120px;
+}
+.col {
+  max-width: 660px;
+  margin-inline: auto;
+}
+.col > * + * { margin-top: 1.15em; }
+
+/* ── 상단 레일 ───────────────────────────────────────────── */
+.rail {
+  position: sticky; top: 0; z-index: 40;
+  background: var(--ground);
+  background: color-mix(in srgb, var(--ground) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--hair);
+}
+.rail-in {
+  max-width: 1140px; margin: 0 auto; padding: 10px 28px;
+  display: flex; align-items: baseline; gap: 18px;
+  font-family: var(--mono); font-size: 11.5px; letter-spacing: .04em;
+}
+.rail-mark { color: var(--ink); font-weight: 700; }
+.rail-sub { color: var(--muted); }
+.rail-nav { margin-left: auto; display: flex; gap: 14px; flex-wrap: wrap; }
+.rail-nav a { color: var(--muted); text-decoration: none; }
+.rail-nav a:hover, .rail-nav a:focus-visible { color: var(--accent); }
+@media (max-width: 780px) { .rail-nav { display: none; } }
+
+/* ── 히어로 ─────────────────────────────────────────────── */
+.hero { padding: 74px 0 44px; }
+.eyebrow {
+  font-family: var(--mono); font-size: 11.5px; font-weight: 500;
+  letter-spacing: .16em; text-transform: uppercase; color: var(--accent);
+  margin: 0 0 20px;
+}
+h1 {
+  font-family: var(--display); font-weight: 800;
+  font-size: clamp(38px, 6.2vw, 66px);
+  line-height: 1.04; letter-spacing: -.025em;
+  text-wrap: balance; margin: 0 0 22px; color: var(--ink);
+}
+.lede {
+  font-size: 20px; line-height: 1.62; color: var(--ink-2);
+  max-width: 640px; margin: 0;
+}
+.lede b { color: var(--ink); font-weight: 600; }
+
+/* 히어로 수치 */
+.headline {
+  margin: 44px 0 0;
+  border: 1px solid var(--hair-2);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr;
+}
+@media (max-width: 820px) { .headline { grid-template-columns: 1fr; } }
+.hcell { padding: 26px 28px; border-right: 1px solid var(--hair); }
+.hcell:last-child { border-right: none; }
+@media (max-width: 820px) {
+  .hcell { border-right: none; border-bottom: 1px solid var(--hair); }
+  .hcell:last-child { border-bottom: none; }
+}
+.hlabel {
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .13em;
+  text-transform: uppercase; color: var(--muted); margin: 0 0 12px;
+}
+.hnum {
+  font-family: var(--display); font-weight: 800;
+  letter-spacing: -.03em; line-height: 1;
+  display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.hnum .from { font-size: clamp(26px, 3.4vw, 34px); color: var(--before); }
+.hnum .arrow { font-family: var(--mono); font-weight: 400; font-size: 20px; color: var(--muted); }
+.hnum .to { font-size: clamp(34px, 4.6vw, 50px); color: var(--after); }
+.hnum .u { font-family: var(--mono); font-size: 14px; font-weight: 500; letter-spacing: 0; }
+.hnote { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin: 12px 0 0; line-height: 1.5; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; }
+.chip {
+  font-family: var(--mono); font-size: 11px; letter-spacing: .02em;
+  padding: 5px 10px; border: 1px solid var(--hair-2); border-radius: 2px;
+  color: var(--ink-2); background: var(--surface);
+}
+.chip b { color: var(--ink); font-weight: 700; }
+
+/* ── 섹션 ───────────────────────────────────────────────── */
+section { padding-top: 76px; scroll-margin-top: 60px; }
+.shead { max-width: 660px; margin-inline: auto; margin-bottom: 26px; }
+.snum {
+  font-family: var(--mono); font-size: 11px; font-weight: 700;
+  letter-spacing: .16em; color: var(--accent); display: block; margin-bottom: 10px;
+}
+h2 {
+  font-family: var(--display); font-weight: 700;
+  font-size: clamp(25px, 3.2vw, 33px); line-height: 1.18; letter-spacing: -.02em;
+  margin: 0; text-wrap: balance;
+}
+h3 {
+  font-family: var(--display); font-weight: 700; font-size: 19px;
+  letter-spacing: -.012em; line-height: 1.35;
+  margin: 2.1em 0 .5em;
+}
+p { margin: 0; }
+.col p + p { margin-top: 1.15em; }
+a { color: var(--accent); text-underline-offset: 3px; }
+strong { font-weight: 600; color: var(--ink); }
+code {
+  font-family: var(--mono); font-size: .85em;
+  background: var(--code-bg); border: 1px solid var(--hair);
+  padding: 1px 5px; border-radius: 2px; color: var(--ink-2);
+  word-break: break-word;
+}
+
+/* ── 패널 (브레이크아웃) ────────────────────────────────── */
+.panel {
+  margin: 34px auto;
+  max-width: 1000px;
+  background: var(--surface);
+  border: 1px solid var(--hair-2);
+  box-shadow: var(--shadow);
+}
+.panel.narrow { max-width: 720px; }
+.pbar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 9px 16px; border-bottom: 1px solid var(--hair);
+  background: var(--panel);
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--muted);
+}
+.pbar .t { color: var(--ink); font-weight: 700; letter-spacing: .08em; }
+.pbar .r { margin-left: auto; text-transform: none; letter-spacing: .02em; }
+.pbody { padding: 22px 24px; }
+.pbody.tight { padding: 0; }
+figure { margin: 0; }
+figcaption {
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.6;
+  color: var(--muted); padding: 0 24px 20px;
+}
+/* 패널 본문 안에 들어간 figure 는 본문 패딩을 이미 받는다 */
+.pbody figcaption { padding: 16px 0 0; }
+figcaption b { color: var(--ink-2); font-weight: 500; }
+svg.fig { display: block; width: 100%; height: auto; max-width: 100%; }
+
+/* SVG 클래스 — 토큰으로 칠한다 */
+.s-ink   { fill: var(--ink); }
+.s-ink2  { fill: var(--ink-2); }
+.s-mut   { fill: var(--muted); }
+.s-bef   { fill: var(--before); }
+.s-aft   { fill: var(--after); }
+.s-befS  { fill: var(--before-soft); }
+.s-aftS  { fill: var(--after-soft); }
+.s-panel { fill: var(--panel); }
+.s-surf  { fill: var(--surface); }
+.s-none  { fill: none; }
+.k-hair  { stroke: var(--hair-2); }
+.k-hairL { stroke: var(--hair); }
+.k-ink   { stroke: var(--ink); }
+.k-mut   { stroke: var(--muted); }
+.k-bef   { stroke: var(--before); }
+.k-aft   { stroke: var(--after); }
+.k-acc   { stroke: var(--accent); }
+.s-acc   { fill: var(--accent); }
+.s-hairF { fill: var(--hair-2); }
+.s-accS  { fill: var(--accent-soft); }
+text { font-family: var(--mono); }
+.t-lab { font-size: 12px; }
+.t-sm  { font-size: 10.5px; }
+.t-bd  { font-size: 12px; font-weight: 700; }
+.t-num { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ── 표 ─────────────────────────────────────────────────── */
+.tw { overflow-x: auto; }
+table {
+  width: 100%; border-collapse: collapse;
+  font-family: var(--mono); font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+th, td {
+  text-align: left; padding: 10px 14px;
+  border-bottom: 1px solid var(--hair); white-space: nowrap;
+}
+thead th {
+  font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--hair-2);
+}
+tbody tr:last-child td { border-bottom: none; }
+td.num { text-align: right; font-weight: 500; }
+td.wrap-ok, th.wrap-ok { white-space: normal; }
+.v-bef { color: var(--before); font-weight: 700; }
+.v-aft { color: var(--after); font-weight: 700; }
+.v-dim { color: var(--muted); }
+
+/* ── 코드 ───────────────────────────────────────────────── */
+pre {
+  margin: 0; padding: 18px 22px;
+  background: var(--code-bg);
+  overflow-x: auto;
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.72;
+  color: var(--ink-2);
+  tab-size: 2;
+}
+pre code { background: none; border: none; padding: 0; font-size: inherit; color: inherit; }
+.hljs-comment, .hljs-quote { color: var(--tok-comment); font-style: italic; }
+.hljs-string, .hljs-meta-string { color: var(--tok-string); }
+.hljs-keyword, .hljs-built_in, .hljs-literal, .hljs-type { color: var(--tok-key); }
+.hljs-number { color: var(--tok-num); }
+.hljs-title, .hljs-title.function_, .hljs-attr, .hljs-property { color: var(--tok-fn); }
+.hljs-variable, .hljs-params { color: inherit; }
+
+/* ── 콜아웃 ─────────────────────────────────────────────── */
+.note {
+  max-width: 660px; margin: 26px auto;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  padding: 16px 20px;
+  font-size: 15.5px; line-height: 1.65; color: var(--ink-2);
+}
+.note .nl {
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--accent); display: block; margin-bottom: 7px;
+}
+.note p + p { margin-top: .8em; }
+
+.reject {
+  border: 1px solid var(--hair-2); background: var(--surface);
+  padding: 18px 22px; margin-top: 14px;
+}
+.reject h4 {
+  font-family: var(--display); font-weight: 700; font-size: 16.5px;
+  margin: 0 0 6px; letter-spacing: -.01em;
+  display: flex; gap: 10px; align-items: baseline;
+}
+.reject h4 .x {
+  font-family: var(--mono); font-size: 11px; font-weight: 700;
+  color: var(--before); border: 1px solid var(--before);
+  padding: 1px 6px; border-radius: 2px; flex: none;
+}
+.reject p { font-size: 15.5px; line-height: 1.62; color: var(--ink-2); }
+.reject p + p { margin-top: .7em; }
+.rstack { max-width: 660px; margin-inline: auto; display: flex; flex-direction: column; gap: 14px; }
+
+/* ── 범례 ───────────────────────────────────────────────── */
+.legend {
+  display: flex; flex-wrap: wrap; gap: 8px 20px;
+  padding: 0 24px 18px;
+  font-family: var(--mono); font-size: 11px; color: var(--ink-2);
+}
+.pbody .legend { padding: 16px 0 0; }
+.exc {
+  margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--hair);
+  display: flex; flex-direction: column; gap: 10px;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.6; color: var(--muted);
+}
+.exc div { display: flex; gap: 10px; align-items: baseline; }
+.exc .tag {
+  flex: none; color: var(--before); font-weight: 700;
+  border: 1px solid var(--before); border-radius: 2px; padding: 0 5px; font-size: 10px;
+}
+.exc b { color: var(--ink-2); font-weight: 700; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 12px; height: 12px; border-radius: 2px; flex: none; display: inline-block; }
+.sw.bef { background: var(--before); }
+.sw.aft { background: var(--after); }
+.sw.rest { background: var(--panel); border: 1px solid var(--hair-2); }
+.sw.par { background: none; border: 1.5px dashed var(--accent); }
+
+/* ── 파일 목록 ──────────────────────────────────────────── */
+.files { max-width: 1000px; margin: 34px auto; }
+
+/* ── 타임라인(작업 경로) ────────────────────────────────── */
+.arc { max-width: 1000px; margin: 34px auto 0; }
+.arc-row {
+  display: grid; grid-template-columns: 92px 1fr 130px;
+  gap: 18px; padding: 15px 0; border-bottom: 1px solid var(--hair);
+  align-items: baseline;
+}
+.arc-row:last-child { border-bottom: none; }
+@media (max-width: 720px) { .arc-row { grid-template-columns: 1fr; gap: 5px; } }
+.arc-sha { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.arc-t { font-size: 15.5px; line-height: 1.55; color: var(--ink-2); }
+.arc-t b { color: var(--ink); font-weight: 600; }
+.arc-m { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); text-align: right; }
+@media (max-width: 720px) { .arc-m { text-align: left; } }
+.arc-row.hot .arc-t b { color: var(--after); }
+
+/* ── 푸터 ───────────────────────────────────────────────── */
+footer {
+  margin-top: 92px; padding-top: 26px;
+  border-top: 1px solid var(--hair);
+  max-width: 1000px; margin-inline: auto;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.8; color: var(--muted);
+}
+footer b { color: var(--ink-2); font-weight: 500; }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+
+<div class="rail">
+  <div class="rail-in">
+    <span class="rail-mark">nan2026-game</span>
+    <span class="rail-sub">WebGL / 전투 전환 셰이더</span>
+    <nav class="rail-nav">
+      <a href="#s1">배경</a>
+      <a href="#s2">측정</a>
+      <a href="#s3">기각</a>
+      <a href="#s4">해법</a>
+      <a href="#s5">정확성</a>
+      <a href="#s6">검증</a>
+      <a href="#s7">운영</a>
+    </nav>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- ══════════════ 히어로 ══════════════ -->
+  <header class="hero">
+    <div class="col">
+      <p class="eyebrow">Unity WebGL · cold 첫 방문 A/B · 2026-08-08</p>
+      <h1>셰이더 병렬<br>사전 링크</h1>
+      <p class="lede">
+        캐릭터를 고르고 전투 씬으로 넘어가는 로딩 화면이 첫 방문자에게 <b>44초</b>였다.
+        그중 41.5초는 다운로드도 셰이더 컴파일 발행도 아니고,
+        <b>렌더러 프로세스의 메인 스레드가 GPU 프로세스의 응답을 기다리며 멈춰 있던 시간</b>이었다.
+        WebGL 템플릿에 JS shim 을 하나 넣어 그 링크를
+        <code>KHR_parallel_shader_compile</code> 로 미리 병렬 처리하고,
+        Unity 가 만든 프로그램을 그 결과로 치환했다.
+      </p>
+    </div>
+
+    <div class="headline">
+      <div class="hcell">
+        <p class="hlabel">카드 확정 → 전투 준비 완료</p>
+        <div class="hnum">
+          <span class="from">43.9<span class="u">s</span></span>
+          <span class="arrow">→</span>
+          <span class="to">7.7<span class="u">s</span></span>
+        </div>
+        <p class="hnote">같은 빌드 · 같은 머신 · 새 Chrome 프로필 +<br><code>--disable-gpu-shader-disk-cache</code></p>
+      </div>
+      <div class="hcell">
+        <p class="hlabel">렌더러 메인 스레드가 잡힌 시간</p>
+        <div class="hnum">
+          <span class="from">41.5<span class="u">s</span></span>
+          <span class="arrow">→</span>
+          <span class="to">0.5<span class="u">s</span></span>
+        </div>
+        <p class="hnote">계측 기준은 <code>getProgramParameter(LINK_STATUS)</code> 의 반환 지연</p>
+      </div>
+      <div class="hcell">
+        <p class="hlabel">치환 실패 · 전투 중 히칭</p>
+        <div class="hnum">
+          <span class="to">0<span class="u">건</span></span>
+        </div>
+        <p class="hnote">매치 316 / 316 · 렌더 이상 없음</p>
+      </div>
+    </div>
+
+    <div class="chips">
+      <span class="chip">프로그램 <b>316</b>개</span>
+      <span class="chip">SVC <b>170</b> variants / 셰이더 111개</span>
+      <span class="chip">병렬 발행 <b>55 ms</b></span>
+      <span class="chip">완료까지 wall <b>5.6 s</b></span>
+      <span class="chip">실효 병렬도 <b>≈ 7.4×</b></span>
+      <span class="chip">게임 C# 코드 변경 <b>0</b>줄</span>
+    </div>
+  </header>
+
+  <!-- ══════════════ 01 배경 ══════════════ -->
+  <section id="s1">
+    <div class="shead">
+      <span class="snum">01 — 배경</span>
+      <h2>왜 warm-up 이 전환 로딩 화면에 있나</h2>
+    </div>
+    <div class="col">
+      <p>
+        브라우저가 처음 올리는 씬은 타이틀(<code>TitleSceneNanSu</code>, 빌드 인덱스 0)이다.
+        전투 셰이더 컬렉션 <code>BattleShaderVariants</code> 를 Unity 의
+        <em>Preloaded Shaders</em> 목록에 두면, Unity 가 그것을 첫 씬 언저리에서
+        <strong>한 덩어리로</strong> 데운다. cold 실측으로 그 덩어리가 33초였고,
+        그동안 타이틀은 아예 그려지지 않았다 — 첫 화면까지 37.8초.
+      </p>
+      <p>
+        그래서 앞선 작업(<code>036a4a3</code>)이 이 컬렉션을 목록에서 빼고,
+        전투 씬의 <code>BattleSceneBootstrap</code> 직렬화 참조로만 빌드에 실었다.
+        빌드 수록과 variant stripping 방지는 그 참조가 대신하고,
+        데우는 일은 <code>BattleSceneLoader</code> 가 <strong>캐릭터 확정 뒤</strong>
+        로딩 화면을 덮은 채 맡는다. 첫 화면은 37.8초 → 4.4초가 됐다.
+      </p>
+      <p>
+        <strong>비용이 사라진 것이 아니라 자리를 옮긴 것이다.</strong>
+        WebGL 은 스레드가 없어서(<code>webGLThreadsSupport: 0</code>, <code>SharedArrayBuffer</code> 는
+        GitHub Pages 가 붙일 수 없는 COOP/COEP 헤더를 요구한다) "타이틀 뒤에서 미리"가 성립하지 않는다.
+        기다린다는 것을 사람이 아는 화면 뒤로 옮기는 것이 최선이었고,
+        <strong>그 화면이 이번 작업의 대상</strong>이다.
+      </p>
+    </div>
+
+    <div class="panel narrow">
+      <div class="pbar"><span class="t">두 컬렉션</span><span class="r">Graphics Settings · Preloaded Shaders</span></div>
+      <div class="pbody tight">
+        <div class="tw">
+          <table>
+            <thead>
+              <tr><th class="wrap-ok">컬렉션</th><th class="num">variants</th><th class="wrap-ok">싣는 곳</th><th class="wrap-ok">데우는 때</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>TitleShaderVariants</td>
+                <td class="num">5</td>
+                <td class="wrap-ok">Preloaded Shaders (유일 항목)</td>
+                <td class="wrap-ok">첫 씬 앞, 로딩바 안</td>
+              </tr>
+              <tr>
+                <td>BattleShaderVariants</td>
+                <td class="num">170</td>
+                <td class="wrap-ok">전투 씬 직렬화 참조</td>
+                <td class="wrap-ok"><strong>캐릭터 확정 후 로딩 화면</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="note">
+      <span class="nl">측정 규율</span>
+      <p>
+        Chrome 은 컴파일된 셰이더를 프로필 전역 디스크 캐시에 남긴다. 같은 머신에서 두 번째로 열면
+        같은 warm-up 이 <strong>warm 4.5초 / cold 33초</strong>로 갈렸다 — 8배 차이라
+        warm 으로 재면 결론 자체가 뒤집힌다. 이 문서의 모든 수치는
+        새 <code>--user-data-dir</code> 프로필 + <code>--disable-gpu-shader-disk-cache</code>
+        조건에서 잰 것이다. 그 조립을 한 명령으로 만든 것이 <code>Tools/WebPlay/play.mjs</code> 다.
+      </p>
+    </div>
+  </section>
+
+  <!-- ══════════════ 02 측정 ══════════════ -->
+  <section id="s2">
+    <div class="shead">
+      <span class="snum">02 — 측정</span>
+      <h2>44초 중 41.5초의 정체</h2>
+    </div>
+    <div class="col">
+      <p>
+        "셰이더 warm-up 이 느리다"만으로는 고칠 데가 없다. 컴파일 발행이 느린 것인지,
+        GLSL 을 올리는 것이 느린 것인지, 드라이버가 느린 것인지 갈라야 했다.
+        <code>index.html</code> 보다 먼저 주입되는 GL 훅으로 구간을 나눠 재니 답이 한쪽으로 몰렸다.
+      </p>
+      <p>
+        <strong><code>linkProgram</code> 은 즉시 반환한다</strong> — 316회 총합 2ms.
+        비용은 그 다음 <code>getProgramParameter(program, LINK_STATUS)</code> 에서 나온다.
+        드라이버가 거기서 실제 HLSL 컴파일을 끝낼 때까지 동기화하기 때문이다.
+        <strong>재야 할 곳은 링크 호출이 아니라 그 조회다.</strong>
+      </p>
+    </div>
+
+    <div class="panel narrow">
+      <div class="pbar"><span class="t">계측 훅</span><span class="r">Tools/WebPlay/measure-hook.js</span></div>
+      <pre><code class="language-javascript">var oGetPP = P.getProgramParameter;
+P.getProgramParameter = function (program, pname) {
+  var t0 = performance.now();
+  var r = oGetPP.apply(this, arguments);
+  var dt = performance.now() - t0;
+  // 0x8B82 = LINK_STATUS. 드라이버가 여기서 실제 링크를 끝내는 일이 흔하다.
+  if (pname === 0x8B82 &amp;&amp; dt &gt; 1) {
+    gl.push({ t: Math.round(t0), op: 'linkStatus', ms: +dt.toFixed(1), hint: progHint(program) });
+  }
+  return r;
+};</code></pre>
+      <figcaption>
+        같은 훅이 <code>shaderSource</code> 도 가로채 uniform·샘플러 이름을 지문으로 남긴다 —
+        GLSL 에는 셰이더 이름이 없어서, 어느 셰이더가 시간을 먹었는지는 그 지문으로만 좁혀진다.
+      </figcaption>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">종전 전환의 구성</span><span class="r">cold · 316 programs · 총 43.9 s</span></div>
+      <div class="pbody">
+        <figure>
+          <svg class="fig" viewBox="0 0 900 178" role="img"
+               aria-label="종전 전환 43.9초 중 41.5초가 메인 스레드 링크 블로킹이고 나머지가 2.4초임을 보여 주는 막대">
+            <!-- 축 -->
+            <g class="t-sm s-mut">
+              <text x="0" y="14">0 s</text>
+              <text x="204" y="14" text-anchor="middle">10</text>
+              <text x="408" y="14" text-anchor="middle">20</text>
+              <text x="612" y="14" text-anchor="middle">30</text>
+              <text x="816" y="14" text-anchor="middle">40</text>
+            </g>
+            <g class="k-hairL" stroke-width="1">
+              <line x1="204" y1="22" x2="204" y2="118"/>
+              <line x1="408" y1="22" x2="408" y2="118"/>
+              <line x1="612" y1="22" x2="612" y2="118"/>
+              <line x1="816" y1="22" x2="816" y2="118"/>
+            </g>
+
+            <!-- 막대: 0..43.9s, 1s = 20.4px -->
+            <rect x="0" y="40" width="49" height="44" rx="3" class="s-panel"/>
+            <rect x="0" y="40" width="49" height="44" rx="3" class="s-none k-hair" stroke-width="1"/>
+            <rect x="51" y="40" width="845" height="44" rx="3" class="s-bef"/>
+            <title>메인 스레드 링크 블로킹 41.5초</title>
+
+            <!-- 라벨 -->
+            <text x="473" y="68" text-anchor="middle" class="t-bd s-surf">렌더러 메인 스레드가 응답을 기다린 시간 · 41.5 s</text>
+            <text x="0" y="106" class="t-sm s-mut">그 외 2.4 s</text>
+            <text x="0" y="122" class="t-sm s-mut">(씬 로드 · 활성화)</text>
+
+            <!-- 주석 -->
+            <line x1="473" y1="88" x2="473" y2="128" class="k-mut" stroke-width="1" stroke-dasharray="3 3"/>
+            <text x="473" y="146" text-anchor="middle" class="t-lab s-ink2">
+              프로그램 하나당 평균 131 ms — 하나가 끝나야 다음이 시작된다
+            </text>
+            <text x="473" y="162" text-anchor="middle" class="t-sm s-mut">
+              그동안 렌더러 프로세스는 프레임을 한 장도 그리지 못한다
+            </text>
+          </svg>
+          <figcaption>
+            <b>병목은 발행이 아니라 대기다.</b> 316개를 발행하는 데 든 시간은 2 ms 였고,
+            41.5초는 전부 GPU 프로세스 쪽에서 링크가 끝나기를 렌더러가 기다린 시간이다.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <div class="col">
+      <h3>"메인 스레드"가 정확히 어디인가</h3>
+      <p>
+        브라우저는 한 덩어리가 아니다. WebGL 호출은 <strong>부르는 곳과 실행되는 곳이 다른 프로세스</strong>다.
+        Unity 의 <code>linkProgram</code> 은 실제 그래픽 API 를 부르는 것이 아니라
+        <strong>명령을 직렬화해 다른 프로세스로 보내는 것</strong>이고, 그래서 즉시 반환한다.
+        반환값이 필요한 호출(<code>getProgramParameter</code>)에 와서야 답을 기다려야 하고,
+        <strong>그 기다림이 41.5초의 정체</strong>다.
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">프로세스 지도</span><span class="r">Chrome · Windows 기본 구성</span></div>
+      <div class="pbody tight">
+        <div class="tw">
+          <table>
+            <thead>
+              <tr><th class="wrap-ok">프로세스 / 컴포넌트</th><th class="wrap-ok">이 구간에서 하는 일</th><th class="wrap-ok">막히면 무엇이 멈추나</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="wrap-ok"><strong>렌더러 프로세스</strong><br><span class="v-dim">— 메인 스레드 (탭당 1개)</span></td>
+                <td class="wrap-ok">Unity 의 wasm · JS · <code>requestAnimationFrame</code> · 로딩 화면 그리기.
+                  GL 호출을 <strong>실행하지 않고</strong> command buffer 에 실어 보낸다</td>
+                <td class="wrap-ok"><strong>게임 전부.</strong> WebGL 빌드에 워커가 없어
+                  (<code>webGLThreadsSupport: 0</code>) 이 스레드 하나가 서면 프레임·진행률이 함께 선다</td>
+              </tr>
+              <tr>
+                <td class="wrap-ok"><strong>GPU 프로세스</strong><br><span class="v-dim">— 명령 디코더 스레드</span></td>
+                <td class="wrap-ok">command buffer 를 풀어 ANGLE 호출로 바꾼다. 렌더러와는 IPC 로만 이어진다.
+                  <strong>종전엔 링크 작업까지 이 스레드가 직접 했다</strong></td>
+                <td class="wrap-ok">브라우저의 모든 탭의 GPU 작업</td>
+              </tr>
+              <tr>
+                <td class="wrap-ok"><strong>GPU 프로세스</strong><br><span class="v-dim">— 컴파일 워커 스레드 풀</span></td>
+                <td class="wrap-ok"><strong>같은 프로세스 안의 별개 스레드들.</strong>
+                  <code>KHR_parallel_shader_compile</code> 이 링크 작업을 여기로 보낸다.
+                  <strong>확장을 쓰지 않으면 비어 있다</strong></td>
+                <td class="wrap-ok">— (막힐 일이 없다. 여러 개가 동시에 돈다)</td>
+              </tr>
+              <tr>
+                <td class="wrap-ok" colspan="3"><span class="v-dim">↓ 아래 셋은 스레드가 아니라 <strong>위 두 스레드 중 하나가 부르는 라이브러리</strong>다.
+                  같은 일을 종전엔 디코더가, 도입 후엔 워커가 부른다.</span></td>
+              </tr>
+              <tr>
+                <td class="wrap-ok"><strong>ANGLE</strong></td>
+                <td class="wrap-ok"><strong>GLSL ES 3.0 → HLSL 번역</strong> · 두 스테이지의 varying 링크(packing)</td>
+                <td class="wrap-ok">— (번역 자체는 싸다)</td>
+              </tr>
+              <tr>
+                <td class="wrap-ok"><strong>D3D 셰이더 컴파일러</strong><br><span class="v-dim">— <code>d3dcompiler_47.dll</code></span></td>
+                <td class="wrap-ok"><strong>HLSL → DXBC 바이트코드.</strong> 인라이닝 · 루프 언롤 ·
+                  분기 평탄화 · 레지스터 할당 — <strong>시간이 여기 있다</strong></td>
+                <td class="wrap-ok">— (여기가 병목 그 자체)</td>
+              </tr>
+              <tr>
+                <td class="wrap-ok"><strong>그래픽 드라이버</strong><br><span class="v-dim">— NVIDIA</span></td>
+                <td class="wrap-ok">DXBC → GPU 네이티브 ISA. 결과를 <code>DXCache</code> 에 남긴다</td>
+                <td class="wrap-ok">— (재방문이 8배 빠른 이유가 이 캐시다)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <figcaption>
+        <b>이 작업이 옮긴 것은 "무슨 일"이 아니라 "누가 하느냐"다.</b> ANGLE · D3DCompile · 드라이버가 하는 일은
+        종전과 도입 후가 똑같고, 그것을 부르는 주체가 <b>디코더 스레드 하나</b>에서
+        <b>워커 스레드 여러 개</b>로 바뀔 뿐이다.
+        프로세스 구성은 Chrome 의 Windows 기본 경로다(ANGLE → D3D11). 이 프로젝트의 측정이
+        NVIDIA <code>DXCache</code> · Windows <code>D3DSCache</code> 를 셰이더 캐시 층으로 다루고 있는 것
+        (<code>play.mjs --first-visit</code>)이 그 경로와 일치한다. 실제 문자열은
+        <code>play.mjs</code> 가 실행마다 <b>렌더러</b> 로 찍는다.
+      </figcaption>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">그림 1</span><span class="r">프로그램 하나를 링크할 때의 왕복</span></div>
+      <div class="pbody">
+        <figure>
+          <svg class="fig" viewBox="0 0 900 336" role="img"
+               aria-label="렌더러 프로세스가 linkProgram 명령을 보내고 getProgramParameter 로 응답을 기다리는 동안, GPU 프로세스가 ANGLE 로 GLSL 을 HLSL 로 번역하고 D3D 컴파일러가 DXBC 로 컴파일하고 드라이버가 GPU ISA 로 바꾼 뒤 응답이 돌아오기까지 평균 131 밀리초가 걸린다">
+            <defs>
+              <marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+              </marker>
+            </defs>
+
+            <text x="180" y="16" class="t-sm s-mut">시간 →</text>
+
+            <!-- ── 레인 1: 렌더러 프로세스 ── -->
+            <text x="164" y="50" text-anchor="end" class="t-bd s-ink">렌더러 프로세스</text>
+            <text x="164" y="66" text-anchor="end" class="t-sm s-mut">메인 스레드</text>
+            <rect x="180" y="34" width="680" height="42" rx="3" class="s-panel"/>
+            <rect x="180" y="34" width="680" height="42" rx="3" class="s-none k-hairL" stroke-width="1"/>
+            <rect x="186" y="38" width="6" height="34" rx="2" class="s-acc"/>
+            <rect x="200" y="38" width="562" height="34" rx="2" class="s-bef">
+              <title>getProgramParameter(LINK_STATUS) 응답을 기다리며 정지</title>
+            </rect>
+            <text x="481" y="59" text-anchor="middle" class="t-bd s-surf">정지 — 응답이 올 때까지 아무것도 못 한다</text>
+            <rect x="770" y="38" width="6" height="34" rx="2" class="s-acc"/>
+
+            <!-- 발행 주석 -->
+            <g style="color:var(--muted)">
+              <line x1="189" y1="80" x2="189" y2="136" class="k-mut" stroke-width="1.5" marker-end="url(#ar4)"/>
+            </g>
+            <text x="202" y="98" class="t-sm s-acc">linkProgram(p) — 0.006 ms</text>
+            <text x="202" y="114" class="t-sm s-mut">명령만 실어 보낸다 (command buffer · IPC)</text>
+
+            <!-- ── 레인 2: GPU 프로세스 / ANGLE ── -->
+            <text x="164" y="158" text-anchor="end" class="t-bd s-ink">GPU 프로세스</text>
+            <text x="164" y="174" text-anchor="end" class="t-sm s-mut">ANGLE</text>
+            <rect x="180" y="142" width="680" height="42" rx="3" class="s-panel"/>
+            <rect x="180" y="142" width="680" height="42" rx="3" class="s-none k-hairL" stroke-width="1"/>
+            <rect x="200" y="146" width="160" height="34" rx="2" class="s-aftS"/>
+            <rect x="200" y="146" width="160" height="34" rx="2" class="s-none k-aft" stroke-width="1"/>
+            <text x="280" y="162" text-anchor="middle" class="t-sm s-ink">명령 디코드</text>
+            <text x="280" y="176" text-anchor="middle" class="t-sm s-ink">GLSL ES → HLSL 번역 · 링크</text>
+
+            <g style="color:var(--muted)">
+              <line x1="364" y1="186" x2="392" y2="246" class="k-mut" stroke-width="1.5" marker-end="url(#ar4)"/>
+            </g>
+            <text x="404" y="212" class="t-sm s-ink2">번역된 HLSL 을 넘긴다</text>
+
+            <!-- ── 레인 3: D3D 컴파일러 + 드라이버 ── -->
+            <text x="164" y="266" text-anchor="end" class="t-bd s-ink">D3D 컴파일러</text>
+            <text x="164" y="282" text-anchor="end" class="t-sm s-mut">+ 그래픽 드라이버</text>
+            <rect x="180" y="250" width="680" height="42" rx="3" class="s-panel"/>
+            <rect x="180" y="250" width="680" height="42" rx="3" class="s-none k-hairL" stroke-width="1"/>
+            <rect x="400" y="254" width="240" height="34" rx="2" class="s-bef"/>
+            <text x="520" y="275" text-anchor="middle" class="t-bd s-surf">HLSL → DXBC 컴파일</text>
+            <rect x="644" y="254" width="80" height="34" rx="2" class="s-befS"/>
+            <rect x="644" y="254" width="80" height="34" rx="2" class="s-none k-bef" stroke-width="1"/>
+            <text x="684" y="275" text-anchor="middle" class="t-sm s-ink">→ GPU ISA</text>
+            <text x="400" y="232" class="t-sm s-mut">인라이닝 · 루프 언롤 · 분기 평탄화 · 레지스터 할당 — 시간이 여기 있다</text>
+
+            <!-- 응답 복귀 -->
+            <g style="color:var(--accent)">
+              <polyline points="728,271 886,271 886,84 783,84" class="k-acc s-none" stroke-width="1.5" marker-end="url(#ar4)"/>
+            </g>
+            <text x="872" y="178" text-anchor="middle" transform="rotate(-90 872 178)" class="t-sm s-acc">LINK_STATUS 응답</text>
+
+            <line x1="0" y1="308" x2="900" y2="308" class="k-hairL" stroke-width="1"/>
+            <text x="0" y="328" class="t-lab s-ink2">
+              이 왕복 한 번 = 평균 <tspan class="s-bef" font-weight="700">131 ms</tspan>
+              · 316번 = <tspan class="s-bef" font-weight="700">41.5 s</tspan>
+              <tspan class="s-mut" dx="16">응답을 받아야 다음 명령이 나가므로 왕복끼리 겹치지 않는다</tspan>
+            </text>
+          </svg>
+          <figcaption>
+렌더러 레인의 얇은 파란 막대 두 개가 Unity 가 실제로 CPU 를 쓴 전부다.
+            그 사이 <b>긴 빨간 구간 동안 Unity 는 한 바이트도 실행하지 않는다</b> —
+            일하는 것은 다른 프로세스이고 이쪽은 결과를 기다릴 뿐이다.
+            <b>그래서 이 구간은 "Unity 가 느린 것"도 "GPU 가 느린 것"도 아니다</b> — 기다림이다.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <div class="col">
+      <h3>요청은 무엇이고 처리는 무엇인가</h3>
+      <p>
+        렌더러가 보내는 것은 <strong>전부 반환값이 없는 명령</strong>이라 command buffer 에 쌓이기만 한다.
+        그 줄을 실제로 흘려보내는 것은 <strong>반환값이 필요한 호출 하나</strong>다 —
+        <code>getProgramParameter(LINK_STATUS)</code>. 그 한 번의 호출이 버퍼를 flush 하고,
+        <strong>쌓여 있던 명령 전부가 그 대기 동안 처리된다.</strong>
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">요청 · 렌더러 → command buffer</span><span class="r">전부 즉시 반환 · 합계 2 ms / 316개</span></div>
+      <div class="pbody tight">
+        <div class="tw">
+          <table>
+            <thead><tr><th class="wrap-ok">호출</th><th class="wrap-ok">실어 보내는 것</th></tr></thead>
+            <tbody>
+              <tr><td class="wrap-ok"><code>createShader</code> ×2</td><td class="wrap-ok">vertex · fragment 셰이더 객체를 만들라는 명령</td></tr>
+              <tr><td class="wrap-ok"><code>shaderSource</code> ×2</td><td class="wrap-ok"><strong>GLSL ES 3.0 소스 문자열</strong> — 이 빌드에서 프로그램당 평균 15.0 KB</td></tr>
+              <tr><td class="wrap-ok"><code>compileShader</code> ×2</td><td class="wrap-ok">각 스테이지를 컴파일하라는 명령</td></tr>
+              <tr><td class="wrap-ok"><code>createProgram</code> · <code>attachShader</code> ×2</td><td class="wrap-ok">프로그램 객체와 두 스테이지의 연결</td></tr>
+              <tr><td class="wrap-ok"><code>bindAttribLocation</code> ×N</td><td class="wrap-ok">vertex attribute 슬롯 고정 — 덤프의 <code>bind</code> 배열이 이것이다</td></tr>
+              <tr><td class="wrap-ok"><code>linkProgram</code></td><td class="wrap-ok">링크하라는 명령. <strong>비용은 여기서 생기지만 호출은 즉시 반환</strong>한다</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">처리 · GPU 프로세스</span><span class="r">명령 디코더 스레드 하나에서 · 프로그램당 평균 131 ms</span></div>
+      <div class="pbody tight">
+        <div class="tw">
+          <table>
+            <thead><tr><th class="wrap-ok">단계</th><th class="wrap-ok">하는 일</th><th class="wrap-ok">몫</th></tr></thead>
+            <tbody>
+              <tr><td class="wrap-ok">명령 디코드</td><td class="wrap-ok">command buffer 를 풀어 ANGLE 호출로 바꾼다</td><td class="wrap-ok v-dim">작다</td></tr>
+              <tr><td class="wrap-ok">ANGLE 번역</td><td class="wrap-ok">GLSL ES 3.0 파싱 · 검증 → <strong>HLSL 생성</strong></td><td class="wrap-ok v-dim">작다</td></tr>
+              <tr><td class="wrap-ok">ANGLE 링크</td><td class="wrap-ok">두 스테이지의 varying 을 맞춰 묶는다 (packing)</td><td class="wrap-ok v-dim">작다</td></tr>
+              <tr><td class="wrap-ok"><strong><code>D3DCompile</code></strong></td><td class="wrap-ok"><strong>HLSL → DXBC 바이트코드.</strong> 인라이닝 · 루프 언롤 · 분기 평탄화 · 레지스터 할당</td><td class="wrap-ok v-bef">대부분</td></tr>
+              <tr><td class="wrap-ok">드라이버 코드 생성</td><td class="wrap-ok">DXBC → GPU 네이티브 ISA. 결과를 <code>DXCache</code> 에 남긴다</td><td class="wrap-ok v-dim">중간</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <figcaption>
+        <b>단계 구분은 ANGLE 의 D3D11 백엔드 구조이고, 단계별 시간을 이 프로젝트에서 재지는 않았다(미확인).</b>
+        측정으로 확인된 것은 ① <code>linkProgram</code> 호출 자체는 316개 합쳐 2 ms 이고
+        ② 비용이 전부 <code>LINK_STATUS</code> 반환 지연으로 나타난다는 것, 이 둘이다.
+      </figcaption>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">그림 2</span><span class="r">확대 — 요청과 처리가 맞물리는 방식 · 창 600 ms</span></div>
+      <div class="pbody">
+        <figure>
+          <svg class="fig" viewBox="0 0 900 556" role="img"
+               aria-label="종전에는 렌더러가 프로그램 하나의 명령을 보내고 응답을 기다리는 동안에만 GPU 프로세스가 일하며 두 레인이 절대 겹치지 않는다. 도입 후에는 렌더러가 55밀리초 만에 316개를 모두 발행하고 계속 프레임을 그리는 동안 워커 스레드들이 겹쳐서 일한다.">
+            <defs>
+              <marker id="ar6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+              </marker>
+              <pattern id="frameTick" x="255" y="0" width="21" height="40" patternUnits="userSpaceOnUse">
+                <rect x="0" y="0" width="1.5" height="40" class="s-hairF"/>
+              </pattern>
+              <pattern id="parBlk2" x="196" y="0" width="13" height="32" patternUnits="userSpaceOnUse">
+                <rect x="0" y="0" width="11" height="32" class="s-aft"/>
+              </pattern>
+            </defs>
+
+            <!-- 축: x0=190, 1 ms = 1.15 px -->
+            <g class="t-sm s-mut">
+              <text x="190" y="14">0 ms</text>
+              <text x="420" y="14" text-anchor="middle">200</text>
+              <text x="650" y="14" text-anchor="middle">400</text>
+              <text x="880" y="14" text-anchor="middle">600</text>
+            </g>
+            <g class="k-hairL" stroke-width="1">
+              <line x1="420" y1="20" x2="420" y2="470"/>
+              <line x1="650" y1="20" x2="650" y2="470"/>
+            </g>
+            <line x1="190" y1="20" x2="190" y2="470" class="k-hair" stroke-width="1"/>
+
+            <!-- ══════ 종전 ══════ -->
+            <text x="0" y="42" class="t-bd s-bef">종전 — 왕복 1회 = 프로그램 1개</text>
+            <rect x="512" y="33" width="5" height="11" rx="1" class="s-acc"/>
+            <text x="523" y="42" class="t-sm s-mut">명령 발행 (반환값 없음 · 즉시 반환)</text>
+            <rect x="742" y="33" width="14" height="11" rx="2" class="s-bef"/>
+            <text x="762" y="42" class="t-sm s-mut">응답 대기</text>
+
+            <text x="180" y="66" text-anchor="end" class="t-lab s-ink">렌더러 프로세스</text>
+            <text x="180" y="80" text-anchor="end" class="t-sm s-mut">메인 스레드</text>
+            <rect x="190" y="52" width="690" height="34" rx="3" class="s-panel"/>
+            <rect x="190" y="52" width="690" height="34" rx="3" class="s-none k-hairL" stroke-width="1"/>
+            <rect x="190" y="56" width="6" height="26" rx="1" class="s-acc"><title>프로그램 1개 분의 명령 발행</title></rect>
+            <rect x="198" y="56" width="150" height="26" rx="2" class="s-bef"><title>LINK_STATUS 응답 대기</title></rect>
+            <rect x="350" y="56" width="6" height="26" rx="1" class="s-acc"/>
+            <rect x="358" y="56" width="150" height="26" rx="2" class="s-bef"/>
+            <rect x="510" y="56" width="6" height="26" rx="1" class="s-acc"/>
+            <rect x="518" y="56" width="150" height="26" rx="2" class="s-bef"/>
+            <rect x="670" y="56" width="6" height="26" rx="1" class="s-acc"/>
+            <rect x="678" y="56" width="150" height="26" rx="2" class="s-bef"/>
+            <rect x="832" y="56" width="42" height="26" rx="2" class="s-accS"/>
+            <rect x="832" y="56" width="42" height="26" rx="2" class="s-none k-acc" stroke-width="1"/>
+            <text x="853" y="73" text-anchor="middle" class="t-sm s-acc">1장</text>
+            <text x="273" y="73" text-anchor="middle" class="t-sm s-surf">응답 대기</text>
+
+            <!-- 렌더러 주석 -->
+            <line x1="853" y1="88" x2="853" y2="104" class="k-acc" stroke-width="1"/>
+            <text x="878" y="118" text-anchor="end" class="t-sm s-acc">프레임 · 진행률 바 갱신</text>
+
+            <!-- GPU 레인 -->
+            <text x="180" y="146" text-anchor="end" class="t-lab s-ink">GPU 프로세스</text>
+            <text x="180" y="160" text-anchor="end" class="t-sm s-mut">명령 디코더 스레드</text>
+            <rect x="190" y="132" width="690" height="34" rx="3" class="s-panel"/>
+            <rect x="190" y="132" width="690" height="34" rx="3" class="s-none k-hairL" stroke-width="1"/>
+            <rect x="198" y="136" width="30" height="26" rx="2" class="s-befS"/>
+            <rect x="198" y="136" width="30" height="26" rx="2" class="s-none k-bef" stroke-width="1"/>
+            <rect x="230" y="136" width="118" height="26" rx="2" class="s-bef"/>
+            <rect x="358" y="136" width="30" height="26" rx="2" class="s-befS"/>
+            <rect x="358" y="136" width="30" height="26" rx="2" class="s-none k-bef" stroke-width="1"/>
+            <rect x="390" y="136" width="118" height="26" rx="2" class="s-bef"/>
+            <rect x="518" y="136" width="30" height="26" rx="2" class="s-befS"/>
+            <rect x="518" y="136" width="30" height="26" rx="2" class="s-none k-bef" stroke-width="1"/>
+            <rect x="550" y="136" width="118" height="26" rx="2" class="s-bef"/>
+            <rect x="678" y="136" width="30" height="26" rx="2" class="s-befS"/>
+            <rect x="678" y="136" width="30" height="26" rx="2" class="s-none k-bef" stroke-width="1"/>
+            <rect x="710" y="136" width="118" height="26" rx="2" class="s-bef"/>
+            <text x="853" y="153" text-anchor="middle" class="t-sm s-mut">유휴</text>
+
+            <!-- 단계 범례 -->
+            <rect x="190" y="182" width="11" height="11" rx="2" class="s-befS"/>
+            <rect x="190" y="182" width="11" height="11" rx="2" class="s-none k-bef" stroke-width="1"/>
+            <text x="208" y="192" class="t-sm s-ink2">명령 디코드 + ANGLE 번역 · varying 링크</text>
+            <rect x="470" y="182" width="11" height="11" rx="2" class="s-bef"/>
+            <text x="488" y="192" class="t-sm s-ink2">D3DCompile (HLSL → DXBC) + 드라이버 코드 생성 (→ GPU ISA)</text>
+
+            <!-- 대기 구간 = GPU 처리 구간 (정렬선) -->
+            <g class="k-acc" stroke-width="1" stroke-dasharray="3 3" opacity="0.55">
+              <line x1="198" y1="48" x2="198" y2="170"/>
+              <line x1="348" y1="48" x2="348" y2="170"/>
+            </g>
+
+            <!-- 겹치지 않음 -->
+            <g style="color:var(--muted)">
+              <line x1="200" y1="98" x2="200" y2="126" class="k-mut" stroke-width="1" marker-end="url(#ar6)"/>
+              <line x1="346" y1="126" x2="346" y2="98" class="k-mut" stroke-width="1" marker-end="url(#ar6)"/>
+            </g>
+            <text x="273" y="116" text-anchor="middle" class="t-sm s-mut">한쪽이 일하면 다른 쪽은 논다</text>
+
+            <text x="0" y="212" class="t-lab s-ink2">
+              요청 → 처리 → 응답 → <tspan class="s-ink" font-weight="700">그제서야</tspan> 다음 요청.
+              <tspan class="s-mut" dx="10">명령이 묶여 나가도 결과는 같다 — 디코더 스레드가 하나라 어차피 순서대로 처리한다.</tspan>
+            </text>
+            <text x="0" y="228" class="t-sm s-mut">버퍼에 들어 있는 것이 프로그램 하나 분뿐이라 <tspan class="s-ink2">겹칠 것이 없다</tspan> — 아래 도입 후 패널의 파이프라인과 대비된다.</text>
+
+            <!-- ══════ 도입 후 ══════ -->
+            <line x1="0" y1="244" x2="900" y2="244" class="k-hairL" stroke-width="1"/>
+            <text x="0" y="268" class="t-bd s-aft">도입 후 — 316개를 한 번에 발행하고 LINK_STATUS 를 읽지 않는다</text>
+
+            <text x="180" y="298" text-anchor="end" class="t-lab s-ink">렌더러 프로세스</text>
+            <text x="180" y="312" text-anchor="end" class="t-sm s-mut">메인 스레드</text>
+            <rect x="190" y="284" width="690" height="34" rx="3" class="s-panel"/>
+            <rect x="190" y="284" width="690" height="34" rx="3" class="s-none k-hairL" stroke-width="1"/>
+            <rect x="255" y="288" width="621" height="26" rx="2" fill="url(#frameTick)"/>
+            <rect x="190" y="288" width="63" height="26" rx="2" class="s-acc"><title>316개 발행 55 ms</title></rect>
+            <text x="221" y="305" text-anchor="middle" class="t-sm s-surf" font-weight="700">55 ms</text>
+            <text x="280" y="305" class="t-sm s-ink2">프레임이 계속 돈다 — 응답을 기다리는 구간이 없다</text>
+
+            <!-- 디코더 스레드: 종전과 같은 스레드다. 넘기기만 한다 -->
+            <text x="180" y="338" text-anchor="end" class="t-lab s-ink">GPU 프로세스</text>
+            <text x="180" y="352" text-anchor="end" class="t-sm s-mut">명령 디코더 스레드</text>
+            <rect x="190" y="330" width="690" height="26" rx="3" class="s-panel"/>
+            <rect x="190" y="330" width="690" height="26" rx="3" class="s-none k-hairL" stroke-width="1"/>
+            <rect x="196" y="334" width="72" height="18" rx="2" class="s-aftS"/>
+            <rect x="196" y="334" width="72" height="18" rx="2" class="s-none k-aft" stroke-width="1"/>
+            <text x="280" y="347" class="t-sm s-ink2">푼 것부터 워커 풀에 넘기고 곧바로 다음 명령으로 — 여기서 기다리지 않는다</text>
+
+            <text x="180" y="382" text-anchor="end" class="t-lab s-ink">GPU 프로세스</text>
+            <text x="180" y="396" text-anchor="end" class="t-sm s-mut">컴파일 워커 1</text>
+            <rect x="196" y="368" width="684" height="26" rx="2" class="s-aftS"/>
+            <rect x="196" y="368" width="684" height="26" rx="2" fill="url(#parBlk2)"/>
+            <rect x="356" y="371" width="364" height="20" rx="2" class="s-surf"/>
+            <text x="538" y="385" text-anchor="middle" class="t-sm s-ink">ANGLE 번역 · varying 링크 · D3DCompile · 드라이버 코드 생성</text>
+
+            <text x="180" y="418" text-anchor="end" class="t-sm s-mut">워커 2</text>
+            <rect x="196" y="400" width="684" height="26" rx="2" class="s-aftS"/>
+            <rect x="196" y="400" width="684" height="26" rx="2" fill="url(#parBlk2)"/>
+            <rect x="482" y="403" width="112" height="20" rx="2" class="s-surf"/>
+            <text x="538" y="417" text-anchor="middle" class="t-sm s-ink">〃 (다른 프로그램)</text>
+
+            <text x="180" y="450" text-anchor="end" class="t-sm s-mut">워커 3 … N</text>
+            <rect x="196" y="432" width="684" height="26" rx="2" class="s-aftS"/>
+            <rect x="196" y="432" width="684" height="26" rx="2" fill="url(#parBlk2)"/>
+            <rect x="482" y="435" width="112" height="20" rx="2" class="s-surf"/>
+            <text x="538" y="449" text-anchor="middle" class="t-sm s-ink">〃 (다른 프로그램)</text>
+
+            <!-- 파이프라인 구간: 발행 · 디코드 · 첫 컴파일이 동시에 진행된다 -->
+            <g class="k-mut" stroke-width="1" stroke-dasharray="3 3" opacity="0.7">
+              <line x1="196" y1="278" x2="196" y2="466"/>
+              <line x1="268" y1="278" x2="268" y2="466"/>
+            </g>
+            <line x1="196" y1="470" x2="268" y2="470" class="k-acc" stroke-width="1.5"/>
+            <line x1="196" y1="466" x2="196" y2="474" class="k-acc" stroke-width="1.5"/>
+            <line x1="268" y1="466" x2="268" y2="474" class="k-acc" stroke-width="1.5"/>
+            <text x="280" y="474" class="t-sm s-acc">이 구간에서 발행 · 디코드 · 첫 컴파일이 <tspan font-weight="700">동시에</tspan> 진행된다 — 파이프라인이 채워지는 구간</text>
+
+            <rect x="190" y="492" width="11" height="11" rx="2" class="s-aft"/>
+            <text x="208" y="502" class="t-sm s-ink2">워커가 하는 일 = 종전 주황 블록과 같은 작업이다</text>
+            <text x="878" y="502" text-anchor="end" class="t-sm s-aft">… 5.6 s 까지 계속 (이 창의 약 9배)</text>
+
+            <line x1="0" y1="516" x2="900" y2="516" class="k-hairL" stroke-width="1"/>
+            <text x="0" y="534" class="t-lab s-ink2">
+              <tspan class="s-ink" font-weight="700">일의 종류는 그대로다 — 부르는 주체만 바뀐다.</tspan>
+              <tspan class="s-mut" dx="10">종전엔 디코더 스레드가 직접 컴파일했고, 지금은 넘기기만 하고 워커 여러 개가 동시에 한다.</tspan>
+            </text>
+            <text x="0" y="549" class="t-sm s-mut">겹침이 일어난다는 것은 구조상 그렇다 — 겹치는 구간의 길이와 비율, 워커 레인 개수는 개념도다(미측정).</text>
+          </svg>
+          <figcaption>
+            <b>도입 후 패널에서 세 레인이 앞부분에서 겹치는 것은 그렇게 읽는 것이 맞다.</b>
+            렌더러와 GPU 프로세스는 <b>별개 프로세스라 동시에 돈다</b> — 렌더러가 command buffer 에 쓰는 동안
+            디코더는 이미 쓰인 것부터 읽는다. 316개 분량의 GLSL 이 4.65 MB 라 발행 도중 버퍼가 여러 번 flush 되고(추론),
+            디코더는 <b>푼 것부터 워커에 넘기므로 316개를 다 풀기 전에 첫 컴파일이 시작된다.</b>
+            종전 패널에 같은 겹침이 없는 이유는 그때 버퍼에 들어 있는 것이 프로그램 하나 분뿐이라
+            파이프라인이 채워질 일이 없기 때문이다. 워커들이 거의 같은 시각에 시작하는 것도 같은 이유다 —
+            디스패치 간격이 이 창(600 ms)에서는 픽셀 아래로 내려간다.
+            <b>다만 겹치는 구간의 정확한 길이와 비율은 이 프로젝트에서 재지 않았다(미측정)</b> — 블록 폭은 개념도다.<br><br>
+            <b>디코더 스레드와 컴파일 워커 스레드는 같은 GPU 프로세스 안의 서로 다른 스레드다.</b>
+            도입 후에도 디코더는 그대로 있고 여전히 command buffer 를 푼다 — 달라진 것은 <b>무거운 링크 작업만
+            워커로 넘긴다</b>는 것이고, 워커가 하는 일(ANGLE 번역 · varying 링크 · <code>D3DCompile</code> ·
+            드라이버 코드 생성)은 종전에 디코더가 직접 하던 것과 <b>같은 작업</b>이다.
+            종전 그림에서 컴파일 워커 풀이 비어 있는 이유도 이것이다 — 확장을 쓰지 않으면 풀에 아무것도 걸리지 않는다.<br><br>
+            <b>질문에 대한 답 — "한꺼번에 모아 보내기"는 종전에도 일어난다. 다만 그 단위가 프로그램 하나다.</b>
+            프로그램 하나 분의 명령 열 개 남짓이 버퍼에 쌓이고, 그 프로그램의 <code>LINK_STATUS</code> 를
+            읽는 순간 버퍼가 flush 되면서 대기가 시작된다. 그래서 왕복이 316번이다.
+            <b>프레임 경계는 <code>warmupBatch = 4</code>(variant) 마다다</b> —
+            <code>BattleSceneLoader</code> 가 프레임당 <code>WarmUpProgressively(4)</code> 를 한 번 부르고
+            그 뒤에 진행률 바를 갱신한다. variant 하나가 프로그램 하나로 끝나지 않을 수 있어
+            <b>한 프레임 안의 왕복 수는 4보다 클 수 있다 — 그림의 4는 예시다.</b>
+            한 프레임 안에서 (링크→상태)×4 인지 (링크×4→상태×4) 인지는 리포트에 남지 않았지만(<b>미확인</b>),
+            <b>어느 쪽이든 타임라인의 모양은 같다</b> — 디코더 스레드가 하나라 GPU 쪽 처리가 겹칠 수 없기 때문이다.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <div class="col">
+      <h3>왜 프로그램 하나에 131 ms 나 드나</h3>
+      <p>
+        컴파일 대상이 크다. 덤프를 세어 보면 프로그램 하나가 <strong>평균 15.0 KB 의 GLSL</strong>
+        (vertex 3.6 KB + fragment 11.4 KB)이고, 316개 합계가 <strong>4.65 MB</strong> 다.
+        URP/Lit 계열 fragment 는 라이트 루프 · 그림자 캐스케이드 · 리플렉션 프로브 분기를
+        <strong>키워드 조합마다 다르게 펼쳐 놓은 코드</strong>라, D3D 컴파일러가 그것을 인라이닝하고
+        루프를 펼치고 레지스터를 배정하는 데 그만큼 든다.
+      </p>
+      <p>
+        <strong>중요한 것은 그 131 ms 중 렌더러 프로세스의 몫이 사실상 0 이라는 점이다.</strong>
+        Unity 는 명령 하나를 보내고(0.006 ms) 답을 기다린다. CPU 코어 하나가 열심히 일하고 있고
+        나머지는 놀고 있으며, 그중 하나가 게임을 돌려야 할 렌더러다.
+      </p>
+      <p>
+        그리고 <strong>이 직렬성은 하드웨어 한계가 아니라 API 사용 방식의 결과다.</strong>
+        316개 프로그램은 서로 아무 관계가 없다 — 동시에 컴파일하지 못할 이유가 없는데도,
+        "발행하고 → 즉시 결과를 읽는" 패턴이 그것을 한 줄로 세운다.
+        <strong>여기가 지렛대다.</strong>
+      </p>
+
+      <h3>방향이 갈린다</h3>
+      <p>
+        <strong>일의 양을 줄이는 길</strong>(variant 를 덜 데운다)과
+        <strong>일의 배치를 바꾸는 길</strong>(같은 316개를 동시에 돌린다)이다.
+        앞의 길은 이미 한 번 끝까지 가 봤고, 거기서 한계를 봤다.
+      </p>
+    </div>
+  </section>
+
+  <!-- ══════════════ 03 기각 ══════════════ -->
+  <section id="s3">
+    <div class="shead">
+      <span class="snum">03 — 기각한 대안</span>
+      <h2>먼저 시도했고, 안 되는 이유가 확인된 것들</h2>
+    </div>
+
+    <div class="rstack">
+      <div class="reject">
+        <h4><span class="x">기각</span>warm-up 목록을 줄인다</h4>
+        <p>
+          데울 variant 를 줄이면 전환은 짧아진다. 그런데 <strong>데우지 않은 조합은 전투 중에 컴파일된다.</strong>
+          로딩 화면의 몇 초가 전투 한복판의 프레임 정지로 옮겨 갈 뿐이고, 그쪽이 더 나쁘다.
+        </p>
+        <p>
+          실제로 이 컬렉션은 반대 방향으로 움직여 왔다. 보스·몽크 연출 variant 30개를 채워
+          143 → 169, 투명 큐의 <code>_SCREEN_SPACE_OCCLUSION</code> 짝 하나를 더해 169 → 170.
+          그 마지막 한 개가 "첫 적 조우에서 668 ms 멈춤"을 0건으로 만들었다.
+          <strong>목록은 정확해야 하지 작아야 하는 것이 아니다.</strong>
+        </p>
+      </div>
+
+      <div class="reject">
+        <h4><span class="x">기각</span><code>m_PreloadShadersBatchTimeLimit</code> 으로 쪼갠다</h4>
+        <p>
+          이 설정이 덩어리를 프레임에 나눠 줄 것처럼 읽히지만, 실측으로는
+          <strong>쪼개지 않고 위치만 옮긴다.</strong> <code>-1</code> 이면 첫 씬 앞(로딩바 안),
+          양수면 첫 씬 뒤. 어느 쪽이든 33초짜리 한 덩어리는 그대로다.
+        </p>
+      </div>
+
+      <div class="reject">
+        <h4><span class="x">기각</span>미리 컴파일해 브라우저 프로그램 캐시를 채운다</h4>
+        <p>
+          타이틀이 떠 있는 동안 별도 컨텍스트에서 같은 셰이더를 링크해 두면
+          Unity 의 warm-up 이 캐시에서 꺼내 쓸 것이라는 가설이었다.
+          <strong>A/B 로 재현되지 않았다</strong> — Chrome 의 프로그램 캐시는 같은 세션 안에서
+          컨텍스트를 넘어 재사용되지 않는다. GPU 셰이더 디스크 캐시를 켜도 같았다.
+        </p>
+        <p>
+          재방문이 빠른 것은 <strong>세션을 넘은 디스크 재로드</strong>라 이것과 별개의 기전이다.
+          이 가설이 깨진 자리에서 "캐시를 채우는" 대신
+          <strong>"미리 링크한 프로그램을 그대로 건네주는"</strong> 쪽으로 방향이 바뀌었다.
+        </p>
+      </div>
+    </div>
+
+    <div class="note">
+      <span class="nl">한 번 되돌린 시도</span>
+      <p>
+        warm-up 목록을 <strong>플레이 중 자동 수집</strong>으로 관리하려 한 판(<code>c56ce73</code>)도 있었다.
+        수집기의 런타임이 에디터(D3D11 + 에디터 품질)라 WebGL 과 키워드 상태가 어긋나,
+        빌드에 존재하지도 않는 조합 60개가 섞이며 SVC 가 143 → 240 으로 부풀었다.
+        prune 기준인 빌드 덤프에는 battle variant 가 5,318개라 에디터 조합도 빌드에 있기만 하면
+        영영 걷히지 않는 <strong>한 방향 ratchet</strong> 이었다. 전부 걷어내고(<code>511f80f</code>)
+        수작업 추적 + 빌드 덤프 대조로 되돌렸다.
+      </p>
+    </div>
+  </section>
+
+  <!-- ══════════════ 04 해법 ══════════════ -->
+  <section id="s4">
+    <div class="shead">
+      <span class="snum">04 — 해법</span>
+      <h2>병렬로 미리 링크하고, Unity 의 프로그램을 그것으로 치환한다</h2>
+    </div>
+    <div class="col">
+      <p>
+        <code>KHR_parallel_shader_compile</code> 확장은 같은 링크를
+        <strong>GPU 프로세스의 스레드 풀</strong>에 건다. 316개를 한꺼번에 발행하는 데 55 ms,
+        전부 끝날 때까지 wall 5.6초, 그동안 렌더러 메인 스레드는 잡히지 않는다.
+      </p>
+      <p>
+        문제는 <strong>Unity 의 warm-up 이 자기 프로그램을 자기 손으로 동기 링크한다</strong>는 것이다.
+        옆에서 아무리 병렬로 링크해 둬도 Unity 는 그것을 쳐다보지 않는다.
+        그래서 미리 링크한 프로그램을 Unity 에게 <strong>건네줘야</strong> 한다.
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">그림 3</span><span class="r">링크 경로 · 어느 프로세스가 무엇을 하나</span></div>
+      <div class="pbody">
+        <figure>
+          <svg class="fig" viewBox="0 0 900 430" role="img"
+               aria-label="종전에는 Unity warm-up 의 linkProgram 이 드라이버로 직접 가 316회 동기로 대기하고, 도입 후에는 shim 이 덤프 316개를 스레드 풀에 일괄 발행한 뒤 Unity 의 linkProgram 을 삼키고 사전 링크된 프로그램으로 치환한다">
+            <defs>
+              <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+              </marker>
+            </defs>
+
+            <!-- ── 종전 ── -->
+            <text x="0" y="14" class="t-bd s-ink">종전</text>
+            <line x1="52" y1="10" x2="900" y2="10" class="k-hairL" stroke-width="1"/>
+
+            <rect x="0" y="34" width="212" height="62" rx="3" class="s-surf"/>
+            <rect x="0" y="34" width="212" height="62" rx="3" class="s-none k-hair" stroke-width="1.5"/>
+            <text x="106" y="58" text-anchor="middle" class="t-bd s-ink">Unity warm-up</text>
+            <text x="106" y="76" text-anchor="middle" class="t-sm s-mut">렌더러 프로세스 · 메인 스레드</text>
+
+            <g class="k-bef s-bef" style="color:var(--before)">
+              <line x1="212" y1="65" x2="352" y2="65" stroke-width="1.5" marker-end="url(#ar)"/>
+            </g>
+            <text x="282" y="54" text-anchor="middle" class="t-sm s-ink2">linkProgram</text>
+            <text x="282" y="86" text-anchor="middle" class="t-sm s-mut">× 316 · 응답을 받고 다음</text>
+
+            <rect x="360" y="34" width="212" height="62" rx="3" class="s-surf"/>
+            <rect x="360" y="34" width="212" height="62" rx="3" class="s-none k-hair" stroke-width="1.5"/>
+            <text x="466" y="58" text-anchor="middle" class="t-bd s-ink">GPU 프로세스</text>
+            <text x="466" y="76" text-anchor="middle" class="t-sm s-mut">ANGLE 명령 디코더</text>
+
+            <g class="k-bef s-bef" style="color:var(--before)">
+              <line x1="572" y1="65" x2="712" y2="65" stroke-width="1.5" marker-end="url(#ar)"/>
+            </g>
+            <text x="642" y="54" text-anchor="middle" class="t-sm s-ink2">동기 · 1개씩</text>
+
+            <rect x="720" y="34" width="180" height="62" rx="3" class="s-befS"/>
+            <rect x="720" y="34" width="180" height="62" rx="3" class="s-none k-bef" stroke-width="1.5"/>
+            <text x="810" y="58" text-anchor="middle" class="t-bd s-ink">D3D 컴파일러 · 드라이버</text>
+            <text x="810" y="76" text-anchor="middle" class="t-sm s-mut">HLSL → DXBC → GPU ISA</text>
+
+            <rect x="0" y="110" width="900" height="26" rx="3" class="s-befS"/>
+            <text x="450" y="128" text-anchor="middle" class="t-lab s-ink2">렌더러 메인 스레드가 이 왕복을 316번 기다린다 — 41.5 s</text>
+
+            <!-- ── 도입 후 ── -->
+            <text x="0" y="196" class="t-bd s-ink">도입 후</text>
+            <line x1="72" y1="192" x2="900" y2="192" class="k-hairL" stroke-width="1"/>
+
+            <!-- ① -->
+            <rect x="0" y="216" width="212" height="62" rx="3" class="s-surf"/>
+            <rect x="0" y="216" width="212" height="62" rx="3" class="s-none k-acc" stroke-width="1.5"/>
+            <text x="106" y="240" text-anchor="middle" class="t-bd s-ink"><tspan class="s-acc">①</tspan> shim</text>
+            <text x="106" y="258" text-anchor="middle" class="t-sm s-mut">렌더러 프로세스 · JS</text>
+
+            <g class="k-aft s-aft" style="color:var(--after)">
+              <line x1="212" y1="247" x2="352" y2="247" stroke-width="1.5" marker-end="url(#ar)"/>
+            </g>
+            <text x="282" y="236" text-anchor="middle" class="t-sm s-ink2">316개 일괄</text>
+            <text x="282" y="268" text-anchor="middle" class="t-sm s-mut">55 ms 발행</text>
+
+            <rect x="360" y="216" width="212" height="62" rx="3" class="s-surf"/>
+            <rect x="360" y="216" width="212" height="62" rx="3" class="s-none k-hair" stroke-width="1.5"/>
+            <text x="466" y="240" text-anchor="middle" class="t-bd s-ink">GPU 프로세스</text>
+            <text x="466" y="258" text-anchor="middle" class="t-sm s-mut">명령 디코더 스레드 — 넘기기만</text>
+
+            <g class="k-aft s-aft" style="color:var(--after)">
+              <line x1="572" y1="247" x2="712" y2="247" stroke-width="1.5" marker-end="url(#ar)"/>
+            </g>
+            <text x="642" y="236" text-anchor="middle" class="t-sm s-ink2">비동기</text>
+
+            <rect x="720" y="216" width="180" height="62" rx="3" class="s-aftS"/>
+            <rect x="720" y="216" width="180" height="62" rx="3" class="s-none k-aft" stroke-width="1.5"/>
+            <text x="810" y="236" text-anchor="middle" class="t-bd s-ink">컴파일 워커 스레드 풀</text>
+            <text x="810" y="254" text-anchor="middle" class="t-sm s-mut">GPU 프로세스 안 · 동시에</text>
+            <text x="810" y="268" text-anchor="middle" class="t-sm s-mut">KHR_parallel_shader_compile</text>
+
+            <rect x="0" y="292" width="900" height="26" rx="3" class="s-aftS"/>
+            <text x="450" y="310" text-anchor="middle" class="t-lab s-ink2">렌더러 메인 스레드는 기다리지 않는다 — 완료까지 wall 5.6 s 동안 프레임이 계속 돈다</text>
+
+            <!-- ② -->
+            <rect x="0" y="344" width="212" height="62" rx="3" class="s-surf"/>
+            <rect x="0" y="344" width="212" height="62" rx="3" class="s-none k-hair" stroke-width="1.5"/>
+            <text x="106" y="368" text-anchor="middle" class="t-bd s-ink"><tspan class="s-acc">②</tspan> Unity warm-up</text>
+            <text x="106" y="386" text-anchor="middle" class="t-sm s-mut">렌더러 프로세스 · 메인 스레드</text>
+
+            <g class="k-acc s-acc" style="color:var(--accent)">
+              <line x1="212" y1="375" x2="352" y2="375" stroke-width="1.5" marker-end="url(#ar)"/>
+            </g>
+            <text x="282" y="364" text-anchor="middle" class="t-sm s-ink2">linkProgram</text>
+
+            <rect x="360" y="344" width="212" height="62" rx="3" class="s-surf"/>
+            <rect x="360" y="344" width="212" height="62" rx="3" class="s-none k-acc" stroke-width="1.5"/>
+            <text x="466" y="368" text-anchor="middle" class="t-bd s-ink">shim 이 삼킨다</text>
+            <text x="466" y="386" text-anchor="middle" class="t-sm s-mut">GPU 프로세스로 나가지 않는다</text>
+
+            <g class="k-acc s-acc" style="color:var(--accent)">
+              <line x1="572" y1="375" x2="712" y2="375" stroke-width="1.5" marker-end="url(#ar)"/>
+            </g>
+            <text x="642" y="364" text-anchor="middle" class="t-sm s-ink2"><tspan class="s-acc">③</tspan> alias</text>
+
+            <rect x="720" y="344" width="180" height="62" rx="3" class="s-aftS"/>
+            <rect x="720" y="344" width="180" height="62" rx="3" class="s-none k-aft" stroke-width="1.5"/>
+            <text x="810" y="368" text-anchor="middle" class="t-bd s-ink">사전 링크된 프로그램</text>
+            <text x="810" y="386" text-anchor="middle" class="t-sm s-mut">①에서 이미 완료됨</text>
+          </svg>
+          <figcaption>
+            <b>①</b> 덤프에 실린 316개 조합을 Unity 의 GL 컨텍스트에서 병렬로 미리 링크한다.
+            <b>②</b> Unity 가 같은 조합으로 <code>linkProgram</code> 을 부르면 그 호출을 삼킨다.
+            <b>③</b> 이후 그 프로그램을 만지는 GL 호출을 사전 링크된 쪽으로 넘긴다.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">그림 4</span><span class="r">누가 언제 일하는가 · 같은 시간 축 (0–44 s)</span></div>
+      <div class="pbody">
+        <figure>
+          <svg class="fig" viewBox="0 0 900 496" role="img"
+               aria-label="종전에는 렌더러 메인 스레드가 41.5초 내내 멈춰 있고 GPU 컴파일 워커 한 줄만 순서대로 일하며 나머지 워커는 유휴다. 도입 후에는 렌더러가 55밀리초 만에 316개를 발행하고 계속 프레임을 그리며, 여러 워커가 동시에 컴파일해 5.6초에 전부 끝난다.">
+            <defs>
+              <pattern id="serialBlk" x="172" y="0" width="26" height="30" patternUnits="userSpaceOnUse">
+                <rect x="0" y="0" width="23" height="30" class="s-bef"/>
+              </pattern>
+              <pattern id="parBlk" x="172" y="0" width="13" height="30" patternUnits="userSpaceOnUse">
+                <rect x="0" y="0" width="11" height="30" class="s-aft"/>
+              </pattern>
+              <marker id="ar5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+              </marker>
+            </defs>
+
+            <!-- 축: x0=172, 1s = 16.318px -->
+            <g class="t-sm s-mut">
+              <text x="172" y="14">0 s</text>
+              <text x="335" y="14" text-anchor="middle">10</text>
+              <text x="498" y="14" text-anchor="middle">20</text>
+              <text x="662" y="14" text-anchor="middle">30</text>
+              <text x="825" y="14" text-anchor="middle">40</text>
+            </g>
+            <g class="k-hairL" stroke-width="1">
+              <line x1="335" y1="22" x2="335" y2="402"/>
+              <line x1="498" y1="22" x2="498" y2="402"/>
+              <line x1="662" y1="22" x2="662" y2="402"/>
+              <line x1="825" y1="22" x2="825" y2="402"/>
+            </g>
+            <line x1="172" y1="22" x2="172" y2="402" class="k-hair" stroke-width="1"/>
+
+            <!-- ══ 종전 ══ -->
+            <text x="0" y="46" class="t-bd s-bef">종전 — 한 줄로 세운다</text>
+
+            <text x="164" y="70" text-anchor="end" class="t-lab s-ink">렌더러 프로세스</text>
+            <text x="164" y="84" text-anchor="end" class="t-sm s-mut">메인 스레드</text>
+            <text x="890" y="52" text-anchor="end" class="t-sm s-mut">확대 = 그림 2</text>
+            <rect x="172" y="58" width="37" height="30" rx="2" class="s-panel"/>
+            <rect x="172" y="58" width="37" height="30" rx="2" class="s-none k-hair" stroke-width="1"/>
+            <rect x="211" y="58" width="675" height="30" rx="2" class="s-bef">
+              <title>IPC 응답 대기 합계 41.5초 — 배치마다 프레임 한 장</title>
+            </rect>
+            <text x="548" y="78" text-anchor="middle" class="t-bd s-surf">거의 전부 대기 — 배치마다 프레임 한 장 · 합계 41.5 s</text>
+
+            <text x="164" y="110" text-anchor="end" class="t-lab s-ink">GPU 프로세스</text>
+            <text x="164" y="124" text-anchor="end" class="t-sm s-mut">명령 디코더 스레드</text>
+            <rect x="211" y="100" width="675" height="26" rx="2" class="s-befS"/>
+            <rect x="211" y="100" width="675" height="26" rx="2" fill="url(#serialBlk)"/>
+            <rect x="432" y="103" width="232" height="20" rx="2" class="s-surf"/>
+            <text x="548" y="117" text-anchor="middle" class="t-sm s-ink">316개 × 평균 131 ms — 하나씩</text>
+
+            <text x="164" y="152" text-anchor="end" class="t-lab s-mut">〃</text>
+            <text x="164" y="166" text-anchor="end" class="t-sm s-mut">컴파일 워커 풀</text>
+            <rect x="172" y="140" width="714" height="26" rx="2" class="s-none k-hair" stroke-width="1" stroke-dasharray="4 3"/>
+            <text x="529" y="158" text-anchor="middle" class="t-sm s-mut">쓰이지 않는다 — 확장을 쓰지 않으면 풀에 아무것도 걸리지 않는다</text>
+
+            <!-- ══ 도입 후 ══ -->
+            <text x="0" y="212" class="t-bd s-aft">도입 후 — 한꺼번에 건다</text>
+
+            <text x="164" y="236" text-anchor="end" class="t-lab s-ink">렌더러 프로세스</text>
+            <text x="164" y="250" text-anchor="end" class="t-sm s-mut">메인 스레드</text>
+            <rect x="172" y="224" width="126" height="30" rx="2" class="s-panel"/>
+            <rect x="172" y="224" width="126" height="30" rx="2" class="s-none k-hair" stroke-width="1"/>
+            <rect x="172" y="224" width="4" height="30" rx="1" class="s-acc"/>
+            <text x="308" y="244" class="t-sm s-ink2">프레임 계속 · rAF 로 완료만 확인 · 로딩 화면이 살아 있다</text>
+            <line x1="176" y1="220" x2="176" y2="200" class="k-acc" stroke-width="1"/>
+            <text x="182" y="204" class="t-sm s-acc">316개 발행 55 ms</text>
+
+            <text x="164" y="272" text-anchor="end" class="t-lab s-ink">GPU 프로세스</text>
+            <text x="164" y="286" text-anchor="end" class="t-sm s-mut">명령 디코더 스레드</text>
+            <rect x="172" y="264" width="714" height="22" rx="2" class="s-none k-hair" stroke-width="1" stroke-dasharray="4 3"/>
+            <rect x="172" y="264" width="5" height="22" rx="1" class="s-aft"/>
+            <text x="186" y="279" class="t-sm s-mut">넘기기만 한다 — 이 축에서는 보이지 않을 만큼 짧다</text>
+
+            <text x="164" y="310" text-anchor="end" class="t-lab s-ink">GPU 프로세스</text>
+            <text x="164" y="324" text-anchor="end" class="t-sm s-mut">컴파일 워커 1</text>
+            <rect x="172" y="296" width="92" height="24" rx="2" class="s-aftS"/>
+            <rect x="172" y="296" width="92" height="24" rx="2" fill="url(#parBlk)"/>
+
+            <text x="164" y="342" text-anchor="end" class="t-sm s-mut">워커 2</text>
+            <rect x="172" y="324" width="92" height="24" rx="2" class="s-aftS"/>
+            <rect x="172" y="324" width="92" height="24" rx="2" fill="url(#parBlk)"/>
+
+            <text x="164" y="370" text-anchor="end" class="t-sm s-mut">워커 3</text>
+            <rect x="172" y="352" width="92" height="24" rx="2" class="s-aftS"/>
+            <rect x="172" y="352" width="92" height="24" rx="2" fill="url(#parBlk)"/>
+
+            <text x="164" y="398" text-anchor="end" class="t-sm s-mut">워커 4 … N</text>
+            <rect x="172" y="380" width="92" height="24" rx="2" class="s-aftS"/>
+            <rect x="172" y="380" width="92" height="24" rx="2" fill="url(#parBlk)"/>
+            <text x="272" y="398" class="t-sm s-ink2">종전 디코더가 하던 것과 같은 작업 — ANGLE 번역 · D3DCompile · 드라이버 코드 생성</text>
+
+            <!-- 완료 표시 -->
+            <line x1="264" y1="294" x2="264" y2="422" class="k-aft" stroke-width="1.5"/>
+            <text x="272" y="420" class="t-sm s-aft" font-weight="700">5.6 s — 316개 전부 완료</text>
+            <line x1="298" y1="220" x2="298" y2="438" class="k-acc" stroke-width="1" stroke-dasharray="3 3"/>
+            <text x="306" y="438" class="t-sm s-acc">7.7 s — 전투 준비 완료</text>
+
+            <!-- 유도값 -->
+            <line x1="0" y1="456" x2="900" y2="456" class="k-hairL" stroke-width="1"/>
+            <text x="0" y="476" class="t-lab s-ink2">
+              같은 316개 · 같은 GLSL · 같은 컴파일 작업량.
+              <tspan class="s-ink" font-weight="700">바뀐 것은 그것을 한 줄로 세우느냐, 동시에 거느냐뿐이다.</tspan>
+            </text>
+            <text x="0" y="492" class="t-sm s-mut">
+              실효 병렬도 41.5 s ÷ 5.6 s ≈ 7.4배 (유도값) · 워커 레인의 개수와 배치는 개념도다 — 풀의 실제 스레드 수는 미확인
+            </text>
+          </svg>
+          <figcaption>
+            <b>종전 그림에서 눈에 띄어야 하는 것은 빨간 막대가 아니라 그 밑의 빈 줄이다.</b>
+            컴파일 워커 풀이 통째로 비어 있는데도 렌더러가 41.5초를 기다린다 — 하드웨어가 모자란 것이 아니라
+            "발행하고 곧바로 결과를 읽는" 호출 패턴이 316개를 디코더 스레드 하나에 한 줄로 세운 것이다.
+            도입 후 그림에서 그 줄이 워커 여러 개로 갈라지고, 렌더러 레인이 통째로 비는 것이 이 작업의 전부다.
+            도입 후에도 렌더러에 링크 블로킹이 <b>합계 0.5 s</b> 남지만 그것이 어느 시각에 몰려 있는지는
+            리포트에 기록되지 않았다(<b>미확인</b>) — 사전 링크가 아직 안 끝난 프로그램을 Unity 가 먼저 읽으면
+            그만큼 기다리게 되고, shim 은 그 건수를 <code>matchedPending</code> 으로 센다.
+            <b>종전 렌더러 레인이 완전히 얼어붙은 것은 아니다</b> — <code>WarmUpProgressively(4)</code> 가
+            프레임당 variant 4개로 끊으므로 170 variants 는 최소 43 프레임이고, 41.5초를 그 위에 얹으면
+            <b>프레임 하나가 1초 남짓</b>이다(유도값). 진행률 바는 그만큼 뚝뚝 끊겨 움직인다 —
+            <code>warmupBatch</code> 의 코드 주석이 "작게 둬야 진행률이 움직인다"고 적어 둔 이유가 이것이다.
+            한 배치 안에서 요청과 처리가 어떻게 맞물리는지는 <b>그림 2</b> 가 확대해 보여 준다.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <div class="col">
+      <h3>왜 병렬이 실제로 빨라지나 — 세 가지가 동시에 바뀐다</h3>
+      <p>
+        <strong>① 왕복 횟수.</strong> 316번의 동기 IPC 왕복이 <strong>발행 한 묶음</strong>으로 줄어든다.
+        결과를 그 자리에서 읽지 않으므로 렌더러가 응답을 기다릴 일이 없다.
+      </p>
+      <p>
+        <strong>② 동시성.</strong> 316개 프로그램은 서로 독립이라 GPU 프로세스의 워커 스레드 풀이
+        여러 개를 동시에 컴파일한다. 직렬 41.5초가 wall 5.6초가 됐으니 <strong>실효 병렬도 약 7.4배</strong>(유도값).
+      </p>
+      <p>
+        <strong>③ 완료 확인의 성격.</strong> <code>COMPLETION_STATUS_KHR</code> 는
+        <strong>드라이버를 동기화시키지 않고</strong> 이미 알려진 상태를 읽기만 한다.
+        <code>LINK_STATUS</code> 는 그 반대라, 발행 루프에서 그것을 읽으면 병렬화가 그 자리에서 무너진다.
+      </p>
+
+      <h3>발행 — 완료를 그 자리에서 읽지 않는다</h3>
+      <p>
+        발행 루프에서 <code>LINK_STATUS</code> 를 읽으면 바로 거기서 동기화가 걸려
+        병렬화의 의미가 사라진다. 완료 확인은 확장이 주는
+        <code>COMPLETION_STATUS_KHR</code> 로, 그것도 <code>requestAnimationFrame</code> 폴링으로 한다.
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">일괄 발행</span><span class="r">shader-precompile.js · start()</span></div>
+      <pre><code class="language-javascript">var ext = gl.getExtension('KHR_parallel_shader_compile');
+for (var i = 0; i &lt; dump.length; i++) {
+  var d = dump[i];
+  var vs = gl.createShader(gl.VERTEX_SHADER);
+  gl.shaderSource(vs, d.vs); gl.compileShader(vs);
+  var fs = gl.createShader(gl.FRAGMENT_SHADER);
+  gl.shaderSource(fs, d.fs); gl.compileShader(fs);
+  var pr = gl.createProgram();
+  gl.attachShader(pr, vs); gl.attachShader(pr, fs);
+  var bind = d.bind || [];
+  for (var b = 0; b &lt; bind.length; b++) gl.bindAttribLocation(pr, bind[b][0], bind[b][1]);
+  gl.linkProgram(pr);                       // 즉시 반환 — 드라이버 스레드 풀로 넘어간다
+
+  var entry = { prog: pr, done: false };
+  var k = keyOf(d.vs, d.fs, d.bind);        // 같은 GLSL 이 여러 번 오면 큐에 쌓인다
+  var q = byKey.get(k); if (!q) { q = []; byKey.set(k, q); }
+  q.push(entry); pendingList.push(entry); stats.issued++;
+}
+
+function poll() {                            // 완료는 rAF 로만 확인한다
+  var remain = 0;
+  for (var j = 0; j &lt; pendingList.length; j++) {
+    var e = pendingList[j]; if (e.done) continue;
+    if (!ext || GAME_GL.getProgramParameter(e.prog, ext.COMPLETION_STATUS_KHR)) {
+      e.done = true; stats.completed++;
+    } else remain++;
+  }
+  if (remain &gt; 0) requestAnimationFrame(poll);
+}
+requestAnimationFrame(poll);</code></pre>
+      <figcaption>
+        확장이 없는 브라우저(<code>ext === null</code>)에서는 폴링이 곧바로 완료로 처리되고
+        <b>사전 링크가 병렬이 아닐 뿐 동작은 같다</b> — 그래도 Unity 의 중복 링크
+        (동일 GLSL 을 316개 중 30개가 다시 링크한다) 몫은 여전히 절약된다.
+      </figcaption>
+    </div>
+
+    <div class="col">
+      <h3>치환 — 원본은 링크하지 않고, 이후 호출을 넘긴다</h3>
+      <p>
+        Unity 가 부른 <code>linkProgram(p)</code> 에서 <code>p</code> 에 붙은
+        vertex·fragment GLSL 과 <code>bindAttribLocation</code> 목록으로 키를 만들고,
+        같은 키의 사전 링크 프로그램을 <code>p</code> 에 <strong>alias</strong> 로 묶는다.
+        그리고 <strong>원본을 링크하지 않고 그대로 반환한다</strong> — 이 한 줄이 41.5초를 없앤다.
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">치환</span><span class="r">shader-precompile.js · linkProgram 래퍼 (발췌)</span></div>
+      <pre><code class="language-javascript">var oLinkProgram = P.linkProgram;
+P.linkProgram = function (p) {
+  if (!inShim &amp;&amp; this === GAME_GL &amp;&amp; dump) {
+    // ... p 에 attach 된 셰이더에서 vsS / fsS 를 되찾는다 (shaderSource 를 가로채 기록해 둔 것)
+    var k = keyOf(vsS, fsS, bindOf.get(p) || []);
+
+    if (!stats.started &amp;&amp; triggerKeys.has(k)) start();   // 전투 warm-up 의 첫 링크 = 트리거
+
+    if (stats.started) {
+      var q = byKey.get(k);
+      if (q &amp;&amp; q.length) {
+        var entry = q.shift();          // FIFO — 중복 GLSL 도 각각 별도 프로그램에 배정
+        alias.set(p, entry.prog);
+        stats.matched++;
+        return;                         // 원본은 링크하지 않는다
+      }
+      stats.missed++;                   // 덤프에 없는 조합 → 아래 원래 경로로 간다
+    }
+  }
+  return oLinkProgram.apply(this, arguments);
+};</code></pre>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">그림 5</span><span class="r">alias — Unity 는 진짜 링크된 프로그램을 본다</span></div>
+      <div class="pbody">
+        <figure>
+          <svg class="fig" viewBox="0 0 900 200" role="img"
+               aria-label="Unity 의 링크되지 않은 프로그램 P 로 오는 useProgram, getUniformLocation 등 17개 호출이 alias WeakMap 을 통해 사전 링크된 프로그램 Q 로 전달된다">
+            <defs>
+              <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+              </marker>
+            </defs>
+
+            <!-- 호출들 -->
+            <text x="0" y="18" class="t-sm s-mut">Unity 가 부르는 호출</text>
+            <g class="t-lab s-ink2">
+              <text x="0" y="48">useProgram(P)</text>
+              <text x="0" y="74">getUniformLocation(P, …)</text>
+              <text x="0" y="100">getActiveUniform(P, …)</text>
+              <text x="0" y="126">uniformBlockBinding(P, …)</text>
+              <text x="0" y="152">getProgramParameter(P, …)</text>
+              <text x="0" y="178" class="s-mut">… 총 17개 메서드</text>
+            </g>
+
+            <!-- alias 박스 -->
+            <rect x="290" y="34" width="180" height="132" rx="3" class="s-surf"/>
+            <rect x="290" y="34" width="180" height="132" rx="3" class="s-none k-acc" stroke-width="1.5"/>
+            <text x="380" y="92" text-anchor="middle" class="t-bd s-ink">alias</text>
+            <text x="380" y="114" text-anchor="middle" class="t-sm s-mut">WeakMap&lt;P, Q&gt;</text>
+            <text x="380" y="132" text-anchor="middle" class="t-sm s-mut">arguments[0] 치환</text>
+
+            <g style="color:var(--accent)">
+              <line x1="248" y1="100" x2="284" y2="100" class="k-acc" stroke-width="1.5" marker-end="url(#ar2)"/>
+              <line x1="470" y1="136" x2="546" y2="136" class="k-acc" stroke-width="1.5" marker-end="url(#ar2)"/>
+            </g>
+
+            <!-- 두 프로그램 -->
+            <rect x="554" y="34" width="346" height="60" rx="3" class="s-panel"/>
+            <rect x="554" y="34" width="346" height="60" rx="3" class="s-none k-hair" stroke-width="1.5" stroke-dasharray="4 3"/>
+            <text x="574" y="60" class="t-bd s-mut">P — Unity 의 프로그램</text>
+            <text x="574" y="80" class="t-sm s-mut">껍데기. 링크된 적도, 호출이 닿는 일도 없다</text>
+
+            <rect x="554" y="106" width="346" height="60" rx="3" class="s-aftS"/>
+            <rect x="554" y="106" width="346" height="60" rx="3" class="s-none k-aft" stroke-width="1.5"/>
+            <text x="574" y="132" class="t-bd s-ink">Q — 사전 링크된 프로그램</text>
+            <text x="574" y="152" class="t-sm s-ink2">진짜 uniform 위치를 갖고 있다</text>
+
+            <text x="380" y="192" text-anchor="middle" class="t-sm s-mut">호출 인자만 바꿔 넘긴다 — 반환값은 손대지 않는다</text>
+          </svg>
+
+          <div class="exc">
+            <div>
+              <span class="tag">예외</span>
+              <span><b>detachShader(P, s)</b> → 무시한다. Q 에는 우리 셰이더가 붙어 있어
+              Unity 셰이더를 떼면 <code>INVALID_OPERATION</code> 으로 GL 에러 상태만 더럽힌다.</span>
+            </div>
+            <div>
+              <span class="tag">예외</span>
+              <span><b>deleteProgram(P)</b> → 감싸지 않는다. 껍데기 P 만 지워지고 Q 는 남는다 —
+              같은 GLSL 의 중복 짝이 아직 다른 사본을 쓰고 있을 수 있다.</span>
+            </div>
+          </div>
+
+          <figcaption>
+            <b>상태를 거짓말하지 않는 것이 이 설계의 핵심이다.</b> Unity 는 링크 성공 여부도,
+            uniform 위치도, block index 도 전부 <b>진짜로 링크된 Q</b> 에서 읽는다.
+            shim 이 값을 지어내는 곳은 한 군데도 없다.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ 05 정확성 ══════════════ -->
+  <section id="s5">
+    <div class="shead">
+      <span class="snum">05 — 정확성</span>
+      <h2>틀리면 조용히 깨지는 자리 세 곳</h2>
+    </div>
+
+    <div class="col">
+      <h3>① 중복 GLSL 을 공유하면 uniform 상태가 섞인다</h3>
+      <p>
+        Unity 는 <strong>같은 GLSL 을 여러 프로그램으로</strong> 링크한다 — 316개 중 30개가 그렇다
+        (덤프 실측: 고유 조합 286개). 매치를 키 하나에 프로그램 하나로 두면 두 Unity 프로그램이
+        같은 Q 를 가리키게 되고, Unity 의 <strong>per-program uniform 캐시</strong>가 어긋난다.
+        그래서 키마다 큐를 두고 <strong>FIFO 로 하나씩 소비</strong>해 1:1 을 유지한다.
+      </p>
+
+      <h3>② 트리거가 타이틀에서 조기 발화하면 안 된다</h3>
+      <p>
+        사전 링크는 "전투 warm-up 이 시작됐다"는 신호에 맞춰 발화해야 한다.
+        타이틀에서도 나타나는 GLSL(UI 셰이더 등)을 트리거로 삼으면 타이틀 로딩 중에
+        316개를 발행해 첫 화면을 도로 망친다. 그래서 캡처 도구가
+        <strong>타이틀 구간에 한 번이라도 나온 조합의 트리거 자격을 뺀다</strong>
+        (316개 중 313개만 자격을 갖는다).
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">트리거 자격 계산</span><span class="r">Tools/WebPlay/capture-shader-dump.mjs</span></div>
+      <pre><code class="language-javascript">const title = raw.filter((s) =&gt; s.t &lt; clickT);   // 카드 클릭 이전에 링크된 것
+const trans = raw.filter((s) =&gt; s.t &gt;= clickT);  // 전환 이후에 링크된 것
+const titleKeys = new Set(title.map(keyOf));
+
+// trig: 타이틀에도 나타나는 소스는 트리거 자격이 없다 (shim 의 조기 발화 방지)
+const dump = trans.map((s) =&gt; ({
+  vs: s.vs, fs: s.fs, bind: s.bind || [],
+  trig: titleKeys.has(keyOf(s)) ? 0 : 1,
+}));</code></pre>
+    </div>
+
+    <div class="col">
+      <h3>③ 캡처 자신이 shim 에 막히면 덤프가 빈다</h3>
+      <p>
+        캡처 도구도 <code>linkProgram</code> 을 가로채는데, 프로덕션 shim 이 먼저 링크를 삼키면
+        덤프에는 <strong>매치되지 않은 것만</strong> 남는다 — 돌릴수록 덤프가 줄어드는 자기잠식이다.
+        캡처 훅이 <code>window.__shaderPrecompile</code> 에 stub 을 미리 깔아 shim 을
+        스스로 비활성화시키는 것이 그 가드다.
+      </p>
+    </div>
+  </section>
+
+  <!-- ══════════════ 06 검증 ══════════════ -->
+  <section id="s6">
+    <div class="shead">
+      <span class="snum">06 — 검증</span>
+      <h2>같은 빌드, 같은 조작 경로, cold A/B</h2>
+    </div>
+    <div class="col">
+      <p>
+        shim 을 끈 판과 켠 판을 <strong>같은 빌드 산출물</strong>에서 각각 새 프로필로 열어 쟀다.
+        고치기 전 코드로도 통과하는 확인은 fixed / unfixed 를 구분하지 못하므로,
+        비교 대상은 언제나 같은 빌드의 A/B 다.
+      </p>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">전환 시간</span><span class="r">카드 확정 → 전투 준비 완료 · cold</span></div>
+      <div class="pbody">
+        <figure>
+          <svg class="fig" viewBox="0 0 900 256" role="img"
+               aria-label="종전 43.9초 중 41.5초가 링크 블로킹이었고, 도입 후 7.7초 중 링크 블로킹은 0.5초이며 병렬 링크 완료까지 5.6초가 메인 스레드를 잡지 않고 지나간다">
+            <defs>
+              <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+              </marker>
+            </defs>
+
+            <!-- 축: x0 = 120, 1s = 17.64px (0..44s → 120..896) -->
+            <g class="t-sm s-mut">
+              <text x="120" y="14">0 s</text>
+              <text x="296" y="14" text-anchor="middle">10</text>
+              <text x="473" y="14" text-anchor="middle">20</text>
+              <text x="649" y="14" text-anchor="middle">30</text>
+              <text x="826" y="14" text-anchor="middle">40</text>
+            </g>
+            <g class="k-hairL" stroke-width="1">
+              <line x1="296" y1="22" x2="296" y2="186"/>
+              <line x1="473" y1="22" x2="473" y2="186"/>
+              <line x1="649" y1="22" x2="649" y2="186"/>
+              <line x1="826" y1="22" x2="826" y2="186"/>
+            </g>
+            <line x1="120" y1="22" x2="120" y2="186" class="k-hair" stroke-width="1"/>
+
+            <!-- 종전: 총 43.9s → 120..894.4 / 그 외 2.4s → 120..162.3 / 링크 41.5s → 164.3..894.4 -->
+            <text x="0" y="58" class="t-bd s-ink">종전</text>
+            <text x="0" y="76" class="t-sm s-mut">43.9 s</text>
+            <rect x="120" y="38" width="42.3" height="42" rx="3" class="s-panel"/>
+            <rect x="120" y="38" width="42.3" height="42" rx="3" class="s-none k-hair" stroke-width="1"/>
+            <rect x="164.3" y="38" width="730.1" height="42" rx="3" class="s-bef">
+              <title>메인 스레드 링크 블로킹 41.5초</title>
+            </rect>
+            <text x="529" y="64" text-anchor="middle" class="t-bd s-surf">링크 블로킹 41.5 s</text>
+
+            <!-- 도입 후: 총 7.7s → 120..255.8 / 그 외 7.2s → 120..247 / 링크 0.5s → 249..255.8 -->
+            <text x="0" y="132" class="t-bd s-ink">도입 후</text>
+            <text x="0" y="150" class="t-sm s-mut">7.7 s</text>
+            <rect x="120" y="112" width="127" height="42" rx="3" class="s-panel"/>
+            <rect x="120" y="112" width="127" height="42" rx="3" class="s-none k-hair" stroke-width="1"/>
+            <rect x="249" y="112" width="6.8" height="42" rx="2" class="s-aft">
+              <title>메인 스레드 링크 블로킹 0.5초</title>
+            </rect>
+            <!-- 병렬 링크 완료 대기 창: 5.6s → 120..218.8 -->
+            <rect x="120" y="104" width="98.8" height="58" rx="3" class="s-none k-acc" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+            <!-- 주석 -->
+            <line x1="169" y1="162" x2="169" y2="188" class="k-acc" stroke-width="1" stroke-dasharray="3 3"/>
+            <text x="169" y="204" text-anchor="middle" class="t-sm s-ink2">병렬 링크 완료까지 wall 5.6 s — 렌더러는 그동안 프레임을 그린다</text>
+
+            <line x1="400" y1="133" x2="264" y2="133" class="k-mut" stroke-width="1" marker-end="url(#ar3)" style="color:var(--muted)"/>
+            <text x="408" y="137" class="t-sm s-ink2">치환 후 남은 링크 0.5 s</text>
+
+            <line x1="0" y1="228" x2="900" y2="228" class="k-hairL" stroke-width="1"/>
+            <text x="0" y="246" class="t-sm s-mut">두 막대는 같은 시간 축이다. 나머지 구간(씬 로드 · 씬 활성화 약 0.4 s)은 A/B 에서 동일했다.</text>
+          </svg>
+          <div class="legend">
+            <span><i class="sw bef"></i> 렌더러가 링크 응답을 기다린 시간 (종전)</span>
+            <span><i class="sw aft"></i> 렌더러가 링크 응답을 기다린 시간 (도입 후)</span>
+            <span><i class="sw rest"></i> 그 외 (씬 로드 · 활성화 · 진행)</span>
+            <span><i class="sw par"></i> 병렬 링크 완료 대기 창</span>
+          </div>
+        </figure>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="pbar"><span class="t">A/B 결과</span><span class="r">2026-08-08 · Temp/webplay-gate2-shim-2026-08-08.json</span></div>
+      <div class="pbody tight">
+        <div class="tw">
+          <table>
+            <thead>
+              <tr><th class="wrap-ok">항목</th><th class="num">종전</th><th class="num">도입 후</th><th class="wrap-ok">비고</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>카드 확정 → 준비 완료</td><td class="num v-bef">43.9 s</td><td class="num v-aft">7.7 s</td><td class="wrap-ok v-dim">−82%</td></tr>
+              <tr><td class="wrap-ok">렌더러가 링크에 잡힌 시간</td><td class="num v-bef">41.5 s</td><td class="num v-aft">0.5 s</td><td class="wrap-ok v-dim">linkStatus 반환 지연 합</td></tr>
+              <tr><td class="wrap-ok">사전 링크 발행</td><td class="num v-dim">—</td><td class="num">55 ms</td><td class="wrap-ok v-dim">316개, 렌더러에서</td></tr>
+              <tr><td class="wrap-ok">사전 링크 완료까지 wall</td><td class="num v-dim">—</td><td class="num">5.6 s</td><td class="wrap-ok v-dim">GPU 프로세스, 무블로킹</td></tr>
+              <tr><td>씬 활성화</td><td class="num">~0.4 s</td><td class="num">~0.4 s</td><td class="wrap-ok v-dim">동일</td></tr>
+              <tr><td>덤프 매치</td><td class="num v-dim">—</td><td class="num v-aft">316 / 316</td><td class="wrap-ok v-dim">missed 0</td></tr>
+              <tr><td>전투 중 셰이더 히칭</td><td class="num">0 건</td><td class="num">0 건</td><td class="wrap-ok v-dim">커버리지 유지</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <figcaption>
+        <b>히칭이 0건에서 0건인 것이 결과의 절반이다.</b> 전환을 빠르게 만들면서 warm-up 커버리지를
+        깎았다면 그 시간이 전투 중 프레임 정지로 옮겨 갔을 뿐이다. 데우는 조합은 그대로 두고
+        <b>데우는 방식만</b> 바꿨다.
+      </figcaption>
+    </div>
+  </section>
+
+  <!-- ══════════════ 07 운영 ══════════════ -->
+  <section id="s7">
+    <div class="shead">
+      <span class="snum">07 — 운영</span>
+      <h2>덤프는 빌드 산출물이 아니라 캡처 산출물이다</h2>
+    </div>
+    <div class="col">
+      <p>
+        <code>shader-precompile-dump.json</code> (4.65 MB, 316개 항목)은 빌드가 만들지 않는다.
+        빌드된 게임을 실제로 한 번 몰아 <strong>Unity 가 링크한 GLSL 을 그대로 받아 적은</strong> 것이다.
+        <code>capture-shader-dump.mjs</code> 가 Chrome 을 띄워 타이틀 → Enter → 첫 카드 클릭 →
+        warm-up 완료까지 자동 주행하고(warm 프로필이라 ~1분) 템플릿과 현재 빌드 양쪽에 쓴다.
+      </p>
+      <p>
+        빌드 데이터를 파싱하지 않고 실행에서 뜨는 이유는 <strong>같은 빌드 안에서 결정적이기 때문</strong>이다.
+        Unity WebGL 은 GLSL 을 빌드 시점에 구워 런타임에 그대로 넘기고,
+        두 실행에서 316/316 이 바이트 단위로 일치하는 것을 확인했다.
+      </p>
+
+      <h3>잊어도 깨지지 않는다</h3>
+      <p>
+        덤프가 없으면 shim 은 <code>fetch</code> 실패에서 스스로 비활성화되고,
+        낡았으면 매치되지 않은 링크가 <strong>원래 경로(동기 링크)로 간다.</strong>
+        최악이 "도입 전과 같은 속도"다. 낡음은 <code>play.mjs --measure</code> 리포트의
+        <code>precompile.missed</code> 가 경고한다.
+      </p>
+    </div>
+
+    <div class="panel files">
+      <div class="pbar"><span class="t">구성 파일</span><span class="r">전부 게임 코드 밖 — WebGL 템플릿과 도구</span></div>
+      <div class="pbody tight">
+        <div class="tw">
+          <table>
+            <thead><tr><th class="wrap-ok">파일</th><th class="wrap-ok">역할</th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="wrap-ok">Assets/WebGLTemplates/FullWindow/<wbr>TemplateData/shader-precompile.js</td>
+                <td class="wrap-ok">shim 본체 220줄. <code>index.html</code> 에서 로더보다 먼저 로드된다</td>
+              </tr>
+              <tr>
+                <td class="wrap-ok">… /TemplateData/<wbr>shader-precompile-dump.json</td>
+                <td class="wrap-ok">이 빌드의 전투 warm-up 이 링크하는 (vs, fs, bind) 조합 316개</td>
+              </tr>
+              <tr>
+                <td class="wrap-ok">Tools/WebPlay/<wbr>capture-shader-dump.mjs</td>
+                <td class="wrap-ok">덤프 생성기. 셰이더·SVC·머티리얼 키워드가 바뀐 빌드 후 1회</td>
+              </tr>
+              <tr>
+                <td class="wrap-ok">Tools/WebPlay/<wbr>measure-hook.js</td>
+                <td class="wrap-ok">계측 훅 SSOT. <code>precompile.stats()</code> 를 리포트에 싣는다</td>
+              </tr>
+              <tr>
+                <td class="wrap-ok">Tools/WebPlay/play.mjs</td>
+                <td class="wrap-ok">cold 규율 런처. <code>--measure</code> 로 A/B 를 잰다</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <figcaption>
+        <b><code>Assets/Scripts/</code> 는 한 줄도 바뀌지 않았다.</b>
+        <code>BattleSceneLoader</code> 는 여전히 <code>WarmUpProgressively</code> 를 부르고
+        진행률을 그린다 — 그 밑에서 링크가 어떻게 처리되는지만 달라졌다.
+      </figcaption>
+    </div>
+
+    <div class="note">
+      <span class="nl">미확인 — 남아 있는 리스크</span>
+      <p>
+        CI 가 다시 빌드한 Pages 배포본의 GLSL 이 로컬 빌드와 같은지는
+        <strong>머신 간 결정성</strong> 문제라 아직 실측하지 못했다.
+        배포 후 <code>play.mjs --pages --measure</code> 의 매치율로 확인해야 하고,
+        다르면 캡처를 배포 파이프라인 쪽으로 옮겨야 한다.
+        (다르더라도 게임이 깨지지는 않는다 — 매치 실패는 곧 원래 경로다.)
+      </p>
+    </div>
+  </section>
+
+  <!-- ══════════════ 부록 ══════════════ -->
+  <section id="s8">
+    <div class="shead">
+      <span class="snum">부록</span>
+      <h2>여기까지의 경로</h2>
+    </div>
+    <div class="col">
+      <p>
+        이 최적화는 한 번에 나오지 않았다. 앞의 여섯 단계가 <strong>어디를 재야 하는지</strong>와
+        <strong>무엇을 건드리면 안 되는지</strong>를 먼저 확정했다.
+      </p>
+    </div>
+
+    <div class="arc">
+      <div class="arc-row">
+        <div class="arc-sha">1fa33b1</div>
+        <div class="arc-t">셰이더 variant 를 <b>Preloaded Shaders 로 미리 로드</b>해 전투 중 프레임 정지를 없앤다</div>
+        <div class="arc-m">히칭 → 0</div>
+      </div>
+      <div class="arc-row">
+        <div class="arc-sha">76fe289</div>
+        <div class="arc-t">빌드 수록 variant 를 <b>전수 덤프·분류</b>해 SVC 의 누수를 측정 가능하게 만든다</div>
+        <div class="arc-m">빌드 5,516개</div>
+      </div>
+      <div class="arc-row">
+        <div class="arc-sha">c56ce73 → 511f80f</div>
+        <div class="arc-t">목록 <b>자동 수집</b>을 넣었다가 걷어낸다 — 에디터 렌더 상태가 섞여 SVC 가 143→240 으로 부풀었다</div>
+        <div class="arc-m">되돌림</div>
+      </div>
+      <div class="arc-row hot">
+        <div class="arc-sha">036a4a3</div>
+        <div class="arc-t">전투 SVC 를 목록에서 빼 <b>전환 로딩 화면으로 옮긴다</b> — 첫 화면이 열린다</div>
+        <div class="arc-m">37.8 → 4.4 s</div>
+      </div>
+      <div class="arc-row">
+        <div class="arc-sha">a540316</div>
+        <div class="arc-t">보스·몽크 연출 variant 30개를 채운다 — 전환은 길어지지만 히칭이 줄어든다</div>
+        <div class="arc-m">143 → 169</div>
+      </div>
+      <div class="arc-row">
+        <div class="arc-sha">51c0108</div>
+        <div class="arc-t">투명 큐의 <b>SSAO 없는 짝</b> 하나를 더한다 — 첫 적 조우 668 ms 정지가 사라진다</div>
+        <div class="arc-m">169 → 170</div>
+      </div>
+      <div class="arc-row hot">
+        <div class="arc-sha">b16f3b6</div>
+        <div class="arc-t"><b>병렬 사전 링크 + 프로그램 치환</b> — 같은 조합을 그대로 데우면서 전환만 짧아진다</div>
+        <div class="arc-m">43.9 → 7.7 s</div>
+      </div>
+    </div>
+
+    <div class="note">
+      <span class="nl">이 순서에서 배운 것</span>
+      <p>
+        <strong>계측 규율이 먼저다.</strong> 초기 측정은 GPU 셰이더 디스크 캐시가 더운 상태여서
+        같은 warm-up 을 4.5초로 읽었고, 그 값 위에서는 이 병목이 아예 보이지 않았다.
+        cold 규율을 세우고 나서야 33초·41.5초라는 진짜 크기가 드러났고,
+        그제서야 "링크를 병렬로 돌린다"가 할 만한 일로 보였다.
+      </p>
+    </div>
+  </section>
+
+  <footer>
+    <p>
+      <b>nan2026-game</b> · Unity 6000.3 WebGL → GitHub Pages<br>
+      규약·측정 절차의 SSOT 는 <b>Documentation/WEB_BUILD.md</b> 의 "첫 화면까지의 시간" 절.
+      수치는 모두 2026-08-08, 같은 머신(RTX 4060) · 로컬 정적 서버 · cold 규율 기준.
+    </p>
+  </footer>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+  if (window.hljs) {
+    document.querySelectorAll('pre code').forEach(function (el) {
+      try { hljs.highlightElement(el); } catch (e) {}
+    });
+  }
+</script>

@@ -223,6 +223,13 @@ AssetDatabase.GetDependencies("Assets/Scenes/TitleSceneNanSu.unity", true)
 
 #### 전환 warm-up 은 병렬 사전 링크가 대신한다 — shader-precompile (2026-08-08)
 
+> **기전을 그림으로 푼 설명은 [`shader-precompile.html`](shader-precompile.html) 이 갖습니다.**
+> 이 절이 갖는 것은 **규약·수치·운영 절차**(덤프 재생성, 미확인 리스크)이고, 그 파일이 갖는 것은
+> **왜 그렇게 오래 걸렸나**입니다 — 어느 프로세스의 어느 스레드가 무엇을 하는지, 요청(`shaderSource`
+> ·`linkProgram`)과 처리(ANGLE 번역 → `D3DCompile` → 드라이버 코드 생성)가 어떻게 맞물리는지,
+> 왕복이 왜 316번인지. 수치를 고치면 **이 절이 기준**이고 그 파일을 따라 고칩니다.
+> 브라우저로 파일을 직접 열어야 합니다(GitHub 웹은 HTML 을 렌더하지 않고 소스로 보여 줍니다).
+
 warm-up 의 cold 수십 초는 다운로드도 컴파일 발행도 아니고 **링크(드라이버의 HLSL 컴파일)가
 메인 스레드를 동기로 잡는 시간**입니다(실측: 전환 43.9초 중 linkStatus 41.5초, 316개 프로그램).
 `KHR_parallel_shader_compile` 확장은 같은 링크를 **GPU 프로세스의 스레드 풀**에 걸어 줍니다 —
