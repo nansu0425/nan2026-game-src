@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>전투 씬 생성 루프</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@300;400;500;600;700&display=swap">
+
+<style>
+  :root {
+    color-scheme: light dark;
+
+    --font-body: 'IBM Plex Sans KR', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+    --font-label: 'Archivo', 'IBM Plex Sans KR', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', 'D2Coding', ui-monospace, Consolas, monospace;
+
+    --ground: #EDECE7;
+    --surface: #F9F8F5;
+    --sunk: #E4E2DB;
+    --grid: #DEDCD3;
+    --ink: #1A1D22;
+    --ink-2: #484E57;
+    --ink-3: #767D86;
+    --rule: #D3D1C8;
+    --rule-strong: #B7B5AB;
+
+    --gen: #2E5B7A;
+    --gen-fill: #DCE8F0;
+    --hand: #90610D;
+    --hand-fill: #F2E7CC;
+    --stop: #8F382F;
+    --stop-fill: #F3DED9;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #141619;
+      --surface: #1C1F23;
+      --sunk: #25282D;
+      --grid: #22262B;
+      --ink: #E8E7E2;
+      --ink-2: #AEB4BB;
+      --ink-3: #7E858D;
+      --rule: #31363C;
+      --rule-strong: #474D55;
+
+      --gen: #8CB8D8;
+      --gen-fill: #1A2A35;
+      --hand: #DCAE55;
+      --hand-fill: #332B18;
+      --stop: #E0897E;
+      --stop-fill: #3A211D;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #141619;
+    --surface: #1C1F23;
+    --sunk: #25282D;
+    --grid: #22262B;
+    --ink: #E8E7E2;
+    --ink-2: #AEB4BB;
+    --ink-3: #7E858D;
+    --rule: #31363C;
+    --rule-strong: #474D55;
+
+    --gen: #8CB8D8;
+    --gen-fill: #1A2A35;
+    --hand: #DCAE55;
+    --hand-fill: #332B18;
+    --stop: #E0897E;
+    --stop-fill: #3A211D;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 15.5px;
+    line-height: 1.75;
+    font-weight: 350;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .sheet { max-width: 1300px; margin: 0 auto; padding: 0 28px 96px; }
+
+  /* ---------- hero ---------- */
+
+  .hero {
+    border-bottom: 1px solid var(--rule-strong);
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 23px 23px;
+    background-position: center top;
+  }
+
+  .hero-in { max-width: 1300px; margin: 0 auto; padding: 68px 28px 44px; }
+
+  .eyebrow {
+    font-family: var(--font-label);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    margin: 0 0 18px;
+  }
+
+  h1 {
+    font-family: var(--font-body);
+    font-size: clamp(34px, 6vw, 58px);
+    font-weight: 700;
+    letter-spacing: -.025em;
+    line-height: 1.06;
+    margin: 0 0 22px;
+    text-wrap: balance;
+  }
+
+  .lede { max-width: 60ch; font-size: 17px; color: var(--ink-2); margin: 0; }
+  .lede strong { color: var(--ink); font-weight: 600; }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    margin-top: 40px;
+  }
+
+  .stat { background: var(--ground); padding: 16px 18px; }
+  .stat b {
+    display: block;
+    font-family: var(--font-label);
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat span { font-size: 12px; color: var(--ink-3); line-height: 1.5; display: block; margin-top: 2px; }
+
+  .index {
+    margin-top: 40px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 4px 32px;
+    border-top: 1px solid var(--rule-strong);
+    padding-top: 18px;
+  }
+  .index a {
+    display: flex;
+    gap: 12px;
+    color: var(--ink-2);
+    text-decoration: none;
+    font-size: 13.5px;
+    padding: 3px 0;
+    border-bottom: 1px solid transparent;
+  }
+  .index a em {
+    font-family: var(--font-label);
+    font-style: normal;
+    font-size: 11px;
+    letter-spacing: .08em;
+    color: var(--ink-3);
+    padding-top: 3px;
+  }
+  .index a:hover, .index a:focus-visible { color: var(--ink); border-bottom-color: var(--rule-strong); }
+
+  /* ---------- sections ---------- */
+
+  .sec {
+    display: grid;
+    grid-template-columns: 118px minmax(0, 1fr);
+    gap: 0 40px;
+    padding: 56px 0;
+    border-top: 1px solid var(--rule);
+    scroll-margin-top: 20px;
+  }
+  .sec:first-of-type { border-top: 0; }
+
+  .rail {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    font-family: var(--font-label);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    line-height: 1.4;
+  }
+  .rail b {
+    display: block;
+    font-size: 30px;
+    letter-spacing: -.01em;
+    color: var(--rule-strong);
+    margin-bottom: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .col { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+  .body { max-width: 66ch; }
+  .body > * { margin: 0 0 16px; }
+  .body > *:last-child { margin-bottom: 0; }
+
+  h2 {
+    font-size: 25px;
+    font-weight: 600;
+    letter-spacing: -.018em;
+    line-height: 1.25;
+    margin: 0 0 18px;
+    text-wrap: balance;
+  }
+
+  h3 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: .01em;
+    margin: 10px 0 10px;
+  }
+
+  p { margin: 0 0 16px; }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: .875em;
+    background: var(--sunk);
+    padding: .1em .38em;
+    border-radius: 2px;
+    word-break: break-word;
+  }
+
+  strong { font-weight: 600; }
+  em { font-style: normal; color: var(--hand); font-weight: 500; }
+
+  ul { margin: 0 0 16px; padding-left: 1.15em; }
+  li { margin-bottom: 8px; }
+  li::marker { color: var(--ink-3); }
+
+  .note {
+    border-left: 2px solid var(--hand);
+    padding: 0 0 0 18px;
+    color: var(--ink-2);
+    font-size: 14.5px;
+  }
+  .note.stop { border-left-color: var(--stop); }
+  .note.gen { border-left-color: var(--gen); }
+  .note p:last-child { margin-bottom: 0; }
+
+  pre {
+    background: var(--sunk);
+    border: 1px solid var(--rule);
+    padding: 15px 17px;
+    font-family: var(--font-mono);
+    font-size: 11.8px;
+    line-height: 1.62;
+    overflow-x: auto;
+    border-radius: 2px;
+    margin: 0;
+    color: var(--ink-2);
+  }
+  pre b { color: var(--ink); font-weight: 600; }
+  pre i { color: var(--hand); font-style: normal; }
+
+  .scroll { overflow-x: auto; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; line-height: 1.6; min-width: 520px; }
+  th {
+    text-align: left;
+    font-family: var(--font-label);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    border-bottom: 1px solid var(--rule-strong);
+    padding: 0 16px 9px 0;
+    white-space: nowrap;
+  }
+  td { border-bottom: 1px solid var(--rule); padding: 11px 16px 11px 0; vertical-align: top; color: var(--ink-2); }
+  td:first-child { color: var(--ink); }
+  td code { font-size: .84em; }
+  .yes { color: var(--gen); font-weight: 600; }
+  .no { color: var(--stop); font-weight: 600; }
+
+  /* ---------- figures ---------- */
+
+  figure {
+    margin: 0;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 23px 23px;
+    padding: 22px 22px 0;
+    border-radius: 2px;
+  }
+  figure svg { display: block; width: 100%; height: auto; max-width: 100%; margin-inline: auto; }
+  figcaption {
+    border-top: 1px solid var(--rule);
+    margin-top: 18px;
+    padding: 13px 0 18px;
+    font-size: 12.8px;
+    line-height: 1.65;
+    color: var(--ink-2);
+    max-width: 78ch;
+  }
+  figcaption b { color: var(--ink); font-weight: 600; }
+
+  .d-lane-h { fill: var(--hand-fill); opacity: .5; }
+  .d-lane-g { fill: var(--gen-fill); opacity: .5; }
+  .d-lane-n { fill: var(--sunk); opacity: .9; }
+  .d-edge-h { fill: var(--hand); }
+  .d-edge-g { fill: var(--gen); }
+  .d-edge-n { fill: var(--rule-strong); }
+  .d-box { fill: var(--surface); stroke: var(--rule-strong); stroke-width: 1.25; }
+  .d-box.gen { stroke: var(--gen); }
+  .d-box.key { fill: var(--gen-fill); stroke: var(--gen); }
+  .d-box.hand { stroke: var(--hand); }
+  .d-box.keyh { fill: var(--hand-fill); stroke: var(--hand); }
+  .d-box.keys { fill: var(--stop-fill); stroke: var(--stop); }
+
+  .d-t { fill: var(--ink); font-family: var(--font-body); font-size: 12.5px; font-weight: 600; }
+  .d-t.gen { fill: var(--gen); }
+  .d-t.hand { fill: var(--hand); }
+  .d-t.stop { fill: var(--stop); }
+  .d-m { fill: var(--ink-2); font-family: var(--font-mono); font-size: 9.6px; }
+  .d-n { fill: var(--ink-3); font-family: var(--font-body); font-size: 10px; }
+  .d-lane {
+    fill: var(--gen);
+    font-family: var(--font-label);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+  }
+  .d-lane.h { fill: var(--hand); }
+  .d-lane.neutral { fill: var(--ink-2); }
+  .d-al { fill: var(--ink-2); font-family: var(--font-body); font-size: 10.5px; }
+  .d-al.mono { font-family: var(--font-mono); font-size: 10px; }
+  .d-al.stop { fill: var(--stop); }
+  .d-al.yes { fill: var(--gen); font-weight: 600; }
+  .d-hd { fill: var(--ink-2); font-family: var(--font-mono); font-size: 11px; }
+
+  .d-arrow { stroke: var(--gen); stroke-width: 1.5; fill: none; }
+  .d-axis { stroke: var(--ink-3); stroke-width: 1; fill: none; }
+  .d-arrow.ref { stroke: var(--ink-3); stroke-width: 1.2; stroke-dasharray: 4 4; }
+  .mk-ref { fill: var(--ink-3); }
+  .d-diamond { fill: var(--surface); stroke: var(--ink-2); stroke-width: 1.5; }
+  .d-arrow.h { stroke: var(--hand); }
+  .d-arrow.stop { stroke: var(--stop); stroke-dasharray: 5 4; }
+  .mk-gen { fill: var(--gen); }
+  .mk-hand { fill: var(--hand); }
+  .mk-stop { fill: var(--stop); }
+  .d-badge { fill: var(--hand-fill); stroke: var(--hand); stroke-width: 1.25; }
+  .d-badge-t { fill: var(--hand); font-family: var(--font-label); font-size: 11px; font-weight: 700; }
+
+  footer {
+    border-top: 1px solid var(--rule-strong);
+    margin-top: 20px;
+    padding-top: 22px;
+    font-size: 12.5px;
+    color: var(--ink-3);
+    max-width: 72ch;
+  }
+  footer code { background: none; padding: 0; }
+
+  a { color: var(--gen); }
+
+  @media (max-width: 760px) {
+    .sec { grid-template-columns: 1fr; gap: 14px; }
+    .rail { position: static; display: flex; align-items: baseline; gap: 12px; }
+    .rail b { font-size: 20px; margin: 0; }
+    body { font-size: 15px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-in">
+    <p class="eyebrow">nan2026-game · 레벨 디자인 파이프라인 해부</p>
+    <h1>전투 씬 생성 루프</h1>
+    <p class="lede">
+      <code>BattleSceneNanSu.unity</code> 의 지형·프롭·적 배치는 씬 파일에 손으로 그린 것이 아니라
+      <strong>C# 데이터에서 에디터 스크립트가 생성한 파생물</strong>이다. 그리고 그 화살표는
+      한 방향이 아니다 — 사람이 Unity 에서 직접 옮긴 자리를 도구가 역산해
+      <strong>데이터 코드 한 줄로 되돌려 주고</strong>, AI 가 그 값을 데이터에 적으면 손편집이 정식
+      데이터가 된다. 아래는 그 양방향 루프와, 두 방향이 서로를 지우지 않게 막는 장치의 구조다.
+    </p>
+
+    <div class="stats">
+      <div class="stat"><b>17,534</b><span>줄 — <code>Assets/Editor/BattleStage*.cs</code> 6개 파일</span></div>
+      <div class="stat"><b>3 / 13</b><span>스테이지 / 전투 구역(zone)</span></div>
+      <div class="stat"><b>82</b><span>데이터로 굳힌 손편집 항목</span></div>
+      <div class="stat"><b>12</b><span>생성 전에 기계가 검사하는 레이아웃 규칙</span></div>
+    </div>
+
+    <nav class="index">
+      <a href="#s0"><em>00</em><span>전체 구조 — 한 장</span></a>
+      <a href="#s1"><em>01</em><span>왜 코드가 씬을 만드는가</span></a>
+      <a href="#s2"><em>02</em><span>데이터 층 — 무엇이 진실인가</span></a>
+      <a href="#s3"><em>03</em><span>생성 경로 — Generate 한 번</span></a>
+      <a href="#s4"><em>04</em><span>규칙 — 데이터가 스스로 검사한다</span></a>
+      <a href="#s5"><em>05</em><span>백포트 — 손편집이 데이터가 된다</span></a>
+      <a href="#s6"><em>06</em><span>덮어쓰기 가드 — 두 경로의 공존</span></a>
+      <a href="#s7"><em>07</em><span>범위 밖 — 되먹일 수 없는 것</span></a>
+    </nav>
+  </div>
+</header>
+
+<main class="sheet">
+
+  <!-- ============ 00 ============ -->
+  <section class="sec" id="s0">
+    <div class="rail"><b>00</b>전체 구조</div>
+    <div class="col">
+      <div class="body">
+        <h2>한 장으로 본 파이프라인 — 누가 무엇을 만지는가</h2>
+        <p>
+          가로 띠 셋이 <strong>행위자</strong>다. 사람은 <em>의도</em>를 갖고, AI 는
+          <em>데이터 파일</em>을 쓰고, 에디터 스크립트는 <em>씬</em>을 만든다. 이 경계가
+          파이프라인의 규약이다 — <strong>사람은 데이터 코드를 직접 쓰지 않고, AI 는 씬 파일을
+          직접 쓰지 않는다.</strong> AI 가 하는 일은 <code>*Layouts.cs</code> 를 고치고 생성
+          메뉴를 돌리는 것뿐이다.
+        </p>
+        <p>
+          번호가 실제 작업 순서다. <strong>①②③ 이 요청 루프</strong> — 말로 시키면 AI 가
+          데이터를 고쳐 씬을 만든다. <strong>④⑤⑥ 이 백포트 루프</strong> — 그 결과를 보고
+          디테일은 사람이 씬에서 직접 잡은 뒤, 도구가 그 자리를 데이터 코드로 역산해 주고
+          AI 가 받아쓴다. 두 루프가 ②③ 을 공유하므로 어느 쪽으로 들어와도
+          <strong>씬은 항상 데이터에서 다시 만들어진다.</strong>
+        </p>
+        <p>
+          ② 와 ③ 사이의 마름모가 <strong>덮어쓰기 가드</strong>다. <code>Generate</code> 는
+          조립을 한 줄도 시작하기 전에 <em>씬이 마지막 생성 이후 손을 탔는지</em> 먼저 검사하고,
+          탔으면 거기서 멈춘다 — 그래서 ④ 만 하고 ⑤⑥ 을 건너뛴 손편집은 지워지는 대신
+          <strong>다음 생성을 막는다.</strong>
+        </p>
+      </div>
+
+      <figure>
+        <svg viewBox="0 0 1120 780" role="img"
+             aria-label="행위자별 파이프라인. 사람 레인에는 말로 요청하기와 씬에서 직접 옮기기가, AI 레인에는 레이아웃 데이터 편집이, 에디터 스크립트 레인에는 Generate 실행, 손편집 검사 분기, 조립·저장, 전투 씬, Diff 도구, baseline, 중단이 있다. Generate 는 조립 전에 씬이 baseline 과 같은지 검사해, 같으면 조립으로 진행하고 다르면 중단하며 차이 리포트를 남긴다.">
+          <defs>
+            <marker id="f1-ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" class="mk-gen"/>
+            </marker>
+            <marker id="f1-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" class="mk-hand"/>
+            </marker>
+            <marker id="f1-as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" class="mk-stop"/>
+            </marker>
+            <marker id="f1-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" class="mk-ref"/>
+            </marker>
+          </defs>
+
+          <rect x="0" y="48" width="1120" height="132" class="d-lane-h"/>
+          <rect x="0" y="228" width="1120" height="144" class="d-lane-g"/>
+          <rect x="0" y="392" width="1120" height="332" class="d-lane-n"/>
+          <rect x="0" y="48" width="3" height="132" class="d-edge-h"/>
+          <rect x="0" y="228" width="3" height="144" class="d-edge-g"/>
+          <rect x="0" y="392" width="3" height="332" class="d-edge-n"/>
+
+          <text x="16" y="94" class="d-lane h">사람</text>
+          <text x="16" y="112" class="d-n">의도 · 판단</text>
+          <text x="16" y="292" class="d-lane">AI</text>
+          <text x="16" y="310" class="d-n">데이터 편집</text>
+          <text x="16" y="452" class="d-lane neutral">에디터</text>
+          <text x="16" y="470" class="d-lane neutral">스크립트</text>
+          <text x="16" y="488" class="d-n">· Unity</text>
+
+          <rect x="130" y="68" width="250" height="92" rx="2" class="d-box hand"/>
+          <text x="255" y="100" text-anchor="middle" class="d-t hand">말로 요청한다</text>
+          <text x="255" y="124" text-anchor="middle" class="d-n">“2구역을 더 넓히고 엄폐물을</text>
+          <text x="255" y="139" text-anchor="middle" class="d-n">하나 더 놔 줘”</text>
+
+          <rect x="820" y="68" width="280" height="92" rx="2" class="d-box hand"/>
+          <text x="960" y="100" text-anchor="middle" class="d-t hand">씬에서 직접 옮긴다</text>
+          <text x="960" y="124" text-anchor="middle" class="d-n">결과를 보고 자리를 잡는다</text>
+          <text x="960" y="139" text-anchor="middle" class="d-n">— 배치 판단이 가장 빠른 경로</text>
+
+          <rect x="380" y="248" width="340" height="104" rx="2" class="d-box key"/>
+          <text x="550" y="278" text-anchor="middle" class="d-t">레이아웃 데이터를 고친다</text>
+          <text x="550" y="299" text-anchor="middle" class="d-m">BattleStageLayouts.cs · …DressingLayouts.cs</text>
+          <text x="550" y="322" text-anchor="middle" class="d-n">요청이면 값을 판단하고, 리포트면 숫자를 받아쓴다</text>
+          <text x="550" y="338" text-anchor="middle" class="d-n">— 씬 파일은 직접 건드리지 않는다</text>
+
+          <rect x="140" y="424" width="168" height="84" rx="2" class="d-box gen"/>
+          <text x="224" y="452" text-anchor="middle" class="d-t">Generate 실행</text>
+          <text x="224" y="474" text-anchor="middle" class="d-m">GenerateCore(force)</text>
+          <text x="224" y="494" text-anchor="middle" class="d-n">메뉴 한 번 = 아래 전부</text>
+
+          <text x="420" y="410" text-anchor="middle" class="d-al mono">GuardBeforeOverwrite()</text>
+          <polygon points="420,420 508,466 420,512 332,466" class="d-diamond"/>
+          <text x="420" y="458" text-anchor="middle" class="d-t">손편집 검사</text>
+          <text x="420" y="478" text-anchor="middle" class="d-m">씬 == baseline ?</text>
+
+          <rect x="546" y="424" width="160" height="84" rx="2" class="d-box gen"/>
+          <text x="626" y="452" text-anchor="middle" class="d-t">③ 조립 · 저장</text>
+          <text x="626" y="474" text-anchor="middle" class="d-m">Build* → PruneChildren</text>
+          <text x="626" y="494" text-anchor="middle" class="d-n">Dressing 까지 자동 연쇄</text>
+
+          <rect x="748" y="424" width="176" height="84" rx="2" class="d-box"/>
+          <text x="836" y="452" text-anchor="middle" class="d-t">전투 씬</text>
+          <text x="836" y="474" text-anchor="middle" class="d-m">BattleSceneNanSu.unity</text>
+          <text x="836" y="494" text-anchor="middle" class="d-n">파생물 — 손편집은 되돌아간다</text>
+
+          <rect x="140" y="560" width="246" height="72" rx="2" class="d-box keys"/>
+          <text x="263" y="584" text-anchor="middle" class="d-t stop">중단 — 덮어쓰지 않는다</text>
+          <text x="263" y="605" text-anchor="middle" class="d-m">Temp/battle-stage-diff.txt 를 남긴다</text>
+          <text x="263" y="622" text-anchor="middle" class="d-n">→ ⑤⑥ 으로 되먹이거나 Force</text>
+
+          <rect x="430" y="560" width="246" height="72" rx="2" class="d-box"/>
+          <text x="553" y="584" text-anchor="middle" class="d-t">baseline — 직전 생성의 지문</text>
+          <text x="553" y="605" text-anchor="middle" class="d-m">UserSettings/BattleStageBaseline.txt</text>
+          <text x="553" y="622" text-anchor="middle" class="d-n">소유 컨테이너 자식의 위치·회전·크기</text>
+
+          <rect x="880" y="560" width="220" height="72" rx="2" class="d-box hand"/>
+          <text x="990" y="584" text-anchor="middle" class="d-t">Diff Scene vs Layout</text>
+          <text x="990" y="605" text-anchor="middle" class="d-m">Temp/battle-stage-diff.txt</text>
+          <text x="990" y="622" text-anchor="middle" class="d-n">씬 값을 역산해 데이터 한 줄로</text>
+
+          <path d="M255 160 V280 H374" class="d-arrow h" marker-end="url(#f1-ah)"/>
+          <text x="315" y="272" text-anchor="middle" class="d-al">① 말로 요청한다</text>
+
+          <path d="M400 352 V386 H224 V418" class="d-arrow" marker-end="url(#f1-ag)"/>
+          <text x="392" y="378" text-anchor="end" class="d-al">② 데이터 저장 → Generate 실행</text>
+
+          <path d="M308 466 H326" class="d-arrow" marker-end="url(#f1-ag)"/>
+
+          <path d="M508 466 H540" class="d-arrow" marker-end="url(#f1-ag)"/>
+          <text x="524" y="454" text-anchor="middle" class="d-al yes">예</text>
+
+          <path d="M706 466 H742" class="d-arrow" marker-end="url(#f1-ag)"/>
+
+          <path d="M420 512 V541 H262 V554" class="d-arrow stop" marker-end="url(#f1-as)"/>
+          <text x="410" y="525" text-anchor="end" class="d-al stop">아니오 — 손편집이 남아 있다</text>
+
+          <path d="M490 560 V481" class="d-arrow ref" marker-end="url(#f1-ar)"/>
+          <text x="500" y="534" class="d-al">대조 기준 — 직전 생성 때의 씬 상태</text>
+
+          <path d="M836 508 V596 H682" class="d-arrow" marker-end="url(#f1-ag)"/>
+          <text x="760" y="588" text-anchor="middle" class="d-al mono">CaptureBaseline()</text>
+
+          <path d="M850 418 V166" class="d-arrow h" marker-end="url(#f1-ah)"/>
+          <text x="840" y="250" text-anchor="end" class="d-al">④ 생성 결과를</text>
+          <text x="840" y="266" text-anchor="end" class="d-al">Unity 에서 본다</text>
+
+          <path d="M1020 160 V554" class="d-arrow h" marker-end="url(#f1-ah)"/>
+          <text x="1010" y="250" text-anchor="end" class="d-al">⑤ 자리를 잡고</text>
+          <text x="1010" y="266" text-anchor="end" class="d-al">Diff 를 돌린다</text>
+
+          <path d="M940 632 V690 H112 V320 H374" class="d-arrow h" marker-end="url(#f1-ah)"/>
+          <text x="600" y="682" text-anchor="middle" class="d-al">⑥ 리포트를 AI 에게 — “반영해 줘”</text>
+
+          <path d="M100 752 H136" class="d-arrow h"/>
+          <text x="146" y="756" class="d-al">사람이 하는 동작</text>
+          <path d="M300 752 H336" class="d-arrow"/>
+          <text x="346" y="756" class="d-al">AI · 스크립트가 하는 동작</text>
+          <path d="M560 752 H596" class="d-arrow ref"/>
+          <text x="606" y="756" class="d-al">판정 기준</text>
+          <path d="M720 752 H756" class="d-arrow stop"/>
+          <text x="766" y="756" class="d-al stop">중단 경로</text>
+        </svg>
+        <figcaption>
+          <b>가드는 그래프 위의 분기 노드다.</b> <code>Generate</code> 를 실행하면 조립보다
+          <i>먼저</i> 마름모에 닿는다 — 씬이 baseline 과 같으면 ③ 으로 진행하고, 다르면
+          그 자리에서 멈추고 차이 리포트를 남긴다. 비교 대상이 <b>데이터가 아니라 baseline</b>
+          이라는 점이 요점이다: AI 가 데이터만 고친 정상 경로에서는 씬이 아직 낡았어도
+          baseline 과는 같으므로 통과한다(§06). <b>두 루프는 같은 지점으로 되돌아온다</b> —
+          요청 루프(①→②→③)와 백포트 루프(④→⑤→⑥→②→③) 모두 AI 가 데이터를 고치는 자리로
+          수렴하므로, 어느 경로로 정해진 배치든 <code>*Layouts.cs</code> 한 곳에 쌓인다.
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ============ 01 ============ -->
+  <section class="sec" id="s1">
+    <div class="rail"><b>01</b>동기</div>
+    <div class="col">
+      <div class="body">
+        <h2>왜 씬을 코드가 만드는가</h2>
+        <p>이유는 세 가지고, 셋 다 실제로 겪은 문제에서 나왔다.</p>
+
+        <h3>① 3인 팀에서 <code>.unity</code> 는 merge 가 가장 어려운 파일이다</h3>
+        <p>
+          <code>ASSET_PIPELINE.md</code> §2-3 은 씬·prefab·<code>.controller</code> 를
+          <strong>1인 1파일 소유</strong>로 묶었다. 소유를 나눠도 한 사람이 씬 안에서 지형과
+          프롭을 계속 옮기면 diff 는 수천 줄이 된다. 배치를 <em>데이터 파일의 숫자</em>로 옮기면
+          그 diff 가 읽을 수 있는 C# 한 줄이 된다.
+        </p>
+
+        <h3>② 재실행 멱등성 (규칙 18)</h3>
+        <p>
+          같은 문서의 규칙 18 은 "에셋을 쓰는 에디터 자동화는 멱등할 것"을 요구한다. 파괴 후
+          재생성(<code>DestroyImmediate</code> + <code>InstantiatePrefab</code>)은 내용이 같아도
+          fileID 를 새로 발급해 의미 없는 diff 를 만들고, <strong>의미 없는 diff 가 반복되면
+          사람이 습관적으로 버리다가 진짜 작업을 버린다.</strong> 그래서 생성기는 전부
+          "이름으로 찾아 없을 때만 만들고, 있으면 값만 다시 대입"하는 형태다.
+        </p>
+
+        <h3>③ 병목은 도구 속도가 아니라 판단이었다</h3>
+        <p>
+          2026-07-30 에 측정한 결과 씬 작업 시간의 <strong>~78% 가 모델 생성</strong>이었고 그
+          대부분이 "무엇을 어디에 둘지 판단"이었다. Unity 실행 대기는 ~8%, 파일 탐색은 ~7%.
+          즉 AI 를 더 빠르게 만드는 것은 병목을 건드리지 않는다.
+        </p>
+        <div class="note">
+          <p>
+            그래서 방향을 뒤집었다 — <strong>배치 판단을 사람에게 돌려주고, 그 결과를 데이터로
+            되먹이는 경로</strong>를 만들었다. 같은 날 <code>BattleStageSceneDiff.cs</code>
+            (diff · 가드 · baseline)가 저장소에 들어왔다.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 02 ============ -->
+  <section class="sec" id="s2">
+    <div class="rail"><b>02</b>데이터 층</div>
+    <div class="col">
+      <div class="body">
+        <h2>데이터와 로직을 일부러 갈라 놓았다</h2>
+        <p>
+          레벨 디자인은 <strong>숫자만 계속 고치는 작업</strong>이다. 그래서 좌표는 데이터
+          파일에, 박스를 세우고 프리팹을 꽂는 방법은 로직 파일에 둔다 — 배치를 조정할 때
+          4,000줄짜리 조립 코드를 읽을 필요가 없게 만드는 것이 이 분리의 유일한 목적이다.
+        </p>
+      </div>
+
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr><th>층</th><th>파일</th><th>줄</th><th>갖는 것</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>데이터 · 지형</td>
+              <td><code>BattleStageLayouts.cs</code></td>
+              <td>3,697</td>
+              <td><code>Layout[] All</code> — <code>Zone</code> · <code>Cover</code> · <code>Wall</code> ·
+                  <code>Platform</code> · <code>Ramp</code> · <code>Portal</code> · <code>Hazard</code>,
+                  그리고 카메라 상수에서 유도한 오클루전 수식과 검증 규칙</td>
+            </tr>
+            <tr>
+              <td>데이터 · 프롭</td>
+              <td><code>BattleStageDressingLayouts.cs</code></td>
+              <td>5,449</td>
+              <td><code>BuildStage1/2/3</code> 의 <code>Props.Add(new PropPlacement(…))</code>
+                  246줄 + 둘레·잔해·클러터를 흩뿌리는 절차 생성기 28종</td>
+            </tr>
+            <tr>
+              <td>로직 · 지형</td>
+              <td><code>BattleStageGreyboxSetup.cs</code></td>
+              <td>4,304</td>
+              <td><code>Generate()</code> 와 <code>Build*</code> — 박스를 세우는 방식,
+                  <code>PruneChildren</code>, NavMesh · 플레이어 · 카메라 배선</td>
+            </tr>
+            <tr>
+              <td>로직 · 프롭</td>
+              <td><code>BattleStageDressing.cs</code></td>
+              <td>1,903</td>
+              <td><code>Apply()</code> — 프리팹 인스턴스화, 렌더 설정, 실내 광원 레이어,
+                  greybox 렌더러 끄기</td>
+            </tr>
+            <tr>
+              <td>되먹임</td>
+              <td><code>BattleStageSceneDiff.cs</code></td>
+              <td>805</td>
+              <td>씬 → 데이터 역산 리포트, 덮어쓰기 가드, baseline 기록</td>
+            </tr>
+            <tr>
+              <td>런타임 검증</td>
+              <td><code>BattleStagePlayModeValidator.cs</code></td>
+              <td>1,376</td>
+              <td>play mode 에서 프레임을 밟으며 보는 7가지 (NavMesh 연결 · 적 초기화 ·
+                  전멸 → 출구 개방 · 발이 지면 위 · 전리품 이동 없음 …)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="body">
+        <h3>좌표계와 기본 단위</h3>
+        <p>
+          모든 좌표는 <strong>stage root 로컬</strong>이고 원점이 맵 중앙, +Z 가 북, +X 가 동이다.
+          세 스테이지 root 는 X 로 500m 떨어져 서로 보이지 않는다. 카메라는 항상 남동
+          <code>(8.1, 16.4, −8.1)</code> 고정이며, <strong>배치 규칙의 거의 전부가 이 상수 하나에서
+          유도된다</strong> — "높이 &gt; 1.28 × 남동거리"인 것만 플레이어를 가리므로 성벽(5.85m)과
+          배경 탑(32m)은 북·서 가장자리에만 서고, 플레이 영역 안에는 1.2m 안팎의 엄폐물만 놓인다.
+        </p>
+        <div class="note gen">
+          <p>
+            데이터 한 줄이 씬 오브젝트 하나에 대응한다는 규약이 diff 를 성립시킨다 —
+            <code>Cover</code> 한 줄 = <code>Covers/</code> 컨테이너의 직계 자식 하나.
+            포탈의 회전이 겉모습 <code>Visual</code> 자식이 아니라 <code>StagePortal</code>
+            <strong>루트</strong>에 있는 이유도 이것이다.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 03 ============ -->
+  <section class="sec" id="s3">
+    <div class="rail"><b>03</b>생성 경로</div>
+    <div class="col">
+      <div class="body">
+        <h2><code>Generate Greybox</code> 한 번에 일어나는 일</h2>
+        <p>메뉴 하나가 아래를 순서대로 밟는다. 중간에 사람이 기억해야 하는 단계는 없다.</p>
+      </div>
+
+      <div class="scroll">
+        <table>
+          <thead><tr><th>순서</th><th>하는 일</th><th>왜 거기인가</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td><code>EnsureBattleScene()</code> — 열려 있으면 그대로 쓴다</td>
+                <td>다시 열면 저장하지 않은 손편집이 사라진다</td></tr>
+            <tr><td>2</td><td><code>GuardBeforeOverwrite()</code></td>
+                <td>덮어쓰기 <strong>직전</strong>. 손편집이 있으면 여기서 예외로 멈춘다 (§06)</td></tr>
+            <tr><td>3</td><td>스테이지마다 <code>BuildGround → Walls → WallShell → Platforms →
+                Covers → Ramps → ZoneSpawns → Markers → Interactions → PlacedEnemies → Boss</code></td>
+                <td>각 <code>Build*</code> 는 이름으로 찾아 재사용하고, 끝에
+                    <code>PruneChildren</code> 이 이번 데이터가 만들지 않은 자식을 지운다</td></tr>
+            <tr><td>4</td><td><code>ReportLayout()</code> — 구역 간 거리표 로그 + <code>Validate</code></td>
+                <td>규칙 위반은 세어 두고 <strong>끝까지 진행한 뒤</strong> 예외로 알린다</td></tr>
+            <tr><td>5</td><td>NavMesh 오브젝트 · <code>PlacedEnemyManager</code> 배선 ·
+                물약 동기화 · 플레이어/카메라를 시작점에 배치</td>
+                <td>씬을 열었을 때 화면이 말이 되게. 런타임에는 <code>BattleStageAreas</code> 가 다시 잡는다</td></tr>
+            <tr><td>6</td><td><code>SaveScene()</code></td><td></td></tr>
+            <tr><td>7</td><td><code>BattleStageDressing.ApplyFromGenerate()</code> — <strong>자동 연쇄</strong></td>
+                <td>생성이 박스 렌더러를 전부 켜므로, 여기서 멈추면 프리팹이 이미 덮은 자리에
+                    민짜 박스가 다시 그려진다. 규칙 위반 예외보다 <strong>먼저</strong> 돈다</td></tr>
+            <tr><td>8</td><td>드레싱 끝 → <code>SaveScene</code> → <code>CaptureBaseline(scene)</code></td>
+                <td>이 순간의 씬이 "손대지 않은 정상"의 기준점이 된다</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="body">
+        <h3>생성이 소유(= 매번 덮어쓰기)하는 범위</h3>
+        <p>
+          <code>Stage Areas/Stage_NN/</code> 아래의 <code>Boundary</code> · <code>Covers</code> ·
+          <code>Platforms</code> · <code>Ramps</code> · <code>ZoneSpawns</code> ·
+          <code>Interactions</code> · <code>PlacedEnemies</code> · <code>Boss</code> ·
+          <code>Dressing</code> 전부, 그리고 플레이어 · 카메라 · 광원 · 렌더 설정. 이 컨테이너
+          <strong>밖</strong>(씬 루트에 직접 붙인 것)은 <code>PruneChildren</code> 이 건드리지 않아
+          살아남지만, merge 충돌에 노출되므로 좁게 쓴다.
+        </p>
+        <div class="note stop">
+          <p>
+            <code>Stage_03/Boss</code> 를 <code>PlacedEnemies</code> 와 <strong>일부러 갈라
+            놓았다.</strong> 보스는 전멸 집계 밖이어야 하는데
+            <code>PlacedEnemyManager</code> 가 <em>자기 자식의</em> <code>EnemyController</code> 를
+            세므로, 컨테이너를 가르는 것만으로 그 요구가 구조적으로 지켜진다 —
+            새 예외 분기를 만들지 않는다.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 04 ============ -->
+  <section class="sec" id="s4">
+    <div class="rail"><b>04</b>규칙</div>
+    <div class="col">
+      <div class="body">
+        <h2>데이터가 스스로를 검사한다</h2>
+        <p>
+          <code>BattleStageLayouts.Validate(layout)</code> 는 생성 때마다 스테이지별로 돌고,
+          위반이 하나라도 있으면 <code>Generate</code> 가 예외로 끝난다. 규칙은 전부
+          <strong>"눈으로는 안 보이는데 플레이하면 깨지는 것"</strong>에서 역산해 만들어졌다.
+        </p>
+      </div>
+
+      <div class="scroll">
+        <table>
+          <thead><tr><th>규칙</th><th>검사</th><th>없으면 무엇이 깨지나</th></tr></thead>
+          <tbody>
+            <tr><td>⓪</td><td>편성 수 ≤ 배치 자리 수</td><td>검증기가 인덱스 예외로 죽어 위반 목록 대신 스택 트레이스가 나온다</td></tr>
+            <tr><td>①</td><td>모든 구역 쌍이 24m 이상</td><td>어그로(8m)가 연쇄로 터져 각개격파 판단이 사라진다</td></tr>
+            <tr><td>②</td><td>구역에서 남동 시선을 덮는 단·벽</td><td>카메라가 플레이어를 가린다</td></tr>
+            <tr><td>③</td><td>엄폐물이 적 배치 지점을 덮지 않는가</td><td>그 적이 NavMesh 에 올라가지 못한다 — 베이크 후에야 드러난다</td></tr>
+            <tr><td>④</td><td>엄폐물이 경사로를 막지 않는가</td><td>고지대 진입로가 통째로 닫힌다</td></tr>
+            <tr><td>⑤</td><td>전리품 수 ≤ 배치 수</td><td>한 판 증강 획득 횟수가 조용히 줄어든다</td></tr>
+            <tr><td>⑥</td><td>포탈·시작점·물약이 지형 범위 안</td><td>맵 밖에 놓인다</td></tr>
+            <tr><td>⑦</td><td>경사로 각도 ≤ 44°</td><td>NavMesh maxSlope(45°)를 넘어 적이 못 오른다</td></tr>
+            <tr><td>⑧</td><td>평면 전제 — 단·경사로·높이가 0인가</td><td>단 하나만 되살아나도 ②·④·⑦ 이 평면을 전제한 채로 돈다</td></tr>
+            <tr><td>⑨</td><td>둘레가 성벽 한 종류로 이어지는가<br>
+                (a 최소 길이 · b 지형 여유 · c 목책 위치 · d 능선 배율)</td>
+                <td>"성벽을 못 세우는 변"이 민짜 greybox 로 조용히 노출된다</td></tr>
+            <tr><td>⑩</td><td>지면이 카메라 시야 사각형을 덮는가</td>
+                <td>가장자리로 가면 지면이 화면 안에서 끊긴다 — 실측 2026-08-02, 경계선 79곳 중
+                    62곳에서 샜고 최악은 화면의 23.6%</td></tr>
+            <tr><td>⑪</td><td>배치가 시작점에서 어그로 반경 밖</td>
+                <td>포탈로 도착하는 순간 회피 입력도 못 넣고 맞는다 — 실제로 플레이해 보고서야 드러났다</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="body">
+        <h3>검증을 언제 무엇으로 하나</h3>
+        <p>
+          과잉 검증이 시간을 먹는다는 것도 측정으로 알았다(validator 파일만 93회 편집).
+          그래서 층을 나눠 두었다 — <strong>좌표·프롭만 조정</strong>이면
+          <code>Generate</code> + <code>Diff</code> 로 충분하고 play mode 진입은 하지 않는다.
+          <strong>런타임 동작</strong>(NavMesh · 스폰 · 스테이지 이동 · 어그로)을 건드렸을 때만
+          <code>Bake NavMesh</code> → <code>Validate In Play Mode</code> 를 돌린다.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 05 ============ -->
+  <section class="sec" id="s5">
+    <div class="rail"><b>05</b>백포트</div>
+    <div class="col">
+      <div class="body">
+        <h2>손편집을 데이터로 되먹인다</h2>
+        <p>
+          손편집을 <strong>금지하지 않는다.</strong> 배치를 눈으로 보며 정하는 일은 사람이 씬에서
+          직접 옮기는 쪽이 압도적으로 빠르기 때문이다. 대신 그 자리를 데이터로 굳히는 경로를 둔다.
+        </p>
+
+        <h3>리포트가 ground truth 다</h3>
+        <p>
+          <code>Diff Scene vs Layout</code> 은 차이만 알려 주지 않는다.
+          <strong>데이터 형식으로의 역산까지 해서 붙여넣을 수 있는 한 줄을 뱉는다.</strong>
+          이 역산이 이 도구의 존재 이유다 — 예를 들어 경계벽은 데이터가 두 끝점
+          <code>A</code>·<code>B</code> 인데 씬에는 중심과 회전으로 들어가 있어, 회전에서 방향을
+          꺼내 길이의 절반씩 되짚어야 <code>new Wall(...)</code> 이 나온다.
+        </p>
+        <p>
+          그래서 AI 의 역할은 <em>좌표를 판단하는 것</em>이 아니라 <em>리포트의 숫자를 받아쓰는
+          것</em>이다. 좌표를 새로 지어내지 않는다는 규약이 여기서 나온다.
+        </p>
+      </div>
+
+      <pre><b># BattleSceneNanSu — 씬 vs 레이아웃 데이터</b>
+# 씬: Assets/Scenes/BattleSceneNanSu.unity  (저장되지 않은 편집 포함)
+# 허용 오차: 길이 0.001m, 각도 0.1도
+
+<b>## Stage_02 — 성벽 안뜰  (2건)</b>
+
+[Covers] Cover_StoreYardWest
+  위치  (-12.5f, 0.6f, -4f) → (-10.2f, 0.6f, -6.4f)   Δ(2.3f, 0f, -2.4f)
+  <i>⇒ BattleStageLayouts.cs — new Cover("Cover_StoreYardWest",
+       new Vector2(-10.2f, -6.4f), new Vector2(4f, 1.6f))</i>
+
+[Dressing] Torch_Boss03  (SM_CastleTorch1)
+  회전  (0f, 258.75f, 0f) → (0f, 266.25f, 0f)   Δ7.5도
+  <i>⇒ BattleStageDressingLayouts.cs — new PropPlacement("Torch_Boss03",
+       "SM_CastleTorch1", new Vector3(-53.571f, 2.6f, 42.479f), 266.25f)</i>
+  ! 이 프롭이 반복문에서 만들어진다면 위 한 줄로 바꿀 수 없습니다
+    — 그 반복문의 입력(모서리·간격 등)을 고치세요.</pre>
+
+      <div class="body" style="max-width:78ch">
+        <p style="font-size:12.8px;color:var(--ink-3);margin:0">
+          리포트 형식은 <code>BattleStageSceneDiff</code> 의 출력 코드에서 그대로 옮긴 것이다
+          (값은 예시). 마지막 경고가 다음 문제를 가리킨다.
+        </p>
+      </div>
+
+      <div class="body">
+        <h3>절차 생성물은 한 줄로 못 바꾼다 — 그래서 되먹이는 자리가 둘이다</h3>
+        <p>
+          프롭의 상당수는 <code>AddCourtyardWreck</code> · <code>AddGroundBand</code> ·
+          <code>AddRockCluster</code> 같은 절차 생성기가 격자·겹침회피·높이상한을 계산해 만든다.
+          그중 <strong>하나만</strong> 손으로 옮겼을 때 그것을 명시
+          <code>Props.Add</code> 로 옮기면 두 가지가 깨진다 — ① 생성기는 멈추지 않으므로
+          기존 목록을 피해 <strong>하나를 더</strong> 만들고 이름까지 겹치고, ② 손대지 않은
+          형제 수십 개의 값을 지어내야 한다.
+        </p>
+        <p>대신 <strong>생성이 끝난 뒤 이름으로 찾아 값만 갈아 끼운다.</strong></p>
+      </div>
+
+      <figure>
+        <svg viewBox="0 0 760 406" style="max-width:820px" role="img"
+             aria-label="드레싱 계획을 만드는 Build 함수의 실행 순서. 명시 Props.Add 는 스테이지 함수 안에서, 손편집 덮어쓰기·제거 표는 절차 생성기가 모두 끝난 맨 마지막에 적용된다.">
+          <defs>
+            <marker id="f3-ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" class="mk-gen"/>
+            </marker>
+          </defs>
+
+          <text x="170" y="20" class="d-lane">BattleStageDressingLayouts.Build(layout) 의 실행 순서</text>
+
+          <rect x="170" y="30" width="380" height="48" rx="2" class="d-box"/>
+          <text x="360" y="50" text-anchor="middle" class="d-m">CollectWallBodies()</text>
+          <text x="360" y="66" text-anchor="middle" class="d-n">성벽이 차지한 자리를 먼저 구한다</text>
+
+          <rect x="170" y="92" width="380" height="48" rx="2" class="d-box keyh"/>
+          <text x="360" y="112" text-anchor="middle" class="d-m">BuildStage1 / 2 / 3</text>
+          <text x="360" y="128" text-anchor="middle" class="d-n">명시 배치 — Props.Add(new PropPlacement(…))</text>
+
+          <rect x="170" y="154" width="380" height="48" rx="2" class="d-box"/>
+          <text x="360" y="174" text-anchor="middle" class="d-m">AddPerimeter · AddInteriorBlockers · AddRampartApron</text>
+          <text x="360" y="190" text-anchor="middle" class="d-n">절차 생성기 — 격자·겹침회피로 자리를 계산한다</text>
+
+          <rect x="170" y="216" width="380" height="48" rx="2" class="d-box"/>
+          <text x="360" y="236" text-anchor="middle" class="d-m">AddGroundLitter()</text>
+          <text x="360" y="252" text-anchor="middle" class="d-n">스테이지 1 흙바닥 클러터</text>
+
+          <rect x="170" y="278" width="380" height="48" rx="2" class="d-box keyh"/>
+          <text x="360" y="298" text-anchor="middle" class="d-m">ApplyStageNHandRemoved / HandPlaced</text>
+          <text x="360" y="314" text-anchor="middle" class="d-n">이름으로 찾아 값만 교체 · 프리팹이 다르면 건너뜀</text>
+
+          <rect x="170" y="340" width="380" height="48" rx="2" class="d-box gen"/>
+          <text x="360" y="360" text-anchor="middle" class="d-m">DressingPlan</text>
+          <text x="360" y="376" text-anchor="middle" class="d-n">프롭 목록 → 씬에 인스턴스화</text>
+
+          <path d="M360 78 V86" class="d-arrow" marker-end="url(#f3-ag)"/>
+          <path d="M360 140 V148" class="d-arrow" marker-end="url(#f3-ag)"/>
+          <path d="M360 202 V210" class="d-arrow" marker-end="url(#f3-ag)"/>
+          <path d="M360 264 V272" class="d-arrow" marker-end="url(#f3-ag)"/>
+          <path d="M360 326 V334" class="d-arrow" marker-end="url(#f3-ag)"/>
+
+          <circle cx="132" cy="116" r="13" class="d-badge"/>
+          <text x="132" y="120" text-anchor="middle" class="d-badge-t">1</text>
+          <text x="112" y="112" text-anchor="end" class="d-al">직접</text>
+          <text x="112" y="127" text-anchor="end" class="d-al">편집</text>
+
+          <circle cx="132" cy="302" r="13" class="d-badge"/>
+          <text x="132" y="306" text-anchor="middle" class="d-badge-t">2</text>
+          <text x="112" y="298" text-anchor="end" class="d-al">덮어쓰기</text>
+          <text x="112" y="313" text-anchor="end" class="d-al">· 제거 표</text>
+
+          <text x="566" y="112" class="d-al">246 줄</text>
+          <text x="566" y="127" class="d-n">Props.Add</text>
+          <text x="566" y="298" class="d-al">51 건 교체 · 31 건 제거</text>
+          <text x="566" y="313" class="d-n">Stage1 4 · Stage2 25 · Stage3 22</text>
+        </svg>
+        <figcaption>
+          <b>덮어쓰기 표는 절차 생성기가 <i>전부 끝난 뒤</i>에 적용된다.</b> 스테이지 함수 끝이
+          아니라 <code>Build()</code> 맨 끝인 이유는, 덮어쓸 조각의 절반이 그 뒤에 도는
+          <code>AddInteriorBlockers</code> 에서 생기기 때문이다 — 스테이지 함수 안에서 부르면
+          표본 6 중 3만 먹었다. 표는 <b>프리팹 이름이 다르면 조용히 물러난다</b>: 격자나 어휘를
+          고쳐 같은 이름에 다른 조각이 오면 좌표만 덮어쓸 때 엉뚱한 것이 엉뚱한 자리에 서므로,
+          표가 낡아도 씬은 깨지지 않게 한 가드다.
+        </figcaption>
+      </figure>
+
+      <div class="body">
+        <h3>절차를 skill 로 고정했다</h3>
+        <p>
+          이 순서를 매번 사람이 기억하지 않도록 Claude Code skill
+          (<code>battle-stage-backport</code>)로 굳혔다. "diff 반영해줘" 한마디면 아래를 밟는다.
+        </p>
+        <ul>
+          <li><strong>1. Diff</strong> — 씬을 다시 열지 않고 in-memory 씬을 읽는다. "차이 없음"이면 멈춘다.</li>
+          <li><strong>1.5 방향 판정</strong> — diff 는 "데이터를 씬에 맞춰라"만 안다. 씬이 데이터보다
+              <em>뒤처져</em> 있을 때 백포트를 돌리면 방금 고친 데이터를 거꾸로 되돌린다.
+              <code>GuardBeforeOverwrite</code> 를 try/catch 로 불러 예외가 나면(씬 ≠ baseline)
+              백포트가 맞고, 안 나면 씬이 낡은 것이라 <strong>재생성</strong>이 맞다.</li>
+          <li><strong>2. 받아쓰기</strong> — 항목 종류별로 명시 교체 / 덮어쓰기 표 전환을 고른다.</li>
+          <li><strong>3. 컴파일 확인</strong> — 에러 0.</li>
+          <li><strong>4. Force-Generate</strong> — 재생성 + 저장 + baseline 재무장을 한 번에.
+              손드래그 raw float 이 데이터값으로 스냅되어 멱등성이 회복된다.</li>
+          <li><strong>5. A/B 검증</strong> — Diff 재실행이 "차이 없음"이면 백포트한 값이 씬을
+              재현한다는 증명이다.</li>
+        </ul>
+        <div class="note stop">
+          <p>
+            <strong>부분 백포트면 Force 금지.</strong> diff 중 일부만 옮겼는데 Force-Generate 를
+            돌리면 백포트하지 않은 나머지 손편집까지 지워진다. 그때는 가벼운 저장 +
+            <code>CaptureBaseline</code> 만 하고 남은 항목을 따로 처리한다.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 06 ============ -->
+  <section class="sec" id="s6">
+    <div class="rail"><b>06</b>가드</div>
+    <div class="col">
+      <div class="body">
+        <h2>두 경로가 서로를 지우지 않게</h2>
+        <p>
+          ① AI 가 데이터를 고쳐 재생성하는 경로와 ② 사람이 씬을 손보는 경로가 동시에 살아
+          있으면, 재생성이 손편집을 소리 없이 날린다. 그래서 <code>Generate</code>·
+          <code>Apply</code> 는 덮어쓰기 직전에 검사한다 — 다만 <strong>"씬 vs 데이터"가 아니라
+          "씬 vs 직전 생성 결과"</strong>를 본다.
+        </p>
+        <p>이 구분이 가드의 전부다.</p>
+      </div>
+
+      <figure>
+        <svg viewBox="0 0 620 322" style="max-width:700px" role="img"
+             aria-label="가드의 판정 행렬. 가로축은 씬과 baseline 의 일치 여부, 세로축은 씬과 데이터의 일치 여부. 통과와 중단은 가로축만으로 갈리고 세로축은 판정에 들어가지 않는다.">
+          <text x="295" y="32" text-anchor="middle" class="d-hd">씬 == baseline</text>
+          <text x="501" y="32" text-anchor="middle" class="d-hd">씬 ≠ baseline</text>
+
+          <text x="180" y="100" text-anchor="end" class="d-hd">씬 == 데이터</text>
+          <text x="180" y="118" text-anchor="end" class="d-n">아무것도 안 바뀐 상태</text>
+          <text x="180" y="216" text-anchor="end" class="d-hd">씬 ≠ 데이터</text>
+          <text x="180" y="234" text-anchor="end" class="d-n">둘 중 하나가 앞서 있다</text>
+
+          <rect x="200" y="52" width="190" height="100" rx="2" class="d-box key"/>
+          <text x="295" y="86" text-anchor="middle" class="d-t gen">통과</text>
+          <text x="295" y="110" text-anchor="middle" class="d-n">할 일이 없는 재생성</text>
+          <text x="295" y="126" text-anchor="middle" class="d-n">결과가 같다</text>
+
+          <rect x="406" y="52" width="190" height="100" rx="2" class="d-box keys"/>
+          <text x="501" y="86" text-anchor="middle" class="d-t stop">중단</text>
+          <text x="501" y="110" text-anchor="middle" class="d-n">손편집이 우연히</text>
+          <text x="501" y="126" text-anchor="middle" class="d-n">데이터와 같아진 경우</text>
+
+          <rect x="200" y="168" width="190" height="100" rx="2" class="d-box key"/>
+          <text x="295" y="202" text-anchor="middle" class="d-t gen">통과</text>
+          <text x="295" y="226" text-anchor="middle" class="d-n">AI 가 데이터를 고쳤다</text>
+          <text x="295" y="242" text-anchor="middle" class="d-n">재생성이 씬을 따라잡는다</text>
+
+          <rect x="406" y="168" width="190" height="100" rx="2" class="d-box keys"/>
+          <text x="501" y="202" text-anchor="middle" class="d-t stop">중단</text>
+          <text x="501" y="226" text-anchor="middle" class="d-n">사람이 씬을 손댔다</text>
+          <text x="501" y="242" text-anchor="middle" class="d-n">→ 백포트하거나 Force</text>
+
+          <path d="M200 292 H596" class="d-axis"/>
+          <path d="M200 286 V298" class="d-axis"/>
+          <path d="M596 286 V298" class="d-axis"/>
+          <text x="398" y="314" text-anchor="middle" class="d-al">가드가 읽는 축 — 세로축은 판정에 들어가지 않는다</text>
+        </svg>
+        <figcaption>
+          <b>색이 열마다 일정하고 행마다 다르지 않다 — 그것이 요점이다.</b> 가드는 데이터를
+          아예 보지 않는다. 왼쪽 아래 칸(데이터가 앞서고 씬이 낡은 상태)이 AI 의 정상 작업
+          경로이고, 씬 ≠ 데이터라는 이유로 막았다면 데이터를 고칠 때마다 가드에 걸렸을 것이다.
+        </figcaption>
+      </figure>
+
+      <div class="body">
+        <h3>baseline 이 갖는 것</h3>
+        <p>
+          <code>UserSettings/BattleStageBaseline.txt</code> 에 감시 컨테이너
+          (<code>Covers</code>·<code>Boundary</code>·<code>Platforms</code>·<code>Ramps</code>·
+          <code>Interactions</code>·<code>Dressing</code>) 안 <strong>모든 직계 자식의
+          이름 = 위치|회전|크기</strong>를 정렬해 이어 붙인 문자열이 들어간다. 저장과 비교가 같은
+          함수를 쓰고 값은 허용 오차(0.001m)로 반올림하므로, <strong>손대지 않은 재생성은 반드시
+          같은 문자열을 낸다</strong> — 생성이 결정적이기 때문이다.
+        </p>
+        <ul>
+          <li><code>UserSettings/</code> 는 gitignore 대상이라 <strong>개인 상태</strong>이고
+              팀에 퍼지지 않는다. <code>Temp/</code> 와 달리 Unity 재시작에도 남는다.</li>
+          <li><strong>저장 여부와 무관하게 잡는다.</strong> 가드가 받는 것은 편집 중인
+              in-memory 씬이다.</li>
+          <li>baseline 이 없거나 판(schema)이 다르면 <strong>fail-open</strong> — 경고만 남기고
+              그 실행이 새로 잡는다. 감시 컨테이너를 늘렸을 때
+              <code>BaselineSchema</code> 판을 올리지 않으면 덤프에 없던 줄이 통째로 생겨
+              <strong>손대지 않은 씬인데도 거짓 손편집으로 막힌다</strong> — 그것도 각자
+              <code>UserSettings/</code> 를 가진 팀원 전부에게.</li>
+        </ul>
+        <div class="note">
+          <p>
+            <strong>주의 — 두 경로를 겹쳐 돌리지 않는다.</strong> 데이터를 고치면서 동시에 씬도
+            손대고 그 사이 재생성을 안 하면, diff 가 둘을 섞어 보여 백포트가 위험해진다.
+            <em>생성 → 손편집 → 백포트 → 재생성</em>을 한 바퀴씩 돌린다.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 07 ============ -->
+  <section class="sec" id="s7">
+    <div class="rail"><b>07</b>범위 밖</div>
+    <div class="col">
+      <div class="body">
+        <h2>되먹일 수 없는 것도 설계돼 있다</h2>
+        <p>
+          diff·가드의 범위 밖에 있는 항목이 있다. <strong>빠뜨린 것이 아니라 성격이 다르기
+          때문이다</strong> — 그 좌표는 사람이 적은 값이 아니라 편성과 패턴 함수가 계산한
+          결과라서, 한 점만 옮겨 적을 자리가 데이터에 없다.
+        </p>
+      </div>
+
+      <div class="scroll">
+        <table>
+          <thead><tr><th>대상</th><th>컨테이너</th><th>감시</th><th>되먹일 데이터</th></tr></thead>
+          <tbody>
+            <tr><td>엄폐물</td><td><code>Covers</code></td><td class="yes">○</td>
+                <td><code>new Cover(…)</code></td></tr>
+            <tr><td>경계벽</td><td><code>Boundary</code></td><td class="yes">○</td>
+                <td><code>Walls[i] = new Wall(…)</code> — 회전·길이에서 두 끝점을 역산</td></tr>
+            <tr><td>단 · 경사로</td><td><code>Platforms</code> · <code>Ramps</code></td><td class="yes">○</td>
+                <td><code>Platform</code> / <code>Ramp</code> (지금은 평면 전제라 빈 배열)</td></tr>
+            <tr><td>포탈 · 위험 지대 · 물약</td><td><code>Interactions</code></td><td class="yes">○</td>
+                <td><code>Layout.Portal</code> · <code>PortalYaw</code> · <code>Hazard</code> ·
+                    <code>HealthPotionPickups</code> — 역산이 항등</td></tr>
+            <tr><td>프롭</td><td><code>Dressing</code></td><td class="yes">○</td>
+                <td><code>new PropPlacement(…)</code> 또는 덮어쓰기 표</td></tr>
+            <tr><td>적 배치 자리</td><td><code>ZoneSpawns</code> · <code>PlacedEnemies</code></td><td class="no">✕</td>
+                <td>없음 — <code>Zone.Squad</code> 와 <code>SpawnPattern</code> 이 계산한다.
+                    옮기려면 <strong>패턴의 입력</strong>을 고친다</td></tr>
+            <tr><td>보스</td><td><code>Boss</code></td><td class="no">✕</td>
+                <td>없음 — 자리가 <code>BossHallCenter</code> 상수에서 유도된다</td></tr>
+            <tr><td>보스 홀 봉쇄 장치</td><td><code>Interactions/BossSeal</code></td><td class="no">✕</td>
+                <td>없음 — 원 반지름과 문 폭에서 유도. <strong>"모르는 자식"으로도 취급하지
+                    않는다</strong>(diff 가 stray 오탐을 내지 않도록 명시 제외)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="body">
+        <h3>알려진 결합 — 물약 프리팹과 씬은 한 커밋에 간다</h3>
+        <p>
+          <code>HealthPotionSetup.LoadOrCreatePrefab</code> 이 호출마다 <code>Visual</code>·
+          <code>Glow</code> 를 헐고 다시 지어 저장하므로(규칙 18 ① 위반) 생성 때마다 프리팹
+          fileID 가 통째로 바뀌고, 씬의 인스턴스 override 가 그 새 fileID 를 가리킨다.
+          <strong>프리팹만 빼고 커밋하면 씬 쪽 override 가 끊긴다.</strong> 프리팹만 따로 다시
+          돌리는 것도 같은 이유로 금물이다.
+        </p>
+        <div class="note">
+          <p>
+            범위 밖 항목을 씬에서 손으로 옮기면 <strong>다음 생성에 조용히 사라진다.</strong>
+            diff 는 그 사실을 알려 주지 않는다 — 알려 줄 데이터 줄이 없기 때문이다.
+            이 경계를 아는 것이 이 파이프라인을 쓰는 사람의 유일한 암묵 지식이고, 그래서
+            <code>.claude/CLAUDE.md</code> 에 명시로 적혀 있다.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="sheet" style="padding-bottom:0">
+    <p>
+      분석 대상 — <code>Assets/Editor/BattleStage{Layouts, DressingLayouts, GreyboxSetup,
+      Dressing, SceneDiff, PlayModeValidator}.cs</code> 여섯 파일,
+      <code>Documentation/ASSET_PIPELINE.md</code> §2-3 · §2-7,
+      <code>Documentation/SUBMISSION_AI_USAGE.md</code> 의 "구조 ③" 절.
+      뒤의 두 문서가 이 파이프라인의 <b>서사와 수치</b>(왜 이렇게 만들었나 · 측정값)를 갖고,
+      이 문서는 거기에 없는 <b>구조</b>(행위자별 경로 · 가드 분기 · 백포트 층위)를 갖는다.
+    </p>
+    <p>
+      본문이 인용하는 상시 지시서(<code>.claude/CLAUDE.md</code>)와 백포트 절차를 고정한
+      skill(<code>.claude/skills/battle-stage-backport/SKILL.md</code>)은
+      <b>이 저장소에 없다</b> — <code>.claude/</code> 는 개발자별 AI 도구 설정이라 제외한다
+      (<code>CONTRIBUTING.md</code>). 저장소가 의존하는 것은 그 파일들이 아니라
+      <code>Assets/Editor/</code> 의 에디터 스크립트와 메뉴다.
+    </p>
+    <p>
+      줄 수와 데이터 항목 수는 이 저장소의 파일에서 직접 센 값이다. 리포트 예시의 값은 형식을
+      보이기 위한 것으로, Unity 를 실행해 얻은 실제 출력이 아니다.
+    </p>
+  </footer>
+
+</main>
+
+</body>
+</html>
